@@ -56,7 +56,7 @@ func login(ctx *svc.ServiceContext) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		if err := ctx.Logic.RecordUserLogin(r.Context(), &user, clientIP(r)); err != nil {
+		if err := ctx.Logic.RecordUserLogin(r.Context(), &user, clientIP(ctx, r)); err != nil {
 			_, _ = ctx.Sessions.Revoke(r.Context(), session.Subject{Kind: session.SubjectTenantUser, ID: user.ID}, sessionID)
 			respondErr(w, err)
 			return
@@ -179,7 +179,7 @@ func createTenant(ctx *svc.ServiceContext) http.HandlerFunc {
 			return
 		}
 
-		tenant, owner, err := ctx.Logic.CreateTenant(r.Context(), req.Name, req.OwnerEmail, req.OwnerPassword, clientIP(r))
+		tenant, owner, err := ctx.Logic.CreateTenant(r.Context(), req.Name, req.OwnerEmail, req.OwnerPassword, clientIP(ctx, r))
 		if err != nil {
 			respondErr(w, err)
 			return
@@ -224,7 +224,7 @@ func signup(ctx *svc.ServiceContext) http.HandlerFunc {
 			}
 		}
 
-		tenant, owner, err := ctx.Logic.SignUpTenant(r.Context(), req.TenantName, req.Email, req.Password, clientIP(r), ctx.Config.Signup.Limits())
+		tenant, owner, err := ctx.Logic.SignUpTenant(r.Context(), req.TenantName, req.Email, req.Password, clientIP(ctx, r), ctx.Config.Signup.Limits())
 		if err != nil {
 			respondErr(w, err)
 			return
@@ -707,7 +707,7 @@ func createPlatformOperator(ctx *svc.ServiceContext) http.HandlerFunc {
 		if !decode(w, r, &req) {
 			return
 		}
-		operator, err := ctx.Logic.CreatePlatformOperator(r.Context(), req.Email, req.Password, req.Name, clientIP(r))
+		operator, err := ctx.Logic.CreatePlatformOperator(r.Context(), req.Email, req.Password, req.Name, clientIP(ctx, r))
 		if err != nil {
 			respondErr(w, err)
 			return
@@ -1093,7 +1093,7 @@ func platformLogin(ctx *svc.ServiceContext) http.HandlerFunc {
 			respondSessionCreateErr(w, err)
 			return
 		}
-		if err := ctx.Logic.RecordPlatformOperatorLogin(r.Context(), &operator, clientIP(r)); err != nil {
+		if err := ctx.Logic.RecordPlatformOperatorLogin(r.Context(), &operator, clientIP(ctx, r)); err != nil {
 			_, _ = ctx.Sessions.Revoke(r.Context(), session.Subject{Kind: session.SubjectPlatformOperator, ID: operator.ID}, sessionID)
 			respondErr(w, err)
 			return

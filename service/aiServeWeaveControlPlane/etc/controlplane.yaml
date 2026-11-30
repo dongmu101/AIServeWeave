@@ -76,6 +76,16 @@ InternalToken: "${AISW_INTERNAL_TOKEN}"
 # is enabled.
 BootstrapToken: "${AISW_BOOTSTRAP_TOKEN}"
 
+# 可信代理：TCP 对端在此清单内（IP 或 CIDR）时才采信 X-Forwarded-For，实际上就是 Console
+# 的地址。默认为空，记录 TCP 对端；经 Console 注册时那就是 Console 自己，users.signup_ip
+# 因此没有意义。不要列入调用方能直接连入的网段，否则对方可以伪造地址。
+# Trusted proxies (IPs or CIDRs): X-Forwarded-For is believed only from these
+# peers, in practice the Console. Empty records the TCP peer, which for a
+# sign-up through the Console is the Console itself, so users.signup_ip says
+# nothing. Never list a range callers can connect from directly.
+# TrustedProxies:
+#   - 127.0.0.1
+
 # 租户自助注册（POST /admin/v1/auth/signup）。默认关闭；开启后完全开放，新租户立即
 # 可用。MaxPerHour 是全部署每小时的尝试上限（0 不设上限），其余三项是新租户的起步
 # 配额（0 为不限制）。Console 需同时设置 AISW_CONSOLE_SIGNUP_ENABLED=true。

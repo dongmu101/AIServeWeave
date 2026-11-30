@@ -413,7 +413,7 @@ func (s *Service) CreateTenant(ctx context.Context, name, ownerEmail, ownerPassw
 		return model.Tenant{}, model.User{}, err
 	}
 
-	tenant, owner, err := s.createTenantWithOwner(ctx, name, ownerEmail, ownerPassword, DefaultTenantLimits, false)
+	tenant, owner, err := s.createTenantWithOwner(ctx, name, ownerEmail, ownerPassword, "", DefaultTenantLimits, false)
 	if err != nil {
 		return model.Tenant{}, model.User{}, err
 	}
@@ -469,7 +469,7 @@ func (s *Service) SignUpTenant(ctx context.Context, name, ownerEmail, ownerPassw
 		return model.Tenant{}, model.User{}, err
 	}
 
-	tenant, owner, err := s.createTenantWithOwner(ctx, name, ownerEmail, ownerPassword, limits, true)
+	tenant, owner, err := s.createTenantWithOwner(ctx, name, ownerEmail, ownerPassword, ip, limits, true)
 	if err != nil {
 		return model.Tenant{}, model.User{}, err
 	}
@@ -535,10 +535,11 @@ func (s *Service) ownerEmailFree(ctx context.Context, email string) error {
 
 // createTenantWithOwner is the insert path CreateTenant and SignUpTenant
 // share. It writes no audit record: the two callers record different actions.
+// signupIP is empty unless the owner registered themselves.
 //
 // createTenantWithOwner 是 CreateTenant 与 SignUpTenant 共用的插入路径。它不写审计：
-// 两个调用方记录的动作不同。
-func (s *Service) createTenantWithOwner(ctx context.Context, name, ownerEmail, ownerPassword string, limits quota.Limits, prepaid bool) (model.Tenant, model.User, error) {
+// 两个调用方记录的动作不同。只有 owner 是自己注册的时候 signupIP 才非空。
+func (s *Service) createTenantWithOwner(ctx context.Context, name, ownerEmail, ownerPassword, signupIP string, limits quota.Limits, prepaid bool) (model.Tenant, model.User, error) {
 	now := s.clock.Now()
 	tenant := model.Tenant{
 		ID:                model.NewID(model.PrefixTenant),
@@ -571,7 +572,7 @@ func (s *Service) createTenantWithOwner(ctx context.Context, name, ownerEmail, o
 		}
 	}
 
-	owner, err := s.createUser(ctx, tenant.ID, ownerEmail, ownerPassword, name+" owner", model.RoleOwner, now)
+	owner, err := s.createUser(ctx, tenant.ID, ownerEmail, ownerPassword, name+" owner", model.RoleOwner, signupIP, now)
 	if err != nil {
 		// The tenant row is left behind rather than rolled back: this layer
 		// has no transaction, and an orphaned tenant is inert — nothing can
@@ -633,7 +634,7 @@ func (s *Service) CreateUser(ctx context.Context, actor Actor, email, password, 
 		return model.User{}, ErrInvalidInput
 	}
 
-	user, err := s.createUser(ctx, actor.TenantID, email, password, name, role, s.clock.Now())
+	user, err := s.createUser(ctx, actor.TenantID, email, password, name, role, "", s.clock.Now())
 	if err != nil {
 		return model.User{}, err
 	}
@@ -644,7 +645,7 @@ func (s *Service) CreateUser(ctx context.Context, actor Actor, email, password, 
 // createUser is the shared insert path. It never logs or returns the password.
 //
 // createUser 是共用的插入路径。它绝不记录或返回密码。
-func (s *Service) createUser(ctx context.Context, tenantID, email, password, name, role string, now time.Time) (model.User, error) {
+func (s *Service) createUser(ctx context.Context, tenantID, email, password, name, role, signupIP string, now time.Time) (model.User, error) {
 	digest, err := hashPassword(password)
 	if err != nil {
 		return model.User{}, err
@@ -657,6 +658,7 @@ func (s *Service) createUser(ctx context.Context, tenantID, email, password, nam
 		Name:         name,
 		Role:         role,
 		Status:       model.StatusActive,
+		SignupIP:     signupIP,
 		CreatedAt:    now,
 	}
 	if err := s.store.CreateUser(ctx, &user); err != nil {

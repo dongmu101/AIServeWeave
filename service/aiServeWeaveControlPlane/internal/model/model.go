@@ -172,9 +172,14 @@ type User struct {
 	Name         string `gorm:"size:128"`
 	Role         string `gorm:"size:16;not null"`
 	Status       string `gorm:"size:16;not null;index"`
-	LastLoginAt  *time.Time
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// SignupIP is the address a self-service sign-up came from. It is empty
+	// for a user created any other way, and for rows older than the column.
+	//
+	// SignupIP 是自助注册的来源地址。以其他方式创建的用户，以及早于该列的行，均为空。
+	SignupIP    string `gorm:"size:64;not null"`
+	LastLoginAt *time.Time
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // TableName pins the table name. See Tenant.TableName.

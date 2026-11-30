@@ -18,6 +18,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/logic"
@@ -98,7 +99,7 @@ func requireSession(ctx *svc.ServiceContext, next http.HandlerFunc) http.Handler
 			UserID:    claims.UserID,
 			TenantID:  claims.TenantID,
 			Role:      claims.Role,
-			IP:        clientIP(r),
+			IP:        clientIP(ctx, r),
 		}
 		next(w, r.WithContext(withActor(r.Context(), actor)))
 	}
@@ -138,7 +139,7 @@ func requirePlatformSession(ctx *svc.ServiceContext, next http.HandlerFunc) http
 			UserID:    claims.UserID,
 			TenantID:  claims.TenantID,
 			Role:      claims.Role,
-			IP:        clientIP(r),
+			IP:        clientIP(ctx, r),
 		}
 		next(w, r.WithContext(withActor(r.Context(), actor)))
 	}
@@ -197,23 +198,66 @@ func bearerToken(header string) (string, bool) {
 	return token, token != ""
 }
 
-// clientIP returns the address to record in the audit trail.
+// clientIP returns the address to record as a request's origin.
 //
-// It reads RemoteAddr only, and deliberately ignores X-Forwarded-For: that
-// header is caller-supplied and forgeable unless a trusted proxy is known to
-// rewrite it, and an audit trail that records an attacker's chosen address is
-// worse than one that records the proxy's. Honoring the header is a change to
-// make together with a configured list of trusted proxies, not before.
+// X-Forwarded-For is caller-supplied and forgeable, so it is read only when
+// the TCP peer is one of Config.TrustedProxies. The chain is then walked from
+// its right-hand end, the part trusted proxies appended, and the first address
+// that is not itself a trusted proxy is the client. Anything further left was
+// supplied by that client. A malformed entry ends the walk at the last
+// address that could be vouched for.
 //
-// clientIP 返回要记入审计线索的地址。
+// clientIP 返回作为请求来源记录的地址。
 //
-// 它只读 RemoteAddr，并刻意忽略 X-Forwarded-For：除非确知有可信代理在改写它，否则
-// 那个头是调用方提供且可伪造的，而一份记录了攻击者自选地址的审计线索，比一份记录了
-// 代理地址的更糟。要采信该头，应当与「配置一份可信代理清单」一并改动，而不是在那之前。
-func clientIP(r *http.Request) string {
+// X-Forwarded-For 由调用方提供、可以伪造，因此只有 TCP 对端属于
+// Config.TrustedProxies 时才读取。随后从链的右端（由可信代理追加的部分）往左走，第一个
+// 不属于可信代理的地址就是客户端，再往左的内容都由该客户端自己提供。遇到格式错误的
+// 条目即停止，取最后一个有可信代理担保的地址。
+func clientIP(ctx *svc.ServiceContext, r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
 	}
-	return host
+	if len(ctx.TrustedProxies) == 0 {
+		return host
+	}
+	client, ok := parseHop(host)
+	if !ok {
+		return host
+	}
+	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	for i := len(hops) - 1; i >= 0 && trustedProxy(ctx.TrustedProxies, client); i-- {
+		hop, ok := parseHop(strings.TrimSpace(hops[i]))
+		if !ok {
+			break
+		}
+		client = hop
+	}
+	return client.String()
+}
+
+// parseHop parses one address, with or without a port. The zone is dropped: it
+// is local to the host that reported it, and unbounded in length.
+//
+// parseHop 解析一个地址，可带端口。zone 会被丢弃：它只在报告它的主机上有意义，而且长度
+// 没有上限。
+func parseHop(value string) (netip.Addr, bool) {
+	addr, err := netip.ParseAddr(value)
+	if err != nil {
+		withPort, err := netip.ParseAddrPort(value)
+		if err != nil {
+			return netip.Addr{}, false
+		}
+		addr = withPort.Addr()
+	}
+	return addr.Unmap().WithZone(""), true
+}
+
+func trustedProxy(proxies []netip.Prefix, addr netip.Addr) bool {
+	for _, proxy := range proxies {
+		if proxy.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }

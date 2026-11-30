@@ -1,3 +1,11 @@
+## 注册 IP（2026-11-30）
+
+自助注册的来源 IP 写入 `users.signup_ip`（迁移 `base/0024`，`sql/init.sql` 已同步），新配置 `TrustedProxies` 决定是否采信 `X-Forwarded-For`。规则见「租户自助注册」的「注册 IP」。
+
+升级：先迁移并升级控制面，把 Console 所在网段加进 `controlplane.yaml` 的 `TrustedProxies`（见 `deploy/controlplane.example.yaml`），再升级 Console。只升级其中一个、或没配 `TrustedProxies` 时不会出错，只是记下的仍是 Console 的地址。已有用户不回填：旧的注册审计里也只有 Console 的地址。
+
+验证：一次性用例（已删）覆盖来源解析、配置校验、注册写入与并发（`-race`）；迁移与读写在临时 MySQL 9.7 与 PostgreSQL 18 上通过，gormstore 全部 live 用例通过；真实 Console 开发服务器对着桩控制面确认转发了该头。**未在真实的 nginx、Cloudflare 与 Compose 部署上验收。**
+
 ## PostgreSQL schema 检查的索引误报（2026-11-30，已修）
 
 干净的 PostgreSQL 上，`Migrate` 在迁移后的 schema 检查处误报 `tenant_nodes.idx_tenant_nodes_tenant_created is missing or incompatible` 并返回错误。原因：GORM postgres 驱动的 `GetIndexes` 不给复合索引的列排序，列按目录连接产出的顺序返回，正确的索引也会被判成列顺序不对。现在 `gormstore/schemacheck.go` 的 `readIndexes` 对所有 PostgreSQL 表都用它原有的按 `indkey` 排序的查询（此前只用于分区父表）；MySQL 仍用驱动的实现。
@@ -406,6 +414,7 @@ go run ./service/aiServeWeaveGateway \
 | 配置 | 默认 | 含义 |
 | --- | --- | --- |
 | `Signup.Enabled` | `false` | 是否挂载注册路由 |
+| `TrustedProxies` | 空 | 可采信其 `X-Forwarded-For` 的对端（IP 或 CIDR），见「注册 IP」 |
 | `Signup.MaxPerHour` | `30` | 全部署每个整点小时的注册尝试上限，在共享 Redis 中计数（`aisw:signup:window:<小时序号>`），成功与否都计入；`0` 不设上限 |
 | `Signup.RequestsPerMinute` / `TokensPerMinute` / `MaxConcurrent` | `1200` / `100000000` / `50` | 新租户的起步配额，含义同 `common/quota`（零为不限制）；之后 owner/admin 可自行调整 |
 
@@ -413,7 +422,9 @@ go run ./service/aiServeWeaveGateway \
 
 状态码：`201` 成功、`400` 输入不合法或请求体有未知字段、`409` 邮箱已注册、`429` 超过每小时上限（带 `Retry-After: 3600`）、`503` 连不上 Redis（拒绝而不是放行）。
 
-**已知取舍。** 上限是全部署范围而不是按来源地址：`clientIP` 只信任 TCP 对端，而经 Console 注册时对端永远是 Console 自己，按地址限流只会是同一个全局上限换个名字。代价是攻击者可以用垃圾注册耗尽当小时的额度，让真实用户暂时注册不了；按人限流需要先引入可信代理清单。`409` 会告诉调用方该邮箱已注册，这是注册表单说明失败原因的代价，用它枚举账户的速度同样受每小时上限约束。BootstrapToken 路径（`POST /admin/v1/tenants`）不受上限影响，起步配额固定为 `logic.DefaultTenantLimits`（`1200` / `100000000` / `50`，与注册默认值相同、不随 `Signup` 配置变化）。
+**注册 IP。** 自助注册的来源 IP 写入 `users.signup_ip`（base `0024`），注册审计 `tenant.signup` 的 `ip` 是同一个值；BootstrapToken 与 owner 添加的用户、以及升级前的用户为空。该列只存库，任何接口都不返回。Console 的 `/api/signup` 把收到的 `X-Forwarded-For` 原样带给控制面，控制面只在 TCP 对端属于 `TrustedProxies` 时采信：从链的右端往左，取第一个不属于可信代理的地址。未配置 `TrustedProxies` 时行为不变，经 Console 注册记下的是 Console 的地址。Console 直接暴露（前面没有会追加该头的反向代理）时，访客可以伪造它。
+
+**已知取舍。** 上限是全部署范围而不是按来源地址：未配置 `TrustedProxies` 时，经 Console 注册的对端永远是 Console 自己，按地址限流只会是同一个全局上限换个名字。代价是攻击者可以用垃圾注册耗尽当小时的额度，让真实用户暂时注册不了。`409` 会告诉调用方该邮箱已注册，这是注册表单说明失败原因的代价，用它枚举账户的速度同样受每小时上限约束。BootstrapToken 路径（`POST /admin/v1/tenants`）不受上限影响，起步配额固定为 `logic.DefaultTenantLimits`（`1200` / `100000000` / `50`，与注册默认值相同、不随 `Signup` 配置变化）。
 
 ### 角色能做什么
 
@@ -784,7 +795,7 @@ J01～J08 已有定义、建表、内部 API、后台写入、非终态恢复、
 1. **审计写入不在事务里。** 动作成功而审计写入失败时，动作保留、记录丢失（只进日志）。修法是把两者放进同一个事务，它要等本层先拥有事务。
 2. **配额是每租户的，不是每 key 的。** 同一租户的多个 key 共用一份额度。按 key 计费需要 `api_keys` 上再加三列与一次额外的表达式，等有人真的需要「给某个集成单独限速」时再做。
 3. **Gateway↔控制面用共享密钥，不是 mTLS。** Gateway 本就在集群自有网络内访问控制面；要更强隔离时再评估。
-4. **X-Forwarded-For 不被采信。** 审计记录的是 `RemoteAddr`。要采信该头，必须与「配置一份可信代理清单」一并改动。
+4. **X-Forwarded-For 只对可信代理采信。** 默认记录 `RemoteAddr`；配置 `TrustedProxies` 后采信清单内对端的该头。Console 目前只在注册时转发它，其他操作的审计仍是 Console 的地址。
 5. **平台运维身份已落地，但归因止步于本服务。** STATUS.md 的 P01 引入了 `platform_operators` 表与 `requirePlatformSession`，`/operator/v1/*` 与节点写路径都由平台运维的会话守卫，本服务的 `audit_logs`（`TenantID=model.PlatformScope`）记着是哪个 operator 做了什么。但这份归因传到 Registry 就断了：本服务用同一把共享的 `Registry.AdminToken` 调用 `TokenAdmin`，Registry 自己分不清这次调用背后是哪个 operator（见 Registry README 对应的已知限制）。
 6. **节点的审批、禁用与维护现在有了持久化与下发路径（P01）。** `/operator/v1/nodes/:id/{approve,disable,enable,maintenance}` 与 `GET /operator/v1/nodes/states` 把这些操作转发给 Registry 的 `TokenAdmin`（节点身份账本的权威来源仍在 Registry，本服务不复制一份），仅在配置了 `Registry`（见下）时挂载。路由配置的版本、发布、回滚及逐副本确认已通过独立 P02 API 落地，见下方「模型路由发布」。
 7. **Job 状态与事件历史有不同边界。** Gateway 后台同步已实现，持久化历史保存最后观测快照；节点不可达时保留旧状态并退避。尚无持久化事件时间线，历史记录也不能证明后端此刻可达。

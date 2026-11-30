@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -259,6 +260,16 @@ type Config struct {
 	// 嵌入式 ComfyUI 工作流编辑器。它是可选的：不设置时，该前缀与任何未知路径一样
 	// 回答 404。
 	ComfyEditor ComfyEditorConf `json:",optional"`
+
+	// TrustedProxies lists the addresses or CIDRs whose X-Forwarded-For is
+	// believed, in practice the Console's. Empty, the default, ignores the
+	// header and records the TCP peer. A listed peer can claim any client
+	// address, so list nothing a caller can connect from directly.
+	//
+	// TrustedProxies 列出其 X-Forwarded-For 可被采信的地址或 CIDR，实际上就是 Console。
+	// 默认为空：忽略该头，记录 TCP 对端。列入的对端可以声称任意客户端地址，因此不要列入
+	// 调用方能直接连入的网段。
+	TrustedProxies []string `json:",optional"`
 
 	// Signup configures self-service tenant sign-up at
 	// POST /admin/v1/auth/signup. Optional and off by default: an
@@ -734,6 +745,33 @@ type DodoConf struct {
 	//
 	// Environment 取 "test" 或 "live"，且必须与 API key 的前缀一致。
 	Environment string `json:",default=test"`
+}
+
+// ParseTrustedProxies parses Config.TrustedProxies. A bare address is a
+// single-host prefix.
+//
+// ParseTrustedProxies 解析 Config.TrustedProxies。单个地址视为只含该主机的网段。
+func ParseTrustedProxies(entries []string) ([]netip.Prefix, error) {
+	var prefixes []netip.Prefix
+	for _, entry := range entries {
+		entry = strings.TrimSpace(entry)
+		prefix, err := netip.ParsePrefix(entry)
+		if err != nil {
+			addr, addrErr := netip.ParseAddr(entry)
+			if addrErr != nil || addr.Zone() != "" {
+				return nil, fmt.Errorf("config: TrustedProxies entry %q is not an IP address or CIDR", entry)
+			}
+			addr = addr.Unmap()
+			prefix = netip.PrefixFrom(addr, addr.BitLen())
+		}
+		// Peers are compared unmapped, so a mapped CIDR would never match.
+		// 对端以去映射的形式比较，因此映射写法的 CIDR 永远匹配不上。
+		if prefix.Addr().Is4In6() {
+			return nil, fmt.Errorf("config: TrustedProxies entry %q must use the plain IPv4 form", entry)
+		}
+		prefixes = append(prefixes, prefix)
+	}
+	return prefixes, nil
 }
 
 // SignupConf configures self-service tenant sign-up. Registration is open
@@ -1455,6 +1493,9 @@ func (c Config) Validate() error {
 		}
 	}
 	if err := c.AgentInstall.validate(c.Registry); err != nil {
+		return err
+	}
+	if _, err := ParseTrustedProxies(c.TrustedProxies); err != nil {
 		return err
 	}
 	if c.Signup.Enabled {

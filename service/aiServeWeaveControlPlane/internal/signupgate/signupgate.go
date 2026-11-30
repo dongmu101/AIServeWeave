@@ -1,18 +1,16 @@
 // Package signupgate bounds how many self-service sign-ups the control plane
 // admits per hour, across every replica.
 //
-// The bound is deployment-wide rather than per caller on purpose. The only
-// address this service can trust is the TCP peer (see the handler package's
-// clientIP), and behind the Console every sign-up arrives from the Console's
-// own address — a per-address limit would be the same global limit wearing a
-// misleading name. A per-person limit needs a trusted-proxy list first.
+// The bound is deployment-wide rather than per caller on purpose. Unless
+// Config.TrustedProxies is set, every sign-up through the Console arrives from
+// the Console's own address (see the handler package's clientIP) — a
+// per-address limit would be the same global limit wearing a misleading name.
 //
 // signupgate 包限定控制面每小时接受多少次自助注册，跨所有副本计数。
 //
-// 这个上限刻意是全部署范围的，而不是按调用方。本服务唯一能信任的地址是 TCP 对端
-// （见 handler 包的 clientIP），而在 Console 之后，每一次注册都来自 Console 自己的
-// 地址——按地址限流只会是同一个全局上限，挂着一个误导人的名字。要按人限流，得先有
-// 一份可信代理清单。
+// 这个上限刻意是全部署范围的，而不是按调用方。除非配置了 Config.TrustedProxies，经
+// Console 的每一次注册都来自 Console 自己的地址（见 handler 包的 clientIP）——按地址
+// 限流只会是同一个全局上限，挂着一个误导人的名字。
 package signupgate
 
 import (

@@ -248,6 +248,19 @@ Ark:
 Middlewares:
   Log: false
 
+# 可信代理：Console 容器所在网段。注册 IP（users.signup_ip）取自 Console 转发的
+# X-Forwarded-For，只在对端属于此清单时采信。172.16.0.0/12 覆盖 Docker 默认分配的大部分
+# 网段；用 `docker network inspect` 核对 Console 所在网络，自定义网段时改成实际值。
+# 前提是 Console 前面有会写 X-Forwarded-For 的反向代理（见 nginx.example.conf）。
+#
+# Trusted proxies: the Console container's network. Sign-up addresses
+# (users.signup_ip) come from the X-Forwarded-For the Console passes on, believed
+# only from these peers. 172.16.0.0/12 covers most of Docker's default pools;
+# check the Console's network with `docker network inspect`. Needs a reverse
+# proxy that sets X-Forwarded-For in front of the Console.
+TrustedProxies:
+  - 172.16.0.0/12
+
 Signup:
   Enabled: true
   MaxPerHour: 10

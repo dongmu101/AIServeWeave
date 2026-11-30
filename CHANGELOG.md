@@ -19,6 +19,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Added
 
+- 注册 IP：自助注册的来源 IP 记入 `users.signup_ip`（base 迁移 `0024`）。控制面新增配置 `TrustedProxies`，只对清单内的对端采信 `X-Forwarded-For`；默认为空，此时经 Console 注册记下的是 Console 的地址。升级后需把 Console 所在网段加进 `controlplane.yaml`，并一起更新 Console。见 [ControlPlane STATUS](service/aiServeWeaveControlPlane/STATUS.md#租户自助注册)。
+
 - 文件登记表：Gateway 写进对象存储的每个文件都在控制面新表 `files`（base 迁移 `0022`，按月分区）登记，记下存储、key、所属业务对象（`biz_type` + `biz_id`）、大小与 sha256；`job_artifacts` 新增 `file_id`（jobs 迁移 `0008`）。新增内部接口 `/internal/v1/files`。升级顺序：先控制面，再 Gateway。见 [STATUS.md](STATUS.md#文件登记表-files2026-11-27)。
 
 - 租户自有对象存储：租户 owner/admin 可在 Console 为本租户配置 S3 或 WebDAV，job 产物与 Studio 文件随后写进租户的存储，保留期由租户设置。控制面新增 `GET`/`PUT`/`DELETE /admin/v1/storage`、表 `tenant_storage`（base 迁移 `0021`）与配置 `TenantStorage`（`MasterKey`/`MasterKeyFile`/`AllowPrivateEndpoints`，环境变量 `AISW_TENANT_STORAGE_MASTER_KEY`，默认关闭）；`objectstore` 包移到 `common/objectstore`。部署存储（Gateway `-artifact-storage`）可在 `deploy/.env` 用 `AISW_ARTIFACT_STORAGE*` 开启，凭据可从环境变量读取。升级顺序：先控制面，再 Gateway 与 Console。见 [STATUS.md](STATUS.md#租户自有对象存储2026-11-27)。

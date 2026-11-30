@@ -17,6 +17,7 @@ import (
 	"errors"
 	"log"
 	"log/slog"
+	"net/netip"
 	"os"
 	"strconv"
 	"sync"
@@ -77,6 +78,10 @@ type ServiceContext struct {
 	Logic  *logic.Service
 	Issuer *token.Issuer
 	Cache  *cache.Verifications
+	// TrustedProxies is Config.TrustedProxies, parsed.
+	//
+	// TrustedProxies 是解析后的 Config.TrustedProxies。
+	TrustedProxies []netip.Prefix
 	// Revocations supplies the generation watched by Gateway replicas.
 	//
 	// Revocations 提供 Gateway 副本监听的失效 generation。
@@ -302,6 +307,11 @@ type ServiceContext struct {
 // main 回溯，好让已经打开的连接被关闭。
 func NewServiceContext(ctx context.Context, cfg config.Config) (*ServiceContext, error) {
 	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+
+	trustedProxies, err := config.ParseTrustedProxies(cfg.TrustedProxies)
+	if err != nil {
 		return nil, err
 	}
 
@@ -763,15 +773,16 @@ func NewServiceContext(ctx context.Context, cfg config.Config) (*ServiceContext,
 
 	ready = true
 	return &ServiceContext{
-		SignupGate:  signupGate,
-		RedeemGate:  redeemGate,
-		ComfyEditor: editor,
-		Config:      cfg,
-		Logic:       svcLogic,
-		Issuer:      issuer,
-		Cache:       verifications,
-		Revocations: verifications,
-		Sessions:    sessions,
+		TrustedProxies: trustedProxies,
+		SignupGate:     signupGate,
+		RedeemGate:     redeemGate,
+		ComfyEditor:    editor,
+		Config:         cfg,
+		Logic:          svcLogic,
+		Issuer:         issuer,
+		Cache:          verifications,
+		Revocations:    verifications,
+		Sessions:       sessions,
 		Fleet: fleet.New(fleet.Config{
 			Gateways: cfg.Fleet.Gateways,
 			Token:    cfg.Fleet.GatewayToken,

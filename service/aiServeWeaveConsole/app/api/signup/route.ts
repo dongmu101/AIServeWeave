@@ -70,6 +70,8 @@ export async function POST(request: Request): Promise<Response> {
   const result = await callControlPlane({
     method: "POST",
     path: "/admin/v1/auth/signup",
+    // Recorded as the new owner's sign-up address. / 记为新 owner 的注册地址。
+    forwardedFor: request.headers.get("x-forwarded-for"),
     body: JSON.stringify({
       tenant_name: credentials.tenantName,
       email: credentials.email,

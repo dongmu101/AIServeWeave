@@ -45,6 +45,13 @@ export interface UpstreamCall {
    *
    * body 是一个已序列化的 JSON 文档。 */
   body?: string;
+  /** forwardedFor is the browser request's X-Forwarded-For, passed on as it
+   * arrived. The control plane believes it only when the Console is one of its
+   * TrustedProxies.
+   *
+   * forwardedFor 是浏览器请求的 X-Forwarded-For，原样带往上游。只有 Console 在控制面的
+   * TrustedProxies 之内时，控制面才会采信它。 */
+  forwardedFor?: string | null;
   /** maxResponseBytes bounds route publication responses. / maxResponseBytes 限制路由发布响应。 */
   maxResponseBytes?: number;
   /** timeoutMs replaces the configured upstream timeout for a call that
@@ -79,6 +86,9 @@ export async function callControlPlane(
   }
   if (call.body !== undefined) {
     headers["Content-Type"] = "application/json";
+  }
+  if (call.forwardedFor) {
+    headers["X-Forwarded-For"] = call.forwardedFor;
   }
 
   try {

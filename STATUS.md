@@ -1,3 +1,7 @@
+# 注册 IP（2026-11-30）
+
+自助注册的来源 IP 记入 `users.signup_ip`。控制面新增 `TrustedProxies`（默认空），只对清单内的对端采信 `X-Forwarded-For`；Console 注册时转发该头。代码与默认测试已通过，迁移在临时 MySQL 9.7 与 PostgreSQL 18 上验证。**未在真实部署上验收。**升级步骤见 [ControlPlane STATUS](service/aiServeWeaveControlPlane/STATUS.md#注册-ip2026-11-30)。
+
 # Studio 编排小修与 PostgreSQL schema 检查（2026-11-30）
 
 修掉编排验收留下的次要问题，以及 PostgreSQL 上既有的 schema 检查误报。代码、默认测试、Studio 的 lint、typecheck、单元测试与生产构建已通过。**未在浏览器与运行中的部署上复验。**

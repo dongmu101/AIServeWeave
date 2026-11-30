@@ -436,6 +436,9 @@ CREATE TABLE IF NOT EXISTS ark_credentials (
  PRIMARY KEY (scope)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='火山方舟 API Key（租户自有与平台）';
 
+-- base/mysql/0024_user_signup_ip.sql
+ALTER TABLE users ADD COLUMN signup_ip VARCHAR(64) NOT NULL DEFAULT '' COMMENT '自助注册的来源 IP，以其他方式创建的用户为空';
+
 -- ============================================================
 -- routes
 -- ============================================================
