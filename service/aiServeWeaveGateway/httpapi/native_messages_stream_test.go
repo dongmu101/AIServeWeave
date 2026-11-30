@@ -333,13 +333,14 @@ func TestNativeMessagesKeepAliveFollowsSilence(t *testing.T) {
 	close(gates[3])
 	expect("content_block_delta")
 
-	// A full window of silence after an event pings, then pings again.
+	// A full window of silence after an event beats, then beats again; inside
+	// the open thinking block the heartbeat is an empty delta, not a ping.
 	armed("after the second delta")
 	h.Clock.Advance(15 * time.Second)
-	expect("ping")
-	armed("after the second ping")
+	expect("content_block_delta")
+	armed("after the second heartbeat")
 	h.Clock.Advance(15 * time.Second)
-	expect("ping")
+	expect("content_block_delta")
 	close(gates[4])
 	expect("content_block_delta")
 }

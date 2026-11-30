@@ -18,6 +18,33 @@ import (
 // proxy_read_timeout 默认 60 秒）会切断静默这么久的响应，响应头尚未发出也一样。
 const streamKeepAlive = 15 * time.Second
 
+// blockHeartbeatDelta returns the empty content_block_delta body that keeps
+// an open block of blockType alive, and false for block types that take no
+// such delta. Some clients time out on parsed content events rather than on
+// bytes and drop "ping" before that timer sees it (pi-ai, used by DeepSeek
+// Harness's Claude plugin, idles out after 5 minutes by default, while the
+// Agent lets a CLI stay silent for 10). An empty delta reaches that timer yet
+// adds nothing to the block's text, input or signature; the Messages API
+// itself opens tool input with an empty input_json_delta.
+//
+// blockHeartbeatDelta 返回让 blockType 类型的已打开块保持活跃的空
+// content_block_delta 增量体；不接受这种增量的块类型返回 false。有些客户端按解析后的
+// 内容事件而不是字节计算空闲超时，并在计时器看到之前就丢掉 "ping"（DeepSeek Harness
+// 的 Claude 插件所用的 pi-ai 默认 5 分钟空闲即超时，而 Agent 允许 CLI 静默 10 分钟）。
+// 空增量能到达这类计时器，又不会给块的文本、参数或签名增加任何内容；Messages API 自己
+// 也以空的 input_json_delta 开始工具参数。
+func blockHeartbeatDelta(blockType string) (string, bool) {
+	switch blockType {
+	case "text":
+		return `{"type":"text_delta","text":""}`, true
+	case "thinking":
+		return `{"type":"thinking_delta","thinking":""}`, true
+	case "tool_use":
+		return `{"type":"input_json_delta","partial_json":""}`, true
+	}
+	return "", false
+}
+
 // awaitAlive runs fn and, while it is outstanding, calls ping each time
 // streamKeepAlive passes. With a nil clock or ping, fn runs inline. A failed
 // ping means the client is gone: heartbeats stop, but awaitAlive still waits

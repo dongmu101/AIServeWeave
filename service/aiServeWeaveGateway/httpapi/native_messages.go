@@ -348,6 +348,12 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 	// whether response headers went out, which a heartbeat may do first.
 	// received 表示是否已有模型事件送达客户端；started 只表示响应头是否已发出，心跳可能先发出响应头。
 	received := false
+	// openIndex and openType name the content block the client last saw
+	// start and not yet stop (-1 and "" when none), so a heartbeat inside it
+	// can be an empty delta of that block (see blockHeartbeatDelta).
+	// openIndex 与 openType 是客户端最近看到开始且尚未结束的内容块（没有时为 -1 与 ""），
+	// 使块内的心跳可以是该块的空增量（见 blockHeartbeatDelta）。
+	openIndex, openType := -1, ""
 	var ping func() error
 	if req.Stream {
 		ping = func() error {
@@ -361,7 +367,11 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 				w.Header().Set("Cache-Control", "no-cache")
 				started = true
 			}
-			if err := writeAnthropicSSE(w, "ping", map[string]string{"type": "ping"}); err != nil {
+			if delta, ok := blockHeartbeatDelta(openType); ok && openIndex >= 0 {
+				if _, err := fmt.Fprintf(w, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":%d,\"delta\":%s}\n\n", openIndex, delta); err != nil {
+					return err
+				}
+			} else if err := writeAnthropicSSE(w, "ping", map[string]string{"type": "ping"}); err != nil {
 				return err
 			}
 			return http.NewResponseController(w).Flush()
@@ -594,6 +604,9 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			if event.Block.Type == "tool_use" {
 				calls = append(calls, event.Block.ID)
 			}
+			// The event is written below before the next heartbeat can run.
+			// 该事件在下面写出，之后下一次心跳才可能执行。
+			openIndex, openType = event.Index, event.Block.Type
 		case "content_block_delta":
 			if event.Index < 0 || event.Index >= len(content) {
 				protocolError("invalid native Messages block index")
@@ -615,6 +628,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 				pending[event.Index].apply(&content[event.Index], event.Delta.Type, event.Delta.Text, event.Delta.Thinking, event.Delta.Signature, event.Delta.PartialJSON)
 			}
 		case "content_block_stop":
+			openIndex, openType = -1, ""
 		case "message_delta":
 			response["stop_reason"] = event.Delta.StopReason
 			if unchanged && runtime.MergeMessagesResponseDelta(response, item.JSON) != nil {
