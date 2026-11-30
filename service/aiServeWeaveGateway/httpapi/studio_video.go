@@ -239,7 +239,7 @@ func (d studioFlowDispatcher) awaitVideo(ctx context.Context, client arkVideoCli
 func (d studioFlowDispatcher) cancelVideo(ctx context.Context, client arkVideoClient, taskID string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), studioVideoCancelTimeout)
 	defer cancel()
-	if err := client.Delete(ctx, taskID); err != nil {
+	if err := client.Delete(ctx, taskID); err != nil && !arkvideo.IsKind(err, arkvideo.KindConflict) {
 		d.h.logger.Warn("cancelling a studio video task failed", slog.String("run_id", d.session), slog.String("task_id", taskID), slog.Any("error", err))
 	}
 }

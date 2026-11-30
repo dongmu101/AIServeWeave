@@ -53,6 +53,7 @@ const (
 	pathQueue       = "/queue"
 	pathHistory     = "/history"
 	pathInterrupt   = "/interrupt"
+	pathJobs        = "/api/jobs"
 	pathView        = "/view"
 	pathUploadImage = "/upload/image"
 	pathWebSocket   = "/ws"
@@ -625,6 +626,27 @@ func (c *Client) DeleteFromQueue(ctx context.Context, promptID string) error {
 // rules.
 func (c *Client) Interrupt(ctx context.Context) error {
 	return c.Do(ctx, "cancel", http.MethodPost, pathInterrupt, nil, nil, nil)
+}
+
+// CancelJob cancels one run by id via POST /api/jobs/{prompt_id}/cancel,
+// which ComfyUI serves from 0.26.0 on. The server interrupts a running run
+// only if it is still the one executing, checked under its queue lock, so the
+// call never stops another caller's run. cancelled is false when the run was
+// neither running nor pending any more.
+//
+// CancelJob 经 POST /api/jobs/{prompt_id}/cancel 按 id 取消一次运行，ComfyUI 从 0.26.0
+// 起提供该路由。服务器在队列锁内确认该运行仍在执行后才中断它，因此这个调用永远不会停掉
+// 别的调用方的运行。运行既不在执行也不在排队时 cancelled 为 false。
+func (c *Client) CancelJob(ctx context.Context, promptID string) (cancelled bool, err error) {
+	var resp struct {
+		Cancelled bool `json:"cancelled"`
+	}
+	// resolve escapes the path itself. / resolve 自己负责转义路径。
+	path := pathJobs + "/" + promptID + "/cancel"
+	if err := c.Do(ctx, "cancel", http.MethodPost, path, nil, nil, &resp); err != nil {
+		return false, err
+	}
+	return resp.Cancelled, nil
 }
 
 // View opens GET /view for one artifact, leaving the body open for the

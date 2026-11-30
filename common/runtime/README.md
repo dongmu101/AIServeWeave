@@ -668,7 +668,7 @@ Ollama 原生接口用于身份和模型元数据，OpenAI-compatible 接口用�
 | Submit | `POST /prompt` | 只接收 API Format 工作流 |
 | Events | `GET /ws?clientId=...` | 按 `prompt_id` 复用和分发事件 |
 | Status | `GET /queue`、`GET /history/{prompt_id}` | 历史结果作为最终状态依据 |
-| Cancel | `POST /queue` 或 `POST /interrupt` | 根据 pending/running 和 exclusive 规则选择 |
+| Cancel | `POST /queue`、`POST /api/jobs/{prompt_id}/cancel` 或 `POST /interrupt` | 根据 pending/running、服务器版本和 exclusive 规则选择 |
 | Artifact | `GET /view` | 流式返回并限制大小 |
 
 ComfyUI WebSocket 是实例级事件流。每个 Runtime 只维护一个连接和事件分发器，按 `prompt_id` 路由给订阅者；提交前先确保 WebSocket 已连接，断线后通过 History 对账，不能假设所有事件都会被接收。
@@ -676,7 +676,8 @@ ComfyUI WebSocket 是实例级事件流。每个 Runtime 只维护一个连接�
 取消规则：
 
 - 仍在等待队列的目标任务，可以通过队列操作删除指定 `prompt_id`。
-- 正在运行的任务只有在 `exclusive: true` 且确认当前任务就是目标任务时才允许调用 `/interrupt`。
+- 正在运行的任务：取消时读 `GET /system_stats` 的 `comfyui_version`。0.26.0 及以后（共享与独占实例都一样）调用 `POST /api/jobs/{prompt_id}/cancel`：服务器在队列锁内确认该任务仍在执行才中断，不会中断其他调用者的任务；应答 `{"cancelled": false}`（任务已在这期间结束）时返回 `ErrCancelUnsupported`。该路由应答 404 或 405（自行构建、未带该路由的版本）时按旧版本处理。
+- 更早的版本、或读不出版本：只有在 `exclusive: true` 且确认当前任务就是目标任务时才允许调用 `/interrupt`。
 - 共享 ComfyUI 实例或无法确认当前任务时返回 `ErrCancelUnsupported`，不得中断其他调用者的任务。
 
 参考 [ComfyUI Server Routes](https://docs.comfy.org/development/comfyui-server/comms_routes) 与 [ComfyUI WebSocket Messages](https://docs.comfy.org/development/comfyui-server/comms_messages)。
@@ -1273,10 +1274,12 @@ go test -race ./common/runtime/...
   连续失败才走 500ms 起步、30s 封顶的退避，退避走注入的 `Clock`，
   `TestRepeatedReconnectFailuresBackOffInsteadOfSpinning` 用假时钟断言「退避没走完就不会再拨号」。
   重连期间丢失的事件不做补发，由 `Status` 读 History 对账。
-- **取消的三条边界。** pending 任务按 id 从队列删除，无歧义；running 任务只有在
-  `exclusive: true` 且队列确认「当前正在跑的就是它、且只有它一个」时才调 `/interrupt`——该路由
-  不接受任何 id，在共享实例上会掐掉别人的任务。其余情况（共享实例、多个 running、已结束、
-  查无此任务）一律返回 `ErrCancelUnsupported`，测试同时断言此时没有发出任何取消动作。
+- **取消的三条边界。** pending 任务按 id 从队列删除，无歧义；running 任务在 ComfyUI 0.26.0
+  及以后走 `POST /api/jobs/{prompt_id}/cancel`（服务器原子地按 id 中断，2026-11-30 起），更早的
+  版本只有在 `exclusive: true` 且队列确认「当前正在跑的就是它、且只有它一个」时才调
+  `/interrupt`——该路由不接受任何 id，在共享实例上会掐掉别人的任务。其余情况（旧版共享实例、
+  旧版多个 running、已结束、查无此任务）一律返回 `ErrCancelUnsupported`，测试同时断言此时没有
+  发出任何取消动作。
 - **`/object_info` 用流式解析，只取键。** 该响应内嵌每个节点的完整输入 schema，动辄数十 MB；
   `decodeTopLevelKeys` 用 `json.Decoder` 逐 token 跳过值，不把整份文档读进内存，并有数量上限。
 - **`Submit` 支持幂等键。** ComfyUI 自身没有幂等语义，重复提交会真实消耗 GPU 并产出第二份结果，
@@ -1339,7 +1342,7 @@ go test -race ./common/runtime/...
 | ComfyUI 事件可能丢失 | 进度事件不完整，最终状态误判 | 提交前建连，断线后强制 History 对账，最终状态只信 History | 已缓解 |
 | ComfyUI `POST /prompt` 超时结果不确定 | 重复提交导致重复出图和资源浪费 | 以 `client_id` 加上层幂等键对账，禁止自动重提 | 需上层配合 |
 | 后端版本升级改变字段或端点 | 能力表失效，Discover 静默降级 | 版本兼容矩阵 + `unknown` 默认值 + Warnings 上报 | 持续 |
-| 共享 ComfyUI 实例的取消语义 | 可能中断其他调用者任务 | 非 `exclusive` 时对 running 任务直接拒绝取消 | 已接受 |
+| 共享 ComfyUI 实例的取消语义 | 可能中断其他调用者任务 | 0.26.0 及以后按 id 原子取消；更早的版本非 `exclusive` 时对 running 任务直接拒绝取消 | 已接受 |
 | `Extra` 透传后端私有参数 | 可能触达后端危险参数 | 与已建模字段冲突即报错；私有参数白名单由上层负责 | 待定 |
 
 待决问题，需要在对应阶段前确认：

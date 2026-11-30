@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"sort"
 	"strconv"
 	"strings"
@@ -668,11 +669,20 @@ func looksLikeOutOfMemory(exceptionType, exceptionMessage string) bool {
 // work.
 //
 // A pending run is removed from the queue by id, which is unambiguous. A
-// running one can only be stopped with POST /interrupt, and that route
-// interrupts whatever the server is executing without taking an id — so it
-// is used only on an instance configured as exclusive and only after the
-// queue confirms the running job is the target. Anywhere else this returns
-// ErrCancelUnsupported rather than risk cancelling another caller's run.
+// running one on a shared instance is stopped by id through
+// POST /api/jobs/{id}/cancel, which ComfyUI 0.26.0 and later check against
+// the running set atomically. Older servers can only be stopped with
+// POST /interrupt, which interrupts whatever the server is executing without
+// taking an id — so it is used only on an instance configured as exclusive
+// and only after the queue confirms the running job is the target. Anywhere
+// else this returns ErrCancelUnsupported rather than risk cancelling another
+// caller's run.
+//
+// 排队中的运行按 id 从队列中删除，没有歧义。共享实例上执行中的运行经
+// POST /api/jobs/{id}/cancel 按 id 停止，ComfyUI 0.26.0 及以后会原子地核对执行集合。
+// 更早的服务器只能用 POST /interrupt 停止，它不带 id，打断服务器当前执行的任何内容——
+// 因此只在配置为独占的实例上、且队列确认执行中的正是目标时才使用。其余情况返回
+// ErrCancelUnsupported，而不冒险取消别的调用方的运行。
 func (r *Runtime) Cancel(ctx context.Context, runID string) error {
 	if err := r.checkOpen("cancel"); err != nil {
 		return err
@@ -694,6 +704,9 @@ func (r *Runtime) Cancel(ctx context.Context, runID string) error {
 	}
 
 	if queue.isRunning(runID) {
+		if handled, err := r.cancelByID(ctx, runID); handled {
+			return err
+		}
 		switch {
 		case !r.cfg.Exclusive:
 			return r.cancelUnsupported("the run is already executing and this instance is shared; interrupting it would stop whatever the server is running for other callers")
@@ -710,6 +723,57 @@ func (r *Runtime) Cancel(ctx context.Context, runID string) error {
 		return r.cancelUnsupported("the run has already finished")
 	}
 	return r.cancelUnsupported("the run is in neither the queue nor the history")
+}
+
+// cancelByID stops a running run through the server's by-id cancel when the
+// server is new enough to have one. handled is false on an older or
+// unidentifiable server, and on one that turns out not to serve the route,
+// leaving the caller's /interrupt rules to decide.
+//
+// cancelByID 在服务器足够新时经其按 id 取消停止一次执行中的运行。服务器较旧、认不出版本，
+// 或实际上不提供该路由时 handled 为 false，交由调用方的 /interrupt 规则决定。
+func (r *Runtime) cancelByID(ctx context.Context, runID string) (handled bool, err error) {
+	stats, err := r.client.SystemStats(ctx, "cancel")
+	if err != nil {
+		return true, err
+	}
+	if !supportsCancelByID(stats.System.ComfyUIVersion) {
+		return false, nil
+	}
+	cancelled, err := r.client.CancelJob(ctx, runID)
+	var rtErr *runtime.RuntimeError
+	switch {
+	case errors.As(err, &rtErr) && (rtErr.StatusCode == http.StatusNotFound || rtErr.StatusCode == http.StatusMethodNotAllowed):
+		return false, nil
+	case err != nil:
+		return true, err
+	case !cancelled:
+		return true, r.cancelUnsupported("the run finished before it could be cancelled")
+	}
+	return true, nil
+}
+
+// supportsCancelByID reports whether a ComfyUI version string ("0.41.2",
+// "v0.26.0-rc1") is 0.26.0 or later, the first release that cancels a
+// running job by id.
+//
+// supportsCancelByID 报告 ComfyUI 版本串（"0.41.2"、"v0.26.0-rc1"）是否不低于 0.26.0，
+// 即第一个能按 id 取消执行中 job 的版本。
+func supportsCancelByID(version string) bool {
+	version = strings.TrimPrefix(strings.TrimSpace(version), "v")
+	if i := strings.IndexAny(version, "-+ "); i >= 0 {
+		version = version[:i]
+	}
+	parts := strings.Split(version, ".")
+	if len(parts) < 2 {
+		return false
+	}
+	major, err1 := strconv.Atoi(parts[0])
+	minor, err2 := strconv.Atoi(parts[1])
+	if err1 != nil || err2 != nil || major < 0 || minor < 0 {
+		return false
+	}
+	return major > 0 || minor >= 26
 }
 
 func (r *Runtime) cancelUnsupported(message string) error {

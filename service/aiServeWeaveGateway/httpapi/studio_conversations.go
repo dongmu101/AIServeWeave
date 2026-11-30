@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"AIServeWeave/common/idgen"
+	"AIServeWeave/common/runtime"
 )
 
 // Studio conversation limits on the Gateway side. Storage limits (titles,
@@ -663,6 +664,23 @@ func (t *chatTap) outcome(clientGone bool) (status, code string) {
 	default:
 		return studioReplyIncomplete, ""
 	}
+}
+
+// busy reports whether the dispatch was refused only because every node it
+// tried had no free capacity. Such a refusal comes before anything streams.
+//
+// busy 报告该次派发是否仅因所尝试的节点都没有空闲容量而被拒绝。这种拒绝发生在任何内容
+// 流出之前。
+func (t *chatTap) busy() bool {
+	if t.status != http.StatusTooManyRequests {
+		return false
+	}
+	var parsed struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	return json.Unmarshal(t.errBody.Bytes(), &parsed) == nil && parsed.Error.Code == string(runtime.ErrorBackpressure)
 }
 
 // studioDispatchCode maps a Chat Completions error response to a Studio

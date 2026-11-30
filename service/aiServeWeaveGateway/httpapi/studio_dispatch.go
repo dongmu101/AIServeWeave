@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"time"
 
 	"AIServeWeave/common/flowdef"
 	"AIServeWeave/common/reqid"
@@ -75,13 +76,27 @@ func (d studioFlowDispatcher) Chat(ctx context.Context, call flow.ChatCall, delt
 	}
 
 	ctx = reqid.WithValue(ctx, reqid.New())
-	tap := newChatTap(delta, nil)
+	var tap *chatTap
 	err = d.h.withQuota(ctx, func(ctx context.Context) {
-		req := (&http.Request{Method: http.MethodPost, URL: &url.URL{Path: "/v1/chat/completions"}, Header: http.Header{
-			"Content-Type": {"application/json"}, "X-Session-Id": {d.session},
-		}}).WithContext(ctx)
-		req.Body, req.ContentLength = io.NopCloser(bytes.NewReader(encoded)), int64(len(encoded))
-		d.h.chatCompletions(tap, req)
+		// A node with no free slot is refused before anything streams, and
+		// its pool opens more slots moments later: an Agent that just
+		// connected parks only a couple. So a busy refusal is waited out
+		// until the node timeout or a stop, not reported as a failure.
+		//
+		// 没有空闲槽的节点在任何内容流出之前就被拒绝，而它的槽池片刻之后就会多开几个：
+		// 刚连上的 Agent 只预留两三个。因此「繁忙」的拒绝会一直等到节点超时或被停止，
+		// 而不当作失败报告。
+		for wait := studioBusyRetryFirst; ; wait = min(wait*2, studioBusyRetryMax) {
+			tap = newChatTap(delta, nil)
+			req := (&http.Request{Method: http.MethodPost, URL: &url.URL{Path: "/v1/chat/completions"}, Header: http.Header{
+				"Content-Type": {"application/json"}, "X-Session-Id": {d.session},
+			}}).WithContext(ctx)
+			req.Body, req.ContentLength = io.NopCloser(bytes.NewReader(encoded)), int64(len(encoded))
+			d.h.chatCompletions(tap, req)
+			if !tap.busy() || !sleepCtx(ctx, wait) {
+				return
+			}
+		}
 	})
 	if err != nil {
 		return flow.ChatReply{}, &flow.Error{Code: "rate_limited"}
@@ -100,6 +115,34 @@ func (d studioFlowDispatcher) Chat(ctx context.Context, call flow.ChatCall, delt
 		return reply, &flow.Error{Code: flow.CodeUpstream}
 	default:
 		return reply, &flow.Error{Code: code}
+	}
+}
+
+// studioBusyRetryFirst and studioBusyRetryMax pace a flow call waiting for a
+// busy node: the first retry comes quickly, since a parked slot opens in
+// milliseconds, and later ones no more often than the Retry-After a client
+// of /v1 is told.
+//
+// studioBusyRetryFirst 与 studioBusyRetryMax 控制编排调用等待繁忙节点的节奏：第一次重试
+// 很快，因为补一个槽只需几毫秒；之后的重试不比 /v1 客户端得到的 Retry-After 更频繁。
+const (
+	studioBusyRetryFirst = 50 * time.Millisecond
+	studioBusyRetryMax   = time.Second
+)
+
+// sleepCtx waits for d and reports whether it did so before ctx ended.
+// sleepCtx 等待 d，并报告是否在 ctx 结束之前等满。
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-ctx.Done():
+		return false
 	}
 }
 

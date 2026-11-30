@@ -89,10 +89,26 @@ type Config struct {
 // Client calls Ark's content generation task API with one key.
 //
 // Client 用一个 Key 调用方舟的内容生成任务 API。
+//
+// noRetry makes no retries of its own: Create is not idempotent, and Delete
+// retries by its own rules, since the SDK would retry a 409. other keeps the
+// SDK's retries for the reads.
+//
+// noRetry 自己不重试：Create 不是幂等的，Delete 按自己的规则重试，因为 SDK 会重试 409。
+// other 为读取保留 SDK 的重试。
 type Client struct {
-	create *arkruntime.Client
-	other  *arkruntime.Client
+	noRetry *arkruntime.Client
+	other   *arkruntime.Client
+	// deleteBackoff is the pause before each retry of a Delete.
+	// deleteBackoff 是 Delete 每次重试前的停顿。
+	deleteBackoff []time.Duration
 }
+
+// defaultDeleteBackoff mirrors the SDK's two retries, starting at its base
+// delay of 500ms.
+//
+// defaultDeleteBackoff 与 SDK 的两次重试一致，从其基础延迟 500ms 开始。
+var defaultDeleteBackoff = []time.Duration{500 * time.Millisecond, time.Second}
 
 // New returns a Client for cfg.
 //
@@ -107,8 +123,9 @@ func New(cfg Config) *Client {
 		opts = append(opts, arkruntime.WithHTTPClient(cfg.HTTPClient))
 	}
 	return &Client{
-		create: arkruntime.NewClientWithApiKey(cfg.APIKey, append(opts, arkruntime.WithRetryTimes(0))...),
-		other:  arkruntime.NewClientWithApiKey(cfg.APIKey, opts...),
+		noRetry:       arkruntime.NewClientWithApiKey(cfg.APIKey, append(opts, arkruntime.WithRetryTimes(0))...),
+		other:         arkruntime.NewClientWithApiKey(cfg.APIKey, opts...),
+		deleteBackoff: defaultDeleteBackoff,
 	}
 }
 
@@ -233,7 +250,7 @@ func (c *Client) Create(ctx context.Context, req TaskRequest) (string, error) {
 	if req.ExpiresAfter > 0 {
 		body.ExecutionExpiresAfter = contentgeneration.NewOptInt64(int64(req.ExpiresAfter / time.Second))
 	}
-	resp, err := c.create.CreateContentGenerationTask(ctx, body)
+	resp, err := c.noRetry.CreateContentGenerationTask(ctx, body)
 	if err != nil {
 		return "", classify(ctx, err)
 	}
@@ -298,18 +315,46 @@ func (c *Client) List(ctx context.Context, q ListQuery) (TaskPage, error) {
 
 // Delete cancels a queued task, or deletes the record of a finished one. Ark
 // refuses it for a running task; that refusal is an *Error of KindConflict
-// or KindInvalid depending on how Ark reports it.
+// or KindInvalid depending on how Ark reports it, and it is returned at once:
+// the task's state will not change back. Only a network failure, 408, 429 or
+// 5xx is retried.
 //
 // Delete 取消一个排队中的任务，或删除一个已结束任务的记录。对执行中的任务方舟会拒绝；
-// 该拒绝是一个 *Error，按方舟的报告方式为 KindConflict 或 KindInvalid。
+// 该拒绝是一个 *Error，按方舟的报告方式为 KindConflict 或 KindInvalid，并立即返回：
+// 任务的状态不会退回去。只有网络失败、408、429 与 5xx 会重试。
 func (c *Client) Delete(ctx context.Context, id string) error {
 	if id == "" {
 		return &Error{Kind: KindInvalid}
 	}
-	if err := c.other.DeleteContentGenerationTask(ctx, id); err != nil {
-		return classify(ctx, err)
+	for attempt := 0; ; attempt++ {
+		err := classify(ctx, c.noRetry.DeleteContentGenerationTask(ctx, id))
+		if err == nil || attempt >= len(c.deleteBackoff) || !transient(err) {
+			return err
+		}
+		t := time.NewTimer(c.deleteBackoff[attempt])
+		select {
+		case <-t.C:
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		}
 	}
-	return nil
+}
+
+// transient reports whether a failed call may succeed if repeated unchanged.
+// transient 报告一次失败的调用原样重复时是否可能成功。
+func transient(err error) bool {
+	var e *Error
+	if !errors.As(err, &e) {
+		return false
+	}
+	switch e.Kind {
+	case KindNetwork, KindRateLimited:
+		return true
+	case KindUpstream:
+		return e.Status == http.StatusRequestTimeout || e.Status >= http.StatusInternalServerError
+	}
+	return false
 }
 
 // Probe checks that the key is accepted by listing one task.
