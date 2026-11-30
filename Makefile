@@ -84,12 +84,19 @@ hub_tags         = $(foreach t,$(PUBLISH_TAGS),-t $(HUB_REPO)/aiserveweave-$(1):
 # go_build 为以空格分隔的平台 $(1) 编译服务 $(2)，产物放进 .image-build/ 供根目录 Dockerfile 拷贝。
 go_build         = VERSION="$(VERSION)" PLATFORMS="$(1)" AGENT_PLATFORMS="$(AGENT_PLATFORMS)" \
                    PREBUILT="$(PREBUILT)" $(if $(GOPROXY),GOPROXY="$(GOPROXY)") scripts/build-go.sh $(2)
+# release_files fills the bash array files with dist/SHA256SUMS.txt and every
+# file it lists, i.e. a Release's assets; sha256_fn defines a sha256 command
+# (sha256sum on Linux, shasum -a 256 on macOS).
+# release_files 把 dist/SHA256SUMS.txt 及其列出的文件（即 Release 的资产）放进 bash 数组
+# files；sha256_fn 定义 sha256 命令（Linux 用 sha256sum，macOS 用 shasum -a 256）。
+release_files    = files=(dist/SHA256SUMS.txt); while read -r _ name; do files+=("dist/$${name}"); done < dist/SHA256SUMS.txt
+sha256_fn        = sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$$@"; else shasum -a 256 "$$@"; fi; }
 
 SERVICE_registry     := aiServeWeaveRegistry
 SERVICE_controlplane := aiServeWeaveControlPlane
 SERVICE_gateway      := aiServeWeaveGateway
 
-.PHONY: help images local push save deploy publish tag-latest release release-check release-tag release-github release-server builder builder-reset check-server check-git clean
+.PHONY: help images local push save deploy publish tag-latest release release-check release-tag release-github release-github-create release-github-finish release-github-fetch release-server builder builder-reset check-server check-git clean
 
 help: ## 列出可用目标与变量
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -233,11 +240,20 @@ tag-latest: ## 把已发布的 VERSION 标为 latest（不构建），如 make t
 # same tag on the same commit. With SERVER set, the server then pulls the
 # :latest images just pushed (follow mode).
 #
+# Every step can be rerun, so after an interruption (a Docker Hub timeout,
+# say) the same `make release VERSION=...` resumes: an existing tag on HEAD
+# is kept, an existing Release is kept (see release-github), and the images
+# are built and pushed again, mostly from the builder's cache.
+#
 # release 把同一个正式版本发到两边：GitHub Release（二进制与安装脚本，即
 # `install.sh --source github` 下载的内容）与 Docker Hub 镜像（其中 Gateway 内置同版本的
 # Agent，即平台在 /agent/download/ 下提供的内容）。Gateway 只在版本为 vX.Y.Z 时给出
 # GitHub 仓库，因此两边必须是同一提交上的同一个 tag。设置 SERVER 时，再让服务器拉取刚推送的
 # :latest 镜像（跟随模式）。
+#
+# 每一步都可重跑，中断后（如 Docker Hub 超时）再执行同一条 `make release VERSION=...` 即可
+# 续跑：HEAD 上已有的 tag 保留，已有的 Release 保留（见 release-github），镜像重新构建并推送，
+# 大部分命中 builder 缓存。
 release: release-check ## 同一正式版本发 GitHub Release + Docker Hub 镜像，如 make release VERSION=v0.1.1 [SERVER=user@host]
 	@$(MAKE) --no-print-directory release-tag
 	@$(MAKE) --no-print-directory release-github
@@ -251,8 +267,6 @@ release-check:
 	@[[ "$(VERSION)" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$$ ]] || { \
 	  echo "release 需要正式版本号 vX.Y.Z，如 make release VERSION=v0.1.1（当前: $(VERSION)）" >&2; exit 1; }
 	@command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1 || { echo "需要 GitHub CLI 并已 gh auth login" >&2; exit 1; }
-	@if gh release view "$(VERSION)" >/dev/null 2>&1; then \
-	  echo "GitHub 上已有 $(VERSION) 的 Release：换一个版本号，或先 gh release delete $(VERSION) --cleanup-tag" >&2; exit 1; fi
 	@$(MAKE) --no-print-directory check-git
 
 # The tag goes on HEAD, which check-git has confirmed is pushed, so the
@@ -265,11 +279,31 @@ release-tag:
 	else echo "==> 打 tag $(VERSION)"; git tag -a "$(VERSION)" -m "$(VERSION)"; fi
 	git push origin "refs/tags/$(VERSION)"
 
+# release-github leaves dist/ holding exactly the Release's files, which the
+# images then take (PREBUILT=dist). With no Release yet it builds and creates
+# one. A published Release, from an earlier run or from release.yml, is kept
+# and dist/ is checked against its SHA256SUMS.txt, downloading its files when
+# they differ, so the images still carry the Release's bytes. A draft is what
+# gh release create leaves when its upload is cut off: everything is built
+# and uploaded again, then the draft is published.
+#
+# release-github 结束时 dist/ 正是 Release 的那批文件，镜像随后从中取用（PREBUILT=dist）。
+# 尚无 Release 时编译并创建。已发布的 Release（上次运行或 release.yml 创建）保留，dist/ 对照
+# 它的 SHA256SUMS.txt，不一致就下载它的文件，镜像里仍是 Release 的字节。草稿是
+# gh release create 上传中断后留下的：重新编译、全部重传，再发布草稿。
+release-github:
+	@state="$$(gh release view "$(VERSION)" --json isDraft --jq 'if .isDraft then "draft" else "published" end' 2>/dev/null)" || state=none; \
+	case "$${state}" in \
+	  published) $(MAKE) --no-print-directory release-github-fetch ;; \
+	  draft) $(MAKE) --no-print-directory release-github-finish ;; \
+	  *) $(MAKE) --no-print-directory release-github-create ;; \
+	esac
+
 # Notes come from the CHANGELOG section when there is one, like release.yml;
 # otherwise GitHub generates them. Uploads exactly what SHA256SUMS.txt lists.
 # release notes 有 CHANGELOG 小节时取自该小节（与 release.yml 相同），否则由 GitHub 生成。
 # 上传的文件正是 SHA256SUMS.txt 列出的那些。
-release-github:
+release-github-create:
 	@echo "==> 编译 $(VERSION) 二进制"
 	VERSION="$(VERSION)" scripts/build-release.sh
 	@notes="$$(mktemp)"; trap 'rm -f "$${notes}"' EXIT; \
@@ -279,9 +313,29 @@ release-github:
 	    found { print }' CHANGELOG.md > "$${notes}"; \
 	  if [[ -s "$${notes}" ]]; then note_args=(--notes-file "$${notes}"); else \
 	    echo "CHANGELOG.md 没有 [$(VERSION:v%=%)] 小节，改用 GitHub 自动生成的 release notes" >&2; note_args=(--generate-notes); fi; \
-	  files=(dist/SHA256SUMS.txt); while read -r _ name; do files+=("dist/$${name}"); done < dist/SHA256SUMS.txt; \
+	  $(release_files); \
 	  echo "==> 创建 GitHub Release $(VERSION)（$${#files[@]} 个文件）"; \
 	  gh release create "$(VERSION)" --verify-tag --title "$(VERSION)" "$${note_args[@]}" "$${files[@]}"
+
+release-github-finish:
+	@echo "==> GitHub 上的 $(VERSION) Release 还是草稿（上次上传中断），重新编译并补传全部文件"
+	VERSION="$(VERSION)" scripts/build-release.sh
+	@set -euo pipefail; $(release_files); \
+	  gh release upload "$(VERSION)" --clobber "$${files[@]}"; \
+	  gh release edit "$(VERSION)" --draft=false; \
+	  echo "==> 已发布 GitHub Release $(VERSION)（$${#files[@]} 个文件）"
+
+release-github-fetch:
+	@set -euo pipefail; $(sha256_fn); sums="$$(mktemp)"; trap 'rm -f "$${sums}"' EXIT; \
+	  gh release download "$(VERSION)" --pattern SHA256SUMS.txt --output "$${sums}" --clobber; \
+	  if [[ -f dist/SHA256SUMS.txt ]] && cmp -s "$${sums}" dist/SHA256SUMS.txt && \
+	     (cd dist && sha256 -c --quiet SHA256SUMS.txt >/dev/null 2>&1); then \
+	    echo "==> GitHub 上已有 $(VERSION) 的 Release，dist/ 与它一致，跳过编译与上传"; \
+	  else \
+	    echo "==> GitHub 上已有 $(VERSION) 的 Release，下载它的文件到 dist/（镜像要用同一批字节）"; \
+	    rm -rf dist; gh release download "$(VERSION)" --dir dist; \
+	    (cd dist && sha256 -c --quiet SHA256SUMS.txt); \
+	  fi
 
 release-server: check-server ## 让 SERVER 拉取最新发布的 :latest 镜像并重启（deploy/upgrade.sh --follow）
 	@echo "==> 在 $(SERVER) 上部署最新发布的镜像"
