@@ -23,6 +23,7 @@ import {
   CreditCardIcon,
   GaugeIcon,
   HistoryIcon,
+  IdCardIcon,
   KeyRoundIcon,
   LayoutDashboardIcon,
   LayoutTemplateIcon,
@@ -191,6 +192,7 @@ export function ConsoleShell({
                 <p className="break-all text-muted-foreground"><Message id="tenant.tenant_fb7dcb" values={{ code: <code className="font-mono">{user.tenantId}</code> }} /></p>
               </div>
               <DropdownMenuSeparator />
+              <DropdownMenuItem render={<Link href="/console/profile" />} className="min-h-9"><IdCardIcon /><Message id="tenant.profile" /></DropdownMenuItem>
               <DropdownMenuItem render={<Link href="/console/account" />} className="min-h-9"><UserRoundIcon /><Message id="tenant.accountSecurity" /></DropdownMenuItem>
               <DropdownMenuItem render={<Link href="/console/settings" />} className="min-h-9"><SettingsIcon /><Message id="tenant.settings" /></DropdownMenuItem>
               <DropdownMenuItem render={<Link href="/operator" />} className="min-h-9"><ShieldCheckIcon /><Message id="tenant.platformOperations" /></DropdownMenuItem>

@@ -4,32 +4,16 @@ import Link from "next/link";
 import { useResource } from "@/components/console/use-resource";
 import { useI18n } from "@/components/i18n/provider";
 import { Message } from "@/components/i18n/message";
-import { LocalDateTime } from "@/components/i18n/local-date-time";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { buttonVariants } from "@/components/ui/button";
 import { formatCredits, parseBillingOverview, type BillingOverview } from "@/lib/console/billing";
-import { roleLabels, type Role } from "@/lib/console/contract";
 import type { SessionUser } from "@/lib/console/session-payload";
 import { canCreateApiKey } from "@/lib/console/permissions";
 import { TenantPrices } from "@/components/console/tenant-prices";
 
-/** OverviewView renders session facts using the current display language.
- * OverviewView 使用当前显示语言渲染会话事实。 */
-export function OverviewView({ user, expiresAt }: { user: SessionUser; expiresAt: string }) {
-  const { locale, t } = useI18n();
-
-  const facts: { label: string; value: React.ReactNode }[] = [
-    { label: t("tenant.signInEmail"), value: user.email },
-    { label: t("tenant.name_be4c26"), value: user.name || t("tenant.notProvided") },
-    { label: t("tenant.role"), value: roleLabels(locale)[user.role as Role] ?? user.role },
-    { label: t("tenant.tenantId"), value: user.tenantId },
-    { label: t("tenant.userId"), value: user.id },
-    {
-      label: t("tenant.sessionExpires"),
-      value: <LocalDateTime value={expiresAt} />,
-    },
-  ];
-
+/** OverviewView renders the balance, quick start links and model prices; session facts live on /console/profile.
+ * OverviewView 渲染余额、快速开始与模型价格；会话信息位于 /console/profile。 */
+export function OverviewView({ user }: { user: SessionUser }) {
   return (
     <div className="grid gap-6">
       <div>
@@ -51,22 +35,6 @@ export function OverviewView({ user, expiresAt }: { user: SessionUser; expiresAt
           <Link href="/console/docs/clients" className={buttonVariants({ variant: "outline" })}><Message id="tenant.docsClientsTitle" /></Link>
           <Link href="/console/docs#quick-start" className={buttonVariants({ variant: "outline" })}><Message id="tenant.quickStartExample" /></Link>
           <Link href="/console/usage" className={buttonVariants({ variant: "outline" })}><Message id="tenant.usage" /></Link>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle><Message id="tenant.currentSession" /></CardTitle>
-        </CardHeader>
-        <CardContent>
-          <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
-            {facts.map((fact) => (
-              <div key={fact.label} className="grid gap-1">
-                <dt className="text-xs text-muted-foreground">{fact.label}</dt>
-                <dd className="font-mono text-sm break-all">{fact.value}</dd>
-              </div>
-            ))}
-          </dl>
         </CardContent>
       </Card>
 
