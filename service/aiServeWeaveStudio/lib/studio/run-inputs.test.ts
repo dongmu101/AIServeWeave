@@ -135,7 +135,7 @@ test("a refused start puts each issue under its input, the first one only", () =
       { node: "", field: "", code: "artifact_storage_unavailable" },
     ]),
     {
-      photo: "文件类型不受支持，或文件内容与扩展名不符；图片输入只接受 png、jpg、jpeg、webp、gif、bmp。",
+      photo: "文件类型不受支持，或文件内容与扩展名不符。文件输入只接受部署允许上传的类型（默认为常见的图片、视频与音频格式）；图片输入只接受 png、jpg、jpeg、webp、gif、bmp。",
       doc: "上次运行的这个文件已不存在或已过保留期，请重新选择文件。",
       topic: "这一项必填。",
       "": "提交了未声明的输入，或多出了没有对应输入的文件。",

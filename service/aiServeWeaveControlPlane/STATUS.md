@@ -1,3 +1,9 @@
+## PostgreSQL schema 检查的索引误报（2026-11-30，已修）
+
+干净的 PostgreSQL 上，`Migrate` 在迁移后的 schema 检查处误报 `tenant_nodes.idx_tenant_nodes_tenant_created is missing or incompatible` 并返回错误。原因：GORM postgres 驱动的 `GetIndexes` 不给复合索引的列排序，列按目录连接产出的顺序返回，正确的索引也会被判成列顺序不对。现在 `gormstore/schemacheck.go` 的 `readIndexes` 对所有 PostgreSQL 表都用它原有的按 `indkey` 排序的查询（此前只用于分区父表）；MySQL 仍用驱动的实现。
+
+验证：临时 PostgreSQL 18 容器上 gormstore 全部 live 用例通过（54 项；另 8 项是 MySQL 专用或需要 Redis，跳过），包括此前失败的 `TestLiveRoutes`、`TestLiveSchemaComments`、`TestLiveStudioFlows`、`TestLiveStudioConversations`；控制面默认测试通过。本节取代下文各处「PostgreSQL 上被既有的 `tenant_nodes` 索引误报挡住」的说法。
+
 ## Studio 数据的保留期与已删除用户的清理（2026-11-30）
 
 代码已交付，默认测试通过；清理逻辑用一次性用例（已删）在 memstore、临时 MySQL 9.7 与 PostgreSQL 18 上验证。**未在运行中的部署上观察过清理节奏。**
@@ -86,7 +92,7 @@ Gateway 写进对象存储的每个文件在这里登记一行，供按表清理
 
 验证：控制面全部默认测试通过。临时用例（已删除）覆盖：角色与未开启；36 种字段校验（长度临界、控制字符、前缀穿越、内网与 http、保留期 0/36500/36501）；15 种保留与重填密钥的组合；主密钥更换后的读取 503、只能整套重填、密文换租户无法解密；7 种连通性失败的 reason 且不泄露原文；审计内容；分页与跳过坏密钥；handler 的状态码、400 只带 code/reason、内部令牌、`limit` 校验；配置校验与示例 yaml 解析；并发保存在 `-race` 下稳定。gormstore 在临时 PostgreSQL 18 与 MySQL 9.7 容器上跑了租户存储 live 用例（字段上限、version 与 created_at、16 路并发保存、8 路并发首次保存、分页），MySQL 上全部既有 live 用例通过。这一过程发现并修正了三处问题：`retention_days` 列类型与模型不符、GORM 保存时用真实时间覆盖 `updated_at`、MySQL 上并发首次保存因间隙锁死锁（改为 upsert）。
 
-已知问题（与本次改动无关，未修）：在干净的 PostgreSQL（16/17/18）上，schema 检查误报 `tenant_nodes.idx_tenant_nodes_tenant_created is missing or incompatible`，原因是 GORM postgres 驱动的 `GetIndexes` 查询没有按索引列顺序排序。`Migrate` 因此返回错误，已确认既有的 `TestLiveRoutes` 与 `TestLiveSchemaComments` 在 PostgreSQL 上失败（HEAD 上同样复现）；索引本身在数据库里是正确的。`readIndexes` 对所有 PostgreSQL 表改用它已有的按 `indkey` 排序的查询即可修复。
+已知问题（与本次改动无关；2026-11-30 已修，见本文件开头）：在干净的 PostgreSQL（16/17/18）上，schema 检查误报 `tenant_nodes.idx_tenant_nodes_tenant_created is missing or incompatible`，原因是 GORM postgres 驱动的 `GetIndexes` 查询没有按索引列顺序排序。`Migrate` 因此返回错误，已确认既有的 `TestLiveRoutes` 与 `TestLiveSchemaComments` 在 PostgreSQL 上失败（HEAD 上同样复现）；索引本身在数据库里是正确的。`readIndexes` 对所有 PostgreSQL 表改用它已有的按 `indkey` 排序的查询即可修复。
 
 ## Studio 编排存储（2026-11-25）
 

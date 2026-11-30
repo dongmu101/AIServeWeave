@@ -222,14 +222,18 @@ func checkPartitionLayouts(db *gorm.DB, all bool) error {
 	return nil
 }
 
-// readIndexes lists a table's indexes. The PostgreSQL driver only looks at
-// ordinary tables (relkind 'r'), so a partitioned parent (relkind 'p') — whose
-// indexes are partitioned indexes — is read with an equivalent query here.
+// readIndexes lists a table's indexes. On PostgreSQL every table is read with
+// the query here rather than the driver's: the driver only looks at ordinary
+// tables (relkind 'r'), missing a partitioned parent (relkind 'p') whose
+// indexes are partitioned indexes, and it does not order a composite index's
+// columns, so they come back in whatever order the catalog join yields and a
+// correct index can look like it has the wrong column order.
 //
-// readIndexes 列出一张表的索引。PostgreSQL 驱动只查看普通表（relkind 'r'），因此分区
-// 父表（relkind 'p'，其索引是分区索引）在这里用等价的查询读取。
+// readIndexes 列出一张表的索引。PostgreSQL 上每张表都用这里的查询读取而非驱动的：驱动
+// 只查看普通表（relkind 'r'），漏掉索引为分区索引的分区父表（relkind 'p'）；它也不给
+// 复合索引的列排序，列按目录连接产出的任意顺序返回，正确的索引也可能看似列顺序不对。
 func readIndexes(db *gorm.DB, value any, table string) ([]gorm.Index, error) {
-	if _, partitioned := lookupPartitionedTable(table); !partitioned || db.Name() != "postgres" {
+	if db.Name() != "postgres" {
 		return db.Migrator().GetIndexes(value)
 	}
 	var rows []struct {

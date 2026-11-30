@@ -285,7 +285,7 @@ Gateway 写进对象存储的每个文件（job 产物、Studio 运行输入的�
 - **模板节点带文件**（`httpapi/studio_template_files.go`）：引擎把这类输入放进 `TemplateCall.Files`。Gateway 读出文件（`sart_` 从对象存储读，其余按 job 产物读），经 `io.Pipe` 流式构造 multipart，在进程内调用 `submitRun`，不在内存中整体缓冲。文件在节点运行前已被清理时，节点以 `not_found` 失败。步骤输入中记录的是产物 id。原先的 `unsupported_input` 已删除。
 - **保留期清理**（`httpapi/studio_cleanup.go`，已由按 files 表的清理替代，见[文件登记表 files](#文件登记表-files2026-11-27)）：同时开启 `-studio` 与 `-artifact-storage` 时，每小时扫描一次 `studio/` 前缀，删除超过 `-studio-artifact-retention`（新 flag，默认 30 天）的对象，覆盖推理生图与上传的运行输入。每轮以扫描间隔为期限，单个对象删除失败只记日志，Gateway 关闭时中止进行中的扫描。运行记录本身不受影响，已删除的文件下载时回 404。
 - **objectstore**：`Backend` 新增 `List(ctx, prefix, fn)`，按前缀列出对象（键、大小、修改时间），Local、S3（`ListObjectsV2` 分页）与 WebDAV（逐层 PROPFIND）都已实现。Local 的 `Delete` 会顺带删除变空的父目录，`List` 跳过 `.upload-` 临时文件；`Put` 在父目录被并发删除时重试。WebDAV 不删除变空的集合。
-- **`openapi.yaml`**：收录全部 `/studio/v1` 端点（`studio` tag、`studioSession` 安全方案），包括上面的 multipart 启动运行与下载说明。docsui 的 `SPEC_SHA256` 未更新，新增的 Studio 文本暂不进入 docsui 本地化。
+- **`openapi.yaml`**：收录全部 `/studio/v1` 端点（`studio` tag、`studioSession` 安全方案），包括上面的 multipart 启动运行与下载说明。新增的 Studio 文本暂不进入 docsui 本地化。2026-11-30：docsui 中 7 条随规格近期改动（`/v1/responses` 的 `store`/`previous_response_id`、工作流持久队列与 job 查询、事件、取消）过时的说明已更新源文与 8 种语言译文，`SPEC_SHA256` 对齐当前 `openapi.yaml`，`node --test i18n.test.mjs` 通过。
 
 验证：flowdef、flow、objectstore、httpapi、Gateway 根包与控制面的默认测试通过。临时用例（已删除）覆盖：三种后端的 `List` 一致性（含 S3 前缀与分页、WebDAV 子目录）、Local 清空目录、跳过临时文件与符号链接，以及并发 `Put` 与清理（`-race`）；flowdef 的新校验与引用规则；引擎的文件拆分；清理器的扫描、按间隔运行与关闭（`-race`）；上传与复用的成功路径、18 种拒绝（拒绝后无残留对象）、413、无存储、存储故障、控制面启动失败后的清理；下载的类型降级；模板节点经假 ComfyUI 上传运行输入、上游 job 产物与音频，以及 5 种绑定失败与文件消失。上述 httpapi 用例在 `-race -count=5` 下稳定。未接真实 ComfyUI、S3/WebDAV 与 Studio 前端联调。
 

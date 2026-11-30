@@ -83,10 +83,11 @@ export function NodeInspector({
   if (!node) return null;
   const kind = NODE_KIND[node.type];
   // An artifact (a file input, or the image and files a node makes) may only be
-  // the whole of an output's result field, or of a ComfyUI template's file
-  // input; no other variable menu lists one.
-  // 产物（文件输入，或节点产出的图片与文件）只能作为输出结果字段的全部内容，或 ComfyUI 模板
-  // 文件型输入的全部内容；其他变量菜单都不列出它们。
+  // the whole of an output's result field, of a ComfyUI template's file input,
+  // or, when it is one image, of a video node's image slot; no other variable
+  // menu lists one.
+  // 产物（文件输入，或节点产出的图片与文件）只能作为输出结果字段、ComfyUI 模板文件型输入的
+  // 全部内容，是单张图片时还可以作为视频节点图片槽位的全部内容；其他变量菜单都不列出它们。
   const references = referencesFor(def, node.id, node.type === "output" ? "output" : "text");
   const fileReferences = node.type === "comfyui_template" ? referencesFor(def, node.id, "file") : [];
   const imageReferences = node.type === "video_generation" ? referencesFor(def, node.id, "image") : [];
@@ -421,7 +422,7 @@ function ImageForm({
         </p>
       ) : null}
       <p className="text-xs text-muted-foreground">
-        产出的图片是 {"{{节点ID.image}}"}：可以在输出节点的结果字段里整个引用，或整个作为后续 ComfyUI 模板节点的文件型输入；不能放进提示词、模板或条件。
+        产出的图片是 {"{{节点ID.image}}"}：可以在输出节点的结果字段里整个引用，或整个作为后续 ComfyUI 模板节点的文件型输入、视频生成节点的首帧、尾帧或参考图；不能放进提示词、模板或条件。
       </p>
     </>
   );
@@ -555,8 +556,8 @@ function VideoForm({
         <TriState label="添加水印" value={config.watermark} onChange={(watermark) => set({ watermark })} />
       </div>
       <p className="text-xs text-muted-foreground">
-        产出的视频是 {"{{节点ID.video}}"}，最后一帧是 {"{{节点ID.last_frame}}"}（模型返回时才有）。视频可以在输出节点的结果字段里整个引用；最后一帧还可以作为后续视频节点的首帧或 ComfyUI
-        模板节点的文件型输入。生成通常需要几分钟，节点最长等待 60 分钟。
+        产出的视频是 {"{{节点ID.video}}"}，最后一帧是 {"{{节点ID.last_frame}}"}（模型返回时才有）。视频可以在输出节点的结果字段里整个引用；视频与最后一帧都可以作为后续 ComfyUI
+        模板节点的文件型输入，最后一帧还可以作为后续视频节点的首帧、尾帧或参考图。生成通常需要几分钟，节点最长等待 60 分钟。
       </p>
     </>
   );
@@ -726,7 +727,7 @@ function ComfyForm({
       ) : null}
       <p className="text-xs text-muted-foreground">
         第一张图片是 {"{{节点ID.image}}"}，全部产物是 {"{{节点ID.artifacts}}"}。它们可以在输出节点的结果字段里整个引用；{"{{节点ID.image}}"} 还可以整个作为后续
-        ComfyUI 模板节点的文件型输入，{"{{节点ID.artifacts}}"} 不行。
+        ComfyUI 模板节点的文件型输入，或视频生成节点的首帧、尾帧或参考图，{"{{节点ID.artifacts}}"} 不行。
       </p>
     </>
   );
@@ -774,7 +775,7 @@ function FileSource({ input, value, sources, invalid, onChange }: { input: Templ
       ) : null}
       {sources.length === 0 ? (
         <p className="text-xs text-muted-foreground">
-          还没有可选的文件来源：在输入节点添加一个图片或文件输入，或让图像生成、ComfyUI 模板节点连到这个节点之前。
+          还没有可选的文件来源：在输入节点添加一个图片或文件输入，或让图像生成、ComfyUI 模板、视频生成节点连到这个节点之前。
         </p>
       ) : null}
     </div>
@@ -822,7 +823,7 @@ function InputsEditor({ inputs, issues, onChange }: { inputs: FlowInput[]; issue
       <div>
         <p className="text-xs font-medium text-muted-foreground">运行时输入</p>
         <p className="mt-0.5 text-xs text-muted-foreground/80">
-          每次运行时填写，在任何节点中以 {"{{inputs.名称}}"} 引用。图片与文件输入在运行时上传，只能整个作为结果字段的取值，或整个填入 ComfyUI 模板的文件型输入。
+          每次运行时填写，在任何节点中以 {"{{inputs.名称}}"} 引用。图片与文件输入在运行时上传，只能整个作为结果字段的取值，或整个填入 ComfyUI 模板的文件型输入；图片输入还可以整个作为视频生成节点的首帧、尾帧或参考图。
         </p>
       </div>
       {inputs.map((input, i) => {

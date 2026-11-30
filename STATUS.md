@@ -1,3 +1,11 @@
+# Studio 编排小修与 PostgreSQL schema 检查（2026-11-30）
+
+修掉编排验收留下的次要问题，以及 PostgreSQL 上既有的 schema 检查误报。代码、默认测试、Studio 的 lint、typecheck、单元测试与生产构建已通过。**未在浏览器与运行中的部署上复验。**
+
+- **控制面（PostgreSQL）**：干净库上 `Migrate` 误报 `tenant_nodes.idx_tenant_nodes_tenant_created is missing or incompatible` 已修。原因是 GORM postgres 驱动读索引时不按列序排序；`readIndexes` 现在对所有 PostgreSQL 表都用按 `indkey` 排序的查询（原先只用于分区父表）。PostgreSQL 18 上 gormstore 全部 live 用例通过，包括此前失败的 `TestLiveRoutes`、`TestLiveSchemaComments`、`TestLiveStudioFlows`、`TestLiveStudioConversations`。MySQL 路径不变。见 [ControlPlane STATUS](service/aiServeWeaveControlPlane/STATUS.md)。
+- **Studio**：从节点栏添加的节点放在画布中心最近的空位，不再与已有节点重叠（拖放仍放在松手处）；图像生成、ComfyUI 模板、视频生成、输入节点的说明与 `artifact_reference` 文案补上「单张图片可作视频节点的首帧、尾帧或参考图」，视频节点说明补上视频本身可作 ComfyUI 文件型输入；`unsupported_file_type` 文案说明文件输入受部署的上传扩展名白名单约束（默认常见图片、视频与音频），不再只列图片类型。选择器仍不限制类型：白名单可由部署配置，前端拿不到，以 Gateway 的拒绝为准。见 [Studio STATUS](service/aiServeWeaveStudio/STATUS.md)。
+- **Gateway docsui**：7 条说明随 `openapi.yaml` 的近期改动（`/v1/responses` 的 `store`/`previous_response_id`、工作流持久队列与 job 查询/事件/取消）更新了源文与 8 种语言译文，`SPEC_SHA256` 对齐当前规格，`node --test i18n.test.mjs` 通过。`/studio/v1` 的说明仍不本地化。
+
 # Studio 数据保留期、编排指标与请求检索（2026-11-30）
 
 补齐规格用户故事 74、77、78 与「删除用户时清理编排」。代码与默认测试已通过；控制面清理在临时 MySQL 9.7 与 PostgreSQL 18 上验证，Gateway 部分用进程内用例验证。**未在运行中的部署上验收。**
@@ -15,7 +23,7 @@
 
 在本机用真实的控制面（MySQL 9.7）、Registry、Gateway、Agent（mTLS 隧道）、MinIO 与 Studio 生产构建，以无头 Chromium 走通了编排的全部节点类型。**模型、ComfyUI、生图（gemini-image）与火山方舟都是本地假服务**，视频结果从公网样例地址下载。本节取代下文各编排小节中「未在浏览器里走通」的说法；「未接真实上游」仍然成立。
 
-已走通：新节点的配置面板与即时校验、拖线、保存报错定位、文件选择与服务端错误回填、图片/文件输入、重跑沿用文件、条件跳过、图片与视频的内联展示和下载（字节核对）、LLM 逐字流式、离开页面后续看、停止、失败文案、Gateway 被杀后约 57 秒显示「已中断」、150 MiB 上传与下载、超过 200 MiB 的提示、390px 与深色主题、用量按用户入账。编排与对话存储契约在 MySQL 9.7 与 PostgreSQL 18 上通过（`-race`）；PostgreSQL 上容忍了既有的 `tenant_nodes` 索引误报，原 live 用例仍因它失败。
+已走通：新节点的配置面板与即时校验、拖线、保存报错定位、文件选择与服务端错误回填、图片/文件输入、重跑沿用文件、条件跳过、图片与视频的内联展示和下载（字节核对）、LLM 逐字流式、离开页面后续看、停止、失败文案、Gateway 被杀后约 57 秒显示「已中断」、150 MiB 上传与下载、超过 200 MiB 的提示、390px 与深色主题、用量按用户入账。编排与对话存储契约在 MySQL 9.7 与 PostgreSQL 18 上通过（`-race`）；PostgreSQL 上容忍了既有的 `tenant_nodes` 索引误报，原 live 用例仍因它失败（误报已修，见本文件开头的「Studio 编排小修」）。
 
 发现的缺陷（除标明外均未修）：
 1. **批量槽位争用令运行失败（严重）——已修（2026-11-30）**。原因：每个节点只有 1 个批量槽（`service/aiServeWeaveGateway/main.go` 的 `SlotHint.BulkSlots`，没有配置项），产物读取、输入上传与后台转存共用它，取不到就立即失败。两个下游同读一张 ComfyUI 图片、或两个 ComfyUI 节点同时上传文件，对照实验全部失败；打开 `-workflow-queue-max-wait` 后，线性的「默认生图 → ComfyUI 图生图」只有 6/10 成功。现在产物读取与输入上传在槽忙时按到达顺序等待（见 [Gateway STATUS「tunnelserver 的四条约束」](service/aiServeWeaveGateway/STATUS.md#tunnelserver-的四条约束)），模板的文件逐个打开，「节点忙」报 `rate_limited` 而不再是 `upstream_error`；槽数不变。验证：一次性用例（已删）以单槽跑 6 个并行的三文件模板节点与 12 个并行下载全部成功，同一组用例在修复前的代码上失败或卡死；真实 Agent + mTLS 隧道 + ComfyUI 适配器上 24 并发、480 次传输（含中途放弃）跑 15 轮全部成功（该组关闭了槽轮换；轮换截断已在第 7 条修复后另行验证），`-race` 通过。**未在浏览器与真实 ComfyUI 上复验。**仍然成立的限制：槽数少，读得慢的下载会让后面的传输一直等（完全停读的客户端 60 秒后断开）；音频转录仍在槽忙时立即 429。
@@ -23,7 +31,7 @@
 3. **图片加载失败的提示会丢，429 被误报为「已被清理」——已修（2026-11-30）**。产物快速返回 404 时，`<img>` 在水合之前就已报错，`onError` 没有触发，页面停留在破图（刷新 6 次有 5 次出现）；而触发了的失败一律提示「可能已超过保留期被清理」，节点忙的 429 也这样说。现在图片与视频挂载时检查元素是否已经失败，失败后再请求一次响应头弄清原因：404 才说已不存在，401 提示重新登录，内容无法显示时引导下载，429、408、5xx 与网络错误提示「暂时加载不出来」并按 1、2、4 秒自动重试，之后给「重试」按钮（`service/aiServeWeaveStudio/components/studio/flows/artifact-view.tsx`）。验证：一次性单元测试（已删）覆盖各状态码的文案与重试判断；无头 Chromium 对着桩 Gateway 跑生产构建 19 项检查连跑 3 轮通过（水合前与水合后的 404、视频 404、非图片内容、正常图片、两次 429 后自动恢复且不提「清理」、持续 503 后手动重试），同一页面在旧组件上两种时机都停在破图。**未在真实部署上复验。**
 4. **LLM 节点可以选到纯图像模型——已修（2026-11-30）**。`/studio/v1/models` 含 `gemini-image`，选用后运行以 `model_unavailable` 失败，编辑器不提示。现在该端点只列出能流式对话（ChatStream）或走 Messages 的模型，图像模型只在 `/studio/v1/image-models`；启动运行前的模型检查用同一份列表，因此存量编排里引用纯图像模型的 LLM 节点会在启动时以 400 `model_unavailable` 拦下并标出节点。`/v1/models` 不变。验证：一次性用例（已删）覆盖纯对话、纯 Messages、对话兼图像、纯图像、只能非流式对话与未知模型。
 5. **指定模型的生图节点填了尺寸必然失败——已修（2026-11-30）**，而编辑器允许填写，失败文案说的是模板输入。现在编辑器只在「部署默认」时显示尺寸框；存量编排里有模型又有尺寸的节点标黄并提示清空，启动运行前 Gateway 以 400 `model_unavailable` 附问题 `config.size`/`size_unsupported` 拦下，运行中同一情形的节点失败码也改为 `size_unsupported`（原为 `invalid_input`）。验证：一次性用例（已删）与上述浏览器检查。
-6. 次要：文件输入实际只接受固定的扩展名（如 `.txt` 被拒），选择器不限制，文案也只列出图片类型；概览与输入节点的说明仍称产物不能用于视频节点的图片槽位；连续添加的节点互相重叠。已修（2026-11-30）：停止运行中的 ComfyUI 节点时 job 撤回返回 501、生成在节点上跑完——共享实例上 `/interrupt` 不带 id 会打断别人的任务，因此适配器拒绝；现在 ComfyUI 0.26.0 及以后改用 `POST /api/jobs/{prompt_id}/cancel`（服务器在队列锁内按 id 中断），更早的版本行为不变（见 [runtime README](common/runtime/README.md) 的取消规则；只改 Agent 一侧的适配器）。对执行中的方舟任务取消会因 409 重试 3 次——方舟 SDK 把 409 当作可重试；现在 `arkvideo.Client.Delete` 不再重试 409 及其他 4xx，只重试网络错误、408、429 与 5xx（最多 2 次），编排停止视频节点时遇 409 也不再记警告。验证：一次性用例（已删）覆盖 ComfyUI 版本边界（0.25.9/0.26.0、前缀、后缀、无法解析）、共享与独占实例、两个运行中任务、`cancelled:false`、路由 404/405 回退、500 不回退且不中断、`/system_stats` 失败、排队任务仍按队列删除、取消的 context、并发；方舟 `Delete` 的 14 种状态序列、空 id、网络失败、退避中 context 结束、并发；旧写法下 409 打出 3 次请求、新写法 1 次；`-race` 通过。**未接真实 ComfyUI 与火山方舟复验。**
+6. 次要：文件输入实际只接受固定的扩展名（如 `.txt` 被拒），选择器不限制，文案也只列出图片类型；概览与输入节点的说明仍称产物不能用于视频节点的图片槽位；连续添加的节点互相重叠——以上三项已修（2026-11-30，见本文件开头的「Studio 编排小修」）。另已修（2026-11-30）：停止运行中的 ComfyUI 节点时 job 撤回返回 501、生成在节点上跑完——共享实例上 `/interrupt` 不带 id 会打断别人的任务，因此适配器拒绝；现在 ComfyUI 0.26.0 及以后改用 `POST /api/jobs/{prompt_id}/cancel`（服务器在队列锁内按 id 中断），更早的版本行为不变（见 [runtime README](common/runtime/README.md) 的取消规则；只改 Agent 一侧的适配器）。对执行中的方舟任务取消会因 409 重试 3 次——方舟 SDK 把 409 当作可重试；现在 `arkvideo.Client.Delete` 不再重试 409 及其他 4xx，只重试网络错误、408、429 与 5xx（最多 2 次），编排停止视频节点时遇 409 也不再记警告。验证：一次性用例（已删）覆盖 ComfyUI 版本边界（0.25.9/0.26.0、前缀、后缀、无法解析）、共享与独占实例、两个运行中任务、`cancelled:false`、路由 404/405 回退、500 不回退且不中断、`/system_stats` 失败、排队任务仍按队列删除、取消的 context、并发；方舟 `Delete` 的 14 种状态序列、空 id、网络失败、退避中 context 结束、并发；旧写法下 409 打出 3 次请求、新写法 1 次；`-race` 通过。**未接真实 ComfyUI 与火山方舟复验。**
 7. **槽轮换会截断最后一个响应（既有，修第 1 条时发现）——已修（2026-11-30）**。原因：Agent 的槽服务满 200 个请求（或存活 1 小时、空闲回收、副本 draining）后，`tunnel/slot.go` 的 `retire` 直接取消流，Gateway 还没读完的响应尾部随之丢失，调用方得到 `connection_failed`（`the tunnel slot closed before the response finished`）。读取方比 Agent 慢就会触发，产物下载与流式对话都受影响。现在 `retire` 只半关闭流，等 Gateway 读完后结束流（见 [隧道 README「阶段 3 实现取舍」](service/aiServeWeaveAgent/tunnel/README.md)）；只改 Agent，旧版 Gateway 不受影响。验证：一次性用例（已删）覆盖成功、出错、panic、无输出四种结尾，请求数临界（199/200、不轮换），请求执行中与发送 End 时被回收，关闭中收到 Ping、Cancel、迟到分片与新请求，draining，End 发送失败，并发回收（`-race`，10 轮）；真实 Agent + mTLS 隧道 + ComfyUI 适配器在默认轮换下 480 次传输（串行慢读、24 并发、24 并发慢读）跑 4 轮全部完整，450 次各 400 事件的流式对话跑 3 轮全部完整；同两组在旧 Agent 上每轮都在轮换处截断。**未在真实部署上复验。**
 
 未验收：真实 ComfyUI、火山方舟与推理生图模型、S3 云服务、WebDAV、nginx 与 Cloudflare、多节点与多副本、Safari/Firefox，以及 Console 的火山方舟设置页与视频任务页。
@@ -93,7 +101,7 @@ Gateway 写进对象存储的每个文件（job 产物、Studio 运行输入、�
 - 由此修正了 S3 重试丢失错误原因、列类型、`updated_at` 被覆盖、MySQL 并发首次保存死锁四处问题。
 - Console 的 lint、类型检查、473 项单元测试与生产构建通过。
 
-已知问题（与本次无关，未修）：在干净的 PostgreSQL 上，控制面 `Migrate` 在迁移后的 schema 检查处误报 `tenant_nodes` 的索引不兼容并返回错误，既有的 `TestLiveRoutes`、`TestLiveSchemaComments` 因此失败（HEAD 上同样复现）。控制面放在 PostgreSQL 上的部署可能受影响；默认部署的控制面用 MySQL。详见 ControlPlane STATUS。
+已知问题（与本次无关；2026-11-30 已修，见本文件开头）：在干净的 PostgreSQL 上，控制面 `Migrate` 在迁移后的 schema 检查处误报 `tenant_nodes` 的索引不兼容并返回错误，既有的 `TestLiveRoutes`、`TestLiveSchemaComments` 因此失败（HEAD 上同样复现）。控制面放在 PostgreSQL 上的部署可能受影响；默认部署的控制面用 MySQL。详见 ControlPlane STATUS。
 
 # Studio 编排的文件输入、保留期清理与 OpenAPI（2026-11-27）
 
@@ -342,7 +350,7 @@ MySQL 9.7 对分区没有实质性加强：主键和唯一键须包含分区列�
 
 既有问题（与本次无关，已在未改动的 HEAD 上复现）：
 
-- PostgreSQL 18 上 gormstore live 用例因 `tenant_nodes` 索引检查失败。
+- PostgreSQL 18 上 gormstore live 用例因 `tenant_nodes` 索引检查失败（2026-11-30 已修）。
 - `TestLiveServiceStartupRelaysRecoveredRevocations` 失败。
 
 尚未验收：

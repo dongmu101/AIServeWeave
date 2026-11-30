@@ -111,7 +111,7 @@ export const SOURCES = [
   },
   {
     "id": "oas/paths/~1v1~1responses/post/description",
-    "source": "只服务无状态的一次性生成：`previous_response_id`、`store=true`、\n`background=true` 均被拒绝（400），因为本 Gateway 不持有已存储的会话，\n也不做后台任务。内置工具（web_search 等）与非 function 类型的工具同样被拒绝。\n",
+    "source": "`store=true` 与 `previous_response_id` 仅在配置了控制面、且调用方认证到\n真实租户时生效（Claude CLI 模型同样适用），否则被拒绝（400）；\n`background=true` 始终被拒绝（400），本 Gateway 不做后台任务。内置工具（web_search 等）与非 function 类型的工具同样被拒绝。\n",
     "kind": "oas",
     "pointer": "/paths/~1v1~1responses/post/description"
   },
@@ -129,7 +129,7 @@ export const SOURCES = [
   },
   {
     "id": "oas/paths/~1v1~1workflows~1{workflow_id}~1runs/post/description",
-    "source": "请求体只携带模板已声明的输入值；图本身来自服务端注册的模板，调用方无法传入\n任意图。\n\n模板不声明文件类型输入（`type: file`）时用 `application/json`，请求体上限\n1 MiB。模板声明了文件类型输入时（STATUS.md 的 P04）改用\n`multipart/form-data`：`inputs` 表单字段携带与 JSON 形态相同的请求体，其余\n每个表单字段名对应一个已声明的文件输入名、值为该文件的字节；整个请求上限\n200 MiB。字节先被 Gateway 挑中的节点接收，再经该节点写入其本地 ComfyUI 的\n输入目录——因此含文件输入的提交固定在单个候选节点上，不做跨节点重试：那个\n节点的分发失败即整体失败，不会换一个节点重新上传文件。\n",
+    "source": "请求体只携带模板已声明的输入值；图本身来自服务端注册的模板，调用方无法传入\n任意图。\n\n模板不声明文件类型输入（`type: file`）时用 `application/json`，请求体上限\n1 MiB。模板声明了文件类型输入时（STATUS.md 的 P04）改用\n`multipart/form-data`：`inputs` 表单字段携带与 JSON 形态相同的请求体，其余\n每个表单字段名对应一个已声明的文件输入名、值为该文件的字节；整个请求上限\n200 MiB。字节先被 Gateway 挑中的节点接收，再经该节点写入其本地 ComfyUI 的\n输入目录——因此含文件输入的提交固定在单个候选节点上，不做跨节点重试：那个\n节点的分发失败即整体失败，不会换一个节点重新上传文件。\n\n部署开启工作流持久队列（`-workflow-queue-max-wait`）时，JSON 提交会进入由\n所有 Gateway 副本共享的 Redis 队列并立即返回 202：`status=queued`、\n`durability=shared_queue`、`queue_position` 为全集群名次。任一副本的 worker\n都会在节点空闲时派发它，等待超过期限即以 `error_code=queue_timeout` 失败。\nmultipart 提交不入队。\n",
     "kind": "oas",
     "pointer": "/paths/~1v1~1workflows~1{workflow_id}~1runs/post/description"
   },
@@ -165,7 +165,7 @@ export const SOURCES = [
   },
   {
     "id": "oas/paths/~1v1~1jobs~1{job_id}/get/description",
-    "source": "已结束的运行直接由本 Gateway 的内存 job 表作答；仍在进行中的会去问运行它的\n节点，状态来自后端的队列与历史。\n",
+    "source": "已结束的运行直接由本 Gateway 的内存 job 表作答；仍在进行中的会去问运行它的\n节点，状态来自后端的队列与历史。开启工作流持久队列时，本副本查不到的 job 会\n改读共享队列记录：排队中返回 `queued` 与名次，被队列判为失败或取消的返回终态\n与 `error_code`，已派发的接着向运行它的节点查询。共享记录暂时读不到时答 503\n`queue_unavailable`（而不是 404）；取消与产物列举同样如此。\n",
     "kind": "oas",
     "pointer": "/paths/~1v1~1jobs~1{job_id}/get/description"
   },
@@ -183,7 +183,7 @@ export const SOURCES = [
   },
   {
     "id": "oas/paths/~1v1~1jobs~1{job_id}~1events/get/description",
-    "source": "已经结束的运行会立即得到携带终态的单独一帧而不是订阅。事件名（SSE 的\n`event:` 字段）为后端事件类型（如 progress、node_output、succeeded、\nfailed、cancelled 等），载荷为 JobEvent。\n",
+    "source": "已经结束的运行会立即得到携带终态的单独一帧而不是订阅。事件名（SSE 的\n`event:` 字段）为后端事件类型（如 progress、node_output、succeeded、\nfailed、cancelled 等），载荷为 JobEvent。仍在共享工作流队列中的 job 先收到\n`queue_changed` 帧（`data.position` 为名次），派发后接上节点的事件。\n",
     "kind": "oas",
     "pointer": "/paths/~1v1~1jobs~1{job_id}~1events/get/description"
   },
@@ -201,7 +201,7 @@ export const SOURCES = [
   },
   {
     "id": "oas/paths/~1v1~1jobs~1{job_id}~1cancel/post/description",
-    "source": "取消是异步请求而不是结论：本端点返回 202 与最后已知的 job 视图，真实结果由\n状态端点或事件流报告。已结束的 job 返回 409；节点不支持中断时返回 501。\n",
+    "source": "取消是异步请求而不是结论：本端点返回 202 与最后已知的 job 视图，真实结果由\n状态端点或事件流报告。已结束的 job 返回 409；节点不支持中断时返回 501。\n仍在共享工作流队列中、尚未派发的 job 会被直接取消，202 返回\n`status=cancelled`——没有后端见过它，因此这是确定的结论。\n",
     "kind": "oas",
     "pointer": "/paths/~1v1~1jobs~1{job_id}~1cancel/post/description"
   },
@@ -381,13 +381,13 @@ export const SOURCES = [
   },
   {
     "id": "oas/components/schemas/ResponsesRequest/properties/previous_response_id/description",
-    "source": "不支持，非空即 400",
+    "source": "续接已存储的会话；未配置控制面或无真实租户时 400，未知或不属于该租户的 id 为 400",
     "kind": "oas",
     "pointer": "/components/schemas/ResponsesRequest/properties/previous_response_id/description"
   },
   {
     "id": "oas/components/schemas/ResponsesRequest/properties/store/description",
-    "source": "不支持，true 即 400",
+    "source": "true 时存储本轮供后续 previous_response_id 续接；未配置控制面或无真实租户时 400",
     "kind": "oas",
     "pointer": "/components/schemas/ResponsesRequest/properties/store/description"
   },
@@ -1454,5 +1454,5 @@ export const SOURCES = [
   }
 ];
 
-export const SPEC_SHA256 = "bf723bc876b23f7262a179edbdd46365f92854493b33d99a620c359557b631c4";
+export const SPEC_SHA256 = "dcf701245ca3e3fab64a8f524079990b1a6b03c188d133bb052e2dc9685e83a2";
 export const BUNDLE_SHA256 = "92b9842ad2dc4d85fd74bbd3d4ca85147777bba34751d0e6a45d52493c8d6219";

@@ -2,7 +2,10 @@
 
 编排的全部节点类型已用真实 Gateway、控制面与 Agent 在无头 Chromium 中走通，上游为本地假服务。覆盖范围、发现的缺陷与未验收项见[根 STATUS](../../STATUS.md#studio-编排验收2026-11-30)。本节取代下面各编排小节「未验证」中关于浏览器、手机宽度、深色主题与未接真实 Gateway 的说法；未经 nginx/Cloudflare、未接真实 ComfyUI 与火山方舟仍然成立。
 
-与 Studio 有关、尚未修复：产物引用的说明未提视频节点；新增节点互相重叠。
+与 Studio 有关的遗留问题均已修复（2026-11-30，代码、lint、typecheck、147 项单元测试与生产构建已通过，**未在浏览器里复验**）：
+- **新增节点互相重叠**：从节点栏点击添加时，`lib/studio/flow-graph.ts` 的 `freePosition` 以画布中心为目标，按「一个节点加 24px 间距」的网格逐圈找最近的空位；已有节点用画布实测尺寸，尚未测量的按 224×96。拖放添加仍放在松手处。验证：一次性单元测试（已删）覆盖空画布、远处节点、间距恰好够与差 1px、目标被占时下/上/右的先后、负坐标、大尺寸节点、连续添加 20 个互不重叠、全部被占时退回目标点、自定义尺寸。
+- **产物引用的说明未提视频节点**：图像生成、ComfyUI 模板、输入节点的说明与 `artifact_reference` 文案补上「单张图片可整个作为视频生成节点的首帧、尾帧或参考图」；视频节点说明补上视频与最后一帧都可作 ComfyUI 文件型输入；ComfyUI 文件来源为空时的提示把视频生成节点列入来源。
+- **文件输入的类型文案**：`unsupported_file_type` 改为说明文件输入只接受部署允许上传的类型（Gateway 的 `-workflow-upload-allowed-extensions`，默认常见图片、视频与音频），图片输入只接受 png、jpg、jpeg、webp、gif、bmp。文件选择器仍不限类型：白名单可由部署配置而前端拿不到，写死在前端会误拦。
 
 已修（2026-11-30，代码、lint、typecheck、单元测试与生产构建已通过，浏览器只对着桩 Gateway 验证，**未在真实部署上复验**）：
 - **图片与视频的加载失败**：`artifact-view.tsx` 的预览在挂载时检查元素是否已经失败，补上水合前错过的 `onError`；失败后请求一次响应头判断原因（`lib/studio/artifacts.ts` 的 `previewFailure`）：404「已不存在，可能超过保留期被清理」，401「登录已过期」，内容无法显示时引导下载，429、408、5xx 与网络错误为「暂时加载不出来」，按 1、2、4 秒自动重试（URL 带 `?attempt=n` 以绕过缓存），之后显示「重试」按钮。加载中显示「图片加载中…」。
@@ -25,7 +28,7 @@
 编排运行可以带图片与文件（flowdef 输入类型 `image`、`file`）。本节只记 Studio；`common/flowdef` 与 Gateway 一侧见根 STATUS 与 Gateway 代码。本节取代下面「编排第二期节点」里关于文件型模板输入「只显示说明、必填则不能运行」的说法。
 
 - **输入声明**：输入节点的类型下拉新增「图片」「文件」，没有默认值（切换类型时清掉默认值，保存时也不发送）。解析 `image`、`file` 输入时忽略任何默认值。
-- **引用规则与即时校验**（`lib/studio/flow-graph.ts`、`artifacts.ts`，对应 flowdef 的 `artifact_reference`）：产物指 image/file 输入、image_generation 与 comfyui_template 的 `image`、comfyui_template 的 `artifacts`。输出 ref 整个引用可以引用任何产物；comfyui_template 的模板输入整个是单个文件（image/file 输入，或某节点的 `image`，不含 `artifacts`）也可以；其余位置（提示词、模板、条件、图像提示词，以及 ComfyUI 输入里与其他文字混写）立刻标出 `artifact_reference`。变量菜单按去处分三种：文本位置不列任何文件类引用；输出的结果字段全部列出；ComfyUI 文件型输入只列文件来源。
+- **引用规则与即时校验**（`lib/studio/flow-graph.ts`、`artifacts.ts`，对应 flowdef 的 `artifact_reference`）：产物指 image/file 输入、image_generation 与 comfyui_template 的 `image`、comfyui_template 的 `artifacts`，以及（2026-11-28 起）video_generation 的 `video` 与 `last_frame`。输出 ref 整个引用可以引用任何产物；comfyui_template 的模板输入整个是单个文件（image/file 输入，或某节点的 `image`、`video`、`last_frame`，不含 `artifacts`）也可以；video_generation 的首帧、尾帧与参考图整个是单张图片（image 输入，或某节点的 `image`、`last_frame`）也可以；其余位置（提示词、模板、条件、图像提示词，以及 ComfyUI 输入里与其他文字混写）立刻标出 `artifact_reference`。变量菜单按去处分四种：文本位置不列任何文件类引用；输出的结果字段全部列出；ComfyUI 文件型输入只列文件来源；视频节点的图片槽位只列图片来源。
 - **ComfyUI 文件型模板输入**：编辑器给「选择文件来源」下拉（本编排的图片/文件输入，以及上游产出图片的节点），不给文本框；必填未选、选了文件以外的内容、文本型输入绑了文件，都在节点上标黄并在运行前拦下（运行时 Gateway 报 `invalid_input`）。不再产生 `unsupported_input`；历史运行里的该码保留原文案。
 - **运行表单**（编辑器「运行」与运行视图「重跑」共用）：image 输入用 `accept="image/*"` 的文件选择器，file 输入不限类型；显示将上传的文件名与大小；重跑时预填上次的文件（显示文件名，选新文件替换，或「移除」）。前端不设类型与大小限制，以 Gateway 的拒绝为准。服务端的 `required`、`unknown_input`、`invalid_value`、`unsupported_file_type`、`not_found`、`artifact_storage_unavailable` 回填到对应输入下（中文文案）；413 `too_large` 与 503 `storage_unavailable` 在表单底部提示。
 - **提交**（`lib/studio/run-inputs.ts`）：不带文件时仍发 JSON `{"inputs":…}`；带文件时发 multipart：`request` 字段放同样的 JSON，每个文件一个以输入名命名的分片（文件不同时出现在 JSON 里）。重跑复用的文件写成 `{"run_id":"<旧运行>","artifact_id":"<旧产物>"}` 放进 `inputs`。

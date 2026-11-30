@@ -194,6 +194,53 @@ export function addNode(def: FlowDefinition, type: NodeType, position: { x: numb
   return { def: { ...def, nodes: [...def.nodes, node] }, id };
 }
 
+/** Box is a node's rectangle on the canvas: top-left corner and size.
+ * Box 是节点在画布上的矩形：左上角与尺寸。 */
+export type Box = { x: number; y: number; width: number; height: number };
+
+/** NODE_SIZE is a node card's size before the canvas has measured it.
+ * NODE_SIZE 是画布测量之前节点卡片的尺寸。 */
+export const NODE_SIZE = { width: 224, height: 96 };
+
+const NODE_GAP = 24;
+const MAX_RING = 12;
+
+function overlaps(a: Box, b: Box): boolean {
+  return a.x < b.x + b.width + NODE_GAP && b.x < a.x + a.width + NODE_GAP && a.y < b.y + b.height + NODE_GAP && b.y < a.y + a.height + NODE_GAP;
+}
+
+/** freePosition returns where a node of size can go nearest to desired (its
+ * top-left corner) without overlapping any of taken: desired itself when it is
+ * free, else the closest free cell of a grid one node plus a gap apart,
+ * searched ring by ring. When every cell out to the last ring is taken it
+ * returns desired, as before.
+ * freePosition 返回 size 大小的节点离 desired（其左上角）最近且不与 taken 中任何矩形重叠的位置：
+ * desired 空闲时就是它，否则按一个节点加间距为步长的网格逐圈查找最近的空格。直到最后一圈都被占用时
+ * 返回 desired，与原来一致。 */
+export function freePosition(taken: Box[], desired: { x: number; y: number }, size: { width: number; height: number } = NODE_SIZE): { x: number; y: number } {
+  const stepX = size.width + NODE_GAP;
+  const stepY = size.height + NODE_GAP;
+  const free = (x: number, y: number) => !taken.some((box) => overlaps({ x, y, ...size }, box));
+  for (let ring = 0; ring <= MAX_RING; ring++) {
+    const cells: { x: number; y: number; d: number }[] = [];
+    for (let i = -ring; i <= ring; i++) {
+      for (let j = -ring; j <= ring; j++) {
+        if (Math.max(Math.abs(i), Math.abs(j)) !== ring) continue;
+        const x = desired.x + i * stepX;
+        const y = desired.y + j * stepY;
+        cells.push({ x, y, d: Math.hypot(i * stepX, j * stepY) });
+      }
+    }
+    // Ties go right before left and down before up, so new nodes trail the
+    // existing ones in reading order.
+    // 距离相同时先右后左、先下后上，使新节点按阅读顺序排在已有节点之后。
+    cells.sort((a, b) => a.d - b.d || b.x - a.x || b.y - a.y);
+    const cell = cells.find((c) => free(c.x, c.y));
+    if (cell) return { x: cell.x, y: cell.y };
+  }
+  return desired;
+}
+
 /** removeNodes removes nodes and their edges; the input and output nodes stay.
  * removeNodes 删除节点及其连线；输入与输出节点保留。 */
 export function removeNodes(def: FlowDefinition, ids: string[]): FlowDefinition {
