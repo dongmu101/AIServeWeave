@@ -342,7 +342,7 @@ const (
 //
 // Descriptions 是本包的指标目录，供服务交给 metrics.New。
 func Descriptions() metrics.Descriptions {
-	return metrics.Descriptions{
+	out := metrics.Descriptions{
 		MetricRequestsTotal: {
 			Kind: metrics.KindCounter,
 			Help: "Finished HTTP requests, by endpoint and status code.",
@@ -437,6 +437,10 @@ func Descriptions() metrics.Descriptions {
 			Help: "Responses API turns whose control plane persist call reached the network but failed.",
 		},
 	}
+	for name, description := range studioDescriptions() {
+		out[name] = description
+	}
+	return out
 }
 
 // endpointFor maps a request path onto the closed endpoint vocabulary. An
@@ -518,6 +522,10 @@ type recorder struct {
 	// ——它只接受一个值——因此计数保存在此，每次变化时发布出去。
 	mu       sync.Mutex
 	inflight map[string]int
+	// studioRuns is MetricStudioFlowRunsActive's count, kept for the same
+	// reason as inflight.
+	// studioRuns 是 MetricStudioFlowRunsActive 的计数，保存在此的理由与 inflight 相同。
+	studioRuns int
 }
 
 // newRecorder returns a recorder. A nil sink discards everything.

@@ -9,14 +9,14 @@ import "time"
 // StudioConversation 是某个租户用户的一个 Studio 对话。所有读写都以
 // (TenantID, UserID) 限定：成员看不到他人的对话，同租户也一样。
 type StudioConversation struct {
-	ID           string    `gorm:"primaryKey;size:40"`
+	ID           string    `gorm:"primaryKey;size:40;index:idx_studio_conversations_updated,priority:2"`
 	TenantID     string    `gorm:"size:40;not null;index:idx_studio_conversations_owner,priority:1"`
 	UserID       string    `gorm:"size:40;not null;index:idx_studio_conversations_owner,priority:2"`
 	Title        string    `gorm:"size:200;not null"`
 	Model        string    `gorm:"size:128;not null"`
 	SystemPrompt string    `gorm:"type:text;not null"`
 	CreatedAt    time.Time `gorm:"not null"`
-	UpdatedAt    time.Time `gorm:"not null;index:idx_studio_conversations_owner,priority:3"`
+	UpdatedAt    time.Time `gorm:"not null;index:idx_studio_conversations_owner,priority:3;index:idx_studio_conversations_updated,priority:1"`
 }
 
 // TableName pins the table name. See Tenant.TableName in model.go.

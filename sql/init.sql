@@ -1674,6 +1674,10 @@ CREATE TABLE IF NOT EXISTS studio_flow_run_steps (
  PRIMARY KEY (run_id, node_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Studio 编排运行中每个节点的结果';
 
+-- studio/mysql/0008_add_retention_indexes.sql
+ALTER TABLE studio_flow_runs ADD INDEX idx_studio_flow_runs_created (created_at, id), ALGORITHM=INPLACE, LOCK=NONE;
+ALTER TABLE studio_conversations ADD INDEX idx_studio_conversations_updated (updated_at, id), ALGORITHM=INPLACE, LOCK=NONE;
+
 -- ============================================================
 -- jobs
 -- ============================================================

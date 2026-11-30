@@ -261,6 +261,18 @@ Gateway 写进对象存储的每个文件（job 产物、Studio 运行输入的�
 
 这些用例在进程内运行，未重启 Gateway 容器，也未经 Console 页面操作。
 
+## Studio 的指标与请求检索（2026-11-30）
+
+- **指标**（`httpapi/studio_metrics.go`，并入 `httpapi.Descriptions()`）。标签只取封闭的值，不含租户、用户、编排、模型或错误文本：
+  - `gateway_studio_flow_runs_total{status}` 与 `gateway_studio_flow_run_duration_seconds{status}`：本副本执行的运行，`status` 为 `succeeded`、`failed`、`canceled`、`interrupted`（租约被收回或进程关闭）。
+  - `gateway_studio_flow_runs_active`：本副本正在执行的运行数。
+  - `gateway_studio_flow_steps_total{node_type,status}`：已结束的节点，`status` 另有 `skipped`。
+  - `gateway_studio_flow_persist_failed_total{write}`：最终失败的控制面写入，`write` 为 `step`（重试之后）、`finish`（重试满一个租约之后）、`lease`（每次续租失败）。
+  - `gateway_studio_messages_total{status}`：对话回复，`status` 为 `complete`、`incomplete`、`error`。
+- **请求检索**：Studio 在进程内经前门 handler 发起的调用，各记一条请求记录（不带 key 展示形式）：对话回复的模型调用记为 `studio_chat`；编排的 LLM 调用、部署默认生图与 ComfyUI 模板的提交记为 `studio_flow`。每条带各自的 request id，与用量账本一致。编排 LLM 调用因节点繁忙而退避重试时只记一条，计时从第一次尝试起算。不记录的：Studio 自身的 `/studio/v1/*` 请求（列表、保存、事件流等）、ComfyUI job 的状态轮询与产物列举、直接调用调度器的推理生图模型，以及火山方舟视频节点（不经前门 handler）。实现上把 `requestLogMiddleware` 的记录逻辑抽成 `serveLogged`，前门与 Studio 共用。控制面与 Console 无需改动：`endpoint` 列宽 16 足够，Console 原样显示取值。
+
+验证（一次性用例，已删除）：编排成功、节点失败（记录带状态码、错误码与模型）、停止、步骤写入失败、3 个并发运行后在用数回到 0；对话完成与失败；未配置请求日志推送时照常运行；`serveLogged` 的提交与不提交（退避重试）、无身份、无接收端、失败字段；包装后 `Flusher` 与状态码透传；前门中间件行为不变；记录器并发。相关用例在 `-race -count=3` 下稳定；Gateway 全部默认测试通过（`metrics_test.go` 的指标清单登记了新指标）。
+
 ## Studio 编排的文件输入、保留期清理与 OpenAPI（2026-11-27）
 
 - **文件类运行输入**（`common/flowdef`、`httpapi/studio_inputs.go`）：编排输入新增类型 `image` 与 `file`，取值为 `{artifact_id, filename}`，不能有默认值。
@@ -334,7 +346,7 @@ Gateway 写进对象存储的每个文件（job 产物、Studio 运行输入的�
   - `POST /studio/v1/conversations/{id}/messages`：body 为 `{content, model}` 或 `{regenerate: true, model}`。先校验模型在本租户可用、写入轮次，再以 SSE 返回帧 `message_start`、`thinking_delta`、`text_delta`、`usage`、`error`、`message_stop`。生成在进程内走 `/v1/chat/completions` 的同一调度路径，`X-Session-Id` 取对话 id。结束后 Gateway 用独立 context 写回回答（最多 3 次），状态为 `complete`、`incomplete`（客户端断开）或 `error`。错误帧只带固定文案，不转发上游原文。
   - 只有发送会触发计费判断（402），读写对话不受余额影响。用量以会话的 `user_id` 归属，不带 `key_id`。
   - 未配置存储时不挂载对话端点。`-studio` 下 `main.go` 用 `-control-plane-token`（或 `AISW_CONTROL_PLANE_TOKEN`）构建客户端。
-- **尚未接入**：Studio 请求还不进入请求检索；没有服务端停止接口（停止靠断开连接）；附件不发送。编排端点见上一节「Studio 编排与运行」。
+- **请求检索**（2026-11-30）：见「Studio 的指标与请求检索」。**尚未接入**：没有服务端停止接口（停止靠断开连接）；附件不发送。编排端点见上一节「Studio 编排与运行」。
 
 升级顺序：先迁移并升级控制面（新增内部接口与 `studio` 表），再以 `-studio` 启动 Gateway。
 

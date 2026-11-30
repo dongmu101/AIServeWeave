@@ -160,7 +160,7 @@ Console 的定位是管理后台（用户、Key、配额、计费、机群）。
 - **会话鉴权中间件**：`/studio/v1/*` 只接受 `Authorization: Bearer <控制面会话令牌>`，不接受 API Key；`/v1/*` 继续只接受 API Key，不接受会话令牌。中间件调用控制面新增的内部接口 `POST /internal/v1/sessions/verify`（凭 `InternalToken`）校验令牌，得到一个与 API Key 校验结果同形的身份：租户、模型授权、节点访问策略、余额状态，另外加上 `user_id`、`role` 和会话 id。平台运维会话一律拒绝。
 - **校验缓存与失效**：校验结果按令牌哈希在进程内缓存，最多 5 秒（且不超过 `-key-cache-ttl`），与 key 缓存共用同一张表，吊销 generation 推进时一并清空。登出与会话撤销**目前不推进** generation，因此已登出的令牌在单个副本上最多仍可用 5 秒；若需要即时失效，后续让控制面在会话撤销时也推进 generation。控制面不可达时返回 503，不返回 401，与 API Key 路径的语义一致。（2026-11-16 实现时据此修订）
 - **身份挂载复用现有路径**：会话身份经过与 API Key 身份相同的 `WithModelAccess`、`WithNodeAccess`、配额、限流、余额 402 处理，调度器不感知凭据类型。
-- **用量与请求日志**：用量记录 `key_id` 为空，直接携带 `user_id`，并新增来源字段 `source=studio`。控制面入账在 `key_id` 为空时信任 Gateway 携带的 `user_id`（经内部 Token 认证）。请求检索新增端点取值 `studio_chat`、`studio_flow`。
+- **用量与请求日志**：用量记录 `key_id` 为空，直接携带 `user_id`，并新增来源字段 `source=studio`。控制面入账在 `key_id` 为空时信任 Gateway 携带的 `user_id`（经内部 Token 认证）。请求检索新增端点取值 `studio_chat`、`studio_flow`（2026-11-30 实现：每次经前门 handler 的进程内调用一条；推理生图模型与视频节点不经 handler，不记录）。
 - **Studio API 资源（契约草图）**：
   - `GET /studio/v1/me`：当前用户与租户的展示信息。
   - `GET /studio/v1/models`：由 `Scheduler.Models(ctx)` 产出，附带每个模型的能力标记（是否支持图片输入、是否为 CLI 账号类模型）。
@@ -236,7 +236,7 @@ Console 的定位是管理后台（用户、Key、配额、计费、机群）。
 ### 控制面
 
 - **新内部接口**：会话校验 `POST /internal/v1/sessions/verify`；Studio 数据的增删改查内部 API，供 Gateway 使用，全部以 `(tenant_id, user_id)` 为必填范围。编排与运行的接口（2026-11-25 已实现）：`/internal/v1/studio/flows`（`POST`、`GET`）、`/flows/:id`（`GET`、`PATCH`、`DELETE`）、`/flows/:id/versions/:version`、`/flows/:id/runs`、`/internal/v1/studio/runs`（`POST`）、`/runs/:id`（`GET`）、`/runs/:id/lease`、`/runs/:id/steps`、`/runs/:id/finish`，详见控制面 STATUS。保存时定义不合法回 400 `invalid_flow` 并附问题列表；`PATCH` 可带 `base_version`，编排已在别处保存时回 409 `studio_flow_changed`；超出同时进行的运行数上限回 429 `studio_run_limit`。
-- **新表**：`studio_conversations`、`studio_messages`、`studio_flows`、`studio_flow_versions`（不可变）、`studio_flow_runs`、`studio_flow_run_steps`。MySQL 9.7 与 PostgreSQL 表结构一致，`sql/init.sql` 同步。`studio_messages` 与 `studio_flow_run_steps` 按时间分区，接入现有分区维护与保留期清理，并新增保留期配置（尚未实现：四张编排表已建，暂不分区，与对话表一样留待保留期任务）。
+- **新表**：`studio_conversations`、`studio_messages`、`studio_flows`、`studio_flow_versions`（不可变）、`studio_flow_runs`、`studio_flow_run_steps`。MySQL 9.7 与 PostgreSQL 表结构一致，`sql/init.sql` 同步。保留期（2026-11-30 实现时修订）：不分区。步骤必须随运行删除、消息必须随对话删除，按时间整段删除分区会把它们切开；改为控制面清理协程分小批删除：运行按创建时间（`StudioRunRetention`，默认 30 天），对话按最后活跃时间（`StudioConversationRetention`，默认不清理），已删除用户的对话与编排由同一协程清理。
 - **会话撤销联动**：登出、撤销会话、禁用用户时推进吊销 generation，使 Gateway 的会话校验缓存失效。
 - **用量入账**：接受 `key_id` 为空且带 `user_id` 的用量记录，以及新的 `source` 字段。升级顺序：**先升级控制面，再升级 Gateway**。
 

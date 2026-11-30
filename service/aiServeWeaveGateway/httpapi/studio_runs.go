@@ -131,6 +131,14 @@ type studioRunFrame struct {
 	payload any
 }
 
+// status reads the run's status.
+// status 读取运行的状态。
+func (a *studioActiveRun) status() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.run.Status
+}
+
 // view returns a copy of the run as it stands.
 // view 返回运行当前状态的副本。
 func (a *studioActiveRun) view() (StudioRun, []studioRunningJSON) {
@@ -244,7 +252,12 @@ func (rn *studioRunner) start(ctx context.Context, owner StudioOwner, id, flowID
 	rn.active[id] = active
 	rn.wg.Add(1)
 	rn.mu.Unlock()
-	go rn.execute(runCtx, cancel, active, plan, len(def.Nodes))
+	ended := rn.h.metrics.StudioFlowRunStarted()
+	started := rn.h.clock.Now()
+	go func() {
+		rn.execute(runCtx, cancel, active, plan, len(def.Nodes))
+		ended(active.status(), rn.h.clock.Now().Sub(started))
+	}()
 	return stored, nil
 }
 
@@ -331,6 +344,7 @@ func (rn *studioRunner) observe(a *studioActiveRun, e flow.Event, steps chan<- S
 			}
 		}
 		step := storedStep(*e.Step)
+		rn.h.metrics.StudioFlowStep(step.NodeType, step.Status)
 		a.run.Steps = append(a.run.Steps, step)
 		a.publishLocked(string(e.Type), renderRunStep(step))
 		steps <- step
@@ -409,6 +423,7 @@ func (rn *studioRunner) holdLease(ctx context.Context, owner StudioOwner, id str
 		case errors.Is(err, ErrStudioRunFinished), errors.Is(err, ErrStudioNotFound):
 			cancel(errStudioRunLost)
 		default:
+			rn.h.metrics.StudioFlowPersistFailed(StudioWriteLease)
 			rn.logger.Warn("studio run lease was not renewed", slog.String("run_id", id), slog.Any("error", err))
 			if rn.h.clock.Now().Sub(lastOK) >= studioRunLease {
 				cancel(errStudioRunLost)
@@ -445,6 +460,7 @@ func (rn *studioRunner) writeSteps(ctx context.Context, owner StudioOwner, id st
 			}
 		}
 		if err != nil && !lost {
+			rn.h.metrics.StudioFlowPersistFailed(StudioWriteStep)
 			rn.logger.Warn("studio run step was not saved", slog.String("run_id", id), slog.String("node_id", step.NodeID), slog.Any("error", err))
 		}
 	}
@@ -469,6 +485,7 @@ func (rn *studioRunner) finish(ctx context.Context, owner StudioOwner, id string
 			return
 		}
 		if rn.h.clock.Now().After(deadline) || !rn.pause(studioFinishRetryWait) {
+			rn.h.metrics.StudioFlowPersistFailed(StudioWriteFinish)
 			rn.logger.Error("studio run end was not saved", slog.String("run_id", id), slog.Any("error", err))
 			return
 		}

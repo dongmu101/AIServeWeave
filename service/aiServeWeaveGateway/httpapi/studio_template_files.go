@@ -162,7 +162,7 @@ func (d studioFlowDispatcher) submitWithFileParts(ctx context.Context, tenantID,
 		}
 		pw.CloseWithError(err)
 	}()
-	resp := inprocBody(ctx, d.h.submitRun, http.MethodPost, route, pathValues, mw.FormDataContentType(), pr, -1)
+	resp := inprocBody(ctx, d.h.studioLogged(requestLogEndpointStudioFlow, d.h.submitRun), http.MethodPost, route, pathValues, mw.FormDataContentType(), pr, -1)
 	_ = pr.CloseWithError(errTemplateUploadAbandoned)
 	// A handler that answered without reading everything must not leave the
 	// writer waiting for a file.

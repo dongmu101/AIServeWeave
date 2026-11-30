@@ -56,6 +56,7 @@ import (
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/session"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/signupgate"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/store/gormstore"
+	"AIServeWeave/service/aiServeWeaveControlPlane/internal/studioretention"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/token"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/usageretention"
 )
@@ -718,13 +719,21 @@ func NewServiceContext(ctx context.Context, cfg config.Config) (*ServiceContext,
 	if auditLogRetention <= 0 {
 		auditLogRetention = config.DefaultAuditLogRetention
 	}
+	studioRunRetention := cfg.StudioRunRetention
+	if studioRunRetention <= 0 {
+		studioRunRetention = config.DefaultStudioRunRetention
+	}
+	studioRetention := studioretention.New(st, studioretention.Config{
+		Runs: studioRunRetention, Conversations: cfg.StudioConversationRetention,
+	}, nil, slog.Default())
 	suCtx, suCancel := context.WithCancel(ctx)
 	suDone := make(chan struct{})
 	go func() {
 		defer close(suDone)
 		var wg sync.WaitGroup
-		wg.Add(3)
+		wg.Add(4)
 		go func() { defer wg.Done(); partitionMaintainer.Run(suCtx, partitionmaint.Interval) }()
+		go func() { defer wg.Done(); studioRetention.Run(suCtx, requestLogRetentionInterval) }()
 		go func() {
 			defer wg.Done()
 			responseturnretention.New(st, responseTurnRetention, nil, slog.Default()).Run(suCtx, requestLogRetentionInterval)

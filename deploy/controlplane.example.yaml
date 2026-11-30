@@ -75,6 +75,15 @@ Database:
 # ResponseTurnRetention: 720h   # response_turns, 30 days
 # AuditLogRetention: 9600h      # audit_logs, 400 days
 
+# Studio data. Flow runs (with their steps) are deleted 30 days after they
+# start; conversations are kept until their owner deletes them unless
+# StudioConversationRetention is set (deletes a whole conversation once it has
+# been idle that long). The data of deleted users is always cleaned up.
+# Studio 数据。编排运行（连同步骤）自开始起 30 天后删除；对话默认一直保留，设置
+# StudioConversationRetention 后，闲置超过该时长的对话整段删除。已删除用户的数据总会被清理。
+# StudioRunRetention: 720h            # studio_flow_runs, 30 days
+# StudioConversationRetention: 4320h  # studio_conversations, off by default; 180 days here
+
 # Required for revocable sessions and API Key verification caching.
 # 必填，用于可吊销会话和 API Key 校验缓存。
 Redis:

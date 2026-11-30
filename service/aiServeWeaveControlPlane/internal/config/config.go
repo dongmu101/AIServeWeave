@@ -233,6 +233,24 @@ type Config struct {
 	// 这个循环总会运行；合规要求更长的部署应在升级前调大它。
 	AuditLogRetention time.Duration `json:",optional"`
 
+	// StudioRunRetention is how long a Studio flow run, with its steps, is
+	// kept after it was created. Zero uses DefaultStudioRunRetention, which
+	// matches the Gateway's -studio-artifact-retention: a run older than that
+	// could no longer show its files anyway.
+	//
+	// StudioRunRetention 是 Studio 编排运行（连同步骤）自创建起保留多久。为零时采用
+	// DefaultStudioRunRetention，与 Gateway 的 -studio-artifact-retention 相同：更早的
+	// 运行反正也已无法展示它的文件。
+	StudioRunRetention time.Duration `json:",optional"`
+
+	// StudioConversationRetention is how long a Studio conversation, with its
+	// messages, is kept after its last activity. Zero, the default, keeps
+	// conversations until their owner deletes them.
+	//
+	// StudioConversationRetention 是 Studio 对话（连同消息）自最后一次活动起保留多久。
+	// 为零（默认）时对话一直保留，直到所有者删除。
+	StudioConversationRetention time.Duration `json:",optional"`
+
 	// ComfyEditor configures the embedded ComfyUI workflow editor served under
 	// /operator/v1/comfy-editor/ for the Console's template page. Optional:
 	// left unset, the prefix answers 404 like any unknown path.
@@ -814,6 +832,13 @@ const DefaultResponseTurnRetention = 30 * 24 * time.Hour
 // DefaultAuditLogRetention 是 Config.AuditLogRetention 为零时，一条 audit_logs
 // 行被保留的时长——400 天，与 usage_records 一致，使一个计费年度内的操作都可追溯。
 const DefaultAuditLogRetention = 400 * 24 * time.Hour
+
+// DefaultStudioRunRetention is how long a Studio flow run is kept when
+// Config.StudioRunRetention is zero — 30 days.
+//
+// DefaultStudioRunRetention 是 Config.StudioRunRetention 为零时 Studio 编排运行的保留
+// 时长——30 天。
+const DefaultStudioRunRetention = 30 * 24 * time.Hour
 
 // MaxDailyPartitionedRetention caps the retention of a table partitioned by
 // day (request_logs, metrics_history_points, response_turns), keeping its
@@ -1397,6 +1422,12 @@ func (c Config) Validate() error {
 	}
 	if c.AuditLogRetention < 0 {
 		return errors.New("config: AuditLogRetention must not be negative")
+	}
+	if c.StudioRunRetention < 0 {
+		return errors.New("config: StudioRunRetention must not be negative")
+	}
+	if c.StudioConversationRetention < 0 {
+		return errors.New("config: StudioConversationRetention must not be negative")
 	}
 	if c.Database.MigrationTimeout < 0 {
 		return errors.New("config: Database.MigrationTimeout must not be negative")

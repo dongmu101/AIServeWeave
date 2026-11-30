@@ -35,6 +35,12 @@ var httpapiMetrics = []string{
 	MetricArtifactTransfersTotal,
 	MetricResponsePersistDroppedTotal,
 	MetricResponsePersistFailedTotal,
+	MetricStudioFlowRunsTotal,
+	MetricStudioFlowRunDurationSeconds,
+	MetricStudioFlowRunsActive,
+	MetricStudioFlowStepsTotal,
+	MetricStudioFlowPersistFailedTotal,
+	MetricStudioMessagesTotal,
 }
 
 func TestHTTPAPIDescriptionsCoverEveryMetric(t *testing.T) {

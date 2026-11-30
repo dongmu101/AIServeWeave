@@ -1,6 +1,9 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
+import { ArrowRightIcon, CheckIcon } from "lucide-react";
+import { cn } from "cn";
 
 import { ErrorMessage } from "@/components/i18n/error-message";
 import { Message } from "@/components/i18n/message";
@@ -21,19 +24,23 @@ import {
   decodeTopUpIntent,
   encodePresaleIntent,
   encodeTopUpIntent,
+  formatCreditsUsd,
   formatPlanPrice,
+  formatUnitPrice,
   newActionId,
   parseAlipayOverview,
   parseAlipayPurchase,
   parseAlipayRedemption,
   parseAlipayRedemptionPage,
   planCreditsMicro,
+  planDeals,
   topUpArrived,
   PRESALE_INTENT_KEY,
   TOP_UP_INTENT_KEY,
   type AlipayOverview,
   type AlipayPlan,
   type AlipayRedemption,
+  type PlanDeal,
   type PresaleIntent,
   type RedemptionStatus,
   type TopUpIntent,
@@ -299,11 +306,13 @@ export function AlipayBilling({ canPurchase, returning, onRedeemed }: { canPurch
   return <div className="grid gap-4">
     <Card>
       <CardHeader className="flex flex-wrap items-center justify-between gap-3">
-        <CardTitle><Message id="tenant.billingAlipay" /></CardTitle>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <CardTitle className="text-lg font-semibold tracking-tight"><Message id="tenant.alipayPlans" /></CardTitle>
+          <Badge variant="outline" className="h-6 border-brand/50 bg-brand/20 px-2.5 text-accent-foreground"><Message id="tenant.usageCreditsNote" /></Badge>
+        </div>
         <Button variant="outline" disabled={overview.loading} onClick={() => { setNotice(null); refresh(); }}><Message id="common.refresh" /></Button>
       </CardHeader>
       <CardContent className="grid gap-4">
-        <p className="text-sm text-muted-foreground"><Message id="tenant.alipayNote" /></p>
         {returnState ? <p role="status" aria-live="polite" className="rounded-lg border bg-muted/40 px-4 py-3 text-sm">
           <Message id={returnState === "pending" ? "tenant.alipayReturn" : "tenant.alipayReturnTimeout"} />
         </p> : null}
@@ -446,16 +455,25 @@ function UnclaimedQuota({ overview, canPurchase, onSettled }: { overview: Alipay
  * 页面只从之后读到的额度得知结果。 */
 function PlansSection({ overview, canPurchase }: { overview: AlipayOverview; canPurchase: boolean }) {
   const { t } = useI18n();
-  return <div className="grid gap-3">
-    <p className="font-medium"><Message id="tenant.alipayPlans" /></p>
+  const deals = planDeals(overview);
+  return <div className="grid gap-4">
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+      {(["tenant.alipayBenefitAuto", "tenant.alipayBenefitUsage"] as const).map((id) => <span key={id} className="inline-flex items-center gap-1.5 text-muted-foreground">
+        <CheckIcon aria-hidden="true" className="size-4 shrink-0 text-accent-foreground" /><Message id={id} />
+      </span>)}
+      <Link href="/console/billing?tab=prices" className="inline-flex items-center gap-1 font-medium text-accent-foreground underline-offset-4 hover:underline">
+        <Message id="tenant.alipayPricesLink" /><ArrowRightIcon aria-hidden="true" className="size-3.5" />
+      </Link>
+    </div>
     {overview.plans.length === 0 ? <EmptyState title={t("tenant.alipayNoPlans")} /> : <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-      {overview.plans.map((plan) => <li key={plan.skuId} className="min-w-0"><PlanOffer plan={plan} overview={overview} enabled={canPurchase && overview.canPurchase} /></li>)}
+      {overview.plans.map((plan) => <li key={plan.skuId} className="min-w-0"><PlanOffer plan={plan} overview={overview} deal={deals.get(plan.skuId) ?? null} enabled={canPurchase && overview.canPurchase} /></li>)}
     </ul>}
     {!canPurchase ? <p className="text-sm text-muted-foreground"><Message id="tenant.billingPurchaseOwnerOnly" /></p> : null}
+    <p className="text-xs leading-relaxed text-muted-foreground"><Message id="tenant.alipayNote" /></p>
   </div>;
 }
 
-function PlanOffer({ plan, overview, enabled }: { plan: AlipayPlan; overview: AlipayOverview; enabled: boolean }) {
+function PlanOffer({ plan, overview, deal, enabled }: { plan: AlipayPlan; overview: AlipayOverview; deal: PlanDeal | null; enabled: boolean }) {
   const { t, locale } = useI18n();
   const run = useConsoleRequest();
   const [pending, setPending] = React.useState(false);
@@ -491,15 +509,28 @@ function PlanOffer({ plan, overview, enabled }: { plan: AlipayPlan; overview: Al
     }
   }
 
-  return <div className="grid h-full content-between gap-3 rounded-lg border p-4">
+  const best = deal?.best ?? false;
+  return <div className={cn("flex h-full flex-col gap-4 rounded-xl border p-5 transition-[border-color,box-shadow] hover:border-brand/60 hover:shadow-sm", best && "border-brand bg-brand/5")}>
     <div className="grid gap-1">
-      {credits !== null ? <p className="font-heading text-xl font-semibold">{t("tenant.billingCreditsValue", { credits: formatCredits(credits, locale) })}</p>
-        : <p className="line-clamp-2 font-medium break-all" title={plan.name}>{plan.name || plan.skuId}</p>}
-      <p className="text-sm text-muted-foreground">{formatPlanPrice(plan, locale)}</p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        {credits !== null ? <p className="font-heading text-3xl font-semibold tracking-tight tabular-nums">{t("tenant.billingCreditsValue", { credits: formatCredits(credits, locale) })}</p>
+          : <p className="line-clamp-2 min-w-0 text-lg font-semibold break-all" title={plan.name}>{plan.name || plan.skuId}</p>}
+        {best ? <Badge className="bg-brand text-brand-foreground"><Message id="tenant.alipayBestValue" /></Badge> : null}
+      </div>
+      {/* Usage, not cash: the terms say credits have no cash value.
+          说的是用量而不是现金：服务条款写明点数不具现金价值。 */}
+      {credits !== null ? <p className="text-sm text-muted-foreground">{t("tenant.alipayPlanUsage", { amount: formatCreditsUsd(credits, locale) })}</p> : null}
+    </div>
+    <div className="grid gap-1 border-t pt-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <p className="text-xl font-semibold tabular-nums">{formatPlanPrice(plan, locale)}</p>
+        {deal ? <p className="text-xs text-muted-foreground tabular-nums">{t("tenant.alipayUnitPrice", { price: formatUnitPrice(deal.unitPrice, plan.currency, locale) })}</p> : null}
+      </div>
+      {deal?.saving ? <p className="text-xs font-medium text-accent-foreground">{t("tenant.alipaySave", { credits: formatCredits(deal.saving.baseCreditsMicro, locale), percent: new Intl.NumberFormat(locale, { style: "percent" }).format(deal.saving.percent / 100) })}</p> : null}
     </div>
     {action.retrying ? <p className="text-xs text-muted-foreground"><Message id="tenant.alipayRetryHint" /></p> : null}
     <FormError message={error} />
-    <div><Button onClick={buy} disabled={!enabled || pending} aria-busy={pending}><Message id="tenant.alipayBuy" /></Button></div>
+    <Button size="lg" onClick={buy} disabled={!enabled || pending} aria-busy={pending} className={cn("mt-auto h-10 w-full", best && enabled && "bg-brand text-brand-foreground hover:bg-brand/85")}><Message id="tenant.alipayBuy" /></Button>
   </div>;
 }
 

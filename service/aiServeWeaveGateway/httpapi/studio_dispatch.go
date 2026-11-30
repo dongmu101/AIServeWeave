@@ -86,14 +86,19 @@ func (d studioFlowDispatcher) Chat(ctx context.Context, call flow.ChatCall, delt
 		// 没有空闲槽的节点在任何内容流出之前就被拒绝，而它的槽池片刻之后就会多开几个：
 		// 刚连上的 Agent 只预留两三个。因此「繁忙」的拒绝会一直等到节点超时或被停止，
 		// 而不当作失败报告。
+		// Request search gets one record for the call, timed from the first
+		// attempt; the busy refusals waited out are not separate requests.
+		// 请求检索为这次调用记一条，从第一次尝试起计时；等待过去的繁忙拒绝不算单独的请求。
+		start := d.h.clock.Now()
 		for wait := studioBusyRetryFirst; ; wait = min(wait*2, studioBusyRetryMax) {
 			tap = newChatTap(delta, nil)
 			req := (&http.Request{Method: http.MethodPost, URL: &url.URL{Path: "/v1/chat/completions"}, Header: http.Header{
 				"Content-Type": {"application/json"}, "X-Session-Id": {d.session},
 			}}).WithContext(ctx)
 			req.Body, req.ContentLength = io.NopCloser(bytes.NewReader(encoded)), int64(len(encoded))
-			d.h.chatCompletions(tap, req)
+			record := d.h.serveLogged(requestLogEndpointStudioFlow, start, tap, req, http.HandlerFunc(d.h.chatCompletions))
 			if !tap.busy() || !sleepCtx(ctx, wait) {
+				record()
 				return
 			}
 		}

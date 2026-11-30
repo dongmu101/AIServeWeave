@@ -1,3 +1,16 @@
+# Studio 数据保留期、编排指标与请求检索（2026-11-30）
+
+补齐规格用户故事 74、77、78 与「删除用户时清理编排」。代码与默认测试已通过；控制面清理在临时 MySQL 9.7 与 PostgreSQL 18 上验证，Gateway 部分用进程内用例验证。**未在运行中的部署上验收。**
+
+- **控制面**：新清理协程每小时删除超过 `StudioRunRetention`（新配置，默认 30 天）的编排运行及其步骤；`StudioConversationRetention`（新配置，默认 0 = 不清理）设置后按最后活跃时间整段删除对话；并删除已删除用户的对话与编排（连同版本、运行、步骤、消息）。分小批、短事务，不分区。迁移 `studio/0008` 加两条时间索引。验证中发现并绕开了 MySQL `users` 与 Studio 表排序规则不同导致的联表报错。见 [ControlPlane STATUS](service/aiServeWeaveControlPlane/STATUS.md#studio-数据的保留期与已删除用户的清理2026-11-30)。
+- **Gateway**：新增 6 个 `gateway_studio_*` 指标（运行数与时长、在用运行数、节点结果、控制面写入失败、对话回复结果）；Studio 的模型调用进入请求检索，取值 `studio_chat` 与 `studio_flow`。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#studio-的指标与请求检索2026-11-30)。
+- **Console、Studio**：无改动。请求检索原样显示新的 `endpoint` 取值，Key 列为空。
+- **部署**：`deploy/controlplane.example.yaml` 加了两项配置的注释示例。
+
+升级须知：先迁移并升级控制面，再升级 Gateway（两者互不依赖，顺序不限）。控制面升级后约一小时的第一轮清理会删除超过 30 天的编排运行和已删除用户的 Studio 数据；要保留更久，先调大 `StudioRunRetention`。
+
+尚未覆盖：推理生图模型与火山方舟视频节点的调用不进请求检索（它们不经前门 handler）；指标未接入 Console 的指标页。
+
 # Studio 编排验收（2026-11-30）
 
 在本机用真实的控制面（MySQL 9.7）、Registry、Gateway、Agent（mTLS 隧道）、MinIO 与 Studio 生产构建，以无头 Chromium 走通了编排的全部节点类型。**模型、ComfyUI、生图（gemini-image）与火山方舟都是本地假服务**，视频结果从公网样例地址下载。本节取代下文各编排小节中「未在浏览器里走通」的说法；「未接真实上游」仍然成立。
@@ -156,7 +169,7 @@ Gateway 调度 Claude Code / Codex 订阅账户时，从「只看已用比例」
 
 已通过的检查：flowdef 与 flow 的 `go test -race`（覆盖率 98% / 93.5%）；Gateway 与控制面全部默认测试；Gateway httpapi 新用例经进程内聊天路径与假节点走通执行、事件流、持久化、取消、失去运行与事前拒绝，`-race` 下重复 20 次稳定；控制面 e2e 用 Gateway 真实客户端对真实控制面走通全部内部接口。Studio 的 lint、typecheck、76 项单元测试与生产构建通过，并用桩上游在无头 Chrome 中走通从新建、编辑、保存出错定位、运行、实时观察到停止与重跑的全流程，包括手机宽度与深色主题。
 
-尚未验收：**gormstore live 用例未运行**（本机没有 Docker 与数据库），新表在真实 MySQL 与 PostgreSQL 上的迁移、结构自检与契约测试待补跑；Studio、Gateway、控制面与真实模型的端到端联调未做。尚未交付：运行表分区与保留期、编排指标、请求检索中的 `studio_flow` 来源（第二期节点、文件类输入与 `openapi.yaml` 中的 `/studio/v1` 已于 2026-11-27 交付，见上文）。
+尚未验收：**gormstore live 用例未运行**（本机没有 Docker 与数据库），新表在真实 MySQL 与 PostgreSQL 上的迁移、结构自检与契约测试待补跑；Studio、Gateway、控制面与真实模型的端到端联调未做。运行记录的保留期、编排指标与请求检索中的 Studio 来源已于 2026-11-30 交付（不分区），第二期节点、文件类输入与 `openapi.yaml` 中的 `/studio/v1` 已于 2026-11-27 交付，见上文。
 
 # 购买与赠送点数、注册赠送入库（2026-11-24）
 

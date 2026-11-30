@@ -1,6 +1,6 @@
 import type { Page } from "./contract.ts";
 import { ApiError } from "./errors.ts";
-import { boolean, count, httpsLink, integer, list, page, record, required, text, timestamp } from "./billing.ts";
+import { boolean, count, httpsLink, integer, list, MICRO_PER_CREDIT, page, record, required, text, timestamp } from "./billing.ts";
 
 /**
  * Alipay (一人付) credits: a tenant buys a count or point package in Alipay,
@@ -381,6 +381,68 @@ export function planCreditsMicro(plan: Pick<AlipayPlan, "quotaUnit" | "quotaAmou
   }
   const credits = plan.quotaAmount * overview.creditsPerUnitMicro;
   return Number.isSafeInteger(credits) ? credits : null;
+}
+
+/** formatCreditsUsd shows the model usage credits pay for, in US dollars: 1
+ * credit buys 1 dollar of usage. It is not a cash value.
+ *
+ * formatCreditsUsd 以美元展示点数可抵的模型用量：1 点抵 1 美元用量。它不是现金价值。 */
+export function formatCreditsUsd(micro: number, locale: string): string {
+  const whole = micro % MICRO_PER_CREDIT === 0;
+  return new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 6 }).format(micro / MICRO_PER_CREDIT);
+}
+
+/** PlanDeal is how a plan's price per credit compares with the others.
+ * `saving` is against the plan with the fewest credits, and null when there
+ * is no real one.
+ *
+ * PlanDeal 说明一档套餐的每点价格与其他套餐相比如何。`saving` 相对点数最少的一档，没有真实
+ * 优惠时为 null。 */
+export interface PlanDeal {
+  unitPrice: number;
+  best: boolean;
+  saving: { percent: number; baseCreditsMicro: number } | null;
+}
+
+/** planDeals compares plans by price per credit, keyed by SKU. A plan without
+ * a plain price or known credits is left out, and nothing is compared across
+ * currencies. Savings round down, so none is overstated; "best" needs a
+ * strictly lowest price.
+ *
+ * planDeals 按每点价格比较套餐，以 SKU 为键。没有普通价格或点数未知的套餐不参与，不同币种
+ * 之间不比较。节省比例向下取整，不会夸大；「最低」要求价格严格最低。 */
+export function planDeals(overview: Pick<AlipayOverview, "plans" | "quotaUnit" | "creditsPerUnitMicro">): Map<string, PlanDeal> {
+  const priced = overview.plans.flatMap((plan) => {
+    const credits = planCreditsMicro(plan, overview);
+    const price = planPrice(plan);
+    return credits !== null && credits > 0 && Number.isFinite(price) && price > 0 ? [{ plan, credits, unitPrice: price / (credits / MICRO_PER_CREDIT) }] : [];
+  });
+  const comparable = priced.length > 1 && priced.every((entry) => entry.plan.currency === priced[0].plan.currency);
+  const lowest = Math.min(...priced.map((entry) => entry.unitPrice));
+  const winners = priced.filter((entry) => entry.unitPrice <= lowest * (1 + 1e-9));
+  // Of equally small plans the cheaper is the baseline, the smaller claim.
+  // 同为最小档时以更便宜的一档为基准，得出的节省更保守。
+  const base = comparable ? priced.reduce((a, b) => b.credits < a.credits || (b.credits === a.credits && b.unitPrice < a.unitPrice) ? b : a) : null;
+  return new Map(priced.map((entry) => {
+    const percent = base === null ? 0 : Math.floor((1 - entry.unitPrice / base.unitPrice) * 100 + 1e-9);
+    return [entry.plan.skuId, {
+      unitPrice: entry.unitPrice,
+      best: comparable && winners.length === 1 && winners[0] === entry,
+      saving: base !== null && percent >= 1 ? { percent, baseCreditsMicro: base.credits } : null,
+    }];
+  }));
+}
+
+/** formatUnitPrice shows a price per credit, with extra digits for small ones.
+ * An unknown currency falls back to its code.
+ *
+ * formatUnitPrice 展示每点价格，金额很小时多保留几位。未知币种退回币种代码。 */
+export function formatUnitPrice(value: number, currency: string, locale: string): string {
+  try {
+    return new Intl.NumberFormat(locale, { style: "currency", currency, maximumFractionDigits: 4 }).format(value);
+  } catch {
+    return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 4 }).format(value)} ${currency}`.trim();
+  }
 }
 
 /** claimAmount is how much of the quota one redemption books: all of it, up

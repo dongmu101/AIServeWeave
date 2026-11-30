@@ -183,3 +183,41 @@ func StudioRunHeld(run model.StudioFlowRun, replica string, now time.Time) error
 	}
 	return nil
 }
+
+// StudioOrphanResult reports what one DeleteOrphanStudioData pass removed:
+// conversations and flows, each with everything that hangs off it.
+//
+// StudioOrphanResult 报告一次 DeleteOrphanStudioData 删除了什么：对话与编排的数量，
+// 各自连同挂在其下的全部数据。
+type StudioOrphanResult struct {
+	Conversations int64
+	Flows         int64
+}
+
+// StudioRetention ages Studio data out, for the Studio retention sweeper.
+// Every method deletes in small batches, each its own short transaction, so
+// a pass never holds a lock for long and an interrupted pass is finished by
+// the next one.
+//
+// StudioRetention 清理过期的 Studio 数据，供 Studio 保留期清理协程使用。每个方法都分小批
+// 删除，每批一个短事务，因此一轮清理不会长时间持锁，中途被打断的一轮由下一轮接着完成。
+type StudioRetention interface {
+	// DeleteStudioRunsBefore deletes the runs created before before, with
+	// their steps, and returns how many runs went. A run still marked
+	// running whose lease reaches past before is kept.
+	// DeleteStudioRunsBefore 删除创建时间早于 before 的运行及其步骤，返回删除的运行数。
+	// 仍标记为 running、且租约到期时间不早于 before 的运行保留。
+	DeleteStudioRunsBefore(ctx context.Context, before time.Time) (int64, error)
+	// DeleteStudioConversationsBefore deletes the conversations last updated
+	// before before, with their messages, and returns how many went. A
+	// conversation goes whole; its messages are never thinned out.
+	// DeleteStudioConversationsBefore 删除最后更新时间早于 before 的对话及其消息，返回删除
+	// 的对话数。对话整段删除，不会只删其中一部分消息。
+	DeleteStudioConversationsBefore(ctx context.Context, before time.Time) (int64, error)
+	// DeleteOrphanStudioData deletes the conversations and flows whose owner
+	// is no longer a user of their tenant, with their messages, versions,
+	// runs and steps.
+	// DeleteOrphanStudioData 删除所有者已不是其租户用户的对话与编排，连同消息、版本、运行
+	// 与步骤。
+	DeleteOrphanStudioData(ctx context.Context) (StudioOrphanResult, error)
+}

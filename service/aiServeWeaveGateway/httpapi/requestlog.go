@@ -75,6 +75,13 @@ const (
 	requestLogEndpointOllamaChat     = "ollama_chat"
 	requestLogEndpointOllamaGenerate = "ollama_generate"
 	requestLogEndpointOllamaEmbed    = "ollama_embed"
+	// requestLogEndpointStudioChat and requestLogEndpointStudioFlow are the
+	// model calls Studio makes in process for a conversation reply and for a
+	// flow's nodes; they never come in over the front door's paths.
+	// requestLogEndpointStudioChat 与 requestLogEndpointStudioFlow 是 Studio 在进程内为
+	// 对话回复与编排节点发起的模型调用；它们从不经前门的路径进来。
+	requestLogEndpointStudioChat = "studio_chat"
+	requestLogEndpointStudioFlow = "studio_flow"
 )
 
 // outcomeForStatus maps an HTTP status code onto the closed Outcome
@@ -370,27 +377,39 @@ type requestLogSink interface {
 // 与本包其余每一个后台特性已经遵循的同一种"为 nil 时退化"约定相同。
 func (h *handlers) requestLogMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if h.requestLogs == nil {
-			next.ServeHTTP(w, r)
-			return
-		}
 		endpoint, ok := requestLogEndpoint(r.URL.Path)
 		if !ok {
 			next.ServeHTTP(w, r)
 			return
 		}
-		identity, ok := IdentityFrom(r.Context())
-		if !ok {
-			next.ServeHTTP(w, r)
-			return
-		}
+		h.serveLogged(endpoint, h.clock.Now(), w, r, next)()
+	})
+}
 
-		start := h.clock.Now()
-		note := &requestLogNote{}
-		sw := &requestLogWriter{statusWriter: &statusWriter{ResponseWriter: w, status: http.StatusOK}, note: note}
-		next.ServeHTTP(sw, r.WithContext(context.WithValue(r.Context(), requestLogNoteKey{}, note)))
-		status := statusOf(sw.statusWriter)
-
+// serveLogged serves r through next, then returns the function that records
+// it as one request under endpoint, timed from start. The caller decides
+// whether to record: a Studio call that will be retried records only its last
+// attempt. Without a request-log sink or an identity on r, it only serves r
+// and returns a no-op.
+//
+// serveLogged 经 next 服务 r，然后返回一个函数，把它以 endpoint 记为一次请求，计时从 start
+// 起算。是否记录由调用方决定：将被重试的 Studio 调用只记最后一次尝试。没有请求日志接收端、
+// 或 r 上没有身份时，它只服务 r 并返回空操作。
+func (h *handlers) serveLogged(endpoint string, start time.Time, w http.ResponseWriter, r *http.Request, next http.Handler) func() {
+	if h.requestLogs == nil {
+		next.ServeHTTP(w, r)
+		return func() {}
+	}
+	identity, ok := IdentityFrom(r.Context())
+	if !ok {
+		next.ServeHTTP(w, r)
+		return func() {}
+	}
+	note := &requestLogNote{}
+	sw := &requestLogWriter{statusWriter: &statusWriter{ResponseWriter: w, status: http.StatusOK}, note: note}
+	next.ServeHTTP(sw, r.WithContext(context.WithValue(r.Context(), requestLogNoteKey{}, note)))
+	status := statusOf(sw.statusWriter)
+	return func() {
 		var keyDisplay string
 		if key, ok := requestKey(r); ok {
 			keyDisplay = apikey.Display(key)
@@ -415,9 +434,19 @@ func (h *handlers) requestLogMiddleware(next http.Handler) http.Handler {
 			record.ErrorMessage = truncateRunes(message, requestLogErrorMessageMax)
 			record.ErrorDetail = truncateRunes(note.detail, requestLogErrorDetailMax)
 		}
-		accepted := h.requestLogs.enqueue(record)
-		if !accepted {
+		if !h.requestLogs.enqueue(record) {
 			h.metrics.RequestLogDropped()
 		}
-	})
+	}
+}
+
+// studioLogged adapts next so each call through it is recorded in request
+// search under endpoint, for a front-door handler Studio calls in process.
+//
+// studioLogged 包装 next，使经它的每次调用都以 endpoint 记入请求检索，用于 Studio 在进程内
+// 调用的前门 handler。
+func (h *handlers) studioLogged(endpoint string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		h.serveLogged(endpoint, h.clock.Now(), w, r, next)()
+	}
 }

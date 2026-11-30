@@ -1,3 +1,19 @@
+## Studio 数据的保留期与已删除用户的清理（2026-11-30）
+
+代码已交付，默认测试通过；清理逻辑用一次性用例（已删）在 memstore、临时 MySQL 9.7 与 PostgreSQL 18 上验证。**未在运行中的部署上观察过清理节奏。**
+
+- **清理协程**（`internal/studioretention`）：每小时一轮，与其他保留期清理一同挂在存储维护的生命周期里。每轮依次：
+  - 删除创建早于 `StudioRunRetention`（新配置，默认 30 天，与 Gateway 的 `-studio-artifact-retention` 一致）的编排运行及其步骤。仍标记 `running`、且租约到期时间不早于截止时间的运行保留。
+  - `StudioConversationRetention`（新配置，默认 0 = 不清理）大于 0 时，删除最后更新早于截止时间的对话及其消息。对话整段删除，不会只删一部分消息。
+  - 删除所有者已不是其租户用户的对话与编排（连同消息、版本、运行与步骤）。删除用户的请求本身不做这件事，因此不会因数据多而变慢；最迟一小时后清理。
+- **存储**（`store.StudioRetention`，gormstore 与 memstore 各一份）：分小批删除，每批一个短事务（运行 200 个、对话 100 个、孤儿编排 50 个），中途失败由下一轮接着做；一项失败不影响其他项。孤儿判定先读出 Studio 数据的所有者，再按值查 `users`，不做联表：MySQL 上 `users` 可能是服务器默认排序规则，与 Studio 表的 `utf8mb4_unicode_ci` 直接比较会报错 1267（验证时实际遇到）。
+- **不分区**：步骤必须随运行删除、消息必须随对话删除，按时间整段删除分区会把一次运行或一段对话切开；运行有并发上限，量级用分批删除即可。规格原先「`studio_messages` 与 `studio_flow_run_steps` 按时间分区」的计划不再执行。
+- **迁移** `studio/0008`：新增 `idx_studio_flow_runs_created (created_at, id)` 与 `idx_studio_conversations_updated (updated_at, id)`，供清理按时间取批（MySQL 为 `ALGORITHM=INPLACE, LOCK=NONE`）；`sql/init.sql` 已重新生成。
+
+升级须知：只需升级控制面并执行迁移。升级后约一小时的第一轮清理会删除超过 30 天的编排运行，以及已删除用户留下的 Studio 数据；需要保留更久的部署先调大 `StudioRunRetention`。被删除的运行在 Studio 中打开时为 404。
+
+验证（一次性用例，已删除）：同一份契约在 memstore、MySQL 9.7、PostgreSQL 18 上覆盖：空表；早于、等于、刚早于截止时间的运行；租约已过与租约仍有效的旧运行；步骤随运行删除、保留的运行步骤完整；对话的截止边界与消息随删；已删除用户、用户 id 存在但租户不符两种孤儿，活着的用户（含其他租户）的数据保留；第二轮无事可做；批量调小到 2/3 后多批删除；取消的 context 报错；两个副本同时清理同一批数据（`-race`，每库 3 轮，无报错、无残留）；新索引存在且 schema 检查通过。另有清理协程的单测（截止时间计算、对话清理关闭时不调用、一项失败其余照常且错误合并、取消即停）与配置校验（负值拒绝）。现有 `TestLiveStudioFlows`、`TestLiveStudioConversations`、`TestLiveSchemaComments` 在 MySQL 9.7 上通过；PostgreSQL 18 上仍只被既有的 `tenant_nodes` 索引误报挡住。
+
 ## 火山方舟凭据（2026-11-28）
 
 Studio 视频节点所用的火山方舟 API Key 的保存、读取与任务管理。设计见 `.scratch/ark-video-node/spec.md`。代码与默认测试已通过，**未与真实火山方舟联调**。
@@ -90,7 +106,7 @@ Gateway 写进对象存储的每个文件在这里登记一行，供按表清理
 
 升级须知：先迁移并升级控制面。只新增表，不影响已有数据；旧版控制面会以「unknown database migration」拒绝启动，回退须恢复迁移前的备份。
 
-尚未交付：运行与步骤表的分区与保留期；删除用户或租户时清理编排。
+保留期与已删除用户的清理已于 2026-11-30 交付（不分区），见上文。控制面没有删除租户的操作，因此不涉及租户。
 
 验证：控制面全部默认测试；共享 store 契约 `storetest.StudioFlows` 在 memstore 上通过（覆盖归属隔离、分页、版本规则、运行准入与上限、租约隔离、幂等、删除连带）；logic 用例（假时钟下的租约过期、校验问题定位、版本冲突、上限）；e2e 用原始 HTTP 走通内部接口全流程与内部令牌校验。2026-11-30 补跑：`TestLiveStudioFlows`、`TestLiveStudioConversations` 与 schema 注释检查在 MySQL 9.7 上通过；PostgreSQL 18 上存储契约通过（`-race`），但这三个 live 用例本身仍被既有的 `tenant_nodes` 索引误报挡住。
 

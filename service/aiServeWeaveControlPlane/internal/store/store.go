@@ -1262,6 +1262,7 @@ type Store interface {
 	ResponseTurns
 	StudioConversations
 	StudioFlows
+	StudioRetention
 	MetricsHistory
 	RequestLogs
 	UsageRecords

@@ -337,7 +337,7 @@ func (d studioFlowDispatcher) workflowImage(ctx context.Context, call flow.Image
 	}
 	var resp *inprocResponse
 	if err := d.h.withQuota(ctx, func(ctx context.Context) {
-		resp = inproc(ctx, d.h.imagesGenerations, http.MethodPost, "/v1/images/generations", nil, body)
+		resp = inproc(ctx, d.h.studioLogged(requestLogEndpointStudioFlow, d.h.imagesGenerations), http.MethodPost, "/v1/images/generations", nil, body)
 	}); err != nil {
 		return flow.MediaReply{}, &flow.Error{Code: codeRateLimited}
 	}
@@ -391,7 +391,7 @@ func (d studioFlowDispatcher) RunTemplate(ctx context.Context, call flow.Templat
 	route, pathValues := "/v1/workflows/"+call.Template+"/runs", map[string]string{"workflow_id": call.Template}
 	if err := d.h.withQuota(ctx, func(ctx context.Context) {
 		if len(call.Files) == 0 {
-			resp = inproc(ctx, d.h.submitRun, http.MethodPost, route, pathValues, runRequest{Inputs: inputs})
+			resp = inproc(ctx, d.h.studioLogged(requestLogEndpointStudioFlow, d.h.submitRun), http.MethodPost, route, pathValues, runRequest{Inputs: inputs})
 			return
 		}
 		resp, openErr = d.submitWithFileParts(ctx, identity.TenantID, route, pathValues, runRequest{Inputs: inputs}, templateFileList(call.Files))

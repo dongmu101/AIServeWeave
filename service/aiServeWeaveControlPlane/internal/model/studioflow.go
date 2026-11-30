@@ -68,7 +68,7 @@ const (
 // 副本通过续租 LeaseUntil 持有它。Inputs 是提交时的输入值 JSON 对象，保留下来以便重跑；
 // Outputs 是结果字段的 JSON 对象。
 type StudioFlowRun struct {
-	ID               string     `gorm:"primaryKey;size:40"`
+	ID               string     `gorm:"primaryKey;size:40;index:idx_studio_flow_runs_created,priority:2"`
 	FlowID           string     `gorm:"size:40;not null;index:idx_studio_flow_runs_flow,priority:1"`
 	TenantID         string     `gorm:"size:40;not null;index:idx_studio_flow_runs_active,priority:1"`
 	UserID           string     `gorm:"size:40;not null"`
@@ -82,7 +82,7 @@ type StudioFlowRun struct {
 	CompletionTokens int64      `gorm:"not null"`
 	ReplicaID        string     `gorm:"size:128;not null"`
 	LeaseUntil       time.Time  `gorm:"not null;index:idx_studio_flow_runs_active,priority:3"`
-	CreatedAt        time.Time  `gorm:"not null;index:idx_studio_flow_runs_flow,priority:2"`
+	CreatedAt        time.Time  `gorm:"not null;index:idx_studio_flow_runs_flow,priority:2;index:idx_studio_flow_runs_created,priority:1"`
 	FinishedAt       *time.Time ``
 }
 

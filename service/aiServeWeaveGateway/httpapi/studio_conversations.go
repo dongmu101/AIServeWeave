@@ -369,8 +369,9 @@ func (s *studioConversations) send(w http.ResponseWriter, r *http.Request) {
 	out.emit("message_start", start)
 
 	tap := framesTap(out)
-	s.h.chatCompletions(tap, studioChatRequest(r, conversation, history, req.Model))
+	s.h.studioLogged(requestLogEndpointStudioChat, s.h.chatCompletions)(tap, studioChatRequest(r, conversation, history, req.Model))
 	status, code := tap.outcome(r.Context().Err() != nil)
+	s.h.metrics.StudioMessage(status)
 
 	reply := StudioReply{
 		ReplyTo: question.Seq, ID: replyID, Content: tap.content.String(), Reasoning: tap.reasoning.String(),
