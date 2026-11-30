@@ -19,6 +19,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Added
 
+- Gateway 每个请求的 `request` 日志行在有请求体时增加 `body_bytes`、`body_first_read`、`body_last_read`（从请求进入处理链起算），`body_bytes / body_last_read` 即客户端实际上传速度，可按 `request_id` 与请求检索、用量记录关联，用来区分客户端上传慢和节点慢。不限制、不改动请求体。只需升级 Gateway。
+
 - 注册 IP：自助注册的来源 IP 记入 `users.signup_ip`（base 迁移 `0024`）。控制面新增配置 `TrustedProxies`，只对清单内的对端采信 `X-Forwarded-For`；默认为空，此时经 Console 注册记下的是 Console 的地址。升级后需把 Console 所在网段加进 `controlplane.yaml`，并一起更新 Console。见 [ControlPlane STATUS](service/aiServeWeaveControlPlane/STATUS.md#租户自助注册)。
 
 - 文件登记表：Gateway 写进对象存储的每个文件都在控制面新表 `files`（base 迁移 `0022`，按月分区）登记，记下存储、key、所属业务对象（`biz_type` + `biz_id`）、大小与 sha256；`job_artifacts` 新增 `file_id`（jobs 迁移 `0008`）。新增内部接口 `/internal/v1/files`。升级顺序：先控制面，再 Gateway。见 [STATUS.md](STATUS.md#文件登记表-files2026-11-27)。
@@ -122,6 +124,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 - **行为变化**：Compose 部署的 MySQL 重新开启 binlog（`sync_binlog=1`），新增 `MYSQL_BINLOG_EXPIRE_SECONDS`（默认 604800，即 7 天）控制保留时长，可用 mysqldump 加其后的 binlog 做按时间点恢复，见 [database-recovery.md](deploy/database-recovery.md#按时间点恢复mysql-binlog)。每次提交多一次 fsync，数据卷按写入量多占 binlog 空间。升级时 mysql 容器会重建一次。同时修正 deploy/README.md 与 `.env.example` 中 MySQL 内存上限、buffer pool 与最大连接数的默认值，使其与 compose 一致（1024m、512M、256）。
 
 ### Fixed
+
+- macOS Agent 的 LaunchAgent 服务定义从 `ProcessType=Background` 改为 `Standard`（`deploy/agent/agent.sh` 与 Agent `make install`）。后台类型会让 launchd 对 Agent 及其拉起的 CLI 做 CPU 节流，Claude 回合的 CLI 启动从约 0.18 s 变慢到约 0.9 s。已安装的节点需重新安装一次（会重启 Agent）才生效。见 [Agent 部署指南](deploy/agent/README.md)。
 
 - Gateway 写 S3（部署存储与租户存储）时：大小未知的产物（节点未给 Content-Length）不再被 R2/AWS 以 411 `MissingContentLength` 拒绝，改为不足 8 MiB 一次写入、否则分片上传；body 比声明长度长时写入失败，不再以截断的内容写成功。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#租户自有对象存储2026-11-27)。
 

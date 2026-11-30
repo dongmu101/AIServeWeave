@@ -63,7 +63,7 @@ plist: ## 生成 LaunchAgent 定义
 	  echo '<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>'; \
 	  echo '<key>ThrottleInterval</key><integer>15</integer>'; \
 	  echo '<key>ExitTimeOut</key><integer>25</integer>'; \
-	  echo '<key>ProcessType</key><string>Background</string>'; \
+	  echo '<key>ProcessType</key><string>Standard</string>'; \
 	  echo '</dict></plist>'; \
 	} > "$(PLIST)"
 	@plutil -lint "$(PLIST)" >/dev/null

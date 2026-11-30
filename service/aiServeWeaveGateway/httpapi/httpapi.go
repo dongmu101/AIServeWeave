@@ -997,7 +997,9 @@ func (h *handlers) observe(next http.Handler) http.Handler {
 
 // withLogging assigns each request a request_id, echoes it back in
 // X-Request-Id, and logs method, path, status and duration once the
-// response is complete. It never logs a request body or the model's output.
+// response is complete. It never logs a request body or the model's output;
+// for a request with a body it adds the byte count and read timing
+// (bodyTimer), which separates a slow client upload from slow serving.
 func withLogging(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -1005,16 +1007,23 @@ func withLogging(logger *slog.Logger, next http.Handler) http.Handler {
 		w.Header().Set("X-Request-Id", requestID)
 		ctx := withRequestID(r.Context(), requestID)
 		r = r.WithContext(ctx)
+		var body *bodyTimer
+		if r.Body != nil && r.ContentLength != 0 {
+			body = newBodyTimer(r.Body, start, time.Now)
+			r.Body = body
+		}
 
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(sw, r)
 
-		logger.Info("request",
+		attrs := append([]any{
 			slog.String("method", r.Method),
 			slog.String("path", r.URL.Path),
 			slog.Int("status", sw.status),
 			slog.Duration("duration", time.Since(start)),
-			slog.String("request_id", requestID))
+			slog.String("request_id", requestID),
+		}, body.logAttrs()...)
+		logger.Info("request", attrs...)
 	})
 }
 

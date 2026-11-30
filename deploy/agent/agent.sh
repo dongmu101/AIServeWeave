@@ -330,7 +330,7 @@ else
     for arg in "$entry" -config "$config" -env-file "$root/environment.json" -log-file "$logdir/agent.log";do printf '<string>%s</string>\n' "$(xml_value "$arg")";done
     echo '</array><key>EnvironmentVariables</key><dict>'
     printf '<key>HOME</key><string>%s</string><key>PATH</key><string>%s</string>\n' "$(xml_value "$user_home")" "$(xml_value "$cli_path")"
-    echo '</dict><key>RunAtLoad</key><true/><key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict><key>ThrottleInterval</key><integer>15</integer><key>ExitTimeOut</key><integer>25</integer><key>ProcessType</key><string>Background</string></dict></plist>'
+    echo '</dict><key>RunAtLoad</key><true/><key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict><key>ThrottleInterval</key><integer>15</integer><key>ExitTimeOut</key><integer>25</integer><key>ProcessType</key><string>Standard</string></dict></plist>'
   } >"$unit"
 fi
 service_stop
