@@ -92,7 +92,7 @@ Gateway 写进对象存储的每个文件在这里登记一行，供按表清理
 
 尚未交付：运行与步骤表的分区与保留期；删除用户或租户时清理编排。
 
-验证：控制面全部默认测试；共享 store 契约 `storetest.StudioFlows` 在 memstore 上通过（覆盖归属隔离、分页、版本规则、运行准入与上限、租约隔离、幂等、删除连带）；logic 用例（假时钟下的租约过期、校验问题定位、版本冲突、上限）；e2e 用原始 HTTP 走通内部接口全流程与内部令牌校验。**未运行 gormstore live 用例**：本机没有 Docker、MySQL 或 PostgreSQL，`TestLiveStudioFlows` 与 schema 注释检查需在临时 MySQL 9.7 与 PostgreSQL 16 上补跑。
+验证：控制面全部默认测试；共享 store 契约 `storetest.StudioFlows` 在 memstore 上通过（覆盖归属隔离、分页、版本规则、运行准入与上限、租约隔离、幂等、删除连带）；logic 用例（假时钟下的租约过期、校验问题定位、版本冲突、上限）；e2e 用原始 HTTP 走通内部接口全流程与内部令牌校验。2026-11-30 补跑：`TestLiveStudioFlows`、`TestLiveStudioConversations` 与 schema 注释检查在 MySQL 9.7 上通过；PostgreSQL 18 上存储契约通过（`-race`），但这三个 live 用例本身仍被既有的 `tenant_nodes` 索引误报挡住。
 
 ## Studio 免密码登录：会话交接（2026-11-17）
 
