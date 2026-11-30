@@ -334,20 +334,8 @@ func (s *Server) serveControl(n *node, session *controlSession) error {
 			n.applyComfyUIManagedReport(tunnelwire.ComfyUIManagedReportFromProto(body.ComfyuiManaged))
 
 		case *tunnelv1.AgentControl_Draining:
-			n.mu.Lock()
-			n.draining = true
-			// Idle slots are useless once the node is leaving: nothing may
-			// be dispatched onto them, and leaving them in the set would
-			// make the node look like it still has capacity.
-			idle := n.idle
-			n.idle = make(map[tunnelv1.SlotClass][]*slot)
-			n.mu.Unlock()
+			n.drain(errors.New("node is draining"))
 			n.metrics.NodeState(nodeDraining)
-			for _, stack := range idle {
-				for _, sl := range stack {
-					sl.close(errors.New("node is draining"))
-				}
-			}
 			s.logger.Info("node draining",
 				slog.String("node_id", n.id),
 				slog.String("reason", body.Draining.GetReason()))

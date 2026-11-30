@@ -107,14 +107,24 @@ type slot struct {
 	// contexts, which is what keeps a single protocol fault from cascading.
 	cancel context.CancelFunc
 
-	// sendMu serializes writes to stream, the only field guarded by it.
-	sendMu sync.Mutex
-	stream ServeStream
+	// sendMu serializes writes to stream and guards halfClosed, which is set
+	// once this side has said it will send nothing more.
+	sendMu     sync.Mutex
+	stream     ServeStream
+	halfClosed bool
 
 	// mu guards the request state below.
 	mu     sync.Mutex
 	active *slotRequest
 	served int
+	// serving spans a request from RequestHeaders until its ResponseEnd has
+	// been sent; active is cleared earlier, when the handler returns.
+	// serving 覆盖一个请求从 RequestHeaders 到其 ResponseEnd 发出为止；active 更早清除，
+	// 在 handler 返回时。
+	serving bool
+	// retiring is set once the slot is to close and may take no request.
+	// retiring 在槽确定要关闭、不能再接请求时置位。
+	retiring bool
 
 	// poolParked, poolIdle, poolIdleSince and poolReaping are the pool's view
 	// of this slot. They are guarded by Pool.mu, not by mu, and must only be
@@ -123,8 +133,8 @@ type slot struct {
 	poolParked    bool
 	poolIdle      bool
 	poolIdleSince time.Time
-	// poolReaping marks a slot the reconcile has already decided to close.
-	// Closing is asynchronous — it takes the slot's own goroutine unwinding
+	// poolReaping marks a slot already being closed, by the reconcile or by
+	// its own rotation. Closing is asynchronous — it takes the slot's own goroutine unwinding
 	// to remove it from the pool — and a second reconcile in that window
 	// would otherwise see it as an idle slot still available for reaping and
 	// close a second one, taking the pool below its floor.
@@ -177,7 +187,7 @@ func (s *slot) run(ctx context.Context) {
 	// then half-close. Anything else either leaks a handler or closes the
 	// stream out from under one.
 	var handlers sync.WaitGroup
-	defer func() { _ = stream.CloseSend() }()
+	defer s.halfClose()
 	defer handlers.Wait()
 	defer cancel()
 
@@ -210,9 +220,13 @@ func (s *slot) run(ctx context.Context) {
 func (s *slot) handleFrame(ctx context.Context, handlers *sync.WaitGroup, frame *tunnelv1.GatewayFrame) bool {
 	switch body := frame.GetBody().(type) {
 	case *tunnelv1.GatewayFrame_Ping:
-		return s.send(&tunnelv1.AgentFrame{Body: &tunnelv1.AgentFrame_Pong{
+		err := s.send(&tunnelv1.AgentFrame{Body: &tunnelv1.AgentFrame_Pong{
 			Pong: &tunnelv1.Pong{SentUnixMs: body.Ping.GetSentUnixMs()},
-		}}) == nil
+		}})
+		// A retiring slot cannot answer, and must stay until the replica has
+		// read everything sent before.
+		// 正在关闭的槽无法应答，且必须留到副本读完此前发出的一切。
+		return err == nil || errors.Is(err, errSlotRetired)
 
 	case *tunnelv1.GatewayFrame_Headers:
 		return s.begin(ctx, handlers, frame.GetRequestId(), body.Headers)
@@ -246,6 +260,16 @@ func (s *slot) begin(ctx context.Context, handlers *sync.WaitGroup, id string, h
 		s.mu.Unlock()
 		return s.fault(id, "a request was dispatched while this slot was still busy")
 	}
+	if s.retiring {
+		// Dispatched before the replica learned the slot is closing. It
+		// cannot be answered, so it must not run; the replica fails it when
+		// the stream ends.
+		// 副本在得知槽正在关闭之前派发的请求。它无法被应答，因此不得执行；流结束时副本会
+		// 令其失败。
+		s.mu.Unlock()
+		s.logger.Debug("dropping a request dispatched to a retiring slot", slog.String("request_id", id))
+		return true
+	}
 	reqCtx, cancel := context.WithCancelCause(ctx)
 	spec, specErr := tunnelwire.SpecFor(headers.GetOperation())
 	req := &slotRequest{
@@ -258,6 +282,7 @@ func (s *slot) begin(ctx context.Context, handlers *sync.WaitGroup, id string, h
 		streaming: specErr == nil && (spec.Shape == tunnelwire.ShapeStream || spec.Shape == tunnelwire.ShapeBody),
 	}
 	s.active = req
+	s.serving = true
 	s.mu.Unlock()
 
 	s.pool.slotBusy(s)
@@ -300,15 +325,28 @@ func (s *slot) serve(req *slotRequest, headers *tunnelv1.RequestHeaders) {
 	}
 
 	if sendErr := s.sendEnd(req.id, err); sendErr != nil {
-		s.retire("send response end failed")
+		s.logger.Debug("cannot send response end", slog.String("error", sendErr.Error()))
+		s.abort(errSlotRetired)
 		return
 	}
-	if reason, expired := s.expired(served); expired {
+	reason, expired := s.expired(served)
+	s.mu.Lock()
+	s.serving = false
+	retiring := s.retiring
+	s.mu.Unlock()
+	if expired || retiring {
+		if reason == "" {
+			reason = "retired while serving"
+		}
 		s.retire(reason)
 		return
 	}
-	if err := s.park(); err != nil {
-		s.retire("park failed")
+	// Losing to a retire is not a failure: the slot is already closing in
+	// order, and aborting it here would cut that short.
+	// 输给一次 retire 不算失败：槽已在有序关闭，在此中止反而会打断它。
+	if err := s.park(); err != nil && !errors.Is(err, errSlotRetired) {
+		s.logger.Debug("cannot park a serve slot", slog.String("error", err.Error()))
+		s.abort(errSlotRetired)
 	}
 }
 
@@ -440,10 +478,15 @@ func (s *slot) sendEnd(id string, err error) error {
 	})
 }
 
-// send writes one frame under the send lock.
+// send writes one frame under the send lock. After halfClose it returns
+// errSlotRetired.
+// send 在发送锁下写出一帧；halfClose 之后返回 errSlotRetired。
 func (s *slot) send(frame *tunnelv1.AgentFrame) error {
 	s.sendMu.Lock()
 	defer s.sendMu.Unlock()
+	if s.halfClosed {
+		return errSlotRetired
+	}
 	if err := s.stream.Send(frame); err != nil {
 		return err
 	}
@@ -471,11 +514,41 @@ func (s *slot) fault(id, detail string) bool {
 	return false
 }
 
-// retire closes the slot deliberately: rotation, idle reaping or a failed
-// send. The pool opens a replacement if the watermarks still call for one.
+// retire closes the slot deliberately and in order: rotation or idle reaping.
+// It half-closes the stream and leaves it to the replica to end it, which the
+// replica does once it has read everything sent; run then returns. Cancelling
+// the stream instead would discard whatever the replica has not read yet —
+// the tail of the last response, when its caller reads slower than this Agent
+// sends. A request that began meanwhile finishes first. The pool opens a
+// replacement if the watermarks still call for one.
+//
+// retire 主动而有序地关闭槽：轮换或空闲回收。它半关闭流，由副本来结束流——副本读完此前
+// 发出的一切后就会这么做，随后 run 返回。若改为取消流，副本尚未读到的内容会被丢弃：当
+// 调用方读得比本 Agent 发得慢时，那就是最后一个响应的尾部。期间开始的请求会先完成。水位
+// 仍有需要时，池会另开一个槽。
 func (s *slot) retire(reason string) {
+	s.mu.Lock()
+	s.retiring = true
+	serving := s.serving
+	s.mu.Unlock()
+	if serving {
+		return
+	}
 	s.logger.Debug("retiring serve slot", slog.String("reason", reason))
-	s.abort(errSlotRetired)
+	s.halfClose()
+	s.pool.slotRetiring(s)
+}
+
+// halfClose ends this side of the stream, after whatever was sent before it.
+// halfClose 在此前发出的内容之后结束流的本端。
+func (s *slot) halfClose() {
+	s.sendMu.Lock()
+	defer s.sendMu.Unlock()
+	if s.halfClosed {
+		return
+	}
+	s.halfClosed = true
+	_ = s.stream.CloseSend()
 }
 
 // abort cancels the slot's stream context, which ends the receive loop and

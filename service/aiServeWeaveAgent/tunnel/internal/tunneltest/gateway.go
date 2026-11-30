@@ -283,6 +283,7 @@ type ServeSession struct {
 	mu         sync.Mutex
 	err        error
 	broken     chan struct{}
+	halfClosed chan struct{}
 	sendClosed bool
 }
 
@@ -292,6 +293,8 @@ func newServeSession(ctx context.Context) *ServeSession {
 		toAgent:   make(chan *tunnelv1.GatewayFrame, 32),
 		fromAgent: make(chan *tunnelv1.AgentFrame, 256),
 		broken:    make(chan struct{}),
+
+		halfClosed: make(chan struct{}),
 	}
 }
 
@@ -318,6 +321,8 @@ func (s *ServeSession) Recv() (*tunnelv1.GatewayFrame, error) {
 	select {
 	case frame := <-s.toAgent:
 		return frame, nil
+	case <-s.halfClosed:
+		return nil, io.EOF
 	case <-s.broken:
 		return nil, s.failure()
 	case <-s.ctx.Done():
@@ -325,11 +330,18 @@ func (s *ServeSession) Recv() (*tunnelv1.GatewayFrame, error) {
 	}
 }
 
-// CloseSend implements tunnel.ServeStream.
+// CloseSend implements tunnel.ServeStream. The replica ends the stream in
+// answer, as a real one does once it has read everything the Agent sent.
+//
+// CloseSend 实现 tunnel.ServeStream。副本随之结束流，与真实副本读完 Agent 发出的一切后
+// 的行为相同。
 func (s *ServeSession) CloseSend() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.sendClosed = true
+	if !s.sendClosed {
+		s.sendClosed = true
+		close(s.halfClosed)
+	}
 	return nil
 }
 

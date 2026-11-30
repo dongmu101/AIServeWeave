@@ -4,13 +4,14 @@
 
 已走通：新节点的配置面板与即时校验、拖线、保存报错定位、文件选择与服务端错误回填、图片/文件输入、重跑沿用文件、条件跳过、图片与视频的内联展示和下载（字节核对）、LLM 逐字流式、离开页面后续看、停止、失败文案、Gateway 被杀后约 57 秒显示「已中断」、150 MiB 上传与下载、超过 200 MiB 的提示、390px 与深色主题、用量按用户入账。编排与对话存储契约在 MySQL 9.7 与 PostgreSQL 18 上通过（`-race`）；PostgreSQL 上容忍了既有的 `tenant_nodes` 索引误报，原 live 用例仍因它失败。
 
-发现的缺陷（均未修）：
-1. **批量槽位争用令运行失败（严重）**。每个节点只有 1 个批量槽（`service/aiServeWeaveGateway/main.go` 的 `SlotHint.BulkSlots`，没有配置项），产物读取、输入上传与后台转存共用它，取不到就立即失败、不重试。两个下游同时读同一张 ComfyUI 图片、或两个 ComfyUI 节点同时上传文件，对照实验全部失败。打开 `-workflow-queue-max-wait` 后，线性的「默认生图 → ComfyUI 图生图」也只有 6/10 成功（默认配置 10/10）。失败被归为 `upstream_error`（`dispatchFailure` 不识别 backpressure）或 `rate_limited`；浏览器取产物时得到 429，页面误报「可能已超过保留期被清理」。
+发现的缺陷（除标明外均未修）：
+1. **批量槽位争用令运行失败（严重）——已修（2026-11-30）**。原因：每个节点只有 1 个批量槽（`service/aiServeWeaveGateway/main.go` 的 `SlotHint.BulkSlots`，没有配置项），产物读取、输入上传与后台转存共用它，取不到就立即失败。两个下游同读一张 ComfyUI 图片、或两个 ComfyUI 节点同时上传文件，对照实验全部失败；打开 `-workflow-queue-max-wait` 后，线性的「默认生图 → ComfyUI 图生图」只有 6/10 成功。现在产物读取与输入上传在槽忙时按到达顺序等待（见 [Gateway STATUS「tunnelserver 的四条约束」](service/aiServeWeaveGateway/STATUS.md#tunnelserver-的四条约束)），模板的文件逐个打开，「节点忙」报 `rate_limited` 而不再是 `upstream_error`；槽数不变。验证：一次性用例（已删）以单槽跑 6 个并行的三文件模板节点与 12 个并行下载全部成功，同一组用例在修复前的代码上失败或卡死；真实 Agent + mTLS 隧道 + ComfyUI 适配器上 24 并发、480 次传输（含中途放弃）跑 15 轮全部成功（该组关闭了槽轮换；轮换截断已在第 7 条修复后另行验证），`-race` 通过。**未在浏览器与真实 ComfyUI 上复验。**仍然成立的限制：槽数少，读得慢的下载会让后面的传输一直等（完全停读的客户端 60 秒后断开）；音频转录仍在槽忙时立即 429。
 2. **冷启动时并行 LLM 失败**。推理槽初始为 2，Agent 刚连接时 3 个及以上并行 LLM 节点的首次运行 6/6 以 `rate_limited` 失败；打开 `-chat-queue-max-wait` 后 6/6 成功，但部署默认关闭。
 3. **图片加载失败的提示会丢**。产物快速返回 404 时，`<img>` 在水合之前就已报错，`onError` 没有触发，页面停留在破图（刷新 6 次有 5 次出现）。
 4. **LLM 节点可以选到纯图像模型**。`/studio/v1/models` 含 `gemini-image`，选用后运行以 `model_unavailable` 失败，编辑器不提示。
 5. **指定模型的生图节点填了尺寸必然失败**，而编辑器允许填写，失败文案说的是模板输入。
 6. 次要：文件输入实际只接受固定的扩展名（如 `.txt` 被拒），选择器不限制，文案也只列出图片类型；概览与输入节点的说明仍称产物不能用于视频节点的图片槽位；连续添加的节点互相重叠；停止运行中的 ComfyUI 节点时 job 撤回返回 501，生成会在节点上跑完；对执行中的方舟任务取消会因 409 重试 3 次。
+7. **槽轮换会截断最后一个响应（既有，修第 1 条时发现）——已修（2026-11-30）**。原因：Agent 的槽服务满 200 个请求（或存活 1 小时、空闲回收、副本 draining）后，`tunnel/slot.go` 的 `retire` 直接取消流，Gateway 还没读完的响应尾部随之丢失，调用方得到 `connection_failed`（`the tunnel slot closed before the response finished`）。读取方比 Agent 慢就会触发，产物下载与流式对话都受影响。现在 `retire` 只半关闭流，等 Gateway 读完后结束流（见 [隧道 README「阶段 3 实现取舍」](service/aiServeWeaveAgent/tunnel/README.md)）；只改 Agent，旧版 Gateway 不受影响。验证：一次性用例（已删）覆盖成功、出错、panic、无输出四种结尾，请求数临界（199/200、不轮换），请求执行中与发送 End 时被回收，关闭中收到 Ping、Cancel、迟到分片与新请求，draining，End 发送失败，并发回收（`-race`，10 轮）；真实 Agent + mTLS 隧道 + ComfyUI 适配器在默认轮换下 480 次传输（串行慢读、24 并发、24 并发慢读）跑 4 轮全部完整，450 次各 400 事件的流式对话跑 3 轮全部完整；同两组在旧 Agent 上每轮都在轮换处截断。**未在真实部署上复验。**
 
 未验收：真实 ComfyUI、火山方舟与推理生图模型、S3 云服务、WebDAV、nginx 与 Cloudflare、多节点与多副本、Safari/Firefox，以及 Console 的火山方舟设置页与视频任务页。
 

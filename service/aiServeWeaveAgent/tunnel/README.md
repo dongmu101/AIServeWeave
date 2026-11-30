@@ -85,7 +85,7 @@
 2. **一槽一请求。** 每条 gRPC 流同一时刻只服务一个请求，从而直接继承 HTTP/2 的 per-stream 流控，不需要自研 `stream_id` 多路复用和窗口算法，也不会让一次大产物下载阻塞另一个请求的 token 流。
 3. **传运行时语义，不传 HTTP。** 帧的 payload 是 `runtime.ChatRequest` 等类型的 proto 镜像，Agent 侧直接调用 `rt.ChatStream(ctx, req)`，能力门禁、并发限流、错误脱敏全部复用已实现的 `runtime` 层。
 4. **两侧同构。** Gateway 侧的隧道客户端实现与 Agent 本地适配器**完全相同的接口**，调度器因此不感知 Direct 与 Tunnel 的差别。
-5. **快速失败优于排队。** 无空闲槽时立即返回背压错误让调度器换节点，不在隧道层排队。唯一的例外是运维显式开启的整机准入（`admission/`，2026-11-14）：本机分类信号量满时，请求可以在 Agent 内有界等待（`-admission-queue-max-wait`，等待数受 `-admission-queue-max-waiters` 限制），超时仍返回可重试的背压。等待期间该请求占着一个隧道槽；资源闸门本身从不等待。
+5. **快速失败优于排队。** 无空闲槽时立即返回背压错误让调度器换节点，不在隧道层排队。例外有二：产物读取与输入上传绑定单个节点、无处可换，Gateway 会等该节点的批量槽空出，直到调用方放弃（2026-11-30，见 [Gateway STATUS](../../aiServeWeaveGateway/STATUS.md#tunnelserver-的四条约束)）；另一个是运维显式开启的整机准入（`admission/`，2026-11-14）：本机分类信号量满时，请求可以在 Agent 内有界等待（`-admission-queue-max-wait`，等待数受 `-admission-queue-max-waiters` 限制），超时仍返回可重试的背压。等待期间该请求占着一个隧道槽；资源闸门本身从不等待。
 6. **状态只有一个来源。** 节点是否可用由控制流心跳决定，Runtime 是否健康由 `runtime.Manager` 决定，隧道层不另建一套健康判断。
 7. **副本之间完全隔离。** 到某个副本的隧道故障，不影响到其他副本的隧道；`runtime.Manager` 和本地 limiter 是所有副本共享的下游，隧道层之上没有任何跨副本协调。
 
@@ -886,7 +886,7 @@ go test -race ./service/aiServeWeaveAgent/...
 - **正在打开的槽计入水位。** 补槽判据是 `idle + opening < low_watermark` 而不是 `idle < low_watermark`：从「决定开槽」到「收到第一帧 Ready」之间会发生多次 reconcile，只看 idle 会让这段窗口里的每一次 reconcile 都再开一条流，压测下槽数不收敛。这正是验收条款「数量稳定收敛」要防的失败。
 - **槽的增删只发生在一个协程里。** `Pool` 的槽状态回调（`slotIdle`/`slotBusy`/`slotFinished`）只改计数并往 `wake` 投一个 token，真正的开槽与回收统一在维护协程的 `reconcile` 里做。这样不存在两个协程同时为同一条水位补槽的竞态，也不需要在锁里起协程。
 - **`BULK` 配额整份常驻。** 正文只说 `bulk_slots` 是配额。这里取 `floor = low = ceiling = bulk_slots`：物理隔离只有在产物请求到达时确实有一条 BULK 槽待命才成立，按需新建等于把建流延迟加回产物路径。`bulk_slots` 配成负数表示该节点不承接产物——0 无法与「未配置」区分，会被默认值覆盖。
-- **年龄轮换不受 `min_slots` 约束，请求数轮换在请求边界发生。** 空闲槽只要超过 `MaxSlotAge` 就在同一轮 reconcile 里换掉（同一轮就补回来），否则安静节点上的流会因为「已经在最低水位」而无限期存活；忙槽则在当前请求 `ResponseEnd` 之后才退，绝不打断在途请求。
+- **年龄轮换不受 `min_slots` 约束，请求数轮换在请求边界发生。** 空闲槽只要超过 `MaxSlotAge` 就在同一轮 reconcile 里换掉（同一轮就补回来），否则安静节点上的流会因为「已经在最低水位」而无限期存活；忙槽则在当前请求 `ResponseEnd` 之后才退，绝不打断在途请求。**退出槽只半关闭流（2026-11-30）**：轮换、空闲回收与 draining 都不再取消流，而是 `CloseSend` 后由副本读完已发出的帧再结束流，此前取消流会丢掉副本还没读到的响应尾部。关闭中的槽不再接请求（迟到的派发直接丢弃，流结束时副本令其失败）、不应答 Ping、不占槽位名额，但计入 `InFlight`，排空会等它；`Pool.Stop` 仍立即取消。
 - **`SlotHint` 只能在本地配置范围内调整。** `min` 可被抬高但不超过 `per_replica_max`，`max` 可被压低但不超过本地上限，`bulk` 只能调小。副本永远无法让 Agent 开出超过本地配置的流数，这与「名册是受信输入但仍需校验」是同一种防御姿态。
 - **槽池挂在连接的 context 上，不是 `Run` 的 ctx 上。** `Client.connectAndServe` 用 `streamCtx` 启动槽池：一次重连让旧槽全部作废、在途请求以明确错误结束，正是正文要求的「在途请求不续传」；而取消 `Run` 的 ctx 走的是排空路径，槽池活到排空结束。`Client.InFlight` 默认取槽池的忙槽数，因此 `drain` 无需额外接线就会等在途请求跑完。
 - **处理器 panic 只赔一个请求和一条槽。** 兜底 recover 把 panic 转成固定文案的 `ErrorUpstream`——panic 值可能引用请求内容，不上线；本地日志只记 stack，不记 panic 值本身。
@@ -988,7 +988,7 @@ go test -race ./service/aiServeWeaveAgent/...
 - **被 reconcile 判死的槽从计数里摘掉（`poolReaping`）。** 关槽是异步的——要等槽自己的协程退栈才会从表里消失。在这个窗口里第二次 reconcile 会把它当成"还闲着的槽"再判死一个，把池子压到 `min_slots` 以下。压测下这是必然发生的，不是偶发。
 - **压测与故障注入进常规 `go test -race`，不是发布前的手工动作。** `stress_test.go` 用内存副本与假时钟回答阶段 7 里不需要真实 Gateway 的问题：槽数在饱和下收敛到上限并在负载消失后回到下限、额度耗尽时立即返回背压而不是排队、单副本死亡时其余链路的指标与在途请求不受影响。绝对延迟数字不在其中——那需要真实链路。
 - **Gateway 侧的隧道服务端落在 `service/aiServeWeaveGateway/tunnelserver`，节点表按 `node_id` 建、跨流共享。** Control 与每条 Serve 都是独立的 gRPC 流，到达顺序没有保证（槽可能比 Control 先重连），因此节点条目由两者共享，最后一条流走了才删除。`Nodes()` 报的 `IdleSlots` 是**服务端自己数的已 park 槽**，不是心跳里的 `idle_slots`——后者是 Agent 那一侧的快照，读到时已经过期，用它调度会把请求发给刚满的节点。
-- **`Dispatch` 写完请求就返回，不等第一帧。** 等第一帧会把节点的 TTFT 算进这次调用里，看板上就再也分不清"隧道慢"和"模型慢"。取不到空闲槽时立刻返回 `ErrorBackpressure` + `ErrNoIdleSlot`，`Retryable: true`——与待决问题 7 的结论一致。
+- **`Dispatch` 写完请求就返回，不等第一帧。** 等第一帧会把节点的 TTFT 算进这次调用里，看板上就再也分不清"隧道慢"和"模型慢"。取不到空闲槽时（产物读取与输入上传除外，它们等待）立刻返回 `ErrorBackpressure` + `ErrNoIdleSlot`，`Retryable: true`——与待决问题 7 的结论一致。
 - **响应帧一帧一交，中间没有缓冲。** 槽的读循环把帧直接塞给调用方，调用方不读就阻塞在那里，背压顺着 gRPC 流控传回 Agent。这是"任何一跳都不得无界缓冲"在服务端的落地方式：没有队列可以涨，也就没有队列需要限长。
 - **槽死掉时在途请求以不可重试的连接错误结束。** 服务端无法知道 Agent 是否已经吐出过 token，而"已提交的流不得重试"是硬约束，所以一律按已提交处理。想重试未提交请求的调度器得从自己写出去了什么来判断。
 - **`NodeRuntime` 让隧道对面看起来就是一个 `runtime.InferenceRuntime`。** 这是把 `runtime` 下沉到 `common/` 的兑现：Gateway 的调度器与 API 层面对的接口，和 Agent 的适配器实现的是同一个。`Descriptor`/`Probe`/`Health`/`Discover` 不过隧道，直接读 Control 流报上来的清单——协议里本来就没有探测 Operation，让每个副本对每个节点重新探测一遍等于把探测流量乘以副本数。
@@ -1020,7 +1020,7 @@ go test -race ./service/aiServeWeaveAgent/...
 - 某副本的 Control 流断开后，**该副本**在一个心跳周期内把节点从调度候选中摘除，其他副本不受影响。
 - 九个 Operation 全部可通过任意副本的隧道执行，错误码与可重试标记在两侧一致。
 - 流式响应逐条转发，隧道段 TTFT 有实测数据支撑，多副本未引入额外延迟。
-- 槽位软配额按副本分摊，limiter 硬配额兜底；无空闲槽时立即返回背压错误，不排队、不阻塞。
+- 槽位软配额按副本分摊，limiter 硬配额兜底；无空闲槽时立即返回背压错误，不排队、不阻塞（产物读取与输入上传除外，见「快速失败优于排队」）。
 - 未在白名单中的 `runtime_id` 一律被拒绝，控制面下发也不例外。
 - 断线重连后该副本的旧槽全部作废，在途请求以明确错误结束，不产生重复推理。
 - CA 私钥不在任何 Gateway 副本上；bootstrap token 的一次性校验无重放窗口。

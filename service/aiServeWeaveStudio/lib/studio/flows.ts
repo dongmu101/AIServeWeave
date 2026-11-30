@@ -514,7 +514,7 @@ const RUN_ERROR_TEXT: Record<string, string> = {
   not_a_number: "条件比较的值不是数字。",
   value_too_large: "内容超过了长度上限。",
   model_unavailable: "模型当前不可用。",
-  rate_limited: "请求太频繁，请稍后重试。",
+  rate_limited: "请求太频繁或节点正忙，请稍后重试。",
   timeout: "模型响应超时。",
   invalid_request: "模型无法处理这次请求。",
   insufficient_balance: "余额不足，请联系管理员充值。",

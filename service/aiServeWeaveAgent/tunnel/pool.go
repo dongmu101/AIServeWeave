@@ -286,14 +286,18 @@ func (p *Pool) Stop() {
 	p.setServing(false)
 }
 
-// InFlight reports how many requests are running across all classes. Client
-// uses it to decide when draining is done.
+// InFlight reports how many slots still hold work across all classes: a
+// request running, or a closing stream the replica may not have read to its
+// end. Client uses it to decide when draining is done.
+//
+// InFlight 报告各 class 中仍有未完工作的槽数：正在执行请求，或正在关闭、副本可能尚未读到
+// 结尾的流。Client 据此判断排空是否完成。
 func (p *Pool) InFlight() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	n := 0
 	for _, s := range p.slots {
-		if s.poolParked && !s.poolIdle {
+		if s.poolParked && (!s.poolIdle || s.poolReaping) {
 			n++
 		}
 	}
@@ -662,6 +666,20 @@ func (p *Pool) slotBusy(s *slot) {
 	p.poke()
 }
 
+// slotRetiring records that a slot has stopped taking requests. The replica
+// may still be reading what it sent last, so it holds no place from here on.
+//
+// slotRetiring 记录某个槽已不再接请求。副本可能仍在读它最后发出的内容，因此它从此不再
+// 占用名额。
+func (p *Pool) slotRetiring(s *slot) {
+	p.mu.Lock()
+	s.poolReaping = true
+	p.mu.Unlock()
+	p.refreshServing()
+	p.reportSlots()
+	p.poke()
+}
+
 // slotFinished removes a slot that has closed for any reason: rotation, idle
 // reaping, a protocol fault, or a broken stream. One slot going away is never
 // more than one slot going away; the pool simply opens another if the
@@ -689,7 +707,7 @@ func (p *Pool) refreshServing() {
 	p.mu.Lock()
 	serving := false
 	for _, s := range p.slots {
-		if s.poolParked {
+		if s.poolParked && !s.poolReaping {
 			serving = true
 			break
 		}

@@ -150,7 +150,11 @@ func (c *call) release() {
 // immediately. That is deliberate and is the whole reason slots are parked in
 // advance: a scheduler learns "this node is full" in microseconds and places
 // the request elsewhere, instead of queueing behind capacity this replica
-// cannot see the end of.
+// cannot see the end of. The operations waitsForSlot names have no elsewhere
+// and wait for a busy slot until ctx ends.
+//
+// 没有空闲槽时立即返回背压错误，使调度器换节点；waitsForSlot 所列的操作没有别的节点可去，
+// 会等忙碌的槽空出，直到 ctx 结束。
 func (s *Server) Dispatch(ctx context.Context, req Request) (*Response, error) {
 	started := s.clock.Now()
 	rec := s.metrics.forNode(req.NodeID)
@@ -178,7 +182,15 @@ func (s *Server) Dispatch(ctx context.Context, req Request) (*Response, error) {
 	if class == tunnelv1.SlotClass_SLOT_CLASS_UNSPECIFIED {
 		class = classFor(req.Operation)
 	}
-	sl := n.acquire(class)
+	var sl *slot
+	if waitsForSlot(req.Operation) {
+		var err error
+		if sl, err = n.acquireWait(ctx, class); err != nil {
+			return nil, failed(err)
+		}
+	} else {
+		sl = n.acquire(class)
+	}
 	if sl == nil {
 		return nil, failed(dispatchError(runtime.ErrorBackpressure, req, "node has no idle slot", true, ErrNoIdleSlot))
 	}
@@ -417,6 +429,24 @@ func classFor(op tunnelv1.Operation) tunnelv1.SlotClass {
 		return tunnelv1.SlotClass_SLOT_CLASS_BULK
 	default:
 		return tunnelv1.SlotClass_SLOT_CLASS_INFERENCE
+	}
+}
+
+// waitsForSlot reports whether an operation is bound to one node, so that
+// another node is no answer to its slots being busy: an artifact exists only
+// where it was produced, and an input is uploaded to the node picked for the
+// job. They share a class with few slots (one by default), and a slot is held
+// for a whole transfer, so finding it busy is ordinary.
+//
+// waitsForSlot 报告某操作是否绑定在一个节点上，因而槽忙时换节点不是答案：产物只存在于
+// 产出它的节点，输入要上传到为该 job 选定的节点。它们所在的 class 槽很少（默认一个），
+// 而一个槽会被整次传输占用，因此遇到忙碌是常态。
+func waitsForSlot(op tunnelv1.Operation) bool {
+	switch op {
+	case tunnelv1.Operation_OPERATION_ARTIFACT_OPEN, tunnelv1.Operation_OPERATION_INPUT_UPLOAD:
+		return true
+	default:
+		return false
 	}
 }
 

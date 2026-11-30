@@ -385,22 +385,20 @@ func (d studioFlowDispatcher) RunTemplate(ctx context.Context, call flow.Templat
 	if code != "" {
 		return flow.MediaReply{}, &flow.Error{Code: code}
 	}
-	files, err := d.openFiles(ctx, identity.TenantID, call.Files)
-	defer files.close()
-	if err != nil {
-		return flow.MediaReply{}, err
-	}
-
 	var resp *inprocResponse
+	var openErr error
 	route, pathValues := "/v1/workflows/"+call.Template+"/runs", map[string]string{"workflow_id": call.Template}
 	if err := d.h.withQuota(ctx, func(ctx context.Context) {
-		if len(files) == 0 {
+		if len(call.Files) == 0 {
 			resp = inproc(ctx, d.h.submitRun, http.MethodPost, route, pathValues, runRequest{Inputs: inputs})
 			return
 		}
-		resp = submitWithFileParts(ctx, d.h.submitRun, route, pathValues, runRequest{Inputs: inputs}, files)
+		resp, openErr = d.submitWithFileParts(ctx, identity.TenantID, route, pathValues, runRequest{Inputs: inputs}, templateFileList(call.Files))
 	}); err != nil {
 		return flow.MediaReply{}, &flow.Error{Code: codeRateLimited}
+	}
+	if openErr != nil {
+		return flow.MediaReply{}, openErr
 	}
 	if resp.status != http.StatusAccepted {
 		if ctx.Err() != nil {
@@ -593,6 +591,10 @@ func dispatchFailure(ctx context.Context, err error) error {
 		return &flow.Error{Code: codeModelUnavailable}
 	case errors.Is(err, scheduler.ErrNoCapableNode):
 		return &flow.Error{Code: codeNoCapableNode}
+	case errors.Is(err, &runtime.RuntimeError{Code: runtime.ErrorBackpressure}), errors.Is(err, &runtime.RuntimeError{Code: runtime.ErrorRateLimited}):
+		// Busy, not broken: openAIFailure reports the same two as 429.
+		// 忙，而不是坏：openAIFailure 对同样两种情况按 429 处理。
+		return &flow.Error{Code: codeRateLimited}
 	}
 	return &flow.Error{Code: flow.CodeUpstream}
 }

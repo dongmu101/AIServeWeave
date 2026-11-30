@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"slices"
@@ -29,43 +30,22 @@ import (
 // 流式读出——运行的输入与推理图片在对象存储中，其他则是 job 已存放的或节点上的产物——因此
 // 任何文件都不会在这里被完整持有。
 
-// templateFile is one file a template input takes, open for reading.
-// templateFile 是模板某个输入接收的一个文件，已打开待读。
+// templateFile is one file a template input takes, named by the run's
+// artifact id.
+// templateFile 是模板某个输入接收的一个文件，以运行的产物 id 指明。
 type templateFile struct {
-	input    string
-	filename string
-	body     io.ReadCloser
+	input string
+	id    string
 }
 
-type templateFiles []templateFile
-
-func (fs templateFiles) close() {
-	for _, f := range fs {
-		_ = f.body.Close()
+// templateFileList lists files, keyed by template input, in a fixed order.
+// templateFileList 以固定次序列出 files（以模板输入为键）。
+func templateFileList(files map[string]string) []templateFile {
+	out := make([]templateFile, 0, len(files))
+	for _, input := range slices.Sorted(maps.Keys(files)) {
+		out = append(out, templateFile{input: input, id: files[input]})
 	}
-}
-
-// openFiles opens the run's file named by each artifact id in files, keyed
-// by template input. On failure the files opened so far are returned too, to
-// be closed.
-//
-// openFiles 打开 files 中每个产物 id 所指的运行文件，以模板输入为键。失败时也返回已打开
-// 的文件，以便关闭。
-func (d studioFlowDispatcher) openFiles(ctx context.Context, tenantID string, files map[string]string) (templateFiles, error) {
-	names := make([]string, 0, len(files))
-	for name := range files {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	var out templateFiles
-	for _, name := range names {
-		body, filename, err := d.openFile(ctx, tenantID, files[name])
-		if err != nil {
-			return out, err
-		}
-		out = append(out, templateFile{input: name, filename: filename, body: body})
-	}
-	return out, nil
+	return out
 }
 
 // openFile opens one file of the run by artifact id, with the name to upload
@@ -132,15 +112,26 @@ type readCloser struct {
 // errTemplateUploadAbandoned 在 handler 不再读取请求体后结束分片写入。
 var errTemplateUploadAbandoned = errors.New("httpapi: workflow run handler stopped reading its upload")
 
-// submitWithFileParts calls handler with req and files as a multipart body
-// written through a pipe as the handler reads it.
+// submitWithFileParts calls d's workflow run handler with req and files as a
+// multipart body written through a pipe as the handler reads it. A file that
+// cannot be opened is the returned error.
 //
-// submitWithFileParts 以 multipart 请求体调用 handler，req 与 files 经管道在 handler
-// 读取时写入。
-func submitWithFileParts(ctx context.Context, handler http.HandlerFunc, route string, pathValues map[string]string, req runRequest, files templateFiles) *inprocResponse {
+// Each file is opened only once the one before it has been sent. A file still
+// on a node holds one of that node's few transfer slots while it is open, and
+// opening waits for one, so two held at once could wait on each other forever.
+//
+// submitWithFileParts 以 multipart 请求体调用工作流运行 handler，req 与 files 经管道在
+// handler 读取时写入。无法打开的文件作为返回的错误。
+//
+// 每个文件都在前一个发完之后才打开。仍在节点上的文件打开期间占着该节点为数不多的传输槽，
+// 而打开又会等槽，因此同时持有两个可能永远互相等待。
+func (d studioFlowDispatcher) submitWithFileParts(ctx context.Context, tenantID, route string, pathValues map[string]string, req runRequest, files []templateFile) (*inprocResponse, error) {
 	pr, pw := io.Pipe()
 	mw := multipart.NewWriter(pw)
 	encoded, _ := json.Marshal(req)
+	openCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var openErr error
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -149,18 +140,37 @@ func submitWithFileParts(ctx context.Context, handler http.HandlerFunc, route st
 			if err != nil {
 				break
 			}
-			var part io.Writer
-			if part, err = mw.CreateFormFile(f.input, f.filename); err == nil {
-				_, err = io.Copy(part, f.body)
+			var body io.ReadCloser
+			var filename string
+			if body, filename, err = d.openFile(openCtx, tenantID, f.id); err != nil {
+				// An open cut short by the cancel below failed for that
+				// reason alone; the handler's answer is the result then.
+				// 被下面的 cancel 打断的打开只因此而失败，结果以 handler 的答复为准。
+				if openCtx.Err() == nil || ctx.Err() != nil {
+					openErr = err
+				}
+				break
 			}
+			var part io.Writer
+			if part, err = mw.CreateFormFile(f.input, filename); err == nil {
+				_, err = io.Copy(part, body)
+			}
+			_ = body.Close()
 		}
 		if err == nil {
 			err = mw.Close()
 		}
 		pw.CloseWithError(err)
 	}()
-	resp := inprocBody(ctx, handler, http.MethodPost, route, pathValues, mw.FormDataContentType(), pr, -1)
+	resp := inprocBody(ctx, d.h.submitRun, http.MethodPost, route, pathValues, mw.FormDataContentType(), pr, -1)
 	_ = pr.CloseWithError(errTemplateUploadAbandoned)
+	// A handler that answered without reading everything must not leave the
+	// writer waiting for a file.
+	// handler 没读完就作答时，写入方不能继续等文件。
+	cancel()
 	<-done
-	return resp
+	if openErr != nil {
+		return nil, openErr
+	}
+	return resp, nil
 }

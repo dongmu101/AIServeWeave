@@ -1,6 +1,7 @@
 package tunnelserver
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -152,6 +153,25 @@ type node struct {
 	// busy 等于已打开减去已停放，而这个减法只在同一个 class 内才有意义。
 	liveByClass map[tunnelv1.SlotClass]int
 
+	// opened marks the classes this node has ever had a slot of. It tells a
+	// class whose slots are all busy or rotating, which is worth waiting for,
+	// from one the node does not offer at all.
+	//
+	// opened 标记该节点曾经有过槽的 class。它把「槽都在忙或正在轮换」（值得等）与
+	// 「节点根本不提供该 class」区分开。
+	opened map[tunnelv1.SlotClass]bool
+	// waiters are the dispatches waiting for a slot of a class, oldest first.
+	// While a class has waiters every slot that frees up goes straight to the
+	// first of them and none is parked, so a later arrival cannot overtake.
+	//
+	// waiters 是正在等待某个 class 的槽的分发，最早的在前。某 class 有等待者时，每个空出
+	// 的槽都直接交给最前面的等待者而不停放，因此后到者无法插队。
+	waiters map[tunnelv1.SlotClass][]*slotWaiter
+	// gone is set once the server dropped this entry; a dispatch that looked
+	// it up just before must not start waiting on it.
+	// gone 在服务端移除该条目后置位；在此之前刚查到它的分发不得再开始等待。
+	gone bool
+
 	// revoked is closed exactly once, by kill, to interrupt every Control
 	// stream's blocking Recv from outside its own read loop — the mechanism
 	// STATUS.md's S03 needs so a disable takes effect against a connection
@@ -229,6 +249,8 @@ func newNode(id string, srv *Server) *node {
 		comfyUIManaged: make(map[string]comfyuimanagedstatus.Status),
 		idle:           make(map[tunnelv1.SlotClass][]*slot),
 		liveByClass:    make(map[tunnelv1.SlotClass]int),
+		opened:         make(map[tunnelv1.SlotClass]bool),
+		waiters:        make(map[tunnelv1.SlotClass][]*slotWaiter),
 		revoked:        make(chan struct{}),
 	}
 }
@@ -254,18 +276,29 @@ func (n *node) kill() {
 	n.revokedOnce.Do(func() {
 		close(n.revoked)
 
-		n.mu.Lock()
-		n.draining = true
-		idle := n.idle
-		n.idle = make(map[tunnelv1.SlotClass][]*slot)
-		n.mu.Unlock()
-
-		for _, stack := range idle {
-			for _, sl := range stack {
-				sl.close(errors.New("node is disabled"))
-			}
-		}
+		n.drain(errors.New("node is disabled"))
 	})
+}
+
+// drain stops dispatching to the node: idle slots are closed with cause,
+// because leaving them in the set would make the node look like it still has
+// capacity, and whoever waits for a slot is told there will be none.
+//
+// drain 停止向该节点分发：空闲槽以 cause 关闭，因为留在集合里会让节点看起来仍有容量；
+// 正在等槽的一方则得知不会再有槽。
+func (n *node) drain(cause error) {
+	n.mu.Lock()
+	n.draining = true
+	idle := n.idle
+	n.idle = make(map[tunnelv1.SlotClass][]*slot)
+	n.releaseWaitersLocked()
+	n.mu.Unlock()
+
+	for _, stack := range idle {
+		for _, sl := range stack {
+			sl.close(cause)
+		}
+	}
 }
 
 // setMaintenance records the Registry's current maintenance flag for this
@@ -676,16 +709,29 @@ func (n *node) comfyUIManagedSnapshot() []comfyuimanagedstatus.Status {
 	return out
 }
 
-// park puts a slot back into the idle set. It reports false when the node is
+// park puts a slot back into the idle set, or hands it to the dispatch that
+// has waited longest for its class. It reports false when the node is
 // draining or the slot is already dead, in which case the caller closes the
 // slot rather than offering work to something on its way out.
+//
+// park 把槽放回空闲集合，或交给等待该 class 最久的分发。节点正在 draining 或槽已失效时
+// 返回 false，此时调用方应关闭该槽，而不是把活派给正在离开的对象。
 func (n *node) park(s *slot) bool {
 	n.mu.Lock()
 	if n.draining {
 		n.mu.Unlock()
 		return false
 	}
-	n.idle[s.class] = append(n.idle[s.class], s)
+	if queue := n.waiters[s.class]; len(queue) > 0 {
+		if !s.take() {
+			n.mu.Unlock()
+			return false
+		}
+		n.setWaitersLocked(s.class, queue[1:])
+		queue[0].slot <- s
+	} else {
+		n.idle[s.class] = append(n.idle[s.class], s)
+	}
 	idle, busy := n.occupancyLocked(s.class)
 	n.mu.Unlock()
 
@@ -695,13 +741,132 @@ func (n *node) park(s *slot) bool {
 
 // acquire takes one parked slot of the given class, or returns nil when there
 // is none. It never blocks and never queues: an empty idle set is backpressure,
-// and the answer to backpressure is another node, not a wait.
+// and the answer to backpressure is another node, not a wait. acquireWait is
+// for the operations that have no other node to go to.
+//
+// acquire 取一个给定 class 的已停放槽，没有则返回 nil。它从不阻塞、从不排队：空闲集合
+// 为空就是背压，而背压的答案是换一个节点，不是等待。没有别的节点可去的操作用
+// acquireWait。
 func (n *node) acquire(class tunnelv1.SlotClass) *slot {
 	n.mu.Lock()
 	if n.draining {
 		n.mu.Unlock()
 		return nil
 	}
+	taken := n.takeIdleLocked(class)
+	idle, busy := n.occupancyLocked(class)
+	n.mu.Unlock()
+
+	n.metrics.Slots(class, idle, busy)
+	return taken
+}
+
+// slotWaiter is one dispatch waiting for a slot. slot has room for the one
+// value it ever carries and is closed instead when no slot will come.
+//
+// slotWaiter 是一次正在等槽的分发。slot 恰好容纳它唯一会携带的那个值；不会再有槽时则
+// 被关闭。
+type slotWaiter struct {
+	slot chan *slot
+}
+
+// acquireWait takes a slot of the given class, waiting in arrival order for
+// one to free up when all are busy. The wait has no limit of its own: it ends
+// with ctx. It returns nil and no error as soon as no slot can be expected —
+// the node is draining or gone, or never offered the class — and ctx's error
+// when that ended the wait.
+//
+// acquireWait 取一个给定 class 的槽，全部忙碌时按到达顺序等待空出。等待自身没有上限：
+// 随 ctx 结束。一旦不可能再有槽——节点正在 draining 或已离开，或从未提供该 class——立即
+// 返回 nil 且无错误；因 ctx 结束等待时返回 ctx 的错误。
+func (n *node) acquireWait(ctx context.Context, class tunnelv1.SlotClass) (*slot, error) {
+	n.mu.Lock()
+	if n.draining || n.gone {
+		n.mu.Unlock()
+		return nil, nil
+	}
+	taken := n.takeIdleLocked(class)
+	var w *slotWaiter
+	if taken == nil && n.opened[class] {
+		w = &slotWaiter{slot: make(chan *slot, 1)}
+		n.waiters[class] = append(n.waiters[class], w)
+	}
+	idle, busy := n.occupancyLocked(class)
+	n.mu.Unlock()
+
+	n.metrics.Slots(class, idle, busy)
+	if w == nil {
+		return taken, nil
+	}
+	select {
+	case s := <-w.slot:
+		return s, nil
+	case <-ctx.Done():
+	}
+	if !n.leaveQueue(class, w) {
+		// A slot was handed over, or the queue released, as ctx ended. A slot
+		// goes back untouched: the Agent has not heard of this request.
+		// ctx 结束的同时，槽已交出或队列已解散。槽原样归还：Agent 并不知道这次请求。
+		if s := <-w.slot; s != nil && !s.park() {
+			s.close(errors.New("node is draining"))
+		}
+	}
+	return nil, ctx.Err()
+}
+
+// leaveQueue removes w from its queue, reporting false when it is no longer
+// in it.
+// leaveQueue 把 w 移出队列；它已不在队列中时返回 false。
+func (n *node) leaveQueue(class tunnelv1.SlotClass, w *slotWaiter) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	queue := n.waiters[class]
+	i := slices.Index(queue, w)
+	if i < 0 {
+		return false
+	}
+	n.setWaitersLocked(class, slices.Delete(queue, i, i+1))
+	return true
+}
+
+// setWaitersLocked replaces one class's queue, dropping an empty one so its
+// backing array does not outlive a burst. The caller holds n.mu.
+//
+// setWaitersLocked 替换某 class 的队列；队列为空时删除，使其底层数组不会在一阵突发之后
+// 留存。调用方须持有 n.mu。
+func (n *node) setWaitersLocked(class tunnelv1.SlotClass, queue []*slotWaiter) {
+	if len(queue) == 0 {
+		delete(n.waiters, class)
+		return
+	}
+	n.waiters[class] = queue
+}
+
+// releaseWaitersLocked ends every wait without a slot. The caller holds n.mu.
+// releaseWaitersLocked 让所有等待以没有槽告终。调用方须持有 n.mu。
+func (n *node) releaseWaitersLocked() {
+	for _, queue := range n.waiters {
+		for _, w := range queue {
+			close(w.slot)
+		}
+	}
+	clear(n.waiters)
+}
+
+// retire marks the entry as dropped by the server and ends every wait on it.
+// retire 标记该条目已被服务端移除，并结束其上的所有等待。
+func (n *node) retire() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.gone = true
+	n.releaseWaitersLocked()
+}
+
+// takeIdleLocked claims the most recently parked live slot of a class, or
+// returns nil. The caller holds n.mu.
+//
+// takeIdleLocked 认领某 class 最近停放的可用槽，没有则返回 nil。调用方须持有 n.mu。
+func (n *node) takeIdleLocked(class tunnelv1.SlotClass) *slot {
 	var taken *slot
 	stack := n.idle[class]
 	for len(stack) > 0 {
@@ -714,10 +879,6 @@ func (n *node) acquire(class tunnelv1.SlotClass) *slot {
 		// The slot died while parked; drop it and try the next one.
 	}
 	n.idle[class] = stack
-	idle, busy := n.occupancyLocked(class)
-	n.mu.Unlock()
-
-	n.metrics.Slots(class, idle, busy)
 	return taken
 }
 
@@ -751,6 +912,9 @@ func (n *node) addLive(class tunnelv1.SlotClass, delta int) {
 	n.mu.Lock()
 	n.live += delta
 	n.liveByClass[class] += delta
+	if delta > 0 {
+		n.opened[class] = true
+	}
 	if n.liveByClass[class] <= 0 {
 		delete(n.liveByClass, class)
 	}

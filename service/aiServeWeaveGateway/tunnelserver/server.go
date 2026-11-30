@@ -12,9 +12,12 @@
 //
 //   - The node_id on a stream must equal the node_id in the client
 //     certificate. A stream that disagrees is closed rather than trusted.
-//   - No queueing. With no idle slot the dispatch call returns backpressure
-//     immediately, so the scheduler places the request on another node instead
-//     of holding a caller behind a queue this replica cannot bound.
+//   - No queueing of work that could run elsewhere. With no idle slot the
+//     dispatch call returns backpressure immediately, so the scheduler places
+//     the request on another node instead of holding a caller behind a queue
+//     this replica cannot bound. Artifact reads and input uploads are tied to
+//     the one node that holds the file or will run the job, so those wait for
+//     a slot instead, for as long as their caller does.
 //   - No unbounded buffering. Response frames are handed to the caller one at
 //     a time; a slow reader stalls the tunnel's gRPC flow control, which is
 //     what pushes back on the Agent.
@@ -109,7 +112,8 @@ const (
 )
 
 // ErrNoIdleSlot is the cause carried by the backpressure error Dispatch
-// returns when a node holds no parked slot of the requested class. It is a
+// returns when a node holds no parked slot of the requested class, and none
+// is worth waiting for. It is a
 // sentinel so a scheduler can tell "this node is saturated right now" from
 // "this node cannot serve this request at all" without parsing messages.
 var ErrNoIdleSlot = errors.New("tunnelserver: no idle slot")
@@ -344,6 +348,7 @@ func (s *Server) forget(n *node) {
 	defer s.mu.Unlock()
 	if cur, ok := s.nodes[n.id]; ok && cur == n && n.isEmpty() {
 		delete(s.nodes, n.id)
+		n.retire()
 		s.recordDepartureLocked(n)
 		s.publishNodesLocked()
 	}
