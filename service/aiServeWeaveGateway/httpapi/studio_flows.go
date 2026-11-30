@@ -412,13 +412,15 @@ func (s *studioFlows) startRun(w http.ResponseWriter, r *http.Request) {
 	writeStudioJSON(w, http.StatusAccepted, renderRun(run))
 }
 
-// unavailableModels lists the llm nodes whose model this user may not call
-// now, as issues on those nodes.
+// unavailableModels lists the nodes that cannot run with what this user may
+// call now — an llm node's model, an image node's model or a size it cannot
+// take, a template, a video model — as issues on those nodes.
 //
-// unavailableModels 以节点上的问题列出模型当前不可供该用户调用的 llm 节点。
+// unavailableModels 以节点上的问题列出按该用户此刻可调用的内容无法运行的节点——llm 节点的
+// 模型、图像节点的模型或它不接受的尺寸、模板、视频模型。
 func (s *studioFlows) unavailableModels(ctx context.Context, def flowdef.Definition) []flowdef.Issue {
 	offered := map[string]bool{}
-	for _, m := range s.h.sched.Models(ctx) {
+	for _, m := range s.h.studioChatModels(ctx) {
 		offered[m.ID] = true
 	}
 	identity, _ := IdentityFrom(ctx)
@@ -440,6 +442,10 @@ func (s *studioFlows) unavailableModels(ctx context.Context, def flowdef.Definit
 				issues = append(issues, flowdef.Issue{Node: n.ID, Field: "config.model", Code: codeModelUnavailable, Message: "the image model is not available"})
 			case c.Model == "" && !s.h.defaultImagesAvailable():
 				issues = append(issues, flowdef.Issue{Node: n.ID, Field: "config.model", Code: codeImagesUnavailable, Message: "this deployment has no default image generation"})
+			case c.Model != "" && c.Size != "":
+				// An image model takes a prompt only; see GenerateImage.
+				// 图像模型只接受提示词；见 GenerateImage。
+				issues = append(issues, flowdef.Issue{Node: n.ID, Field: "config.size", Code: codeSizeUnsupported, Message: "an image model takes no size"})
 			}
 		case flowdef.NodeComfyUI:
 			if c, err := n.ComfyUI(); err == nil && !s.h.templateVisible(c.Template, identity.TenantID) {

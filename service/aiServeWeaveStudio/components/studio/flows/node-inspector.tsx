@@ -369,6 +369,9 @@ function ImageForm({
   const noDefault = catalog !== null && !catalog.defaultAvailable;
   const gone = config.model !== "" && !known;
   const sizeBad = config.size !== undefined && !isImageSize(config.size);
+  // A size is the deployment default's alone: an image model takes a prompt only.
+  // 尺寸只对部署默认的生图有效：图像模型只接受提示词。
+  const sizeRefused = config.model !== "" && config.size !== undefined;
   return (
     <>
       <Field label="图像模型">
@@ -403,10 +406,20 @@ function ImageForm({
       ) : null}
       <TemplateField label="提示词" rows={6} value={config.prompt} references={references} invalid={invalid("config.prompt")}
         placeholder="例如：一只在雨中打伞的猫，{{inputs.style}} 风格" onChange={(prompt) => set({ prompt })} />
-      <Field label="尺寸（可选）" hint="宽x高，每边 1–16384，例如 1024x1024；留空由模型决定">
-        <input className={cn(fieldClass, "font-mono")} value={config.size ?? ""} placeholder="1024x1024" aria-invalid={invalid("config.size") || sizeBad || undefined}
-          onChange={(event) => set({ size: event.target.value.trim() === "" ? undefined : event.target.value.trim() })} />
-      </Field>
+      {config.model === "" || sizeRefused ? (
+        <Field label="尺寸（可选）" hint="宽x高，每边 1–16384，例如 1024x1024；留空由模型决定">
+          <input className={cn(fieldClass, "font-mono")} value={config.size ?? ""} placeholder="1024x1024" aria-invalid={invalid("config.size") || sizeBad || sizeRefused || undefined}
+            onChange={(event) => set({ size: event.target.value.trim() === "" ? undefined : event.target.value.trim() })} />
+        </Field>
+      ) : (
+        <p className="text-xs text-muted-foreground">指定图像模型时由模型决定尺寸，只有部署默认的图像生成可以设置尺寸。</p>
+      )}
+      {sizeRefused ? (
+        <p className="flex items-center gap-1.5 text-xs text-amber-600">
+          <TriangleAlertIcon className="size-3.5" />
+          图像模型不接受尺寸，运行前请清空尺寸。
+        </p>
+      ) : null}
       <p className="text-xs text-muted-foreground">
         产出的图片是 {"{{节点ID.image}}"}：可以在输出节点的结果字段里整个引用，或整个作为后续 ComfyUI 模板节点的文件型输入；不能放进提示词、模板或条件。
       </p>

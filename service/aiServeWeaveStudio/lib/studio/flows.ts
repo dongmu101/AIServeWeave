@@ -437,6 +437,7 @@ const ISSUE_TEXT: Record<string, string> = {
   artifact_reference: "图片或文件只能整个作为结果字段的取值，或整个填入 ComfyUI 模板的文件型输入（ComfyUI 的 artifacts 不行），不能放进提示词、模板、条件，也不能与其他文字混写。",
   template_unavailable: "所选工作流模板当前不可用（未发布或对你不可见），请换一个。",
   image_generation_unavailable: "部署没有默认的图像生成，请选择一个图像模型。",
+  size_unsupported: "指定图像模型时不能设置尺寸，尺寸只对部署默认的图像生成有效；请清空尺寸。",
   invalid_input: "这个输入的值不符合模板的要求：文本输入不能绑定文件、文件输入只能选文件来源，或模板没有这个输入。",
   image_reference_required: "这里只能选一张图片：图片输入，或上游节点生成的图片、尾帧。",
   video_generation_unavailable: "还没有可用的火山方舟 Key：请租户管理员在控制台配置，或联系运维配置平台 Key。",
@@ -523,6 +524,7 @@ const RUN_ERROR_TEXT: Record<string, string> = {
   no_image_produced: "没有生成图片。",
   image_generation_unavailable: "部署没有默认的图像生成，请在图像生成节点里选择一个图像模型。",
   template_unavailable: "工作流模板当前不可用（未发布或对你不可见）。",
+  size_unsupported: "指定图像模型时不能设置尺寸，请清空尺寸后重试。",
   invalid_input: "填入的值不符合模板输入的要求：类型或范围不对、文本输入绑了文件、文件输入绑了文本、必填的文件没有选，或模板没有这个输入。",
   // Older runs may still carry this code; the Gateway no longer produces it.
   // 历史运行里可能还有这个码；Gateway 已不再产生。

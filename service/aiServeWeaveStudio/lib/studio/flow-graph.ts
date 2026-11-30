@@ -391,12 +391,14 @@ export function unavailableModels(def: FlowDefinition, models: string[]): FlowIs
  * no default), a workflow template that is not offered, an input the
  * template lacks, a required input left unset, a file input bound to
  * anything but one file, or a text input bound to a file. A catalog that
- * failed to load flags nothing.
+ * failed to load flags nothing. A size set on an image node with a model is
+ * flagged whatever the catalogs say.
  *
  * catalogWarnings 把按目录当前内容无法运行的 image_generation 与 comfyui_template 节点标出
  * 来，作为定位到这些节点的问题：图像模型已不存在（或未指定模型而部署没有默认生图）、
  * 工作流模板不在可用列表中、模板没有的输入、必填却未设置的输入、文件型输入绑定了文件以外的
- * 内容，以及文本型输入绑定了文件。加载失败的目录不标记任何东西。 */
+ * 内容，以及文本型输入绑定了文件。加载失败的目录不标记任何东西。指定了模型的图像节点设置了
+ * 尺寸，无论目录如何都会标出。 */
 export function catalogWarnings(def: FlowDefinition, catalog: FlowCatalog): FlowIssue[] {
   const out: FlowIssue[] = [];
   for (const node of def.nodes) {
@@ -410,6 +412,12 @@ export function catalogWarnings(def: FlowDefinition, catalog: FlowCatalog): Flow
       const { model } = imageConfig(node);
       if (model === "" && !catalog.imageModels.defaultAvailable) out.push({ node: node.id, field: "config.model", code: "image_generation_unavailable" });
       else if (model !== "" && !catalog.imageModels.models.some((m) => m.id === model)) out.push({ node: node.id, field: "config.model", code: "model_unavailable" });
+    }
+    if (node.type === "image_generation") {
+      // An image model takes a prompt only; the Gateway refuses a size with one.
+      // 图像模型只接受提示词；指定模型时 Gateway 拒绝尺寸。
+      const { model, size } = imageConfig(node);
+      if (model !== "" && size !== undefined) out.push({ node: node.id, field: "config.size", code: "size_unsupported" });
     }
     if (node.type === "comfyui_template" && catalog.templates) {
       const config = comfyConfig(node);

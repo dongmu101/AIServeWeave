@@ -2,7 +2,12 @@
 
 编排的全部节点类型已用真实 Gateway、控制面与 Agent 在无头 Chromium 中走通，上游为本地假服务。覆盖范围、发现的缺陷与未验收项见[根 STATUS](../../STATUS.md#studio-编排验收2026-11-30)。本节取代下面各编排小节「未验证」中关于浏览器、手机宽度、深色主题与未接真实 Gateway 的说法；未经 nginx/Cloudflare、未接真实 ComfyUI 与火山方舟仍然成立。
 
-与 Studio 有关、尚未修复：图片在水合前加载失败时不显示提示（`artifact-view.tsx` 的 `Thumbnail`）；429 被误报为文件已被清理；LLM 节点可选到纯图像模型；指定模型的生图节点允许填写会必然失败的尺寸；产物引用的说明未提视频节点；新增节点互相重叠。
+与 Studio 有关、尚未修复：产物引用的说明未提视频节点；新增节点互相重叠。
+
+已修（2026-11-30，代码、lint、typecheck、单元测试与生产构建已通过，浏览器只对着桩 Gateway 验证，**未在真实部署上复验**）：
+- **图片与视频的加载失败**：`artifact-view.tsx` 的预览在挂载时检查元素是否已经失败，补上水合前错过的 `onError`；失败后请求一次响应头判断原因（`lib/studio/artifacts.ts` 的 `previewFailure`）：404「已不存在，可能超过保留期被清理」，401「登录已过期」，内容无法显示时引导下载，429、408、5xx 与网络错误为「暂时加载不出来」，按 1、2、4 秒自动重试（URL 带 `?attempt=n` 以绕过缓存），之后显示「重试」按钮。加载中显示「图片加载中…」。
+- **LLM 模型下拉不再有纯图像模型**：Gateway 的 `/studio/v1/models` 只列对话模型。
+- **指定模型的生图节点不能填尺寸**：尺寸框只在「部署默认」时显示；存量编排中有模型又有尺寸的节点标黄（问题码 `size_unsupported`，「指定图像模型时不能设置尺寸……请清空尺寸」），清空后尺寸框随之隐藏。
 
 批量槽位争用已在 Gateway 修复：槽忙时取产物会等待，不再得到 429；节点失败码 `rate_limited` 的文案改为「请求太频繁或节点正忙，请稍后重试。」，`pnpm` 单元测试与 typecheck 已通过。
 
@@ -25,7 +30,7 @@
 - **运行表单**（编辑器「运行」与运行视图「重跑」共用）：image 输入用 `accept="image/*"` 的文件选择器，file 输入不限类型；显示将上传的文件名与大小；重跑时预填上次的文件（显示文件名，选新文件替换，或「移除」）。前端不设类型与大小限制，以 Gateway 的拒绝为准。服务端的 `required`、`unknown_input`、`invalid_value`、`unsupported_file_type`、`not_found`、`artifact_storage_unavailable` 回填到对应输入下（中文文案）；413 `too_large` 与 503 `storage_unavailable` 在表单底部提示。
 - **提交**（`lib/studio/run-inputs.ts`）：不带文件时仍发 JSON `{"inputs":…}`；带文件时发 multipart：`request` 字段放同样的 JSON，每个文件一个以输入名命名的分片（文件不同时出现在 JSON 里）。重跑复用的文件写成 `{"run_id":"<旧运行>","artifact_id":"<旧产物>"}` 放进 `inputs`。
 - **BFF**：启动运行改走专门路由 `POST /api/studio/flows/{id}/runs/start`（原白名单里的 `POST flows/{id}/runs` 移除，它会整体缓冲请求体并有 2 MiB 上限）。新路由校验来源、会话与编排 id，把请求体以流转发给 Gateway `POST /studio/v1/flows/{id}/runs`（保留 `Content-Type` 与分隔符、`Content-Length`），不缓冲，不设自己的大小上限；只接受 `application/json` 与 `multipart/form-data`；应答只保留稳定错误码与问题列表（`lib/server/gateway-answer.ts`，与白名单转发共用）。
-- **运行视图**：新增「输入文件」区（图片内联预览，其他文件为文件名加下载）；输出 ref 直接引用文件输入时按产物展示（image 输入显示为图片，file 输入显示文件名加下载，文件名取自运行记录的 FileValue）；ComfyUI 节点详情里绑定了单个文件的输入同样按文件展示。下载先探测响应头：文件已过保留期（404）时提示「这个文件已不存在，可能超过保留期被清理了」，而不是存下一份错误页；图片加载失败提示改为「可能已超过保留期被清理」。节点失败码 `not_found`（用到的文件已被清理）与 `invalid_input` 有新文案。
+- **运行视图**：新增「输入文件」区（图片内联预览，其他文件为文件名加下载）；输出 ref 直接引用文件输入时按产物展示（image 输入显示为图片，file 输入显示文件名加下载，文件名取自运行记录的 FileValue）；ComfyUI 节点详情里绑定了单个文件的输入同样按文件展示。下载先探测响应头：文件已过保留期（404）时提示「这个文件已不存在，可能超过保留期被清理了」，而不是存下一份错误页；图片加载失败提示改为「可能已超过保留期被清理」（2026-11-30 起按状态码区分，见上文）。节点失败码 `not_found`（用到的文件已被清理）与 `invalid_input` 有新文案。
 
 验证：lint、typecheck、147 项单元测试（新增：引用规则含文件输入与 ComfyUI 单文件输入、变量菜单三种去处、模板文件输入的绑定检查、run-inputs 的表单预填/重跑复用/multipart 构造/服务端错误回填、FileValue 解析与输入文件列表、新错误码文案、路由白名单）与生产构建通过。用桩控制面与桩 Gateway 加生产构建（`next start`）做了 HTTP 级检查：登录后经 `runs/start` 上传 60 MiB 与 250 MiB 的 multipart，桩 Gateway 收到的字节数、`Content-Type`（含分隔符）与 `Content-Length` 一致；250 MiB 上传期间 Studio 进程内存只增加约 50 MB，没有整体缓冲；桩 Gateway 的 400 问题列表转发为 `{error, issues}` 且不含其 message；JSON 请求（含复用文件引用）正常；无会话 401、跨站来源 403、非法编排 id 404、`text/plain` 400、旧的 `POST flows/{id}/runs` 404。
 
@@ -36,7 +41,7 @@
 编排编辑器与运行视图加入「图像生成」与「ComfyUI 模板」两类节点（规格用户故事 51、52、59、68 的前端部分）。本节只记 Studio；`common/flowdef` 与 Gateway 一侧见[根 STATUS](../../STATUS.md#studio-编排第二期节点2026-11-27)。
 
 - **编辑器**：左侧新增「图像生成」「ComfyUI 模板」。
-  - 图像生成：模型下拉来自 `GET /studio/v1/image-models`，仅当 `default_available` 为真时才有「部署默认」；提示词是模板（有「插入变量」）；尺寸可选，按 flowdef 的规则（`宽x高`，每边 1–16384、无前导零）即时标红。
+  - 图像生成：模型下拉来自 `GET /studio/v1/image-models`，仅当 `default_available` 为真时才有「部署默认」；提示词是模板（有「插入变量」）；尺寸可选、只对「部署默认」显示，按 flowdef 的规则（`宽x高`，每边 1–16384、无前导零）即时标红；指定模型时不能设置尺寸（见上文 2026-11-30）。
   - ComfyUI 模板：模板下拉来自 `GET /studio/v1/workflow-templates`；选中后为模板声明的每个输入生成一个模板输入框，标签写明类型、必填、默认值与长度或数值范围，留空则用模板默认值。文件类型的输入只显示说明，必填的文件输入使该节点不能运行。换模板时保留同名输入，其余丢弃；模板没有的输入显示为可移除的黄色条目。
   - 模型或模板不可用、必填输入未设置、必填文件输入、模板没有的输入，都在节点上标黄，运行前拦下，与已有的 LLM 模型检查并列。点「运行」时会重新读取两份目录，因此页面打开之后被取消发布的模板也能被拦住；目录加载失败时不据此标记任何东西，概览里给出提示。
   - 产物字段（`image`、`artifacts`）只出现在输出节点结果字段的「插入变量」菜单里，其他节点的菜单不列出。手写引用时（`lib/studio/flow-template.ts` 是 flowdef 模板语法的客户端镜像）在提示词、模板、条件、图像提示词、ComfyUI 输入里引用，或在结果字段里与其他文字混写，会立刻标出 `artifact_reference`，不必等保存；保存时服务端报告的同类问题与之合并，不重复。结果字段整个引用产物是允许的，并有说明。

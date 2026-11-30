@@ -282,7 +282,7 @@ Gateway 写进对象存储的每个文件（job 产物、Studio 运行输入的�
 `image_generation` 与 `comfyui_template` 两类编排节点在 `httpapi/studio_media.go` 中实现，是 `studioFlowDispatcher` 的 `GenerateImage` 与 `RunTemplate`。两者都在进程内调用 API Key 前门的处理器，不另走一套调度：
 
 - **部署默认生图**（节点不指定模型）：调用 `imagesGenerations`，`response_format` 为 `url`，结果是普通 job 产物。部署未配置 `-images-workflow-id` 时节点以 `image_generation_unavailable` 失败。
-- **推理生图模型**（指定模型）：直接调用 `Scheduler.GenerateImage`，字节经有界流式写入 `-artifact-storage`，key 为 `studio/<租户>/<运行>/<产物 id>`，产物 id 前缀 `sart_`。不配置对象存储时以 `artifact_storage_unavailable` 失败；推理后端只接受提示词，设置了尺寸时以 `invalid_input` 失败。
+- **推理生图模型**（指定模型）：直接调用 `Scheduler.GenerateImage`，字节经有界流式写入 `-artifact-storage`，key 为 `studio/<租户>/<运行>/<产物 id>`，产物 id 前缀 `sart_`。不配置对象存储时以 `artifact_storage_unavailable` 失败；推理后端只接受提示词，设置了尺寸时以 `size_unsupported` 失败（2026-11-30 前为 `invalid_input`）；启动运行前的检查已会拦下这种节点。
 - **ComfyUI 模板**：调用 `submitRun`，然后每秒调用一次 `jobStatus`，直到 job 结束（连续 5 次询问失败才放弃），最后调用 `listArtifacts`，只保留 `output` 分区。节点渲染出的文本按模板声明的类型转换；渲染为空白的输入不传，由模板默认值或 `Bind` 的必填检查处理。文件型模板输入取自整个引用单个文件的绑定，以 multipart 上传（见上一节）；文本绑给文件型输入、文件绑给文本型输入都以 `invalid_input` 失败。节点被停止（取消、超时、兄弟节点失败）时调用 `cancelJob` 撤回该 job。
 - 每次调用使用新的 request id，提交前经 `withQuota` 走租户限流，与模型调用相同。上游的 OpenAI 形状错误由 `openAIFailure` 映射为节点失败码：`template_unavailable`、`no_capable_node`、`queue_timeout`、`generation_failed`、`out_of_memory`、`job_cancelled`、`no_image_produced`、`invalid_input`、`rate_limited`，其余为 `upstream_error`。
 
@@ -302,7 +302,7 @@ Gateway 写进对象存储的每个文件（job 产物、Studio 运行输入的�
 
 - **端点**：
   - `GET`、`POST /studio/v1/flows`；`GET`、`PATCH`、`DELETE /studio/v1/flows/{id}`（`PATCH` 改名和/或保存新定义，可带 `base_version`，过期时 409 `flow_changed`）；`GET /studio/v1/flows/{id}/versions/{version}`；`GET /studio/v1/flows/{id}/runs`。
-  - `POST /studio/v1/flows/{id}/runs`：body `{inputs, version?}`，默认运行最新版本。输入值不合法时 400 `invalid_inputs`，引用的模型对该用户不可用时 400 `model_unavailable`，两者都附 `issues`（节点 id、字段路径、错误码），且都发生在存储运行之前。成功时 202 并返回运行。同时进行的运行超出上限时 429 `run_limit`。
+  - `POST /studio/v1/flows/{id}/runs`：body `{inputs, version?}`，默认运行最新版本。输入值不合法时 400 `invalid_inputs`，引用的模型对该用户不可用（LLM 节点按 `/studio/v1/models` 的列表判断）或指定了图像模型的生图节点设置了尺寸（问题码 `size_unsupported`）时 400 `model_unavailable`，两者都附 `issues`（节点 id、字段路径、错误码），且都发生在存储运行之前。成功时 202 并返回运行。同时进行的运行超出上限时 429 `run_limit`。
   - `GET /studio/v1/runs/{id}`：运行及其步骤。在本副本执行的运行从内存读，其余从控制面读。
   - `GET /studio/v1/runs/{id}/events`（SSE）：先发 `run_snapshot`（运行、已结束的步骤、进行中节点迄今的文本），再发 `node_started`、`node_delta`、`node_finished`、`node_skipped`，最后 `run_finished`。已结束的运行立即发快照与 `run_finished`。在其他副本执行的运行只发快照，客户端改为轮询。每 15 秒一行 SSE 注释保活。跟不上的观察者被断开，重连后从新快照开始。
   - `POST /studio/v1/runs/{id}/cancel`：只有执行该运行的副本能取消（202）；在其他副本上 409 `run_elsewhere`，已结束时 409 `run_finished`。
@@ -326,7 +326,7 @@ Gateway 写进对象存储的每个文件（job 产物、Studio 运行输入的�
 - **复用现有约束**：会话身份经过与 API Key 相同的模型授权、节点访问、402 余额与账号到期判断，以及租户限流。
 - **端点**：
   - `GET /studio/v1/me`：返回 `tenant_id`、`user_id`、`role`。
-  - `GET /studio/v1/models`：与同租户 key 读 `/v1/models` 的列表相同，形状为 `{data:[{id,name}]}`。
+  - `GET /studio/v1/models`：同租户 key 读 `/v1/models` 的列表中能流式对话（ChatStream）或走 Messages 的模型，形状为 `{data:[{id,name}]}`；纯图像模型不在其中（2026-11-30 起），由 `/studio/v1/image-models` 列出。
   - 未知路径返回 404。
   - 错误体统一为 `{"error":{"code","message"}}`，所有响应都带 `Cache-Control: no-store`。
 - **对话**（`httpapi/studio_conversations.go`，存储经 `controlplaneclient/studio.go` 调控制面 `/internal/v1/studio/conversations/*`）：

@@ -81,6 +81,7 @@ const (
 	codeImagesUnavailable     = "image_generation_unavailable"
 	codeTemplateUnavailable   = "template_unavailable"
 	codeInvalidInput          = "invalid_input"
+	codeSizeUnsupported       = "size_unsupported"
 	codeNoCapableNode         = "no_capable_node"
 	codeQueueTimeout          = "queue_timeout"
 	codeGenerationFailed      = "generation_failed"
@@ -201,7 +202,7 @@ func (d studioFlowDispatcher) GenerateImage(ctx context.Context, call flow.Image
 	if call.Size != "" {
 		// An inference image model takes a prompt only (inferenceUnsupported).
 		// 推理生图模型只接受提示词（见 inferenceUnsupported）。
-		return flow.MediaReply{}, &flow.Error{Code: codeInvalidInput}
+		return flow.MediaReply{}, &flow.Error{Code: codeSizeUnsupported}
 	}
 	if len(call.Prompt) > runtime.MaxImagePromptBytes || !utf8.ValidString(call.Prompt) {
 		return flow.MediaReply{}, &flow.Error{Code: codeInvalidInput}

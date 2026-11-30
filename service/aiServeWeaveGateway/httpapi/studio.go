@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"AIServeWeave/common/apikey"
+	"AIServeWeave/service/aiServeWeaveGateway/scheduler"
 )
 
 // studioPrefix is the path prefix of the Studio API. Every path under it is
@@ -176,15 +177,18 @@ type studioModelsJSON struct {
 }
 
 // studioModels implements GET /studio/v1/models: the models this user may
-// chat with, in catalog order. It is the same list GET /v1/models gives a key
-// of the same tenant, because both read Scheduler.Models under the same model
-// and node policies.
+// chat with, in catalog order. It is GET /v1/models for a key of the same
+// tenant, read under the same model and node policies, less the models a
+// Studio conversation or llm node cannot use: those with neither streamed
+// chat nor Messages, such as image models, which GET /studio/v1/image-models
+// lists instead.
 //
-// studioModels 实现 GET /studio/v1/models：该用户可对话的模型，按目录顺序。它与同一
-// 租户的 key 从 GET /v1/models 得到的列表相同，因为两者都在相同的模型与节点授权下
-// 读取 Scheduler.Models。
+// studioModels 实现 GET /studio/v1/models：该用户可对话的模型，按目录顺序。它就是同一
+// 租户的 key 从 GET /v1/models 得到的列表（在相同的模型与节点授权下读取），去掉 Studio
+// 对话与 llm 节点用不了的模型：既不能流式聊天、也不支持 Messages 的模型，例如图像模型，
+// 它们由 GET /studio/v1/image-models 列出。
 func (h *handlers) studioModels(w http.ResponseWriter, r *http.Request) {
-	models := h.sched.Models(r.Context())
+	models := h.studioChatModels(r.Context())
 	out := studioModelsJSON{Data: make([]studioModelJSON, len(models))}
 	for i, m := range models {
 		name := m.DisplayName
@@ -194,6 +198,21 @@ func (h *handlers) studioModels(w http.ResponseWriter, r *http.Request) {
 		out.Data[i] = studioModelJSON{ID: m.ID, Name: name}
 	}
 	writeStudioJSON(w, http.StatusOK, out)
+}
+
+// studioChatModels is the catalog less the models with neither streamed chat
+// nor Messages, which a Studio conversation or llm node cannot use.
+// studioChatModels 是去掉既不能流式聊天、也不支持 Messages 的模型之后的目录，那些模型
+// Studio 对话与 llm 节点用不了。
+func (h *handlers) studioChatModels(ctx context.Context) []scheduler.ModelInfo {
+	models := h.sched.Models(ctx)
+	out := models[:0:0]
+	for _, m := range models {
+		if len(h.sched.ChatStreamCandidates(ctx, m.ID)) > 0 || len(h.sched.MessagesCandidates(ctx, m.ID)) > 0 {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 type studioErrorJSON struct {

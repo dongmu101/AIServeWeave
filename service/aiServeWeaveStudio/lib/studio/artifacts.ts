@@ -187,6 +187,45 @@ export function downloadFailureText(status: number): string {
   return "下载失败，请稍后重试。";
 }
 
+/** PreviewFailure is what an image or a video that would not load says, and
+ * whether loading it again may help.
+ * PreviewFailure 是加载不出来的图片或视频要说明的内容，以及再加载一次是否可能有用。 */
+export type PreviewFailure = { text: string; retry: boolean };
+
+/** PREVIEW_RETRY_DELAYS_MS are the waits before a preview that failed for a
+ * passing reason is loaded again on its own; after the last one it offers a
+ * button instead.
+ * PREVIEW_RETRY_DELAYS_MS 是因暂时原因加载失败的预览自动重新加载前的等待；用完之后改为
+ * 提供按钮。 */
+export const PREVIEW_RETRY_DELAYS_MS = [1000, 2000, 4000];
+
+/** previewFailure explains a preview that would not load, from the status a
+ * request for its bytes got (0 when there was no answer). Only a 404 means
+ * the file is gone; a busy or unreachable server is worth another try; a
+ * file that is there but would not render is offered as a download.
+ *
+ * previewFailure 依据请求其字节得到的状态码（没有应答为 0）说明预览为何加载不出来。只有
+ * 404 表示文件已不在；服务端繁忙或不可达时值得再试；文件还在却显示不了时，引导下载。 */
+export function previewFailure(status: number, kind: "image" | "video"): PreviewFailure {
+  const noun = kind === "image" ? "图片" : "视频";
+  if (status === 404) return { text: `${noun}已不存在，可能超过保留期被清理。`, retry: false };
+  if (status === 401) return { text: `登录已过期，请重新登录后查看${noun}。`, retry: false };
+  if (status >= 200 && status < 300) {
+    return { text: kind === "image" ? "这张图片无法在这里显示，请下载查看。" : "视频无法在这里播放，请下载后观看。", retry: false };
+  }
+  if (status === 0 || status === 408 || status === 429 || status >= 500) return { text: `${noun}暂时加载不出来，请稍后重试。`, retry: true };
+  return { text: `${noun}无法加载。`, retry: false };
+}
+
+/** previewURL is src for the attempt-th load of a preview. A later attempt
+ * has its own address, so the browser asks again instead of reusing a
+ * failure.
+ * previewURL 是预览第 attempt 次加载所用的地址。之后的尝试使用各自的地址，使浏览器重新
+ * 请求，而不是沿用一次失败。 */
+export function previewURL(src: string, attempt: number): string {
+  return attempt === 0 ? src : `${src}?attempt=${attempt}`;
+}
+
 /** parseArtifactList reads an `artifacts` value: a JSON array of
  * {"artifact_id","filename","kind"}. It returns null for anything else, so
  * the caller can show the raw text instead. An unknown kind is treated as a

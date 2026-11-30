@@ -7,6 +7,16 @@ import (
 	"AIServeWeave/common/runtime"
 )
 
+// ChatStreamCandidates ranks the nodes that published model with streamed
+// chat. A model admitModel limits to the caller's own nodes ranks only those.
+//
+// ChatStreamCandidates 对以流式聊天能力发布了 model 的节点排序。被 admitModel 限定为自有
+// 节点的模型只对自有节点排序。
+func (s *Scheduler) ChatStreamCandidates(ctx context.Context, model string) []Candidate {
+	ctx, _ = admitModel(ctx, model)
+	return s.candidates(ctx, model, runtime.CapabilityChatStream)
+}
+
 // ImageCandidates ranks the nodes that published model with image generation.
 // Image models carry no chat capability, so this never selects a chat model.
 // A model admitModel limits to the caller's own nodes ranks only those.
