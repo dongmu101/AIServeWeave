@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -468,9 +469,38 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 	var usage runtime.Usage
 	stopped := false
 	total := 0
-	protocolError := func(message string) {
+	// lastEvent is the type of the last event that parsed, so a failure log
+	// shows how far the stream got (a failure while handling an event names
+	// that event).
+	// lastEvent 是最后一个解析成功的事件类型，失败日志据此显示流走到了哪一步（处理某个事件
+	// 时失败则为该事件）。
+	lastEvent := ""
+	// streamFailed logs why the relay ended with an error before answering
+	// the client with it. Once the stream has started the response is a 200,
+	// so neither the access log nor the request log records the failure; this
+	// line is the only server-side trace. cause is the server-side error, nil
+	// when the Gateway itself rejected an event.
+	// streamFailed 在用错误答复客户端之前记录转发失败的原因。流开始后响应已是 200，访问日志
+	// 与请求日志都不会记录这次失败，这条日志是服务端唯一的痕迹。cause 为服务端错误，
+	// Gateway 自己拒绝事件时为 nil。
+	streamFailed := func(message string, cause error) {
+		attrs := []any{"reason", message, "request_id", requestIDFrom(r.Context()), "model", req.Model,
+			"node_id", record.Candidate.NodeID, "runtime_id", record.Candidate.RuntimeID,
+			"last_event", lastEvent, "received", received, "stream", req.Stream}
+		if cause != nil {
+			attrs = append(attrs, "error", cause.Error())
+		}
+		// A client that left (Esc in Claude Code, a closed tab) is not a
+		// relay fault, so it does not warn.
+		// 客户端主动离开（Claude Code 中按 Esc、关闭页面）不是转发故障，因此不记 WARN。
+		level := slog.LevelWarn
+		if r.Context().Err() != nil {
+			level = slog.LevelDebug
+		}
+		h.logger.Log(r.Context(), level, "native Messages relay failed", attrs...)
 		fail(502, "api_error", "upstream_protocol", message)
 	}
+	protocolError := func(message string) { streamFailed(message, nil) }
 	for {
 		item, err := receiver.next(h.clock, ping)
 		if err == io.EOF {
@@ -494,7 +524,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 				committed = committed || !messagesNotApplied(err)
 				dispatchError(err)
 			} else if !upstreamFail(err) {
-				protocolError("native Messages stream failed")
+				streamFailed("native Messages stream failed", err)
 			}
 			return
 		}
@@ -523,6 +553,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			protocolError("invalid native Messages event")
 			return
 		}
+		lastEvent = event.Type
 		data := item.JSON
 		switch event.Type {
 		case "message_start":
@@ -654,6 +685,23 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 				response["content"] = originalContent
 			}
 		case "error":
+			// The Agent turns an upstream error event into a failed round that
+			// carries the upstream document, so this event arrives only from an
+			// Agent that relays it as is. A valid upstream document is passed
+			// through the same way, keeping the upstream's own error type
+			// (overloaded_error and so on) that clients decide retries by.
+			// Agent 会把上游 error 事件转为携带上游文档的失败回合，因此只有原样转发它的 Agent
+			// 才会送来这个事件。有效的上游文档以同样方式透传，保留客户端据以决定重试的上游
+			// 错误类型（overloaded_error 等）。
+			if runtime.ValidUpstreamErrorBody(item.JSON) {
+				errType, _ := runtime.UpstreamErrorDetail(item.JSON)
+				upstream := &runtime.RuntimeError{Code: runtime.ErrorUpstream, RuntimeID: record.Candidate.RuntimeID, Operation: "messages",
+					Message:  "upstream error event: " + errType,
+					Upstream: &runtime.UpstreamResponse{StatusCode: runtime.UpstreamErrorStatus(errType), Body: item.JSON}}
+				if upstreamFail(upstream) {
+					return
+				}
+			}
 			protocolError("native Messages stream failed")
 			return
 		default:

@@ -427,7 +427,7 @@ Gateway 进程的 JSON 日志输出到标准输出。Compose 将容器输出同�
    - `error_code`、`error_message`：答复客户端的错误码与错误信息（≤64、≤512 字节）。中间件用 `requestLogWriter` 保留错误响应的前 4KB，按 OpenAI、Anthropic、Ollama 三种错误体形状解析，因此任何写出错误体的路径都不用改。错误码优先取派发分类给出的码（`model_not_found`、`model_unavailable`、`internal_error`、运行时错误码等）；没有时取错误体里的 `code`，再没有就取 `type`。
    - `error_detail`：派发失败背后的服务端错误，也就是 `dispatchErrorDetails` 写进日志的那个 `err.Error()`（≤1024 字节）。客户端只看到 "internal error" 这类泛化信息，排错需要这一项。`handleDispatchError`、`handleAnthropicDispatchError`、`handleOllamaDispatchError`、原生 Messages 的派发错误和上游错误透传都会调用 `noteDispatchError`，以第一次记下的为准。
 
-   所有截断都在 rune 边界上进行。已知限制：流式响应在 200 响应头发出之后才出错的（SSE `error` 事件），状态码仍是 200，按成功记录，不带这些字段。
+   所有截断都在 rune 边界上进行。已知限制：流式响应在 200 响应头发出之后才出错的（SSE `error` 事件），状态码仍是 200，按成功记录，不带这些字段。原生 Messages 路径（含其 Chat/Responses 兼容层）的这类失败改由 Gateway 的 WARN 日志 `native Messages relay failed` 记录（2026-11-30），携带 `reason`、`last_event`、服务端 `error`、`request_id` 与节点/运行时，字段说明见 [Agent claudecode README](../aiServeWeaveAgent/claudecode/README.md)；Gateway 收到的有效上游 `error` 事件也改为按上游错误文档透传。Gateway 默认测试通过，生产部署待验收。
 
 6. **Messages 请求体解析（2026-11-24）。** `POST /v1/messages` 在运维检索的 `error_detail` 中记录脱敏原因：空请求体、提前结束、JSON 语法或类型错误及字节位置、多个 JSON 值、读取失败或超过大小上限。声明 gzip 时记录固定的 gzip 标记，不记录请求正文或解析器原始错误。校验首个 JSON 值后的内容时若触发大小上限，也返回 413 `request_too_large`。其余 JSON 解析失败继续返回 400 `invalid_request_error`。Gateway 默认测试通过，生产部署待验收，已有请求记录无法补写此次解析详情。
 
