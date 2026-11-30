@@ -1,5 +1,6 @@
 import { parseBundleFor, type EnrollmentBundle } from "./agent-enrollment.ts";
 import { ApiError } from "./errors.ts";
+import { parseLoad, parseNodeCliUsage, parseResources, type NodeCliUsage, type NodeLoad, type NodeResources } from "./fleet.ts";
 import { tenantNodeOwner } from "./node-access.ts";
 
 /** MAX_TENANT_NODES_LISTED mirrors logic.MaxTenantNodesListed. / MAX_TENANT_NODES_LISTED 镜像 logic.MaxTenantNodesListed。 */
@@ -20,6 +21,41 @@ export interface TenantNode {
   status: TenantNodeStatus;
   agentVersion: string | null;
   lastHeartbeat: string | null;
+  /** The observation below is empty unless a replica reports the node. / 以下观测仅在有副本报告该节点时非空。 */
+  draining: boolean;
+  maintenance: boolean;
+  inflightRequests: number;
+  resources: NodeResources | null;
+  /** null means not reported, never idle. / null 表示未上报，绝不表示空闲。 */
+  load: NodeLoad | null;
+  runtimes: TenantNodeRuntime[];
+  cliUsage: NodeCliUsage[];
+}
+
+/** TenantNodeRuntime mirrors types.TenantNodeRuntime. / TenantNodeRuntime 镜像 types.TenantNodeRuntime。 */
+export interface TenantNodeRuntime {
+  id: string;
+  kind: string;
+  state: string;
+  version: string;
+  latencyMillis: number | null;
+  checkedAt: string | null;
+  errorSummary: string;
+  models: string[];
+}
+
+/** TenantNodeFilter is a tab of the node list. / TenantNodeFilter 是节点列表的一个页签。 */
+export type TenantNodeFilter = "all" | "online" | "offline";
+
+/**
+ * matchesNodeFilter places every non-online node, unknown included, under
+ * "offline": the tab answers "is it serving", and unknown cannot say yes.
+ *
+ * matchesNodeFilter 把所有非在线节点（含 unknown）归入「离线」：页签回答的是「它是否
+ * 在服务」，unknown 无法回答是。
+ */
+export function matchesNodeFilter(node: TenantNode, filter: TenantNodeFilter): boolean {
+  return filter === "all" || (filter === "online") === (node.status === "online");
 }
 
 /** TenantNodeList mirrors types.TenantNodeListResponse. / TenantNodeList 镜像 types.TenantNodeListResponse。 */
@@ -37,6 +73,37 @@ function time(value: unknown): string {
 
 function optionalTime(value: unknown): string | null {
   return value === undefined || value === null ? null : time(value);
+}
+
+function optionalText(value: unknown, max: number): string {
+  if (value === undefined || value === null) return "";
+  if (typeof value !== "string" || value.length > max) throw new ApiError("contract");
+  return value;
+}
+
+function parseRuntime(raw: unknown): TenantNodeRuntime {
+  const item = object(raw);
+  if (typeof item.id !== "string" || item.id === "" || typeof item.state !== "string") throw new ApiError("contract");
+  const latency = item.latency_millis;
+  if (latency !== undefined && latency !== null && (typeof latency !== "number" || !Number.isFinite(latency))) throw new ApiError("contract");
+  const models = item.models ?? [];
+  if (!Array.isArray(models) || !models.every((m) => typeof m === "string")) throw new ApiError("contract");
+  return {
+    id: item.id,
+    kind: optionalText(item.kind, 128),
+    state: item.state,
+    version: optionalText(item.version, 128),
+    latencyMillis: typeof latency === "number" ? latency : null,
+    checkedAt: optionalTime(item.checked_at),
+    errorSummary: optionalText(item.error_summary, 2048),
+    models: models as string[],
+  };
+}
+
+function list<T>(value: unknown, parse: (item: unknown) => T): T[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new ApiError("contract");
+  return value.map(parse);
 }
 
 /** isTenantNodeId reports whether id is a well-formed tenant-owned node id. / isTenantNodeId 报告 id 是否为格式正确的商户自有节点 id。 */
@@ -76,6 +143,13 @@ export function parseTenantNodeList(value: unknown): TenantNodeList {
       status: item.status as TenantNodeStatus,
       agentVersion: typeof item.agent_version === "string" ? item.agent_version : null,
       lastHeartbeat: optionalTime(item.last_heartbeat),
+      draining: item.draining === true,
+      maintenance: item.maintenance === true,
+      inflightRequests: typeof item.inflight_requests === "number" && Number.isInteger(item.inflight_requests) && item.inflight_requests > 0 ? item.inflight_requests : 0,
+      resources: parseResources(item.resources),
+      load: parseLoad(item.load),
+      runtimes: list(item.runtimes, parseRuntime),
+      cliUsage: list(item.cli_usage, parseNodeCliUsage),
     };
   });
   return { items, maxPerTenant: data.max_per_tenant as number, maxCreatesPerDay: data.max_creates_per_day as number };

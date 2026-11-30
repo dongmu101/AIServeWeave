@@ -23,6 +23,7 @@ import (
 	"AIServeWeave/common/accountaccess"
 	"AIServeWeave/common/modelaccess"
 	"AIServeWeave/common/nodeaccess"
+	"AIServeWeave/common/nodeview"
 	"AIServeWeave/common/quota"
 )
 
@@ -78,6 +79,35 @@ type TenantNode struct {
 	Status        string     `json:"status"`
 	AgentVersion  string     `json:"agent_version,omitempty"`
 	LastHeartbeat *time.Time `json:"last_heartbeat,omitempty"`
+	// The fields below are present only while some replica reports the node.
+	// They describe the tenant's own machine; labels, replica ids and runtime
+	// addresses stay with the operator view.
+	//
+	// 以下字段仅在有副本报告该节点时出现。它们描述商户自己的机器；标签、副本 id 与
+	// 运行时地址仍只留在运维视图。
+	Draining         bool                `json:"draining,omitempty"`
+	Maintenance      bool                `json:"maintenance,omitempty"`
+	InflightRequests int                 `json:"inflight_requests,omitempty"`
+	Resources        *nodeview.Resources `json:"resources,omitempty"`
+	Load             *nodeview.Load      `json:"load,omitempty"`
+	Runtimes         []TenantNodeRuntime `json:"runtimes,omitempty"`
+	CLIUsage         []nodeview.CLIUsage `json:"cli_usage,omitempty"`
+}
+
+// TenantNodeRuntime is the part of an Agent-reported runtime a tenant sees of
+// its own node: no base URL, capabilities or warnings.
+//
+// TenantNodeRuntime 是商户可以看到的、自有节点上 Agent 所报告运行时的那部分：不含
+// base URL、能力与警告。
+type TenantNodeRuntime struct {
+	ID            string     `json:"id"`
+	Kind          string     `json:"kind,omitempty"`
+	State         string     `json:"state"`
+	Version       string     `json:"version,omitempty"`
+	LatencyMillis *int64     `json:"latency_millis,omitempty"`
+	CheckedAt     *time.Time `json:"checked_at,omitempty"`
+	ErrorSummary  string     `json:"error_summary,omitempty"`
+	Models        []string   `json:"models,omitempty"`
 }
 
 // TenantNodeListResponse is GET /admin/v1/nodes: the nodes, newest first, and

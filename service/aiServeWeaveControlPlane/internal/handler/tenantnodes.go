@@ -6,6 +6,7 @@ import (
 
 	"github.com/zeromicro/go-zero/rest/pathvar"
 
+	"AIServeWeave/common/nodeview"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/model"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/svc"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/types"
@@ -44,9 +45,8 @@ func listTenantNodes(ctx *svc.ServiceContext) http.HandlerFunc {
 //
 // tenantNodeView 是商户可以看到的、自有节点在机群中的那部分信息。
 type tenantNodeView struct {
-	live          bool
-	agentVersion  string
-	lastHeartbeat *time.Time
+	live bool
+	node nodeview.Node
 }
 
 // tenantNodeFleet reads the fleet once when any row is still active, keyed by
@@ -73,7 +73,7 @@ func tenantNodeFleet(ctx *svc.ServiceContext, r *http.Request, rows []model.Tena
 	out := make(map[string]tenantNodeView, len(wanted))
 	for _, node := range snapshot.Nodes {
 		if wanted[node.NodeID] {
-			out[node.NodeID] = tenantNodeView{live: node.Live, agentVersion: node.AgentVersion, lastHeartbeat: node.LastHeartbeat}
+			out[node.NodeID] = tenantNodeView{live: node.Live, node: node.Node}
 		}
 	}
 	return out
@@ -98,7 +98,17 @@ func renderTenantNode(row model.TenantNode, live map[string]tenantNodeView) type
 		if view.live {
 			out.Status = "online"
 		}
-		out.AgentVersion, out.LastHeartbeat = view.agentVersion, view.lastHeartbeat
+		n := view.node
+		out.AgentVersion, out.LastHeartbeat = n.AgentVersion, n.LastHeartbeat
+		out.Draining, out.Maintenance, out.InflightRequests = n.Draining, n.Maintenance, n.InflightRequests
+		out.Resources, out.Load, out.CLIUsage = n.Resources, n.Load, n.CLIUsage
+		for _, rt := range n.Runtimes {
+			models := make([]string, 0, len(rt.Models))
+			for _, m := range rt.Models {
+				models = append(models, m.ID)
+			}
+			out.Runtimes = append(out.Runtimes, types.TenantNodeRuntime{ID: rt.ID, Kind: rt.Kind, State: rt.State, Version: rt.Version, LatencyMillis: rt.LatencyMillis, CheckedAt: rt.CheckedAt, ErrorSummary: rt.ErrorSummary, Models: models})
+		}
 	}
 	return out
 }

@@ -161,7 +161,7 @@ test("fleet tabs filter nodes, status counts and search together", async ({ page
 
   await page.goto("/operator/fleet");
   const all = page.getByRole("tab", { name: "全部", exact: true });
-  const cloud = page.getByRole("tab", { name: "云AI", exact: true });
+  const cloud = page.getByRole("tab", { name: "在线AI", exact: true });
   const dedicated = page.getByRole("tab", { name: "独享AI", exact: true });
   const panel = page.getByRole("tabpanel");
   const headings = panel.getByRole("heading", { level: 2 });
@@ -169,7 +169,7 @@ test("fleet tabs filter nodes, status counts and search together", async ({ page
   await expect(headings).toHaveCount(4);
 
   await cloud.click();
-  await expect(panel).toHaveAccessibleName("云AI");
+  await expect(panel).toHaveAccessibleName("在线AI");
   await expect(headings).toHaveText(["agent-shared"]);
   await panel.getByRole("button", { name: "在线 1", exact: true }).click();
 

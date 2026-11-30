@@ -477,9 +477,30 @@ export function parseLoad(value: unknown): NodeLoad | null {
   };
 }
 
+/** parseResources validates the hardware an Agent reported; absent is null.
+ * parseResources 校验 Agent 上报的硬件；缺席为 null。 */
+export function parseResources(value: unknown): NodeResources | null {
+  if (value === undefined || value === null) return null;
+  const entries = record(value);
+  return {
+    cpuCores: count(entries, "cpu_cores"),
+    memoryBytes: count(entries, "memory_bytes"),
+    gpuCount: count(entries, "gpu_count"),
+    gpuMemoryBytes: count(entries, "gpu_memory_bytes"),
+    os: text(entries, "os"),
+    arch: text(entries, "arch"),
+  };
+}
+
+/** parseNodeCliUsage validates one CLI account a node reports.
+ * parseNodeCliUsage 校验节点上报的一个 CLI 账户。 */
+export function parseNodeCliUsage(value: unknown): NodeCliUsage {
+  const account = record(value);
+  return { ...parseCliUsage(account)!, runtimeId: text(account, "runtime_id"), kind: required(account, "kind") };
+}
+
 function parseNode(value: unknown): FleetNode {
   const source = record(value);
-  const resources = source.resources;
   return {
     nodeId: required(source, "node_id"),
     agentVersion: text(source, "agent_version"),
@@ -488,29 +509,13 @@ function parseNode(value: unknown): FleetNode {
     maintenance: typeof source.maintenance === "boolean" ? source.maintenance : fail(),
     lastHeartbeat: optionalTimestamp(source, "last_heartbeat"),
     labels: stringMap(source, "labels"),
-    resources:
-      resources === undefined || resources === null
-        ? null
-        : (() => {
-            const entries = record(resources);
-            return {
-              cpuCores: count(entries, "cpu_cores"),
-              memoryBytes: count(entries, "memory_bytes"),
-              gpuCount: count(entries, "gpu_count"),
-              gpuMemoryBytes: count(entries, "gpu_memory_bytes"),
-              os: text(entries, "os"),
-              arch: text(entries, "arch"),
-            };
-          })(),
+    resources: parseResources(source.resources),
     inflightRequests: count(source, "inflight_requests"),
     idleSlots: numberMap(source, "idle_slots"),
     declaredRuntimeIds: strings(source, "declared_runtime_ids"),
     runtimes: list(source.runtimes, parseRuntime),
     replicas: strings(source, "replicas"),
-    cliUsage: list(source.cli_usage, entry => {
-      const account = record(entry);
-      return { ...parseCliUsage(account)!, runtimeId: text(account, "runtime_id"), kind: required(account, "kind") };
-    }),
+    cliUsage: list(source.cli_usage, parseNodeCliUsage),
     load: parseLoad(source.load),
     observedAt: timestamp(source, "observed_at"),
   };

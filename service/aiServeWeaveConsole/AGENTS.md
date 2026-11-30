@@ -120,7 +120,7 @@ Console 只调用控制面的 Admin API，不直连 Gateway 数据面、不直�
 
 Agent 一行命令安装：运维 `/operator/agent-enrollment` 与商户 `/console/nodes` 共用 `components/console/agent-install-panel.tsx`，分别走 `POST /operator/v1/agent-install-codes` 与 `POST /admin/v1/nodes/install-codes`（各一行白名单）。兑换码或令牌只在页面内存中保留，只请求一次、不自动重试、离开页面即丢失；平台地址取自响应的 `install_base_url`，Console 不连 Gateway 读 manifest。命令由 `lib/console/agent-install.ts` 的 `buildInstallCommand` 拼装，所有值单引号引用，解析器对令牌、地址、base URL 做严格校验（镜像 `internal/types` 的 `InstallIssueResponse`）。接入包 ZIP 收进「高级」折叠区。控制面未配置 `AgentInstall.PublicURL` 时两条路由返回 404，面板提示改用 ZIP。
 
-商户自有节点位于租户页面 `/console/nodes`，走 `/api/admin/*`（`GET/POST /admin/v1/nodes`、`DELETE /admin/v1/nodes/:node_id`），不发起平台请求。生成接入包与删除都是写操作，只发送一次、不自动重试：重发一次生成会再铸出一枚绑定令牌。契约镜像在 `lib/console/tenant-nodes.ts`，接入包解析与运维接入共用 `parseBundleFor`，只是 node_id 正则不同。
+商户自有节点位于租户页面 `/console/nodes`，走 `/api/admin/*`（`GET/POST /admin/v1/nodes`、`DELETE /admin/v1/nodes/:node_id`），不发起平台请求。生成接入包与删除都是写操作，只发送一次、不自动重试：重发一次生成会再铸出一枚绑定令牌。契约镜像在 `lib/console/tenant-nodes.ts`，接入包解析与运维接入共用 `parseBundleFor`，只是 node_id 正则不同；观测字段的硬件、负载与 CLI 额度复用 `lib/console/fleet.ts` 的解析器，负载条与状态色和运维机群卡片共用 `components/console/node-load.tsx`。
 
 节点托管供应商：商户节点卡片与运维 `/operator/node-providers` 共用 `components/console/node-providers-panel.tsx`，按 `surface` 分别走 `/admin/v1/nodes/:node_id/providers[/:runtime_id]` 与 `/operator/v1/nodes/:id/providers[/:runtime_id]`。API Key 只写不读：表单提交后立即清空，不放进 URL、日志或错误提示，展示只用响应里的 `key_last4`；省略 `api_key` 表示保留原值。写入不自动重试。契约镜像在 `lib/console/node-providers.ts`，ID 与端点规则须与 `common/remoteprovider` 同步测试；运维页拒绝 `tnode.` 节点。
 

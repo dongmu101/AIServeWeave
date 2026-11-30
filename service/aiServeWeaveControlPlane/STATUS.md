@@ -366,7 +366,7 @@ go run ./service/aiServeWeaveGateway \
 
 | 接口（租户会话） | 说明 |
 | --- | --- |
-| `GET /admin/v1/nodes` | 所有角色可读。本商户的自有节点，最新在前，最多 200 条：`{items: [{node_id, created_by, created_at, enroll_by, revoked_at?, status, agent_version?, last_heartbeat?}], max_per_tenant, max_creates_per_day}`。已删除的节点不列出（行保留给每日上限计数）。`status` 为 `online`/`offline`；机群读取失败或只拿到部分副本时为 `unknown`。只输出这些字段，不透出机群节点的标签等内部信息 |
+| `GET /admin/v1/nodes` | 所有角色可读。本商户的自有节点，最新在前，最多 200 条：`{items: [{node_id, created_by, created_at, enroll_by, revoked_at?, status, agent_version?, last_heartbeat?, draining?, maintenance?, inflight_requests?, resources?, load?, runtimes?, cli_usage?}], max_per_tenant, max_creates_per_day}`。已删除的节点不列出（行保留给每日上限计数）。`status` 为 `online`/`offline`；机群读取失败或只拿到部分副本时为 `unknown`。`agent_version` 起的观测字段仅在有副本报告该节点时出现：`resources`/`load`/`cli_usage` 与 `common/nodeview` 同形，`runtimes` 每项只含 `{id, kind?, state, version?, latency_millis?, checked_at?, error_summary?, models?: [id]}`。只输出这些字段，不透出标签、副本 id、运行时 base URL、能力与警告 |
 | `POST /admin/v1/nodes` | owner/admin。请求体 `{"ttl_minutes": 15..1440}`，不接受其他字段；成功 `201`，响应与运维接入包相同（ZIP 以 base64 返回，只返回一次）。超过任一上限 `409`，签发失败 `503` |
 | `DELETE /admin/v1/nodes/:node_id` | owner/admin。先调 Registry `DisableNode`（同时经名册断开现有连接），成功后标记删除并返回 `204`；Registry 失败返回 `503`，行保持不变。已删除、非本商户或不存在的返回 `404` |
 
@@ -1302,7 +1302,7 @@ Gateway 侧：`controlplaneclient.ResponsesClient`（`CreateTurn`/`GetTurn`，�
 
 ## 租户 Agent AI 服务与模型目录
 
-`GET /admin/v1/models` 使用租户会话认证，允许 owner/admin/member 读取连接到 `Fleet.Gateways` 第一个 Gateway 的 Agent 所上报的服务与模型，不使用 Gateway 的 `local_runtimes`。接口与平台机群 API 分开，显式投影为 `{collected_at, partial, services: [{agent_id, service_id, node_online, scope, kind, state, version, models: [{id, capabilities}]}]}`；`scope` 为 `dedicated` 表示调用方租户自有的 `tnode.` Agent 或其持有未到期租约的购买账号，其余为 `cloud`（平台运维共享，含免费与收费），Console `/console/models` 据此分「全部 / 云AI / 独享AI」三个 Tab；仅公开 Agent 标识与其服务 ID 来区分上报来源；不返回 Gateway 副本标识、内部地址、凭据或自由诊断文本，也不读取任何租户的 Job/用量数据。`node_online` 表示 Agent 连接状态；离线 Agent 保留最近一次上报，并由 Console 标注为历史观测。目录共享给所有已登录租户；它不是租户可调度模型的授权目录。Gateway 读取失败保留 `partial=true` 并返回空 services，Console 将其显示为读取失败；未配置 Fleet 时不挂载端点。客户端不能选择其他 Gateway 或指定租户。平台令牌不能代替租户会话读取此接口，原 `/operator/v1/nodes` 仍只对平台运维开放。
+`GET /admin/v1/models` 使用租户会话认证，允许 owner/admin/member 读取连接到 `Fleet.Gateways` 第一个 Gateway 的 Agent 所上报的服务与模型，不使用 Gateway 的 `local_runtimes`。接口与平台机群 API 分开，显式投影为 `{collected_at, partial, services: [{agent_id, service_id, node_online, scope, kind, state, version, models: [{id, capabilities}]}]}`；`scope` 为 `dedicated` 表示调用方租户自有的 `tnode.` Agent 或其持有未到期租约的购买账号，其余为 `cloud`（平台运维共享，含免费与收费），Console `/console/models` 据此分「全部 / 在线AI / 独享AI」三个 Tab；仅公开 Agent 标识与其服务 ID 来区分上报来源；不返回 Gateway 副本标识、内部地址、凭据或自由诊断文本，也不读取任何租户的 Job/用量数据。`node_online` 表示 Agent 连接状态；离线 Agent 保留最近一次上报，并由 Console 标注为历史观测。目录共享给所有已登录租户；它不是租户可调度模型的授权目录。Gateway 读取失败保留 `partial=true` 并返回空 services，Console 将其显示为读取失败；未配置 Fleet 时不挂载端点。客户端不能选择其他 Gateway 或指定租户。平台令牌不能代替租户会话读取此接口，原 `/operator/v1/nodes` 仍只对平台运维开放。
 
 ## API 参考文档（租户）
 
