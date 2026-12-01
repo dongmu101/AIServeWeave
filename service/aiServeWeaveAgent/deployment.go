@@ -26,7 +26,8 @@ import (
 // initializeDeployment 仅首次创建部署配置，不替换现有状态。
 func initializeDeployment(path string, opts *tunnelOptions) error {
 	cfg := &agentconfig.Config{Gateway: agentconfig.GatewayConfig{
-		Endpoints: opts.seeds(), Registry: opts.registry, NodeID: opts.nodeID, CertFile: opts.certFile, KeyFile: opts.keyFile, CAFile: opts.caFile, BootstrapTokenFile: opts.bootstrapToken, AllowedRuntimes: opts.runtimeIDs(), Labels: opts.nodeLabels(), MaxGateways: opts.maxGateways}}
+		Endpoints: opts.seeds(), Registry: opts.registry, NodeID: opts.nodeID, CertFile: opts.certFile, KeyFile: opts.keyFile, CAFile: opts.caFile, BootstrapTokenFile: opts.bootstrapToken, AllowedRuntimes: opts.runtimeIDs(), Labels: opts.nodeLabels(), MaxGateways: opts.maxGateways,
+		DirectFallback: opts.directFallback, DirectInterface: opts.directInterface, DirectDNS: opts.directDNSServers()}}
 	if err := validateDeployment(cfg); err != nil {
 		return err
 	}

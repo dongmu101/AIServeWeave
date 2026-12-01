@@ -10,6 +10,8 @@ import (
 	"AIServeWeave/service/aiServeWeaveAgent/admission"
 	"AIServeWeave/service/aiServeWeaveAgent/agentconfig"
 	"AIServeWeave/service/aiServeWeaveAgent/comfyuimanaged"
+	"AIServeWeave/service/aiServeWeaveAgent/internal/directdial"
+	"AIServeWeave/service/aiServeWeaveAgent/tunnel"
 )
 
 // tunnelOptions is the tunnel's configuration. It comes from flags because
@@ -27,6 +29,9 @@ type tunnelOptions struct {
 	allowedRuntimes string
 	labels          string
 	maxGateways     int
+	directFallback  bool
+	directInterface string
+	directDNS       string
 }
 
 func registerTunnelFlags() *tunnelOptions {
@@ -35,6 +40,10 @@ func registerTunnelFlags() *tunnelOptions {
 		"comma-separated seed list of gateway replicas as host:port; empty disables the tunnel. "+
 			"Only one has to be reachable: the roster supplies the rest")
 	flag.IntVar(&opts.maxGateways, "max-gateways", 0, "upper bound on simultaneous gateway tunnels (default 16)")
+	flag.BoolVar(&opts.directFallback, "direct-fallback", false,
+		"when the default network path to the gateway or registry fails, connect over a physical interface instead, bypassing a local VPN or proxy")
+	flag.StringVar(&opts.directInterface, "direct-interface", "", "network interface -direct-fallback uses; empty tries every physical one")
+	flag.StringVar(&opts.directDNS, "direct-dns", "", "comma-separated DNS servers -direct-fallback asks, each IP or IP:port (default 223.5.5.5,1.1.1.1)")
 	flag.StringVar(&opts.registry, "registry", "", "registry endpoint for node certificate issuance, as host:port")
 	flag.StringVar(&opts.nodeID, "node-id", "", "node identity; empty lets the registry assign one")
 	flag.StringVar(&opts.certFile, "cert-file", "", "node certificate path, mode 0600")
@@ -93,6 +102,33 @@ func (o *tunnelOptions) seeds() []string {
 		}
 	}
 	return endpoints
+}
+
+// directDNSServers parses -direct-dns.
+//
+// directDNSServers 解析 -direct-dns。
+func (o *tunnelOptions) directDNSServers() []string {
+	var servers []string
+	for _, server := range strings.Split(o.directDNS, ",") {
+		if server = strings.TrimSpace(server); server != "" {
+			servers = append(servers, server)
+		}
+	}
+	return servers
+}
+
+// directDial returns the path -direct-fallback enables, nil when it is off.
+//
+// directDial 返回 -direct-fallback 启用的路径，未启用时为 nil。
+func (o *tunnelOptions) directDial() (tunnel.DirectDial, error) {
+	if !o.directFallback {
+		return nil, nil
+	}
+	dialer, err := directdial.New(directdial.Config{Interface: o.directInterface, DNS: o.directDNSServers()})
+	if err != nil {
+		return nil, err
+	}
+	return dialer.DialContext, nil
 }
 
 // runtimeIDs parses the allowlist. An empty list means no local narrowing,

@@ -1006,6 +1006,10 @@ type grpcTransport struct {
 // which is short enough to keep a home NAT's session table from dropping an
 // idle tunnel. The connection is lazy: failures surface on the first stream.
 func NewGRPCTransport(endpoint string, id *Identity, keepaliveInterval, keepaliveTimeout time.Duration) (Transport, error) {
+	return newGRPCTransport(endpoint, id, keepaliveInterval, keepaliveTimeout, nil)
+}
+
+func newGRPCTransport(endpoint string, id *Identity, keepaliveInterval, keepaliveTimeout time.Duration, dial DirectDial) (Transport, error) {
 	if err := validateEndpoint("endpoint", endpoint); err != nil {
 		return nil, fatalClientError(runtime.ErrorInvalidConfig, err.Error(), nil)
 	}
@@ -1026,7 +1030,7 @@ func NewGRPCTransport(endpoint string, id *Identity, keepaliveInterval, keepaliv
 			Cause:     err,
 		}
 	}
-	conn, err := grpc.NewClient(endpoint, opts...)
+	conn, err := newClientConn(endpoint, dial, opts...)
 	if err != nil {
 		return nil, connError(err)
 	}
@@ -1035,7 +1039,7 @@ func NewGRPCTransport(endpoint string, id *Identity, keepaliveInterval, keepaliv
 	// the bulk connection is dialled when the first bulk slot opens.
 	// 每个 ClientConn 拥有自己的 TCP 连接，因此这一条让 bulk 传输的重传不落在推理流上。
 	// 两者都是惰性的：bulk 连接在第一个 bulk 槽打开时才拨号。
-	bulkConn, err := grpc.NewClient(endpoint, opts...)
+	bulkConn, err := newClientConn(endpoint, dial, opts...)
 	if err != nil {
 		_ = conn.Close()
 		return nil, connError(err)

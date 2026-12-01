@@ -572,6 +572,7 @@ per_replica_max = max(min_slots, ceil(node_total_slots / active_replica_count))
 | `client.go` | 单条隧道的总装：连接状态机、退避重连、优雅下线；`Transport` 与 gRPC 实现 | 已实现 |
 | `control.go` | Control 流：Hello、心跳、Snapshot 上报、配置下发应用、名册与槽位建议转发 | 已实现 |
 | `backoff.go` | 全抖动指数退避 | 已实现 |
+| `fallback.go` | 默认路径与直连路径的切换（隧道与 Registry），拨号实现在 `../internal/directdial` | 已实现 |
 | `disconnect.go` | 断线原因的封闭词表分类，用于重连日志 | 已实现 |
 | `pool.go` | 单副本槽池水位管理、预热、空闲回收、分类配额、额度分摊 | 已实现 |
 | `slot.go` | 单槽状态机、帧读写循环、per-request context 与取消 | 已实现 |

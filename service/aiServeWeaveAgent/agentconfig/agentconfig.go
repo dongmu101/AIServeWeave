@@ -246,6 +246,17 @@ type GatewayConfig struct {
 	//
 	// MaxGateways 对应 -max-gateways；零值保留 flag 自己的默认值。
 	MaxGateways int `yaml:"max_gateways,omitempty"`
+
+	// DirectFallback, DirectInterface and DirectDNS mirror -direct-fallback,
+	// -direct-interface and -direct-dns: whether, and how, the Agent connects
+	// over a physical interface while the default network path fails.
+	//
+	// DirectFallback、DirectInterface 与 DirectDNS 对应 -direct-fallback、
+	// -direct-interface 与 -direct-dns：默认网络路径失败时，Agent 是否以及如何改经物理
+	// 网卡连接。
+	DirectFallback  bool     `yaml:"direct_fallback,omitempty"`
+	DirectInterface string   `yaml:"direct_interface,omitempty"`
+	DirectDNS       []string `yaml:"direct_dns,omitempty"`
 }
 
 // RuntimeConfig declares one local inference backend to register at
@@ -487,6 +498,15 @@ func Save(path string, cfg *Config) error {
 		"allowed_runtimes":     cfg.Gateway.AllowedRuntimes,
 		"labels":               cfg.Gateway.Labels,
 		"max_gateways":         cfg.Gateway.MaxGateways,
+	}
+	if cfg.Gateway.DirectFallback {
+		gateway["direct_fallback"] = true
+	}
+	if cfg.Gateway.DirectInterface != "" {
+		gateway["direct_interface"] = cfg.Gateway.DirectInterface
+	}
+	if len(cfg.Gateway.DirectDNS) > 0 {
+		gateway["direct_dns"] = cfg.Gateway.DirectDNS
 	}
 	v.Set("gateway", gateway)
 	if cfg.Attachments != (attachments.Config{}) {

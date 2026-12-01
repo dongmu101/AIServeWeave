@@ -154,6 +154,15 @@
 
 默认测试通过；真实 gRPC/TLS 加 Agent 进程的临时测试，以及 systemd 容器内的 `KillMode` 对比（Debian 12，用替身进程）通过。真实 Linux 节点、macOS 节点与真实 CLI 会话下的停止尚未验收；Windows 只验证编译。
 
+## 网络直连兜底（2026-12-01）
+
+起因：一台节点的隧道经 Clash TUN 连接 Gateway，代理出口不通，131 次重连全部在 TLS 握手处 `eof`，离线 29 分钟。新增默认关闭的 `gateway.direct_fallback`：默认路径不通时绑定物理网卡、用同一网卡解析域名后直连，覆盖隧道与 Registry。行为与限制见 [README「网络直连兜底」](README.md#网络直连兜底)。
+
+- `tunnel/fallback.go` 同一时刻只保持一条路径的连接；未开启时仍使用原来的 Transport 与 Registry 连接器。
+- 设置页面不展示这三项，保存时原样保留。
+
+默认测试通过；临时测试还原了「TUN 接受连接后在 TLS 握手处断开」，并在 macOS 与 Linux 容器（非 root，内核 7.0）上绑定网卡完成到真实 Gateway 的 TLS 1.3 握手。**尚未验收**：带 TUN 代理的节点上部署后的真实切换；Windows 只验证编译。
+
 ## 用量的计量项明细（2026-11-16）
 
 为配合[按 token 计价](../../docs/billing-token-pricing.md)，Agent 在上游报告时把缓存与推理用量分开上报，经隧道 `Usage` 的 `details = 5`（计量项名称 → 数量）与 `attributes = 6` 送到 Gateway；`PromptTokens` 仍计入全部输入，明细只是它的一部分。

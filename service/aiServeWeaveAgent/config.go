@@ -165,6 +165,15 @@ func applyConfig(cfg *agentconfig.Config, explicit map[string]bool, opts *tunnel
 	if !explicit["max-gateways"] && gw.MaxGateways > 0 {
 		opts.maxGateways = gw.MaxGateways
 	}
+	if !explicit["direct-fallback"] && gw.DirectFallback {
+		opts.directFallback = true
+	}
+	if !explicit["direct-interface"] && gw.DirectInterface != "" {
+		opts.directInterface = gw.DirectInterface
+	}
+	if !explicit["direct-dns"] && len(gw.DirectDNS) > 0 {
+		opts.directDNS = strings.Join(gw.DirectDNS, ",")
+	}
 
 	if !explicit["auto-discover"] && cfg.AutoDiscover != nil {
 		*autoDiscover = *cfg.AutoDiscover

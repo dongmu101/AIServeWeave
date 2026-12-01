@@ -63,7 +63,16 @@ func startTunnel(ctx context.Context, logger *slog.Logger, manager runtime.Manag
 	if err != nil {
 		return nil, nil, err
 	}
-	connector, err := tunnel.NewGRPCRegistryConnector(opts.registry, caPEM)
+	directDial, err := opts.directDial()
+	if err != nil {
+		return nil, nil, err
+	}
+	var connector tunnel.RegistryConnector
+	if directDial != nil {
+		connector, err = tunnel.NewFallbackRegistryConnector(opts.registry, caPEM, directDial, logger)
+	} else {
+		connector, err = tunnel.NewGRPCRegistryConnector(opts.registry, caPEM)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -146,6 +155,7 @@ func startTunnel(ctx context.Context, logger *slog.Logger, manager runtime.Manag
 		},
 		SeedEndpoints: opts.seeds(),
 		MaxGateways:   opts.maxGateways,
+		DirectDial:    directDial,
 		Identities:    identities,
 		Logger:        logger,
 	})

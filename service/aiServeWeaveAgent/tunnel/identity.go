@@ -242,6 +242,14 @@ type grpcRegistryConnector struct {
 // nil, in which case the host's root store is used. Once an Identity exists
 // its own CA bundle is used instead.
 func NewGRPCRegistryConnector(endpoint string, caPEM []byte) (RegistryConnector, error) {
+	c, err := newGRPCRegistryConnector(endpoint, caPEM)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func newGRPCRegistryConnector(endpoint string, caPEM []byte) (*grpcRegistryConnector, error) {
 	if err := validateEndpoint("registry_endpoint", endpoint); err != nil {
 		return nil, fatalIdentityError(runtime.ErrorInvalidConfig, err.Error(), nil)
 	}
@@ -249,6 +257,14 @@ func NewGRPCRegistryConnector(endpoint string, caPEM []byte) (RegistryConnector,
 }
 
 func (c *grpcRegistryConnector) Connect(_ context.Context, id *Identity) (tunnelv1.NodeIdentityClient, io.Closer, error) {
+	conn, err := c.open(id, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	return tunnelv1.NewNodeIdentityClient(conn), conn, nil
+}
+
+func (c *grpcRegistryConnector) open(id *Identity, dial DirectDial) (*grpc.ClientConn, error) {
 	var tlsCfg *tls.Config
 	if id != nil {
 		tlsCfg = id.TLSConfig()
@@ -257,19 +273,19 @@ func (c *grpcRegistryConnector) Connect(_ context.Context, id *Identity) (tunnel
 		if len(c.caPEM) > 0 {
 			pool := x509.NewCertPool()
 			if !pool.AppendCertsFromPEM(c.caPEM) {
-				return nil, nil, fatalIdentityError(runtime.ErrorInvalidConfig,
+				return nil, fatalIdentityError(runtime.ErrorInvalidConfig,
 					"ca bundle contains no usable certificate", nil)
 			}
 			tlsCfg.RootCAs = pool
 		}
 	}
 
-	conn, err := grpc.NewClient(c.endpoint, grpc.WithTransportCredentials(credentials.NewTLS(tlsCfg)))
+	conn, err := newClientConn(c.endpoint, dial, grpc.WithTransportCredentials(credentials.NewTLS(tlsCfg)))
 	if err != nil {
-		return nil, nil, transientIdentityError(runtime.ErrorConnection,
+		return nil, transientIdentityError(runtime.ErrorConnection,
 			"cannot create a Registry client for "+c.endpoint, err)
 	}
-	return tunnelv1.NewNodeIdentityClient(conn), conn, nil
+	return conn, nil
 }
 
 // IdentityManager loads, registers and rotates the node identity. It is the

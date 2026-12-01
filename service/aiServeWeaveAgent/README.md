@@ -35,6 +35,7 @@ gateway:
     region: home-mac
     gpu: 4090
   max_gateways: 4
+  direct_fallback: false             # 默认网络路径不通时改走物理网卡直连，见「网络直连兜底」
 
 # 本地推理后端声明：可以声明任意数量、任意受支持种类（见 STATUS「后端适配」；CLI 不配置 base_url）。
 runtimes:
@@ -52,6 +53,26 @@ log_level: info
 ```
 
 `allowed_runtimes` 是执行白名单：显式配置后，每个要对外服务的运行时 ID 都必须列入，改动后需重启 Agent。
+
+## 网络直连兜底
+
+节点上装了接管默认路由的代理或 VPN（例如 Clash 的 TUN 模式）时，Agent 到 Gateway 的隧道也会经过它；代理出口不通，节点就会离线。开启后，默认路径不通时 Agent 绑定物理网卡直连，不需要改代理的配置：
+
+```yaml
+gateway:
+  direct_fallback: true
+  direct_interface: en0              # 可选；留空依次尝试已启用的物理网卡
+  direct_dns: [223.5.5.5, 1.1.1.1]   # 可选；直连时用的 DNS，默认即这两个
+```
+
+对应的命令行参数为 `-direct-fallback`、`-direct-interface`、`-direct-dns`（逗号分隔），显式传入时优先。改动后需重启 Agent。设置页面不展示这三项，保存时原样保留。
+
+- **默认关闭**：有些环境要求流量必须经过代理或 VPN，直连会绕过它。
+- **何时切换**：Control 流建立不了（DNS、TCP 或 TLS 失败），或已建立的连接 keepalive 超时，下一次重连就换到另一条路径；两条路径都不通时交替尝试。能用的路径一直沿用到它失败或 Agent 重启。副本正常关闭、认证被拒不触发切换。日志为 `switching the tunnel to the other network path`，`path` 为 `direct` 或 `default`。
+- **域名**：经同一网卡询问 `direct_dns`，丢弃 `198.18.0.0/15` 的占位地址；DNS 都不应答时用上一次的结果。mTLS 与证书域名校验不变。
+- **Registry**：注册与证书续期先试默认路径，10 秒内建立不了连接就直连；选定路径后才发出请求，注册不会重复发送。
+- **只覆盖 Agent 到平台的连接**：本机 CLI 访问模型供应商仍走系统网络，代理出口不通时节点在线，但这些请求可能失败。切换时在途的请求同样会失败。
+- **平台**：macOS 用 `IP_BOUND_IF`，Windows 用 `IP_UNICAST_IF`，Linux 用 `SO_BINDTODEVICE`（5.7 及以上内核不需要特权）。自动选择会跳过回环、点对点与常见的虚拟网卡；选错时用 `direct_interface` 指定。
 
 ## 本地设置页面
 

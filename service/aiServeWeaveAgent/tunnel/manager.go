@@ -88,6 +88,11 @@ type ManagerConfig struct {
 	// TransportFactory opens each replica's transport. Defaults to
 	// NewGRPCTransport with the README's keepalive parameters.
 	TransportFactory TransportFactory
+	// DirectDial, when set, is the path the default TransportFactory's tunnels
+	// fall back to while the default network path cannot carry them.
+	//
+	// DirectDial 设置后，是默认 TransportFactory 的隧道在默认网络路径承载不了时改走的路径。
+	DirectDial DirectDial
 
 	// Clock defaults to runtime.NewSystemClock, Logger to slog.Default.
 	Clock  runtime.Clock
@@ -127,6 +132,9 @@ func (c *ManagerConfig) validate() error {
 	}
 	if c.TransportFactory == nil {
 		c.TransportFactory = func(endpoint string, id *Identity) (Transport, error) {
+			if c.DirectDial != nil {
+				return NewFallbackGRPCTransport(endpoint, id, 0, 0, c.DirectDial, c.Logger)
+			}
 			return NewGRPCTransport(endpoint, id, 0, 0)
 		}
 	}

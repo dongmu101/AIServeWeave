@@ -267,6 +267,7 @@ func newIndexHandler(logger *slog.Logger, configPath string, sources Sources) ht
 			if file, err := agentconfig.Load(configPath); err == nil {
 				cfg.Attachments = file.Attachments
 				cfg.Admission = file.Admission
+				keepFileOnlyGatewayFields(&cfg.Gateway, file.Gateway)
 				saved = file.Runtimes
 				keepFileOnlyRuntimeFields(cfg.Runtimes, saved)
 			}
@@ -428,6 +429,17 @@ func (v formValues) toConfig() *agentconfig.Config {
 		LogLevel:             strings.TrimSpace(v.LogLevel),
 	}
 	return cfg
+}
+
+// keepFileOnlyGatewayFields copies the gateway fields the form cannot show from
+// the saved file, so saving from the page never silently drops them.
+//
+// keepFileOnlyGatewayFields 从已保存的文件复制表单无法展示的 gateway 字段，使从页面保存
+// 永远不会悄悄丢掉它们。
+func keepFileOnlyGatewayFields(next *agentconfig.GatewayConfig, saved agentconfig.GatewayConfig) {
+	next.DirectFallback = saved.DirectFallback
+	next.DirectInterface = saved.DirectInterface
+	next.DirectDNS = saved.DirectDNS
 }
 
 // keepFileOnlyRuntimeFields copies the runtime fields the form cannot show
