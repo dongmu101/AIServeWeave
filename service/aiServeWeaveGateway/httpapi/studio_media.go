@@ -601,9 +601,16 @@ func dispatchFailure(ctx context.Context, err error) error {
 	return &flow.Error{Code: flow.CodeUpstream}
 }
 
+// studioImageModelsJSON answers GET /studio/v1/image-models. Billed says
+// whether Studio image generation is charged; it is not today (neither path
+// records usage), so it is always false and a page can say so.
+//
+// studioImageModelsJSON 是 GET /studio/v1/image-models 的答复。Billed 说明 Studio 生图是否
+// 扣点；目前不扣（两条路径都不记用量），因此总为 false，页面可以据此说明。
 type studioImageModelsJSON struct {
 	Data             []studioModelJSON `json:"data"`
 	DefaultAvailable bool              `json:"default_available"`
+	Billed           bool              `json:"billed"`
 }
 
 // imageModels implements GET /studio/v1/image-models: the image models this

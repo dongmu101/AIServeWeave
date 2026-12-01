@@ -1,3 +1,17 @@
+## Studio 生成运行的存储（2026-12-01）
+
+生成运行是不属于任何编排的运行，与编排运行共用 `studio_flow_runs`、租约、步骤与上限。
+
+- 迁移 `studio/0010`（MySQL 与 PostgreSQL，`sql/init.sql` 已同步）：`kind`（默认空串，`image`/`video` 为生成运行）与索引 `idx_studio_flow_runs_kind (tenant_id, user_id, kind, created_at)`。
+- 登记运行接受 `kind`：非空时必须没有编排、版本为 0、`mode` 为 `full`，并带一份通过 `flowdef.Validate` 的定义（存入 `draft_definition`）。
+- `GET /internal/v1/studio/generations?kind=&cursor=&limit=`：按种类列出本人的生成运行，带输入、输出与定义，不带步骤。编排的运行列表不含生成运行。
+- `GET /internal/v1/studio/prices?models=a,b`：本租户对这些模型的单价；计费未开启或模型没有定价时不返回。
+- 保留期清理照常覆盖生成运行；已删除用户的清理也删除其生成运行（日志 `generations_deleted`）。
+
+升级须知：先迁移并升级控制面，再升级 Gateway 与 Studio。
+
+验证：默认测试；一次性用例（已删）在 memstore、MySQL 9.7、PostgreSQL 18 上覆盖迁移与结构自检、登记的各种拒绝、重试幂等、与编排运行共用上限、按种类和所有者隔离、分页、删除编排不影响生成运行、孤儿与保留期清理；logic 用例覆盖定义校验、租约过期、游标与单价过滤。
+
 ## Studio 调试运行的存储（2026-12-01）
 
 为编排的单节点调试与「从此处运行」加列（迁移 `studio/0009`，MySQL 与 PostgreSQL，带中文注释，`sql/init.sql` 已同步），实现沿用 `internal/logic/studioflows.go` 与两个 store。

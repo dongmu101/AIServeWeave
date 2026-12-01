@@ -1188,6 +1188,93 @@ paths:
         "503":
           $ref: "#/components/responses/StudioUnavailable"
 
+  /studio/v1/generations:
+    get:
+      tags: [studio]
+      summary: 列出本人的生成记录
+      description: |
+        某一种类的生成运行，最新的在前，游标分页。列表中的运行带 `inputs`、`outputs` 与
+        `draft_definition`，不带 `steps`。
+      operationId: studioListGenerations
+      security:
+        - studioSession: []
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          schema: { type: string, enum: [image, video] }
+        - $ref: "#/components/parameters/StudioCursor"
+        - $ref: "#/components/parameters/StudioLimit"
+      responses:
+        "200":
+          description: 一页运行
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioRunPage"
+        "400":
+          $ref: "#/components/responses/StudioInvalidRequest"
+        "401":
+          $ref: "#/components/responses/StudioUnauthorized"
+        "503":
+          $ref: "#/components/responses/StudioUnavailable"
+    post:
+      tags: [studio]
+      summary: 不经编排，直接生成图片或视频
+      description: |
+        按参数合成一份单节点定义并运行，得到一次不属于任何编排的运行（`kind` 为 `image` 或 `video`，
+        没有 `flow_id`）。应答 202；之后的读取、事件流、取消与产物下载沿用 `/studio/v1/runs/{id}`
+        下的接口，计费、限流与进行中运行数上限也与编排运行相同。提示词按原文使用，其中的花括号
+        不会被当作引用。
+
+        视频的首帧、尾帧与参考图是名为 `first_frame`、`last_frame`、`ref_1`、`ref_2`… 的图片：
+        以 `multipart/form-data` 上传（`request` 字段放 JSON 请求体，分片名为图片名），或在 `inputs`
+        中复用本人更早运行的文件，规则与 `POST /studio/v1/flows/{id}/runs` 相同。
+
+        参数有误返回 400 `invalid_params`（问题的 `field` 为 `kind`、`params`、`params.<参数>` 或
+        `inputs.<图片名>`）；模型当前不可用返回 400 `model_unavailable`、
+        `image_generation_unavailable`、`video_generation_unavailable` 或 `size_unsupported`；
+        图片有误返回 400 `invalid_inputs`。余额耗尽返回 402。
+      operationId: studioStartGeneration
+      security:
+        - studioSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudioGenerationRequest"
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                request:
+                  type: string
+                  description: StudioGenerationRequest 的 JSON 文本
+              additionalProperties:
+                type: string
+                format: binary
+                description: 以 first_frame、last_frame 或 ref_N 命名的图片分片
+      responses:
+        "202":
+          description: 生成已受理并开始执行
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioRun"
+        "400":
+          $ref: "#/components/responses/StudioIssuesError"
+        "401":
+          $ref: "#/components/responses/StudioUnauthorized"
+        "402":
+          $ref: "#/components/responses/StudioPaymentRequired"
+        "413":
+          $ref: "#/components/responses/StudioTooLarge"
+        "429":
+          $ref: "#/components/responses/StudioRateLimited"
+        "503":
+          $ref: "#/components/responses/StudioUnavailable"
+
   /studio/v1/image-models:
     get:
       tags: [studio]
@@ -2001,6 +2088,9 @@ components:
         default_available:
           type: boolean
           description: 部署自己的生图工作流是否已配置并注册；为 false 时不指定 model 的 image_generation 节点无法运行
+        billed:
+          type: boolean
+          description: Studio 生图是否扣点；当前恒为 false
 
     StudioVideoModelList:
       type: object
@@ -2010,7 +2100,7 @@ components:
           type: array
           description: 可选的视频模型。用平台 Key 时是运维允许的全部模型；用租户自己的 Key 时是租户填写的建议
           items:
-            $ref: "#/components/schemas/StudioModel"
+            $ref: "#/components/schemas/StudioVideoModel"
         available:
           type: boolean
           description: 租户是否有可用的火山方舟 Key（自己的或平台的）；为 false 时 video_generation 节点无法运行
@@ -2021,6 +2111,62 @@ components:
         free_form:
           type: boolean
           description: 为 true（使用租户自己的 Key）时可以填写 data 之外的任意模型 id
+
+    StudioVideoModel:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        output_micro_per_m:
+          type: integer
+          format: int64
+          description: 本租户每百万输出 token 的价格（百万分之一点）；使用租户自己的 Key、没有定价或读不到价格时缺省
+
+    StudioGenerationRequest:
+      type: object
+      required: [kind, params]
+      additionalProperties: false
+      properties:
+        kind: { type: string, enum: [image, video] }
+        params:
+          description: 未知字段被拒绝
+          oneOf:
+            - $ref: "#/components/schemas/StudioImageParams"
+            - $ref: "#/components/schemas/StudioVideoParams"
+        inputs:
+          type: object
+          description: 复用的图片，键为 first_frame、last_frame 或 ref_N
+          additionalProperties:
+            type: object
+            required: [run_id, artifact_id]
+            properties:
+              run_id: { type: string }
+              artifact_id: { type: string }
+
+    StudioImageParams:
+      type: object
+      required: [prompt]
+      additionalProperties: false
+      properties:
+        model: { type: string, description: 图像模型；为空时使用部署自己的生图 }
+        prompt: { type: string }
+        size: { type: string, example: 1024x576, description: 只在 model 为空时可用 }
+        count: { type: integer, minimum: 1, maximum: 4, default: 1 }
+
+    StudioVideoParams:
+      type: object
+      required: [model, prompt]
+      additionalProperties: false
+      description: 除 model 与 prompt 外均可省略，省略时由模型决定；取值范围与 video_generation 节点相同
+      properties:
+        model: { type: string }
+        prompt: { type: string }
+        resolution: { type: string, enum: [480p, 720p, 1080p, 4k] }
+        ratio: { type: string, example: "16:9" }
+        duration: { type: integer, description: 秒数，-1 表示由模型决定 }
+        generate_audio: { type: boolean }
+        watermark: { type: boolean }
 
     StudioUsage:
       type: object
@@ -2461,7 +2607,7 @@ components:
           $ref: "#/components/schemas/StudioRunPartial"
         definition:
           type: object
-          description: 只与 `partial.mode: node` 一起使用：尚未保存的编排定义（同 StudioFlow 的 `definition`），代替已保存的版本
+          description: '只与 `partial.mode: node` 一起使用：尚未保存的编排定义（同 StudioFlow 的 `definition`），代替已保存的版本'
         version:
           type: integer
           format: int64
@@ -2559,10 +2705,14 @@ components:
 
     StudioRun:
       type: object
-      required: [id, flow_id, flow_version, status, usage, created_at]
+      required: [id, flow_version, status, usage, created_at]
       properties:
         id: { type: string, example: frn_0123456789abcdef }
-        flow_id: { type: string }
+        kind:
+          type: string
+          enum: [image, video]
+          description: 生成运行的媒体种类；编排运行缺省
+        flow_id: { type: string, description: 所属编排；生成运行缺省 }
         flow_version: { type: integer, format: int64 }
         mode:
           type: string
@@ -2573,7 +2723,7 @@ components:
           description: 调试运行的目标节点；完整运行缺省
         draft_definition:
           type: object
-          description: 单节点调试所用的未保存定义；没有使用草稿时与列表中缺省
+          description: 单节点调试所用的未保存定义，或生成运行合成的定义；没有时与编排运行的列表中缺省
         status:
           type: string
           enum: [running, succeeded, failed, canceled, interrupted]
@@ -2621,7 +2771,7 @@ components:
       properties:
         data:
           type: array
-          description: 列表中的运行不带 inputs、outputs、draft_definition 与 steps
+          description: 编排运行的列表不带 inputs、outputs、draft_definition 与 steps；生成记录只不带 steps
           items:
             $ref: "#/components/schemas/StudioRun"
         next:

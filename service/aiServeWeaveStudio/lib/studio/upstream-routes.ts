@@ -50,6 +50,10 @@ const ROUTES: Route[] = [
   { method: "GET", pattern: ["image-models"], query: [] },
   { method: "GET", pattern: ["video-models"], query: [] },
   { method: "GET", pattern: ["workflow-templates"], query: [] },
+  // Starting a generation is not here: it may carry images, so it has its own
+  // streaming route (app/api/studio/generations/start).
+  // 启动生成不在这里：它可能带图片，所以有自己的流式路由（app/api/studio/generations/start）。
+  { method: "GET", pattern: ["generations"], query: ["kind", "cursor", "limit"] },
   { method: "GET", pattern: ["runs", ":id"], query: [] },
   { method: "POST", pattern: ["runs", ":id", "cancel"], query: [] },
 ];

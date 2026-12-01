@@ -200,12 +200,18 @@ func (s *Store) StartStudioRun(ctx context.Context, owner store.StudioOwner, run
 		case translate(err) != store.ErrNotFound:
 			return err
 		}
-		f, err := ownedFlow(tx, owner, run.FlowID, true)
-		if err != nil {
-			return err
-		}
-		if run.FlowVersion < 1 || run.FlowVersion > f.Version {
-			return store.ErrNotFound
+		if run.Kind != "" {
+			if run.FlowID != "" || run.FlowVersion != 0 {
+				return store.ErrNotFound
+			}
+		} else {
+			f, err := ownedFlow(tx, owner, run.FlowID, true)
+			if err != nil {
+				return err
+			}
+			if run.FlowVersion < 1 || run.FlowVersion > f.Version {
+				return store.ErrNotFound
+			}
 		}
 		active := func(user bool) (int64, error) {
 			q := tx.Model(&model.StudioFlowRun{}).Where("tenant_id = ? AND status = ? AND lease_until >= ?", owner.TenantID, model.StudioRunRunning, now)
@@ -249,12 +255,20 @@ func (s *Store) GetStudioRun(ctx context.Context, owner store.StudioOwner, id st
 // ListStudioRuns implements store.StudioFlows.
 func (s *Store) ListStudioRuns(ctx context.Context, filter store.StudioRunFilter) ([]model.StudioFlowRun, error) {
 	db := s.db.WithContext(ctx)
-	if _, err := ownedFlow(db, filter.Owner, filter.FlowID, false); err != nil {
-		return nil, translate(err)
-	}
-	q := db.Omit("draft_definition").Where("flow_id = ?", filter.FlowID)
-	if !filter.Debug {
-		q = q.Where("target_node = ''")
+	var q *gorm.DB
+	if filter.Kind != "" {
+		// A generation's definition is small and says what was asked for, so
+		// a history list keeps it.
+		// 生成运行的定义很小，且说明了请求的内容，因此历史列表保留它。
+		q = db.Where("tenant_id = ? AND user_id = ? AND kind = ?", filter.Owner.TenantID, filter.Owner.UserID, filter.Kind)
+	} else {
+		if _, err := ownedFlow(db, filter.Owner, filter.FlowID, false); err != nil {
+			return nil, translate(err)
+		}
+		q = db.Omit("draft_definition").Where("flow_id = ? AND kind = ''", filter.FlowID)
+		if !filter.Debug {
+			q = q.Where("target_node = ''")
+		}
 	}
 	q = keyset(q, "created_at", filter.Before)
 	if filter.Limit > 0 {

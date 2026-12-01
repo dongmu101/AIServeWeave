@@ -1,3 +1,13 @@
+# Studio 图像、视频与音频页（2026-12-01）
+
+Studio 侧边栏「编排」下新增「图像」「视频」「音频」三页：填表单直接生成，不用先建编排。图像与视频可用；音频后端没有，只有页面，标「即将上线」。代码、默认测试、Studio 的 lint、typecheck、单元测试与生产构建已通过；控制面迁移与存储在 MySQL 9.7、PostgreSQL 18 上验证；页面用桩 Gateway 在无头 Chromium 中走通。**未接真实控制面、Gateway、ComfyUI 与火山方舟联调。**
+
+- **Studio**：表单/JSON 切换、示例、历史任务、参数详情、预估点数。见 [Studio STATUS](service/aiServeWeaveStudio/STATUS.md#图像视频与音频页2026-12-01)。
+- **Gateway**：`POST`、`GET /studio/v1/generations`。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#studio-生成接口2026-12-01)。
+- **控制面**：`studio_flow_runs.kind`（迁移 `studio/0010`）与两个内部接口。见 [ControlPlane STATUS](service/aiServeWeaveControlPlane/STATUS.md#studio-生成运行的存储2026-12-01)。
+
+升级须知：先迁移并升级控制面，再升级 Gateway，最后升级 Studio。
+
 # Studio 编排的单节点调试、变量选择器、运行追踪与画布操作（2026-12-01）
 
 参考 Dify 公开文档里的交互（只参考交互，不读其源码），在编辑器里补齐四项能力。规格与偏差见 `.scratch/studio-flow-debug/spec.md`。代码、Go 默认测试（`flow`、`httpapi` 加 `-race`）、Studio 的 lint、typecheck、单元测试与生产构建已通过，控制面迁移在 MySQL 9.7 与 PostgreSQL 18 上验证。**未在浏览器里走通，未接真实上游。**

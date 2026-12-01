@@ -652,6 +652,8 @@ func RegisterHandlers(server *rest.Server, ctx *svc.ServiceContext) {
 		studioRoute(ctx, http.MethodDelete, "/internal/v1/studio/flows/:id", deleteStudioFlow),
 		studioRoute(ctx, http.MethodGet, "/internal/v1/studio/flows/:id/versions/:version", getStudioFlowVersion),
 		studioRoute(ctx, http.MethodGet, "/internal/v1/studio/flows/:id/runs", listStudioRuns),
+		studioRoute(ctx, http.MethodGet, "/internal/v1/studio/generations", listStudioGenerations),
+		studioRoute(ctx, http.MethodGet, "/internal/v1/studio/prices", getStudioPrices),
 		studioRoute(ctx, http.MethodPost, "/internal/v1/studio/runs", startStudioRun),
 		studioRoute(ctx, http.MethodGet, "/internal/v1/studio/runs/:id", getStudioRun),
 		studioRoute(ctx, http.MethodPost, "/internal/v1/studio/runs/:id/lease", renewStudioRun),

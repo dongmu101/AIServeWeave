@@ -76,13 +76,17 @@ type StudioFlowPatch struct {
 // StudioRunParams starts a run. The Gateway mints ID so a retried start is
 // recognisable, and asks for a lease the control plane times on its own
 // clock. Mode is empty or full for a whole run, and then Target and Draft are
-// empty; Draft, an unsaved definition, goes with a node run only.
+// empty; Draft, an unsaved definition, goes with a node run only. A
+// generation run sets Kind instead of FlowID and FlowVersion, and runs all of
+// Draft, the definition the Gateway built from the user's parameters.
 //
 // StudioRunParams 启动一次运行。ID 由 Gateway 铸造，使重试的启动可以被识别；Gateway 请求
 // 一段租约，由控制面用自己的时钟计时。Mode 为空或 full 表示完整运行，此时 Target 与 Draft
-// 为空；Draft 是未保存的定义，只用于 node 运行。
+// 为空；Draft 是未保存的定义，只用于 node 运行。生成运行设置 Kind 而不设 FlowID 与
+// FlowVersion，完整运行 Draft，即 Gateway 按用户参数合成的定义。
 type StudioRunParams struct {
 	ID          string
+	Kind        string
 	FlowID      string
 	FlowVersion int64
 	Mode        string
@@ -285,6 +289,9 @@ func validReplica(replica string) bool {
 //
 // studioRunDraft 检查 p 运行编排的多少，并返回其运行的草稿（如有）的存储形式。
 func studioRunDraft(p StudioRunParams) (string, error) {
+	if p.Kind != "" {
+		return generationDraft(p)
+	}
 	switch p.Mode {
 	case model.StudioRunModeFull:
 		if p.Target != "" || len(p.Draft) > 0 {
@@ -315,6 +322,35 @@ func studioRunDraft(p StudioRunParams) (string, error) {
 	return string(body), nil
 }
 
+// validRunKind reports whether kind names a generation run.
+// validRunKind 报告 kind 是否是生成运行的种类。
+func validRunKind(kind string) bool {
+	return kind == model.StudioRunKindImage || kind == model.StudioRunKindVideo
+}
+
+// generationDraft checks a generation run: it runs all of the definition the
+// Gateway built, which it must carry and which must be a whole, valid flow.
+//
+// generationDraft 检查生成运行：它完整运行 Gateway 合成的定义；定义必须随请求带上，并且
+// 是一份完整、有效的编排。
+func generationDraft(p StudioRunParams) (string, error) {
+	if p.Mode != model.StudioRunModeFull || p.Target != "" || len(p.Draft) == 0 {
+		return "", ErrInvalidInput
+	}
+	def, err := flowdef.Decode(p.Draft)
+	if err != nil {
+		return "", err
+	}
+	if err := flowdef.Validate(def); err != nil {
+		return "", err
+	}
+	body, err := json.Marshal(def)
+	if err != nil {
+		return "", ErrInvalidInput
+	}
+	return string(body), nil
+}
+
 // StartStudioRun records a run the Gateway is about to execute, held by
 // replica for lease. The flow version must exist; the definition was already
 // validated when it was saved and again by the Gateway before planning.
@@ -322,10 +358,14 @@ func studioRunDraft(p StudioRunParams) (string, error) {
 // StartStudioRun 记录 Gateway 即将执行的一次运行，由 replica 持有 lease 时长的租约。编排
 // 版本必须存在；定义在保存时已校验过，Gateway 规划运行前也会再校验一次。
 func (s *Service) StartStudioRun(ctx context.Context, owner store.StudioOwner, p StudioRunParams) (model.StudioFlowRun, error) {
-	if !validStudioOwner(owner) || !validStudioID(p.FlowID, model.PrefixFlow) {
+	generation := p.Kind != ""
+	if !validStudioOwner(owner) || !generation && !validStudioID(p.FlowID, model.PrefixFlow) {
 		return model.StudioFlowRun{}, ErrNotFound
 	}
-	if !validStudioID(p.ID, model.PrefixFlowRun) || p.FlowVersion < 1 || !validReplica(p.ReplicaID) || !validLease(p.Lease) || len(p.Inputs) > MaxStudioRunInputBytes {
+	if generation && (!validRunKind(p.Kind) || p.FlowID != "" || p.FlowVersion != 0) || !generation && p.FlowVersion < 1 {
+		return model.StudioFlowRun{}, ErrInvalidInput
+	}
+	if !validStudioID(p.ID, model.PrefixFlowRun) || !validReplica(p.ReplicaID) || !validLease(p.Lease) || len(p.Inputs) > MaxStudioRunInputBytes {
 		return model.StudioFlowRun{}, ErrInvalidInput
 	}
 	inputs := map[string]json.RawMessage{}
@@ -347,7 +387,7 @@ func (s *Service) StartStudioRun(ctx context.Context, owner store.StudioOwner, p
 	}
 	now := s.clock.Now()
 	run := model.StudioFlowRun{
-		ID: p.ID, FlowID: p.FlowID, TenantID: owner.TenantID, UserID: owner.UserID, FlowVersion: p.FlowVersion,
+		ID: p.ID, Kind: p.Kind, FlowID: p.FlowID, TenantID: owner.TenantID, UserID: owner.UserID, FlowVersion: p.FlowVersion,
 		Mode: p.Mode, TargetNode: p.Target, DraftDefinition: draft, Status: model.StudioRunRunning, Inputs: string(body), Outputs: "{}", ReplicaID: p.ReplicaID,
 		LeaseUntil: now.Add(p.Lease), CreatedAt: now,
 	}
@@ -418,6 +458,70 @@ func (s *Service) ListStudioRuns(ctx context.Context, owner store.StudioOwner, f
 	}
 	page.Runs = s.readRuns(rows)
 	return page, nil
+}
+
+// ListStudioGenerations reads one page of the owner's generation runs of
+// kind, newest first.
+// / ListStudioGenerations 读取该所有者某种类生成运行的一页，最新的在前。
+func (s *Service) ListStudioGenerations(ctx context.Context, owner store.StudioOwner, kind, cursor string, limit int) (StudioRunPage, error) {
+	if !validStudioOwner(owner) {
+		return StudioRunPage{}, ErrNotFound
+	}
+	if !validRunKind(kind) {
+		return StudioRunPage{}, ErrInvalidInput
+	}
+	limit = studioPageLimit(limit, defaultStudioRunListLimit)
+	filter := store.StudioRunFilter{Owner: owner, Kind: kind, Limit: limit + 1}
+	if cursor != "" {
+		before, ok := decodeStudioKeyset(cursor, model.PrefixFlowRun)
+		if !ok {
+			return StudioRunPage{}, ErrInvalidInput
+		}
+		filter.Before = &before
+	}
+	rows, err := s.store.ListStudioRuns(ctx, filter)
+	if err != nil {
+		return StudioRunPage{}, translate(err)
+	}
+	var page StudioRunPage
+	if len(rows) > limit {
+		rows = rows[:limit]
+		last := rows[limit-1]
+		page.Next = encodeStudioKeyset(store.StudioCursor{At: last.CreatedAt, ID: last.ID})
+	}
+	page.Runs = s.readRuns(rows)
+	return page, nil
+}
+
+// StudioModelPrices is what the owner's tenant pays for each of models
+// under its current plan, for Studio to estimate a generation's cost. Models
+// the tenant may not use or nothing prices are left out; with billing off the
+// list is empty.
+//
+// StudioModelPrices 是所有者所在租户按当前方案为 models 中每个模型支付的单价，供 Studio
+// 估算一次生成的花费。租户不能使用或没有单价的模型不列出；未启用计费时列表为空。
+func (s *Service) StudioModelPrices(ctx context.Context, owner store.StudioOwner, models []string) ([]EffectivePrice, error) {
+	if !validStudioOwner(owner) {
+		return nil, ErrNotFound
+	}
+	if len(models) == 0 || !s.billingEnabled() {
+		return []EffectivePrice{}, nil
+	}
+	all, err := s.TenantPrices(ctx, Actor{TenantID: owner.TenantID, UserID: owner.UserID}, nil)
+	if err != nil {
+		return nil, err
+	}
+	wanted := make(map[string]bool, len(models))
+	for _, m := range models {
+		wanted[m] = true
+	}
+	out := []EffectivePrice{}
+	for _, p := range all {
+		if wanted[p.Model] && p.Source != model.PriceSourceNone {
+			out = append(out, p)
+		}
+	}
+	return out, nil
 }
 
 func (s *Service) readRuns(rows []model.StudioFlowRun) []model.StudioFlowRun {

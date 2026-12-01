@@ -94,8 +94,8 @@ func (r *Retention) RunOnce(ctx context.Context) error {
 	if err != nil {
 		errs = append(errs, err)
 	}
-	if orphans.Conversations > 0 || orphans.Flows > 0 {
-		r.logger.Info("studio orphan cleanup", slog.Int64("conversations_deleted", orphans.Conversations), slog.Int64("flows_deleted", orphans.Flows))
+	if orphans.Conversations > 0 || orphans.Flows > 0 || orphans.Generations > 0 {
+		r.logger.Info("studio orphan cleanup", slog.Int64("conversations_deleted", orphans.Conversations), slog.Int64("flows_deleted", orphans.Flows), slog.Int64("generations_deleted", orphans.Generations))
 	}
 	return errors.Join(errs...)
 }

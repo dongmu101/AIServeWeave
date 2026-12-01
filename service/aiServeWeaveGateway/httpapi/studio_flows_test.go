@@ -142,6 +142,23 @@ func (f *fakeFlowStore) ListRuns(_ context.Context, owner httpapi.StudioOwner, f
 	return page, nil
 }
 
+func (f *fakeFlowStore) ListGenerations(_ context.Context, owner httpapi.StudioOwner, kind, _ string, _ int) (httpapi.StudioRunPage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var page httpapi.StudioRunPage
+	for id, run := range f.runs {
+		if run.Kind == kind && f.runOwners[id] == owner {
+			run.Steps = nil
+			page.Runs = append(page.Runs, run)
+		}
+	}
+	return page, nil
+}
+
+func (f *fakeFlowStore) ModelPrices(context.Context, httpapi.StudioOwner, []string) (map[string][]httpapi.StudioPriceItem, error) {
+	return map[string][]httpapi.StudioPriceItem{}, nil
+}
+
 func (f *fakeFlowStore) StartRun(_ context.Context, owner httpapi.StudioOwner, start httpapi.StudioRunStart) (httpapi.StudioRun, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -149,7 +166,7 @@ func (f *fakeFlowStore) StartRun(_ context.Context, owner httpapi.StudioOwner, s
 		return httpapi.StudioRun{}, f.startErr
 	}
 	run := httpapi.StudioRun{
-		ID: start.ID, FlowID: start.FlowID, FlowVersion: start.FlowVersion, Status: "running", Inputs: start.Inputs,
+		ID: start.ID, Kind: start.Kind, FlowID: start.FlowID, FlowVersion: start.FlowVersion, DraftDefinition: start.DraftDefinition, Status: "running", Inputs: start.Inputs,
 		ReplicaID: start.ReplicaID, CreatedAt: time.Now(),
 	}
 	f.runs[run.ID], f.runOwners[run.ID] = run, owner

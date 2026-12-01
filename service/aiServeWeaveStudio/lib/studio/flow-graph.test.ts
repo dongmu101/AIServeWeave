@@ -146,7 +146,7 @@ const portrait: WorkflowTemplate = {
 };
 const needsFile: WorkflowTemplate = { ...portrait, inputs: [...portrait.inputs.slice(0, 1), { name: "ref", type: "file", required: true }] };
 const catalog = (over: Partial<FlowCatalog> = {}): FlowCatalog => ({
-  imageModels: { models: [{ id: "flux", name: "Flux" }], defaultAvailable: true },
+  imageModels: { models: [{ id: "flux", name: "Flux" }], defaultAvailable: true, billed: false },
   templates: [portrait],
   videoModels: null,
   ...over,
@@ -228,11 +228,11 @@ test("image sizes follow flowdef's rule", () => {
 test("an unavailable image model, or no model without a deployment default, is flagged", () => {
   const def = media();
   assert.deepEqual(catalogWarnings(def, catalog()).filter((w) => w.node === "image_generation_1"), []);
-  const gone = catalog({ imageModels: { models: [{ id: "sd", name: "SD" }], defaultAvailable: true } });
+  const gone = catalog({ imageModels: { models: [{ id: "sd", name: "SD" }], defaultAvailable: true, billed: false } });
   assert.deepEqual(catalogWarnings(def, gone).filter((w) => w.node === "image_generation_1"), [{ node: "image_generation_1", field: "config.model", code: "model_unavailable" }]);
   const empty = setConfig(def, "image_generation_1", { model: "", prompt: "" });
   assert.deepEqual(catalogWarnings(empty, catalog()).filter((w) => w.node === "image_generation_1"), []);
-  const noDefault = catalog({ imageModels: { models: [{ id: "flux", name: "Flux" }], defaultAvailable: false } });
+  const noDefault = catalog({ imageModels: { models: [{ id: "flux", name: "Flux" }], defaultAvailable: false, billed: false } });
   assert.deepEqual(catalogWarnings(empty, noDefault).filter((w) => w.node === "image_generation_1"), [{ node: "image_generation_1", field: "config.model", code: "image_generation_unavailable" }]);
 });
 

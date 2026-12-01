@@ -32,19 +32,23 @@ var (
 // studioOwnerChunk 限制一次存在性查询所列的用户 id 数。
 const studioOwnerChunk = 500
 
-// orphanStudioOwners returns the distinct owners of table's rows that are no
-// longer a user of their tenant. Users are deleted outright, so a missing
+// orphanStudioOwners returns the distinct owners of table's rows (narrowed by
+// the where conditions, if any) that are no longer a user of their tenant. Users are deleted outright, so a missing
 // row is the signal. The owners are read first and looked up by value rather
 // than joined: on MySQL the users table may carry the server's default
 // collation while the Studio tables carry utf8mb4_unicode_ci, and comparing
 // the two columns directly is an error.
 //
-// orphanStudioOwners 返回 table 中已不是其租户用户的行的所有者（去重）。用户是直接删除的，
+// orphanStudioOwners 返回 table 中（按 where 条件筛选后）已不是其租户用户的行的所有者（去重）。用户是直接删除的，
 // 因此行不存在就是信号。先读出所有者再按值查找，而不是做联表：在 MySQL 上 users 表可能是
 // 服务器默认的排序规则，而 Studio 表是 utf8mb4_unicode_ci，直接比较这两列会报错。
-func orphanStudioOwners(db *gorm.DB, table string) ([]store.StudioOwner, error) {
+func orphanStudioOwners(db *gorm.DB, table string, where ...string) ([]store.StudioOwner, error) {
 	var owners []store.StudioOwner
-	if err := db.Table(table).Distinct("tenant_id", "user_id").Scan(&owners).Error; err != nil {
+	q := db.Table(table)
+	for _, w := range where {
+		q = q.Where(w)
+	}
+	if err := q.Distinct("tenant_id", "user_id").Scan(&owners).Error; err != nil {
 		return nil, err
 	}
 	var orphans []store.StudioOwner
@@ -197,6 +201,24 @@ func (s *Store) DeleteOrphanStudioData(ctx context.Context) (store.StudioOrphanR
 			return ids, err
 		}, func(flows []string) (int64, error) { return dropStudioFlows(ctx, db, flows) })
 		result.Flows += n
+		if err != nil {
+			return result, err
+		}
+	}
+	// Generation runs belong to no flow, so the flows above do not reach them.
+	// 生成运行不属于任何编排，上面按编排的清理碰不到它们。
+	owners, err = orphanStudioOwners(db, model.StudioFlowRun{}.TableName(), "kind <> ''")
+	if err != nil {
+		return result, translate(err)
+	}
+	for _, owner := range owners {
+		n, err := deleteInIDBatches(ctx, studioRunBatch, func(limit int) ([]string, error) {
+			var ids []string
+			err := db.Model(&model.StudioFlowRun{}).Where("tenant_id = ? AND user_id = ? AND kind <> ''", owner.TenantID, owner.UserID).
+				Order("id").Limit(limit).Pluck("id", &ids).Error
+			return ids, err
+		}, func(ids []string) (int64, error) { return dropStudioRuns(db, ids) })
+		result.Generations += n
 		if err != nil {
 			return result, err
 		}

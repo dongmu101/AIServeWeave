@@ -355,10 +355,34 @@ func arkFailure(ctx context.Context, err error) error {
 // studioVideoModelsJSON 是 GET /studio/v1/video-models 的答复。租户没有可用的方舟 Key 时
 // Available 为 false；使用租户自己的 Key 时 FreeForm 为 true，可以填写任意模型 id。
 type studioVideoModelsJSON struct {
-	Data      []studioModelJSON `json:"data"`
-	Available bool              `json:"available"`
-	Source    string            `json:"source,omitempty"`
-	FreeForm  bool              `json:"free_form"`
+	Data      []studioVideoModelJSON `json:"data"`
+	Available bool                   `json:"available"`
+	Source    string                 `json:"source,omitempty"`
+	FreeForm  bool                   `json:"free_form"`
+}
+
+// studioVideoModelJSON is one video model. OutputMicroPerM is what the
+// tenant pays per million output tokens, which is how a video is billed; it
+// is left out when the tenant's own key is used (nothing is charged) or no
+// price could be read.
+//
+// studioVideoModelJSON 是一个视频模型。OutputMicroPerM 是租户每百万输出 token 支付的
+// 微点数，视频就按它计费；使用租户自己的 Key（不扣点）或读不到单价时省略。
+type studioVideoModelJSON struct {
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	OutputMicroPerM *int64 `json:"output_micro_per_m,omitempty"`
+}
+
+// outputPrice is the base-tier output sale price among items.
+// outputPrice 是 items 中基础档的输出售价。
+func outputPrice(items []StudioPriceItem) (int64, bool) {
+	for _, it := range items {
+		if it.Meter == pricing.MeterOutput && it.Variant == "" && it.AboveInputTokens == 0 {
+			return it.SaleMicroPerM, true
+		}
+	}
+	return 0, false
 }
 
 // videoModels implements GET /studio/v1/video-models.
@@ -371,11 +395,23 @@ func (s *studioFlows) videoModels(w http.ResponseWriter, r *http.Request) {
 		writeStudioError(w, http.StatusServiceUnavailable, "unavailable", "the video models could not be read")
 		return
 	}
-	out := studioVideoModelsJSON{Data: []studioModelJSON{}}
+	out := studioVideoModelsJSON{Data: []studioVideoModelJSON{}}
 	if cred.Configured {
 		out.Available, out.Source, out.FreeForm = true, cred.Source, cred.Source == ArkSourceTenant
+		var prices map[string][]StudioPriceItem
+		if cred.Source == ArkSourcePlatform && len(cred.Models) > 0 {
+			// Prices only inform an estimate; the list stands without them.
+			// 单价只用于估算；读不到时列表照常返回。
+			if prices, err = s.store.ModelPrices(r.Context(), studioOwnerOf(r), cred.Models); err != nil {
+				s.logger.Warn("reading studio video model prices failed", slog.Any("error", err))
+			}
+		}
 		for _, m := range cred.Models {
-			out.Data = append(out.Data, studioModelJSON{ID: m, Name: m})
+			item := studioVideoModelJSON{ID: m, Name: m}
+			if price, ok := outputPrice(prices[m]); ok {
+				item.OutputMicroPerM = &price
+			}
+			out.Data = append(out.Data, item)
 		}
 	}
 	writeStudioJSON(w, http.StatusOK, out)

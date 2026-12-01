@@ -17,6 +17,17 @@ export interface ImageModelCatalog {
    * generation
    * 不指定模型的图像生成节点可以运行：部署有自己的图像生成 */
   defaultAvailable: boolean;
+  /** whether generating an image is charged; false today
+   * 生成图片是否扣点；目前为 false */
+  billed: boolean;
+}
+
+/** VideoModel is a video model with, when the platform's key is used and a
+ * price is set, what the tenant pays per million output tokens, in
+ * micro-credits.
+ * VideoModel 是一个视频模型；使用平台 Key 且有单价时，附带租户每百万输出 token 支付的微点数。 */
+export interface VideoModel extends StudioModel {
+  outputMicroPerM?: number;
 }
 
 /** VideoModelCatalog is GET /studio/v1/video-models: whether the tenant has
@@ -26,7 +37,7 @@ export interface ImageModelCatalog {
  * VideoModelCatalog 是 GET /studio/v1/video-models：租户是否有火山方舟 Key（自己的或平台的），
  * 以及可选的模型。freeForm 表示使用租户自己的 Key，此时可以填写任意模型 id。 */
 export interface VideoModelCatalog {
-  models: StudioModel[];
+  models: VideoModel[];
   available: boolean;
   source: "tenant" | "platform" | "";
   freeForm: boolean;
@@ -103,9 +114,11 @@ function list(value: unknown): unknown[] {
  * parseImageModels 读取 GET /studio/v1/image-models。 */
 export function parseImageModels(value: unknown): ImageModelCatalog {
   const source = record(value);
-  const flag = source.default_available;
-  if (flag !== undefined && flag !== null && typeof flag !== "boolean") fail();
-  return { models: parseModels(source), defaultAvailable: flag === true };
+  for (const key of ["default_available", "billed"]) {
+    const flag = source[key];
+    if (flag !== undefined && flag !== null && typeof flag !== "boolean") fail();
+  }
+  return { models: parseModels(source), defaultAvailable: source.default_available === true, billed: source.billed === true };
 }
 
 /** parseVideoModels reads GET /studio/v1/video-models.
@@ -118,7 +131,14 @@ export function parseVideoModels(value: unknown): VideoModelCatalog {
   }
   const kind = text(source, "source");
   if (kind !== "" && kind !== "tenant" && kind !== "platform") fail();
-  return { models: parseModels(source), available: source.available === true, source: kind, freeForm: source.free_form === true };
+  const prices = new Map<string, number>();
+  for (const item of list(source.data)) {
+    const entry = record(item);
+    const price = optionalNumber(entry, "output_micro_per_m");
+    if (price !== undefined && price >= 0 && typeof entry.id === "string") prices.set(entry.id, price);
+  }
+  const models: VideoModel[] = parseModels(source).map((m) => (prices.has(m.id) ? { ...m, outputMicroPerM: prices.get(m.id) } : m));
+  return { models, available: source.available === true, source: kind, freeForm: source.free_form === true };
 }
 
 function parseInput(value: unknown): TemplateInput {

@@ -95,9 +95,20 @@ func (f *studioRunForm) close() {
 // 上传相同。
 func (s *studioFlows) parseRunStart(w http.ResponseWriter, r *http.Request) (studioRunRequest, *studioRunForm, bool) {
 	var req studioRunRequest
+	form, ok := parseStudioUpload(w, r, &req)
+	return req, form, ok
+}
+
+// parseStudioUpload reads a JSON body, or a multipart one whose "request"
+// field is that JSON, into req, answering a malformed one itself. It serves
+// both run starts and generation starts.
+//
+// parseStudioUpload 把 JSON 请求体，或「request」字段为该 JSON 的 multipart 请求体读入
+// req，格式有误时自行应答。运行启动与生成启动共用它。
+func parseStudioUpload(w http.ResponseWriter, r *http.Request, req any) (*studioRunForm, bool) {
 	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if mediaType != "multipart/form-data" {
-		return req, nil, decodeStudioBodyLimit(w, r, &req, maxStudioRunBodyBytes)
+		return nil, decodeStudioBodyLimit(w, r, req, maxStudioRunBodyBytes)
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, MaxWorkflowUploadBytes)
 	if err := r.ParseMultipartForm(maxWorkflowUploadMemory); err != nil {
@@ -107,19 +118,19 @@ func (s *studioFlows) parseRunStart(w http.ResponseWriter, r *http.Request) (stu
 		} else {
 			writeStudioError(w, http.StatusBadRequest, "invalid_request", "the request body is not a valid multipart upload")
 		}
-		return req, nil, false
+		return nil, false
 	}
 	form := &studioRunForm{form: r.MultipartForm}
 	if vals := r.MultipartForm.Value["request"]; len(vals) > 0 {
 		decoder := json.NewDecoder(strings.NewReader(vals[0]))
 		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&req); err != nil {
+		if err := decoder.Decode(req); err != nil {
 			form.close()
 			writeStudioError(w, http.StatusBadRequest, "invalid_request", `the "request" field is not valid JSON for this endpoint`)
-			return req, nil, false
+			return nil, false
 		}
 	}
-	return req, form, true
+	return form, true
 }
 
 // stagedInputs is what stageInputFiles wrote for one run: the input values

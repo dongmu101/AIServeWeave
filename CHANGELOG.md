@@ -19,6 +19,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Added
 
+- Studio 侧边栏「编排」下新增图像、视频、音频页，填表单直接生成（音频为「即将上线」）。Gateway 新增 `POST`、`GET /studio/v1/generations`，错误码 `invalid_params`；运行 JSON 新增 `kind`，生成运行没有 `flow_id`；`GET /studio/v1/video-models` 的模型新增 `output_micro_per_m`，`GET /studio/v1/image-models` 新增 `billed`。控制面迁移 `studio/0010`。先升级控制面，再升级 Gateway 与 Studio。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#studio-生成接口2026-12-01)。
+
 - Studio 编排可在编辑器里调试：「调试」只运行一个节点（未保存的草稿也可以），「从此处运行」运行它及其下游，其余节点沿用更早运行的结果或手工改过的文本。`POST /studio/v1/flows/{id}/runs` 新增可选字段 `partial`、`definition`，新错误码 `invalid_values`、`missing_values`、`value_truncated`；`GET /studio/v1/flows/{id}/runs` 默认不列调试运行，`debug=true` 时列出；运行新增 `mode`、`target_node`、`draft_definition`，步骤新增 `outputs_truncated`、`source_run_id`、`request_id`（控制面迁移 `studio/0009`）。编辑器另加变量选择器、变量面板、运行时间线与走过的路径、撤销重做、多选与复制粘贴、「+」加节点、自动排布、查找与右键菜单。升级顺序：控制面 → Gateway → Studio。见 [STATUS.md](STATUS.md#studio-编排的单节点调试变量选择器运行追踪与画布操作2026-12-01)。
 
 - Gateway 的 `node disconnected` 日志增加 `cause`（超时、被重置、对端关闭、本副本关闭、Agent 放弃流、正常下线等，封闭词表）与 `since_last_read`（距最近一次收到该连接数据的时长）。不影响连接行为。只需升级 Gateway。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#隧道断开换节点与断线原因2026-12-01)。

@@ -70,12 +70,15 @@ type StudioFlowInvalidResponse struct {
 
 // StartStudioRunRequest records a run a Gateway replica is about to execute.
 // Mode, TargetNode and DraftDefinition describe a debug run; a run of the
-// whole flow leaves them out.
+// whole flow leaves them out. A generation run sets Kind and
+// DraftDefinition and leaves FlowID and FlowVersion empty.
 //
 // StartStudioRunRequest 记录 Gateway 副本即将执行的一次运行。Mode、TargetNode 与
-// DraftDefinition 描述调试运行；运行整个编排时省略。
+// DraftDefinition 描述调试运行；运行整个编排时省略。生成运行设置 Kind 与
+// DraftDefinition，FlowID 与 FlowVersion 为空。
 type StartStudioRunRequest struct {
 	ID              string          `json:"id"`
+	Kind            string          `json:"kind,omitempty"`
 	FlowID          string          `json:"flow_id"`
 	FlowVersion     int64           `json:"flow_version"`
 	Mode            string          `json:"mode,omitempty"`
@@ -93,6 +96,7 @@ type StartStudioRunRequest struct {
 // 运行读作 interrupted。
 type StudioRunResponse struct {
 	ID               string                  `json:"id"`
+	Kind             string                  `json:"kind,omitempty"`
 	FlowID           string                  `json:"flow_id"`
 	FlowVersion      int64                   `json:"flow_version"`
 	Mode             string                  `json:"mode"`
@@ -174,4 +178,30 @@ type FinishStudioRunRequest struct {
 	Outputs          map[string]string `json:"outputs,omitempty"`
 	PromptTokens     int64             `json:"prompt_tokens"`
 	CompletionTokens int64             `json:"completion_tokens"`
+}
+
+// StudioPricesResponse is GET /internal/v1/studio/prices: the sale price of
+// each requested model's meters under the tenant's plan, in micro-credits per
+// million units.
+//
+// StudioPricesResponse 是 GET /internal/v1/studio/prices 的应答：按租户方案，所请求的
+// 每个模型各计量项的售价，单位为每百万单位的微点数。
+type StudioPricesResponse struct {
+	Data []StudioModelPrice `json:"data"`
+}
+
+// StudioModelPrice is one model's sale prices.
+// StudioModelPrice 是一个模型的售价。
+type StudioModelPrice struct {
+	Model string                 `json:"model"`
+	Items []StudioModelPriceItem `json:"items"`
+}
+
+// StudioModelPriceItem is one meter's sale price.
+// StudioModelPriceItem 是一个计量项的售价。
+type StudioModelPriceItem struct {
+	Meter            string `json:"meter"`
+	Variant          string `json:"variant,omitempty"`
+	AboveInputTokens int64  `json:"above_input_tokens,omitempty"`
+	SaleMicroPerM    int64  `json:"sale_micro_per_m"`
 }

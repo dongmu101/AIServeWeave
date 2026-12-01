@@ -182,6 +182,17 @@ go run ./service/aiServeWeaveGateway -comfyui-managed-addr 127.0.0.1:8093 ...
 
 `InternalToken` 用 `AISW_CONTROL_PLANE_TOKEN` 环境变量传，不要用 `-control-plane-token` flag —— flag 在 `ps` 输出里可见。
 
+## Studio 生成接口（2026-12-01）
+
+不建编排，按表单参数生成图片或视频。实现在 `httpapi/studio_generations.go`，契约见 `openapi.yaml`。
+
+- `POST /studio/v1/generations`：`{kind, params, inputs?}`，JSON 或 multipart。合成一份「输入 → 生成节点 → 输出」的定义（图像 `count` 1–4 张时为并行的多个节点），交给编排的执行器运行；运行的读取、事件流、取消、产物、计费与上限都沿用编排运行。提示词作为输入值传入，花括号不会被当作引用。参数问题定位到 `params.<参数>`，图片问题定位到 `inputs.<图片名>`。
+- `GET /studio/v1/generations?kind=`：本人的生成记录，带输入、输出与定义，供页面重现参数。
+- `GET /studio/v1/video-models` 的模型新增 `output_micro_per_m`（只在使用平台 Key 时，读不到价格不影响列表）；`GET /studio/v1/image-models` 新增 `billed`，恒为 `false`：Studio 生图目前不记账。
+- 运行 JSON 新增 `kind`；生成运行没有 `flow_id`。
+
+验证：默认测试；一次性用例（已删，`-race`）覆盖参数表（数量 0/1/4/5/-1、参考图 0/10/11 张、首尾帧组合、未知字段、缺提示词、非法种类）、问题定位、视频经假方舟端到端（multipart 首尾帧、复用、产物下载）、图片经假 ComfyUI 端到端、各种拒绝（400/401/402/429/503）、按种类列出与价格读取失败。**未接真实 ComfyUI 与火山方舟。**
+
 ## Studio 编排的部分运行：单节点调试与从此处运行（2026-12-01）
 
 启动运行的 `POST /studio/v1/flows/{id}/runs` 新增可选字段 `partial` 与 `definition`，引擎新增「取值预置」。规格见 `.scratch/studio-flow-debug/spec.md` 第二节，契约见 `openapi.yaml`。实现在 `flow/partial.go`、`httpapi/studio_partial.go`，以及 `studio_flows.go`、`studio_runs.go`、`studio_media.go`、`studio_template_files.go` 的相应改动；`flowdef.ValidateNode` 在 `common/flowdef`。

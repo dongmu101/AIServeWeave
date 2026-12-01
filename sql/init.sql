@@ -1691,6 +1691,11 @@ ALTER TABLE studio_flow_run_steps
  ADD COLUMN source_run_id VARCHAR(40) NOT NULL DEFAULT '' COMMENT '未执行而沿用取值时，取值与文件最初所属的运行标识，否则为空',
  ADD COLUMN request_id VARCHAR(64) NOT NULL DEFAULT '' COMMENT '模型调用的请求号，没有对应请求时为空';
 
+-- studio/mysql/0010_add_generation_runs.sql
+ALTER TABLE studio_flow_runs
+ ADD COLUMN kind VARCHAR(16) NOT NULL DEFAULT '' COMMENT '生成运行的媒体种类：image 图像、video 视频；编排运行为空',
+ ADD INDEX idx_studio_flow_runs_kind (tenant_id, user_id, kind, created_at);
+
 -- ============================================================
 -- jobs
 -- ============================================================

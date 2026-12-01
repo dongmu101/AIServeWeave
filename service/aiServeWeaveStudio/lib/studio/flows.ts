@@ -197,6 +197,10 @@ export type RunMode = "full" | "node" | "from";
 
 export interface Run {
   id: string;
+  /** "image" or "video" for a generation run, which has no flow; "" for a
+   * flow run
+   * 生成运行为 "image" 或 "video"，它没有编排；编排运行为 "" */
+  kind: string;
   flowId: string;
   flowVersion: number;
   mode: RunMode;
@@ -387,6 +391,7 @@ export function parseRun(value: unknown): Run {
   const inputs = source.inputs === undefined || source.inputs === null ? {} : record(source.inputs);
   return {
     id: id(source, "id"),
+    kind: str(source, "kind"),
     flowId: str(source, "flow_id"),
     flowVersion: num(source, "flow_version"),
     // A Gateway older than debug runs sends no mode: its runs are full ones.

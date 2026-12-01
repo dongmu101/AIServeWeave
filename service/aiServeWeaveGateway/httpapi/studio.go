@@ -127,18 +127,18 @@ func studioAuth(sessions SessionVerifier, logger *slog.Logger, next http.Handler
 }
 
 // studioStartsBillableWork reports whether r may dispatch inference: only
-// sending a message and starting a flow run do. Managing conversations and
+// sending a message, starting a flow run and starting a generation do. Managing conversations and
 // flows stays available to a member whose balance is exhausted, so they can
 // still read and tidy them.
 //
-// studioStartsBillableWork 报告 r 是否可能派发推理：只有发送消息与启动编排运行会。余额
+// studioStartsBillableWork 报告 r 是否可能派发推理：只有发送消息、启动编排运行与启动生成会。余额
 // 耗尽的成员仍可管理对话与编排，以便查看与整理。
 func studioStartsBillableWork(r *http.Request) bool {
 	if r.Method != http.MethodPost {
 		return false
 	}
 	path := r.URL.Path
-	return strings.HasSuffix(path, "/messages") || (strings.HasPrefix(path, "/studio/v1/flows/") && strings.HasSuffix(path, "/runs"))
+	return strings.HasSuffix(path, "/messages") || (strings.HasPrefix(path, "/studio/v1/flows/") && strings.HasSuffix(path, "/runs")) || path == "/studio/v1/generations"
 }
 
 // bearer extracts a Bearer credential.

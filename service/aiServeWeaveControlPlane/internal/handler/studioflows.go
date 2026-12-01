@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/zeromicro/go-zero/rest"
@@ -52,7 +53,7 @@ func renderStudioFlow(f model.StudioFlow, v *model.StudioFlowVersion) types.Stud
 // renderStudioRun renders a run; full adds its inputs, outputs and steps.
 func renderStudioRun(r model.StudioFlowRun, steps []model.StudioFlowRunStep, full bool) types.StudioRunResponse {
 	out := types.StudioRunResponse{
-		ID: r.ID, FlowID: r.FlowID, FlowVersion: r.FlowVersion, Mode: r.Mode, TargetNode: r.TargetNode, Status: r.Status, ErrorCode: r.ErrorCode, FailedNode: r.FailedNode,
+		ID: r.ID, Kind: r.Kind, FlowID: r.FlowID, FlowVersion: r.FlowVersion, Mode: r.Mode, TargetNode: r.TargetNode, Status: r.Status, ErrorCode: r.ErrorCode, FailedNode: r.FailedNode,
 		PromptTokens: r.PromptTokens, CompletionTokens: r.CompletionTokens, ReplicaID: r.ReplicaID, CreatedAt: r.CreatedAt, FinishedAt: r.FinishedAt,
 	}
 	if !full {
@@ -201,6 +202,55 @@ func listStudioRuns(ctx *svc.ServiceContext) http.HandlerFunc {
 	}
 }
 
+// listStudioGenerations handles GET /internal/v1/studio/generations.
+func listStudioGenerations(ctx *svc.ServiceContext) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		page, err := ctx.Logic.ListStudioGenerations(r.Context(), studioOwner(r), q.Get("kind"), q.Get("cursor"), limit)
+		if err != nil {
+			respondStudioFlowErr(w, err)
+			return
+		}
+		out := types.StudioRunListResponse{Data: make([]types.StudioRunResponse, len(page.Runs)), Next: page.Next}
+		for i, run := range page.Runs {
+			// A history entry shows what was asked for and what came of it,
+			// so it keeps the inputs, outputs and definition, not the steps.
+			// 历史条目要展示请求了什么、得到了什么，因此保留输入、输出与定义，不含步骤。
+			item := renderStudioRun(run, nil, true)
+			item.Steps = nil
+			out.Data[i] = item
+		}
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
+// getStudioPrices handles GET /internal/v1/studio/prices?models=a,b.
+func getStudioPrices(ctx *svc.ServiceContext) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var models []string
+		for _, m := range strings.Split(r.URL.Query().Get("models"), ",") {
+			if m = strings.TrimSpace(m); m != "" {
+				models = append(models, m)
+			}
+		}
+		prices, err := ctx.Logic.StudioModelPrices(r.Context(), studioOwner(r), models)
+		if err != nil {
+			respondStudioFlowErr(w, err)
+			return
+		}
+		out := types.StudioPricesResponse{Data: make([]types.StudioModelPrice, len(prices))}
+		for i, p := range prices {
+			items := make([]types.StudioModelPriceItem, len(p.Items))
+			for j, item := range p.Items {
+				items[j] = types.StudioModelPriceItem{Meter: item.Meter, Variant: item.Variant, AboveInputTokens: item.AboveInputTokens, SaleMicroPerM: item.SaleMicroPerM}
+			}
+			out.Data[i] = types.StudioModelPrice{Model: p.Model, Items: items}
+		}
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
 // startStudioRun handles POST /internal/v1/studio/runs.
 func startStudioRun(ctx *svc.ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -209,7 +259,7 @@ func startStudioRun(ctx *svc.ServiceContext) http.HandlerFunc {
 			return
 		}
 		run, err := ctx.Logic.StartStudioRun(r.Context(), studioOwner(r), logic.StudioRunParams{
-			ID: req.ID, FlowID: req.FlowID, FlowVersion: req.FlowVersion, Mode: req.Mode, Target: req.TargetNode,
+			ID: req.ID, Kind: req.Kind, FlowID: req.FlowID, FlowVersion: req.FlowVersion, Mode: req.Mode, Target: req.TargetNode,
 			Draft: req.DraftDefinition, Inputs: req.Inputs, ReplicaID: req.ReplicaID, Lease: leaseOf(req.LeaseSeconds),
 		})
 		if err != nil {

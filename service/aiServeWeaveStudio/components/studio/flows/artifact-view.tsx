@@ -41,7 +41,7 @@ const buttonClass =
  * usePreview 加载图片或视频并说明失败原因。水合之前就已发生、onError 无从得知的失败，在
  * 元素挂载时被发现。随后再请求一次字节以弄清原因：只有文件缺失才报告为已不存在；暂时性的
  * 失败会先自动重新加载几次，之后才提供「重试」按钮。 */
-function usePreview<E extends HTMLImageElement | HTMLVideoElement>(src: string, kind: "image" | "video") {
+export function usePreview<E extends HTMLImageElement | HTMLVideoElement>(src: string, kind: "image" | "video") {
   const ref = React.useRef<E>(null);
   const [attempt, setAttempt] = React.useState(0);
   const [pending, setPending] = React.useState(false);
@@ -83,7 +83,7 @@ function usePreview<E extends HTMLImageElement | HTMLVideoElement>(src: string, 
   return { ref, url, pending, failure, fail, retry };
 }
 
-function PreviewNotice({ icon, text, onRetry }: { icon: React.ReactNode; text: string; onRetry?: () => void }) {
+export function PreviewNotice({ icon, text, onRetry }: { icon: React.ReactNode; text: string; onRetry?: () => void }) {
   return (
     <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
       {icon}
@@ -120,7 +120,7 @@ function Thumbnail({ src, alt }: { src: string; alt: string }) {
  * until the user presses play.
  * Player 在原处播放视频。BFF 以 attachment 提供，<video> 元素仍可播放；
  * preload="metadata" 在用户点击播放之前只取开头部分。 */
-function Player({ src, label }: { src: string; label: string }) {
+export function Player({ src, label }: { src: string; label: string }) {
   const { ref, url, pending, failure, fail, retry } = usePreview<HTMLVideoElement>(src, "video");
   if (failure) {
     return <PreviewNotice icon={<VideoOffIcon className="size-4 shrink-0" />} text={failure.text} onRetry={failure.retry ? retry : undefined} />;
@@ -151,7 +151,7 @@ async function probe(href: string): Promise<number> {
  * being saved under the file's name.
  * download 保存一个产物。它先请求响应头，因此拒绝（文件已不存在、会话结束）会被报告出来，
  * 而不是把一份 JSON 错误以该文件名存下来。 */
-async function download(href: string, filename: string): Promise<void> {
+export async function download(href: string, filename: string): Promise<void> {
   const status = await probe(href);
   if (status === 401) {
     sendToSignIn(window.location.pathname);

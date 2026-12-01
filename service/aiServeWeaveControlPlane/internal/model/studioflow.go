@@ -70,6 +70,18 @@ const (
 	StudioRunModeFrom = "from"
 )
 
+// Studio generation run kinds. A generation run belongs to no flow: the
+// Gateway builds a one-node definition from the user's parameters and stores
+// it as DraftDefinition, with FlowID empty and FlowVersion 0. Flow runs have
+// an empty Kind.
+//
+// Studio 生成运行的种类。生成运行不属于任何编排：Gateway 按用户参数合成一份单节点定义，
+// 存为 DraftDefinition，FlowID 为空、FlowVersion 为 0。编排运行的 Kind 为空。
+const (
+	StudioRunKindImage = "image"
+	StudioRunKindVideo = "video"
+)
+
 // StudioFlowRun is one execution of a flow version. It runs on the Gateway
 // replica named by ReplicaID, which holds it by renewing LeaseUntil. Inputs
 // is the JSON object of input values as submitted, kept so the run can be
@@ -84,12 +96,14 @@ const (
 // Outputs 是结果字段的 JSON 对象。
 //
 // Mode 说明运行了编排的多少，TargetNode 说明从哪个节点开始，仅当 Mode 为 full 时为空。
-// DraftDefinition 是 node 运行代替 FlowVersion 使用的未保存定义，没有使用时为空。
+// DraftDefinition 是 node 运行代替 FlowVersion 使用的未保存定义，没有使用时为空。Kind
+// 对编排运行为空，对生成运行指明媒体种类；生成运行没有编排，定义总在 DraftDefinition 中。
 type StudioFlowRun struct {
 	ID               string     `gorm:"primaryKey;size:40;index:idx_studio_flow_runs_created,priority:2"`
 	FlowID           string     `gorm:"size:40;not null;index:idx_studio_flow_runs_flow,priority:1"`
-	TenantID         string     `gorm:"size:40;not null;index:idx_studio_flow_runs_active,priority:1"`
-	UserID           string     `gorm:"size:40;not null"`
+	TenantID         string     `gorm:"size:40;not null;index:idx_studio_flow_runs_active,priority:1;index:idx_studio_flow_runs_kind,priority:1"`
+	UserID           string     `gorm:"size:40;not null;index:idx_studio_flow_runs_kind,priority:2"`
+	Kind             string     `gorm:"size:16;not null;default:'';index:idx_studio_flow_runs_kind,priority:3"`
 	FlowVersion      int64      `gorm:"not null"`
 	Mode             string     `gorm:"size:16;not null"`
 	TargetNode       string     `gorm:"size:64;not null"`
@@ -103,7 +117,7 @@ type StudioFlowRun struct {
 	CompletionTokens int64      `gorm:"not null"`
 	ReplicaID        string     `gorm:"size:128;not null"`
 	LeaseUntil       time.Time  `gorm:"not null;index:idx_studio_flow_runs_active,priority:3"`
-	CreatedAt        time.Time  `gorm:"not null;index:idx_studio_flow_runs_flow,priority:2;index:idx_studio_flow_runs_created,priority:1"`
+	CreatedAt        time.Time  `gorm:"not null;index:idx_studio_flow_runs_flow,priority:2;index:idx_studio_flow_runs_created,priority:1;index:idx_studio_flow_runs_kind,priority:4"`
 	FinishedAt       *time.Time ``
 }
 

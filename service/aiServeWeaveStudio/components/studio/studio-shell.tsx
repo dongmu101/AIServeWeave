@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ChevronsUpDownIcon, EllipsisIcon, LogOutIcon, MenuIcon, PanelLeftIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon, WorkflowIcon } from "lucide-react";
+import { AudioLinesIcon, ChevronsUpDownIcon, EllipsisIcon, ImageIcon, LogOutIcon, MenuIcon, PanelLeftIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon, VideoIcon, WorkflowIcon } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
 
@@ -151,6 +151,9 @@ function SidebarContent({
         <NavItem href="/" icon={<PlusIcon />} label="新建对话" collapsed={collapsed} onNavigate={onNavigate} prominent />
         <NavItem icon={<SearchIcon />} label="搜索" collapsed={collapsed} onClick={onSearch} hint={shortcut} />
         <NavItem href="/flows" icon={<WorkflowIcon />} label="编排" collapsed={collapsed} onNavigate={onNavigate} />
+        <NavItem href="/media/image" icon={<ImageIcon />} label="图像" collapsed={collapsed} onNavigate={onNavigate} nested />
+        <NavItem href="/media/video" icon={<VideoIcon />} label="视频" collapsed={collapsed} onNavigate={onNavigate} nested />
+        <NavItem href="/media/audio" icon={<AudioLinesIcon />} label="音频" collapsed={collapsed} onNavigate={onNavigate} nested soon />
       </nav>
 
       <div className="mt-6 min-h-0 flex-1 overflow-y-auto px-2">
@@ -169,6 +172,7 @@ function NavItem({
   collapsed,
   soon,
   prominent,
+  nested,
   hint,
   onClick,
   onNavigate,
@@ -177,17 +181,21 @@ function NavItem({
   icon: React.ReactElement;
   label: string;
   collapsed: boolean;
+  /** shows the "coming soon" badge; an item with a page can still be opened
+   * 显示「即将上线」标记；有页面的项仍可打开 */
   soon?: boolean;
   prominent?: boolean;
+  /** an item under the one above it / 归属于上一项的子项 */
+  nested?: boolean;
   hint?: string;
   onClick?: () => void;
   onNavigate?: () => void;
 }) {
   const className = cn(
     "flex h-9 items-center gap-3 rounded-lg px-2.5 text-sm [&_svg]:size-[18px] [&_svg]:shrink-0",
-    collapsed && "justify-center px-0",
+    collapsed ? "justify-center px-0" : nested && "pl-8",
     prominent ? "font-medium" : "text-sidebar-foreground/90",
-    soon ? "cursor-not-allowed opacity-60" : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+    soon && !href ? "cursor-not-allowed opacity-60" : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
   );
   const content = (
     <>
@@ -204,7 +212,7 @@ function NavItem({
       </button>
     );
   }
-  if (soon || !href) {
+  if (!href) {
     return (
       <span aria-disabled="true" title={collapsed ? `${label}（即将上线）` : undefined} className={className}>
         {content}
@@ -212,7 +220,7 @@ function NavItem({
     );
   }
   return (
-    <Link href={href} onClick={onNavigate} title={collapsed ? label : undefined} className={className}>
+    <Link href={href} onClick={onNavigate} title={collapsed ? (soon ? `${label}（即将上线）` : label) : undefined} className={className}>
       {content}
     </Link>
   );

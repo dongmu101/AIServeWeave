@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"AIServeWeave/service/aiServeWeaveGateway/httpapi"
@@ -68,6 +69,7 @@ type studioRunStepWire struct {
 
 type studioRunWire struct {
 	ID               string              `json:"id"`
+	Kind             string              `json:"kind"`
 	FlowID           string              `json:"flow_id"`
 	FlowVersion      int64               `json:"flow_version"`
 	Mode             string              `json:"mode"`
@@ -88,7 +90,7 @@ type studioRunWire struct {
 
 func (w studioRunWire) toRun() httpapi.StudioRun {
 	run := httpapi.StudioRun{
-		ID: w.ID, FlowID: w.FlowID, FlowVersion: w.FlowVersion, Mode: w.Mode, TargetNode: w.TargetNode, DraftDefinition: w.DraftDefinition, Status: w.Status, ErrorCode: w.ErrorCode, FailedNode: w.FailedNode,
+		ID: w.ID, Kind: w.Kind, FlowID: w.FlowID, FlowVersion: w.FlowVersion, Mode: w.Mode, TargetNode: w.TargetNode, DraftDefinition: w.DraftDefinition, Status: w.Status, ErrorCode: w.ErrorCode, FailedNode: w.FailedNode,
 		Inputs: w.Inputs, Outputs: w.Outputs, PromptTokens: w.PromptTokens, CompletionTokens: w.CompletionTokens,
 		ReplicaID: w.ReplicaID, CreatedAt: w.CreatedAt, FinishedAt: w.FinishedAt,
 	}
@@ -188,10 +190,60 @@ func (c *StudioClient) ListRuns(ctx context.Context, owner httpapi.StudioOwner, 
 	return page, nil
 }
 
+// ListGenerations implements httpapi.StudioFlowStore.
+func (c *StudioClient) ListGenerations(ctx context.Context, owner httpapi.StudioOwner, kind, cursor string, limit int) (httpapi.StudioRunPage, error) {
+	var out struct {
+		Data []studioRunWire `json:"data"`
+		Next string          `json:"next"`
+	}
+	query := pageQuery(cursor, limit)
+	query.Set("kind", kind)
+	if err := c.call(ctx, http.MethodGet, internalStudioPath(owner, "/generations", query), nil, &out); err != nil {
+		return httpapi.StudioRunPage{}, err
+	}
+	page := httpapi.StudioRunPage{Runs: make([]httpapi.StudioRun, len(out.Data)), Next: out.Next}
+	for i, w := range out.Data {
+		page.Runs[i] = w.toRun()
+	}
+	return page, nil
+}
+
+// ModelPrices implements httpapi.StudioFlowStore.
+func (c *StudioClient) ModelPrices(ctx context.Context, owner httpapi.StudioOwner, models []string) (map[string][]httpapi.StudioPriceItem, error) {
+	out := map[string][]httpapi.StudioPriceItem{}
+	if len(models) == 0 {
+		return out, nil
+	}
+	var wire struct {
+		Data []struct {
+			Model string `json:"model"`
+			Items []struct {
+				Meter            string `json:"meter"`
+				Variant          string `json:"variant"`
+				AboveInputTokens int64  `json:"above_input_tokens"`
+				SaleMicroPerM    int64  `json:"sale_micro_per_m"`
+			} `json:"items"`
+		} `json:"data"`
+	}
+	query := url.Values{"models": {strings.Join(models, ",")}}
+	if err := c.call(ctx, http.MethodGet, internalStudioPath(owner, "/prices", query), nil, &wire); err != nil {
+		return nil, err
+	}
+	for _, m := range wire.Data {
+		items := make([]httpapi.StudioPriceItem, len(m.Items))
+		for i, it := range m.Items {
+			items[i] = httpapi.StudioPriceItem{Meter: it.Meter, Variant: it.Variant, AboveInputTokens: it.AboveInputTokens, SaleMicroPerM: it.SaleMicroPerM}
+		}
+		out[m.Model] = items
+	}
+	return out, nil
+}
+
 // StartRun implements httpapi.StudioFlowStore.
 func (c *StudioClient) StartRun(ctx context.Context, owner httpapi.StudioOwner, start httpapi.StudioRunStart) (httpapi.StudioRun, error) {
 	body := struct {
 		ID              string          `json:"id"`
+		Kind            string          `json:"kind,omitempty"`
 		FlowID          string          `json:"flow_id"`
 		FlowVersion     int64           `json:"flow_version"`
 		Mode            string          `json:"mode,omitempty"`
@@ -200,7 +252,7 @@ func (c *StudioClient) StartRun(ctx context.Context, owner httpapi.StudioOwner, 
 		Inputs          json.RawMessage `json:"inputs,omitempty"`
 		ReplicaID       string          `json:"replica_id"`
 		LeaseSeconds    int             `json:"lease_seconds"`
-	}{start.ID, start.FlowID, start.FlowVersion, start.Mode, start.TargetNode, start.DraftDefinition, start.Inputs, start.ReplicaID, int(start.Lease / time.Second)}
+	}{start.ID, start.Kind, start.FlowID, start.FlowVersion, start.Mode, start.TargetNode, start.DraftDefinition, start.Inputs, start.ReplicaID, int(start.Lease / time.Second)}
 	var out studioRunWire
 	err := c.call(ctx, http.MethodPost, internalStudioPath(owner, "/runs", nil), body, &out)
 	return out.toRun(), err

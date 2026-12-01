@@ -212,16 +212,18 @@ func (rn *studioRunner) lookup(owner StudioOwner, id string) (*studioActiveRun, 
 	return run, true
 }
 
-// studioRunSpec is a run to start. files are its input files, already stored
+// studioRunSpec is a run to start. kind is set for a generation run, which
+// has no flow and runs draft. files are its input files, already stored
 // under id. part is set when only part of the flow runs, with origins naming
 // the run each artifact it takes over is stored under; draft is def as given,
 // when def is not a saved version.
 //
-// studioRunSpec 是要启动的运行。files 是其输入文件，已存放在 id 之下。只运行编排的一部分
+// studioRunSpec 是要启动的运行。生成运行设置 kind，它没有编排，运行 draft。files 是其输入文件，已存放在 id 之下。只运行编排的一部分
 // 时设置 part，并以 origins 指明它沿用的每个产物存放在哪次运行之下；def 不是已保存的版本时，
 // draft 是所给的 def。
 type studioRunSpec struct {
 	id      string
+	kind    string
 	flowID  string
 	version int64
 	def     flowdef.Definition
@@ -257,7 +259,7 @@ func (rn *studioRunner) start(ctx context.Context, owner StudioOwner, spec studi
 		return StudioRun{}, err
 	}
 	start := StudioRunStart{
-		ID: id, FlowID: spec.flowID, FlowVersion: spec.version, Mode: string(flow.ModeFull), DraftDefinition: spec.draft,
+		ID: id, Kind: spec.kind, FlowID: spec.flowID, FlowVersion: spec.version, Mode: string(flow.ModeFull), DraftDefinition: spec.draft,
 		ReplicaID: rn.replica, Lease: studioRunLease,
 	}
 	start.Inputs, _ = json.Marshal(spec.inputs)

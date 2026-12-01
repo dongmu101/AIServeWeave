@@ -22,6 +22,7 @@ import {
   type RunPage,
 } from "@/lib/studio/flows";
 import { parseImageModels, parseVideoModels, parseWorkflowTemplates, type ImageModelCatalog, type VideoModelCatalog, type WorkflowTemplate } from "@/lib/studio/flow-catalog";
+import { parseGenerationPage, type GenerationPage, type MediaKind } from "@/lib/studio/media";
 import type { SessionPayload } from "@/lib/studio/session-payload";
 import { readSession } from "@/lib/server/session";
 import { callGateway } from "@/lib/server/upstream";
@@ -179,4 +180,10 @@ export function loadVideoModels(session: SessionPayload, returnTo: string): Prom
  * loadWorkflowTemplates 读取本租户可在 ComfyUI 节点中使用的已发布工作流模板。 */
 export function loadWorkflowTemplates(session: SessionPayload, returnTo: string): Promise<Load<WorkflowTemplate[]>> {
   return loadStudio(session, "/studio/v1/workflow-templates", returnTo, parseWorkflowTemplates);
+}
+
+/** loadGenerations reads the first page of the user's generations of one
+ * kind. / loadGenerations 读取用户某一种类生成任务的第一页。 */
+export function loadGenerations(session: SessionPayload, kind: MediaKind, returnTo: string): Promise<Load<GenerationPage>> {
+  return loadStudio(session, "/studio/v1/generations", returnTo, parseGenerationPage, `?kind=${kind}&limit=20`);
 }

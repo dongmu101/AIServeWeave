@@ -47,6 +47,8 @@ func (h *handlers) mountStudioFlows(mux *http.ServeMux, st StudioFlowStore, runn
 	mux.HandleFunc("GET /studio/v1/image-models", s.imageModels)
 	mux.HandleFunc("GET /studio/v1/video-models", s.videoModels)
 	mux.HandleFunc("GET /studio/v1/workflow-templates", s.workflowTemplates)
+	mux.HandleFunc("POST /studio/v1/generations", s.startGeneration)
+	mux.HandleFunc("GET /studio/v1/generations", s.generations)
 }
 
 type studioFlows struct {
@@ -99,7 +101,8 @@ func renderRunStep(s StudioRunStep) studioRunStepJSON {
 
 type studioRunJSON struct {
 	ID              string              `json:"id"`
-	FlowID          string              `json:"flow_id"`
+	Kind            string              `json:"kind,omitempty"`
+	FlowID          string              `json:"flow_id,omitempty"`
 	FlowVersion     int64               `json:"flow_version"`
 	Mode            string              `json:"mode,omitempty"`
 	TargetNode      string              `json:"target_node,omitempty"`
@@ -117,7 +120,7 @@ type studioRunJSON struct {
 
 func renderRun(r StudioRun) studioRunJSON {
 	out := studioRunJSON{
-		ID: r.ID, FlowID: r.FlowID, FlowVersion: r.FlowVersion, Mode: r.Mode, TargetNode: r.TargetNode, DraftDefinition: r.DraftDefinition,
+		ID: r.ID, Kind: r.Kind, FlowID: r.FlowID, FlowVersion: r.FlowVersion, Mode: r.Mode, TargetNode: r.TargetNode, DraftDefinition: r.DraftDefinition,
 		Status: r.Status, ErrorCode: r.ErrorCode, FailedNode: r.FailedNode,
 		Inputs: r.Inputs, Outputs: r.Outputs, Usage: studioUsageJSON{PromptTokens: r.PromptTokens, CompletionTokens: r.CompletionTokens},
 		CreatedAt: r.CreatedAt, FinishedAt: r.FinishedAt,

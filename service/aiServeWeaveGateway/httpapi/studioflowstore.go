@@ -75,6 +75,7 @@ type StudioFlowVersion struct {
 // Mode、TargetNode 与 DraftDefinition 同 StudioRunStart。
 type StudioRun struct {
 	ID               string
+	Kind             string
 	FlowID           string
 	FlowVersion      int64
 	Mode             string
@@ -134,6 +135,7 @@ type StudioRunStep struct {
 // 在运行未保存的定义而不是 FlowVersion 的定义时，以 DraftDefinition 携带它。
 type StudioRunStart struct {
 	ID              string
+	Kind            string
 	FlowID          string
 	FlowVersion     int64
 	Mode            string
@@ -142,6 +144,16 @@ type StudioRunStart struct {
 	Inputs          json.RawMessage
 	ReplicaID       string
 	Lease           time.Duration
+}
+
+// StudioPriceItem is the sale price of one meter of a model, in
+// micro-credits per million units.
+// StudioPriceItem 是模型一个计量项的售价，单位为每百万单位的微点数。
+type StudioPriceItem struct {
+	Meter            string
+	Variant          string
+	AboveInputTokens int64
+	SaleMicroPerM    int64
 }
 
 // StudioRunFinish is how a run ended.
@@ -171,6 +183,15 @@ type StudioFlowStore interface {
 	GetFlowVersion(ctx context.Context, owner StudioOwner, id string, version int64) (StudioFlowVersion, error)
 	ListRuns(ctx context.Context, owner StudioOwner, flowID, cursor string, limit int, debug bool) (StudioRunPage, error)
 	StartRun(ctx context.Context, owner StudioOwner, start StudioRunStart) (StudioRun, error)
+	// ListGenerations reads one page of the owner's generation runs of kind,
+	// newest first, with their inputs, outputs and definitions but no steps.
+	// ListGenerations 读取该所有者某种类生成运行的一页，最新的在前，含输入、输出与定义，
+	// 不含步骤。
+	ListGenerations(ctx context.Context, owner StudioOwner, kind, cursor string, limit int) (StudioRunPage, error)
+	// ModelPrices returns what the owner's tenant pays for each of models
+	// that has a price, by model.
+	// ModelPrices 返回所有者所在租户为 models 中每个有单价的模型支付的单价，按模型索引。
+	ModelPrices(ctx context.Context, owner StudioOwner, models []string) (map[string][]StudioPriceItem, error)
 	GetRun(ctx context.Context, owner StudioOwner, id string) (StudioRun, error)
 	RenewRun(ctx context.Context, owner StudioOwner, id, replica string, lease time.Duration) error
 	RecordStep(ctx context.Context, owner StudioOwner, runID, replica string, step StudioRunStep) error

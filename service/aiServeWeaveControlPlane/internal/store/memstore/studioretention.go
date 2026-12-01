@@ -69,6 +69,13 @@ func (s *Store) DeleteOrphanStudioData(_ context.Context) (store.StudioOrphanRes
 		delete(s.studioFlows, id)
 		result.Flows++
 	}
+	for runID, r := range s.studioRuns {
+		if r.Kind != "" && orphan(r.TenantID, r.UserID) {
+			delete(s.studioRuns, runID)
+			delete(s.studioRunSteps, runID)
+			result.Generations++
+		}
+	}
 	return result, nil
 }
 

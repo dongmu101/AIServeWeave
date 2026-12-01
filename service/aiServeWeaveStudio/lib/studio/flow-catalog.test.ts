@@ -8,13 +8,14 @@ test("parseImageModels reads the models and whether the deployment default can r
   assert.deepEqual(parseImageModels({ data: [{ id: "flux", name: "Flux" }, { id: "sd" }], default_available: true }), {
     models: [{ id: "flux", name: "Flux" }, { id: "sd", name: "sd" }],
     defaultAvailable: true,
+    billed: false,
   });
-  assert.deepEqual(parseImageModels({ data: [], default_available: false }), { models: [], defaultAvailable: false });
+  assert.deepEqual(parseImageModels({ data: [], default_available: false }), { models: [], defaultAvailable: false, billed: false });
 });
 
 test("parseImageModels tolerates an empty or missing list and flag, and drops duplicate ids", () => {
-  assert.deepEqual(parseImageModels({ data: null }), { models: [], defaultAvailable: false });
-  assert.deepEqual(parseImageModels({}), { models: [], defaultAvailable: false });
+  assert.deepEqual(parseImageModels({ data: null }), { models: [], defaultAvailable: false, billed: false });
+  assert.deepEqual(parseImageModels({}), { models: [], defaultAvailable: false, billed: false });
   assert.equal(parseImageModels({ data: [{ id: "a", name: "A" }, { id: "a", name: "again" }] }).models.length, 1);
 });
 

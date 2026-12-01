@@ -67,13 +67,17 @@ type StudioFlowUpdate struct {
 }
 
 // StudioRunFilter selects one page of a flow's runs, newest first, without
-// their draft definitions. Debug runs are left out unless Debug is set.
+// their draft definitions. Debug runs are left out unless Debug is set. With
+// Kind set it selects the owner's generation runs of that kind instead, with
+// their definitions, and FlowID and Debug are ignored.
 //
 // StudioRunFilter 选取某个编排运行记录的一页，最新的在前，不含草稿定义。Debug 未设置时
-// 不包含调试运行。
+// 不包含调试运行。设置 Kind 时改为选取该所有者此种类的生成运行（含定义），忽略 FlowID 与
+// Debug。
 type StudioRunFilter struct {
 	Owner  StudioOwner
 	FlowID string
+	Kind   string
 	Debug  bool
 	Before *StudioCursor
 	Limit  int
@@ -136,19 +140,22 @@ type StudioFlows interface {
 
 	// StartStudioRun inserts run, which must name a version of a flow of the
 	// same owner (else ErrNotFound), unless that would pass limits
-	// (ErrStudioRunLimit). A retry of an existing run id of the same owner
-	// succeeds without writing.
+	// (ErrStudioRunLimit). A generation run (Kind set) names no flow: its
+	// FlowID must be empty and FlowVersion 0. A retry of an existing run id
+	// of the same owner succeeds without writing.
 	// StartStudioRun 插入 run；run 必须指向同一所有者某个编排的某个版本（否则
-	// ErrNotFound），超出 limits 时返回 ErrStudioRunLimit。同一所有者已存在的运行 id
-	// 重试时直接成功、不再写入。
+	// ErrNotFound），超出 limits 时返回 ErrStudioRunLimit。生成运行（设置了 Kind）不指向
+	// 编排：FlowID 必须为空、FlowVersion 为 0。同一所有者已存在的运行 id 重试时直接成功、
+	// 不再写入。
 	StartStudioRun(ctx context.Context, owner StudioOwner, run *model.StudioFlowRun, limits StudioRunLimits, now time.Time) error
 	// GetStudioRun reads a run and its steps in the order they finished.
 	// GetStudioRun 读取一次运行及其步骤，按结束顺序排列。
 	GetStudioRun(ctx context.Context, owner StudioOwner, id string) (model.StudioFlowRun, []model.StudioFlowRunStep, error)
-	// ListStudioRuns reads one page of a flow's runs, without steps. A flow
-	// that is not the owner's is ErrNotFound.
-	// ListStudioRuns 读取某个编排的一页运行，不含步骤。不属于该所有者的编排返回
-	// ErrNotFound。
+	// ListStudioRuns reads one page of a flow's runs, or with filter.Kind set
+	// of the owner's generation runs, without steps. A flow that is not the
+	// owner's is ErrNotFound.
+	// ListStudioRuns 读取某个编排的一页运行，设置 filter.Kind 时改为该所有者的生成运行，
+	// 不含步骤。不属于该所有者的编排返回 ErrNotFound。
 	ListStudioRuns(ctx context.Context, filter StudioRunFilter) ([]model.StudioFlowRun, error)
 	// RenewStudioRun moves the lease of a run replica holds to until.
 	// RenewStudioRun 把 replica 持有的运行的租约延长到 until。
@@ -188,13 +195,15 @@ func StudioRunHeld(run model.StudioFlowRun, replica string, now time.Time) error
 }
 
 // StudioOrphanResult reports what one DeleteOrphanStudioData pass removed:
-// conversations and flows, each with everything that hangs off it.
+// conversations and flows, each with everything that hangs off it, and
+// generation runs with their steps.
 //
 // StudioOrphanResult 报告一次 DeleteOrphanStudioData 删除了什么：对话与编排的数量，
-// 各自连同挂在其下的全部数据。
+// 各自连同挂在其下的全部数据，以及生成运行（连同步骤）的数量。
 type StudioOrphanResult struct {
 	Conversations int64
 	Flows         int64
+	Generations   int64
 }
 
 // StudioRetention ages Studio data out, for the Studio retention sweeper.

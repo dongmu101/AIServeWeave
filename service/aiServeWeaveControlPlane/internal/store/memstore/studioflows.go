@@ -174,8 +174,11 @@ func (s *Store) StartStudioRun(_ context.Context, owner store.StudioOwner, run *
 		}
 		return nil
 	}
-	f, ok := s.ownedFlow(owner, run.FlowID)
-	if !ok || run.FlowVersion < 1 || run.FlowVersion > f.Version {
+	if run.Kind != "" {
+		if run.FlowID != "" || run.FlowVersion != 0 {
+			return store.ErrNotFound
+		}
+	} else if f, ok := s.ownedFlow(owner, run.FlowID); !ok || run.FlowVersion < 1 || run.FlowVersion > f.Version {
 		return store.ErrNotFound
 	}
 	user, tenant := 0, 0
@@ -217,13 +220,23 @@ func (s *Store) GetStudioRun(_ context.Context, owner store.StudioOwner, id stri
 func (s *Store) ListStudioRuns(_ context.Context, filter store.StudioRunFilter) ([]model.StudioFlowRun, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.ownedFlow(filter.Owner, filter.FlowID); !ok {
-		return nil, store.ErrNotFound
+	if filter.Kind == "" {
+		if _, ok := s.ownedFlow(filter.Owner, filter.FlowID); !ok {
+			return nil, store.ErrNotFound
+		}
+	}
+	match := func(r model.StudioFlowRun) bool {
+		if filter.Kind != "" {
+			return r.Kind == filter.Kind && r.TenantID == filter.Owner.TenantID && r.UserID == filter.Owner.UserID
+		}
+		return r.Kind == "" && r.FlowID == filter.FlowID && (filter.Debug || r.TargetNode == "")
 	}
 	out := []model.StudioFlowRun{}
 	for _, r := range s.studioRuns {
-		if r.FlowID == filter.FlowID && (filter.Debug || r.TargetNode == "") && beforeCursor(r.CreatedAt, r.ID, filter.Before) {
-			r.DraftDefinition = ""
+		if match(r) && beforeCursor(r.CreatedAt, r.ID, filter.Before) {
+			if filter.Kind == "" {
+				r.DraftDefinition = ""
+			}
 			out = append(out, r)
 		}
 	}
