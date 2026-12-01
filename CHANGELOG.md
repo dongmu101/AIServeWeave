@@ -19,6 +19,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Added
 
+- Agent 的隧道重连日志增加 `cause`、`cause_stage`、`grpc_code`，说明断线是超时、被拒绝、被重置、TLS 失败还是 keepalive 超时等，以及发生在哪个阶段。只写封闭词表，不写错误原文。不影响重连行为。只需升级 Agent。见 [隧道 README](service/aiServeWeaveAgent/tunnel/README.md)。
+
 - Gateway 每个请求的 `request` 日志行在有请求体时增加 `body_bytes`、`body_first_read`、`body_last_read`（从请求进入处理链起算），`body_bytes / body_last_read` 即客户端实际上传速度，可按 `request_id` 与请求检索、用量记录关联，用来区分客户端上传慢和节点慢。不限制、不改动请求体。只需升级 Gateway。
 
 - 注册 IP：自助注册的来源 IP 记入 `users.signup_ip`（base 迁移 `0024`）。控制面新增配置 `TrustedProxies`，只对清单内的对端采信 `X-Forwarded-For`；默认为空，此时经 Console 注册记下的是 Console 的地址。升级后需把 Console 所在网段加进 `controlplane.yaml`，并一起更新 Console。见 [ControlPlane STATUS](service/aiServeWeaveControlPlane/STATUS.md#租户自助注册)。

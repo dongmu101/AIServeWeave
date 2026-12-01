@@ -639,10 +639,12 @@ func (c *Client) Run(ctx context.Context) error {
 		c.setState(StateReconnecting)
 		delay := c.backoff.Next()
 		c.logger.Warn("tunnel disconnected; reconnecting after backoff",
-			slog.String("error", err.Error()),
-			slog.Duration("delay", delay),
-			slog.Duration("window", c.backoff.Window()),
-			slog.Int("attempt", c.backoff.Attempt()))
+			append([]any{
+				slog.String("error", err.Error()),
+				slog.Duration("delay", delay),
+				slog.Duration("window", c.backoff.Window()),
+				slog.Int("attempt", c.backoff.Attempt()),
+			}, disconnectAttrs(err)...)...)
 		if !c.sleep(ctx, delay) {
 			c.setState(StateDisconnected)
 			return nil

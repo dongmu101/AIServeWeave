@@ -22,6 +22,7 @@
 | `client.go` | 已实现 | 连接状态机、退避重连、优雅下线、`Transport`/`ControlStream` 抽象与 gRPC 实现 |
 | `control.go` | 已实现 | Hello、心跳、Snapshot 上报、配置下发应用、名册与槽位建议转发、排空 |
 | `backoff.go` | 已实现 | 全抖动指数退避 |
+| `disconnect.go` | 已实现 | 断线原因的封闭词表分类，用于重连日志 |
 | `pool.go` | 已实现 | 单副本槽池：预热、水位补充、空闲回收、分类配额、额度分摊、`SlotHint` clamp |
 | `slot.go` | 已实现 | 单槽帧循环、`Handler`/`ResponseSink` 接口、per-request context 与取消、槽轮换 |
 | `dispatch.go` | 已实现 | 十一个 Operation 的分发、白名单、能力断言、deadline 取小、limiter 额度、大小上限 |
@@ -449,6 +450,7 @@ enum ReplicaState {
 - **在途请求不续传。** 重连后该副本的旧槽全部作废，在途请求以 `ErrorConnection` 结束；是否换节点重试由该副本的调度器按 `Committed` 语义决定——已向用户发出首个 token 的流不得重试。
 - **证书无效对所有副本同时生效。** 证书过期或被吊销时所有隧道会一起进入 `failed`，这是正确的（身份是节点级的）；输出一条聚合日志而非每副本一条。
 - **退避带全抖动且按副本独立计算。** `sleep = rand(0, min(30s, 1s * 2^attempt))`。副本各自的 attempt 计数独立，防止某个副本重启后所有 Agent 同时回连，也防止一个副本的故障影响其他副本的重连节奏。
+- **重连日志带断线原因，但只用封闭词表。** `tunnel disconnected; reconnecting after backoff` 这一行附带 `cause`（`refused`、`timeout`、`reset`、`eof`、`tls`、`dns`、`unreachable`、`keepalive_timeout`、`too_many_pings`、`goaway`、`closed`、`canceled`、`other`）、`cause_stage`（`connect`、`tls_handshake`、`http2_preface`、`established`，认不出时省略）和 `grpc_code`（底层是 gRPC 状态时才有）。`Cause` 的原文可能未脱敏，不写入日志；没有 `Cause` 的错误不带这些字段。gRPC 把底层错误压平成文本，因此分类靠短语匹配，升级 gRPC 后若 `other` 增多应核对短语。
 - **`failed` 与 `retired` 的区别**：`failed` 是需要人工介入的错误终态；`retired` 是名册告知该副本已下线的正常终态，不产生告警。
 
 ### 多副本连接管理
@@ -570,6 +572,7 @@ per_replica_max = max(min_slots, ceil(node_total_slots / active_replica_count))
 | `client.go` | 单条隧道的总装：连接状态机、退避重连、优雅下线；`Transport` 与 gRPC 实现 | 已实现 |
 | `control.go` | Control 流：Hello、心跳、Snapshot 上报、配置下发应用、名册与槽位建议转发 | 已实现 |
 | `backoff.go` | 全抖动指数退避 | 已实现 |
+| `disconnect.go` | 断线原因的封闭词表分类，用于重连日志 | 已实现 |
 | `pool.go` | 单副本槽池水位管理、预热、空闲回收、分类配额、额度分摊 | 已实现 |
 | `slot.go` | 单槽状态机、帧读写循环、per-request context 与取消 | 已实现 |
 | `dispatch.go` | Operation 到 `runtime` 方法的分发、白名单校验、限流接入 | 已实现 |
