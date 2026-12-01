@@ -17,7 +17,7 @@ import { useHydrated } from "@/components/studio/flows/use-hydrated";
 import { sendToSignIn } from "@/components/studio/session-expired";
 import { Button } from "@/components/ui/button";
 import { artifactFieldShape, artifactOutputs, kindOfFilename, runInputFiles, stepFileInputs, type FileShape } from "@/lib/studio/artifacts";
-import { toCanvasEdges } from "@/lib/studio/flow-graph";
+import { producesResult, toCanvasEdges } from "@/lib/studio/flow-graph";
 import { applyFrame, duration, initialRunState, type RunState } from "@/lib/studio/flow-run";
 import { runErrorText, statusText, type FlowDefinition, type Run, type RunStep } from "@/lib/studio/flows";
 import { serverInputErrors, type BuiltRun } from "@/lib/studio/run-inputs";
@@ -79,7 +79,12 @@ function View({ flowId, flowName, run, definition }: { flowId: string; flowName:
   const router = useRouter();
   const hydrated = useHydrated();
   const [state, setState] = React.useState<RunState>(() => initialRunState(run));
-  const [selected, setSelected] = React.useState<string | null>(run.failedNode || null);
+  // A failed run opens on the node that failed; a finished one with no
+  // result fields on the last node that made something, so what the run
+  // made is in view without a hunt.
+  // 失败的运行打开时选中失败的节点；已结束但没有结果字段的运行选中最后一个产出了内容的节点，
+  // 不必寻找就能看到运行产出了什么。
+  const [selected, setSelected] = React.useState<string | null>(() => run.failedNode || (definition.outputs.length === 0 ? lastResultNode(run) : null));
   const [rerun, setRerun] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [rerunErrors, setRerunErrors] = React.useState<Record<string, string>>({});
@@ -120,10 +125,14 @@ function View({ flowId, flowName, run, definition }: { flowId: string; flowName:
         await sleep(wait, signal);
         wait = Math.min(wait * 2, 5000);
       }
-      if (current.finished && !signal.aborted) router.refresh();
+      if (current.finished && !signal.aborted) {
+        const finished = current.run;
+        if (definition.outputs.length === 0) setSelected((s) => s ?? lastResultNode(finished));
+        router.refresh();
+      }
     })();
     return () => controller.abort();
-  }, [run, router]);
+  }, [run, router, definition]);
 
   const nodes: FlowCanvasNode[] = React.useMemo(
     () =>
@@ -271,6 +280,12 @@ function View({ flowId, flowName, run, definition }: { flowId: string; flowName:
               <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">运行所在的服务器停止或重启了，这次运行没有完成。可以重跑。</p>
             ) : null}
 
+            {state.finished && current.status === "succeeded" && definition.outputs.length === 0 ? (
+              <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+                这个编排的输出节点没有结果字段，所以这里没有「结果」。点选画布上的节点可以查看它的输出；要在这里展示，请在编辑器里把节点连到输出节点，或在输出节点里添加结果字段。
+              </p>
+            ) : null}
+
             {inputFiles.length > 0 ? (
               <section className="grid gap-2">
                 <p className="font-medium">输入文件</p>
@@ -314,6 +329,18 @@ function View({ flowId, flowName, run, definition }: { flowId: string; flowName:
       ) : null}
     </div>
   );
+}
+
+/** lastResultNode is the last node of a finished run that made a result
+ * worth showing, or null.
+ * lastResultNode 是已结束运行中最后一个产出值得展示结果的节点，没有时为 null。 */
+function lastResultNode(run: Run): string | null {
+  if (run.status === "running") return null;
+  for (let i = run.steps.length - 1; i >= 0; i--) {
+    const step = run.steps[i];
+    if (producesResult(step.nodeType) && Object.keys(step.outputs).length > 0) return step.nodeId;
+  }
+  return null;
 }
 
 function NodeDetail({ runId, nodeType, fileInputs, fileNames, label, kind, step, live, started, running, now }: {

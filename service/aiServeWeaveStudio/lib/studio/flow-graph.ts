@@ -287,10 +287,93 @@ export function removeEdges(def: FlowDefinition, ids: string[]): FlowDefinition 
   return { ...def, edges: def.edges.filter((e) => !drop.has(edgeId(e))) };
 }
 
-export type ConnectResult = { ok: true; def: FlowDefinition } | { ok: false; reason: string };
+/** output is the name of the result field connect added, when it added one.
+ * output 是 connect 添加的结果字段名（若有添加）。 */
+export type ConnectResult = { ok: true; def: FlowDefinition; output?: string } | { ok: false; reason: string };
 
-/** connect adds the edge a drag on the canvas asks for, or says why not.
- * connect 添加画布上一次拖拽所要求的连线，否则说明原因。 */
+/** MAX_OUTPUTS mirrors flowdef.MaxOutputs. / MAX_OUTPUTS 与 flowdef.MaxOutputs 一致。 */
+const MAX_OUTPUTS = 20;
+
+/** RESULT_FIELD is, for each node type whose result is worth showing, the
+ * field a result field refers to by default: the text a model or template
+ * writes, the image or video a node makes, every file a ComfyUI template
+ * makes (its `image` is empty when the template makes only video or files).
+ *
+ * RESULT_FIELD 对每种结果值得展示的节点类型，给出结果字段默认引用的字段：模型或模板写出的
+ * 文本、节点生成的图片或视频、ComfyUI 模板产出的全部文件（模板只产出视频或文件时它的
+ * `image` 为空）。 */
+const RESULT_FIELD: Partial<Record<NodeType, string>> = {
+  llm: "text",
+  template: "text",
+  image_generation: "image",
+  comfyui_template: "artifacts",
+  video_generation: "video",
+};
+
+/** producesResult is whether a node of type makes a result worth showing.
+ * producesResult 表示 type 类型的节点是否产出值得展示的结果。 */
+export function producesResult(type: NodeType | string): boolean {
+  return (type as NodeType) in RESULT_FIELD;
+}
+
+/** usedScopes is every scope a template in def names: the nodes some node
+ * or result field reads, and "inputs".
+ * usedScopes 是 def 中模板引用到的全部作用域：被某个节点或结果字段读取的节点，以及 "inputs"。 */
+function usedScopes(def: FlowDefinition, withNodes = true): Set<string> {
+  const used = new Set<string>();
+  const collect = (value: unknown) => {
+    if (typeof value === "string") {
+      for (const ref of templateRefs(value).refs) used.add(ref.scope);
+    } else if (Array.isArray(value)) {
+      value.forEach(collect);
+    } else if (value && typeof value === "object") {
+      Object.values(value).forEach(collect);
+    }
+  };
+  if (withNodes) for (const node of def.nodes) collect(node.config);
+  for (const output of def.outputs) collect(output.ref);
+  return used;
+}
+
+/** withResultField adds a result field showing node's result, named after
+ * the node, unless one already refers to it, the node makes nothing worth
+ * showing, or the output already has as many fields as flowdef allows.
+ *
+ * withResultField 添加一个展示 node 结果、以节点命名的结果字段；已有结果字段引用它、节点
+ * 不产出值得展示的结果，或结果字段已达 flowdef 上限时不添加。 */
+function withResultField(def: FlowDefinition, node: FlowNode): { def: FlowDefinition; output?: string } {
+  const field = RESULT_FIELD[node.type];
+  if (!field || def.outputs.length >= MAX_OUTPUTS || usedScopes(def, false).has(node.id)) return { def };
+  const taken = new Set(def.outputs.map((o) => o.name));
+  const base = isIdentifier(node.id) ? node.id : "result";
+  let name = base;
+  for (let i = 2; taken.has(name); i++) name = `${base}_${i}`;
+  return { def: { ...def, outputs: [...def.outputs, { name, ref: `{{${node.id}.${field}}}` }] }, output: name };
+}
+
+/** resultHints points out, without blocking a run, why a run would show no
+ * result: an output node with no result fields, and nodes whose result no
+ * node and no result field reads.
+ *
+ * resultHints 指出（不阻止运行）运行为什么会没有结果：没有结果字段的输出节点，以及结果
+ * 没有被任何节点或结果字段读取的节点。 */
+export function resultHints(def: FlowDefinition): FlowIssue[] {
+  const out: FlowIssue[] = [];
+  const output = def.nodes.find((n) => n.type === "output");
+  if (output && def.outputs.length === 0) out.push({ node: output.id, field: "", code: "no_outputs" });
+  const used = usedScopes(def);
+  for (const node of def.nodes) {
+    if (producesResult(node.type) && !used.has(node.id)) out.push({ node: node.id, field: "", code: "unused_result" });
+  }
+  return out;
+}
+
+/** connect adds the edge a drag on the canvas asks for, or says why not. An
+ * edge into the output node from a node whose result no result field shows
+ * yet also adds a result field showing it.
+ *
+ * connect 添加画布上一次拖拽所要求的连线，否则说明原因。从一个结果尚无结果字段展示的节点
+ * 连到输出节点时，同时添加一个展示其结果的结果字段。 */
 export function connect(def: FlowDefinition, source: string, target: string, handle: string | null): ConnectResult {
   const from = def.nodes.find((n) => n.id === source);
   const to = def.nodes.find((n) => n.id === target);
@@ -306,7 +389,10 @@ export function connect(def: FlowDefinition, source: string, target: string, han
   const edge: FlowEdge = branch ? { from: source, to: target, branch } : { from: source, to: target };
   if (def.edges.some((e) => edgeId(e) === edgeId(edge))) return { ok: false, reason: "这条线已经存在。" };
   if (reachable(def, target).has(source)) return { ok: false, reason: "这样连会形成环。" };
-  return { ok: true, def: { ...def, edges: [...def.edges, edge] } };
+  const next = { ...def, edges: [...def.edges, edge] };
+  if (to.type !== "output") return { ok: true, def: next };
+  const added = withResultField(next, from);
+  return added.output ? { ok: true, def: added.def, output: added.output } : { ok: true, def: added.def };
 }
 
 /** reachable is every node downstream of id. / reachable 是 id 下游的全部节点。 */

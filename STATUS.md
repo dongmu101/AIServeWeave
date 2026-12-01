@@ -1,3 +1,7 @@
+# Studio 编排「运行成功却没有结果」（2026-12-01）
+
+生成节点没连到输出节点、输出节点也没有结果字段时，运行成功但「结果」为空，编辑器不提示。现在连到输出节点会自动添加结果字段；编辑器对「没有结果字段」与「结果没被使用的节点」给出不阻止运行的提醒；运行页说明原因并默认选中最后产出内容的节点。只改 Studio，单元测试已通过，**lint、typecheck 与浏览器复验未做**。见 [Studio STATUS](service/aiServeWeaveStudio/STATUS.md#编排运行成功却没有结果2026-12-01)。
+
 # 注册 IP（2026-11-30）
 
 自助注册的来源 IP 记入 `users.signup_ip`。控制面新增 `TrustedProxies`（默认空），只对清单内的对端采信 `X-Forwarded-For`；Console 注册时转发该头。代码与默认测试已通过，迁移在临时 MySQL 9.7 与 PostgreSQL 18 上验证。**未在真实部署上验收。**升级步骤见 [ControlPlane STATUS](service/aiServeWeaveControlPlane/STATUS.md#注册-ip2026-11-30)。

@@ -441,6 +441,10 @@ const ISSUE_TEXT: Record<string, string> = {
   invalid_input: "这个输入的值不符合模板的要求：文本输入不能绑定文件、文件输入只能选文件来源，或模板没有这个输入。",
   image_reference_required: "这里只能选一张图片：图片输入，或上游节点生成的图片、尾帧。",
   video_generation_unavailable: "还没有可用的火山方舟 Key：请租户管理员在控制台配置，或联系运维配置平台 Key。",
+  // Editor hints that do not block a run (flow-graph.ts resultHints).
+  // 编辑器中不阻止运行的提醒（flow-graph.ts 的 resultHints）。
+  no_outputs: "还没有结果字段，运行结束后「结果」里不会显示任何内容。把要展示的节点连到输出节点，或在这里添加结果字段。",
+  unused_result: "它的结果没有被下游节点或结果字段使用，运行结束后不会出现在「结果」里。把它连到输出节点，或在输出节点里添加引用它的结果字段。",
 };
 
 const FIELD_TEXT: Record<string, string> = {

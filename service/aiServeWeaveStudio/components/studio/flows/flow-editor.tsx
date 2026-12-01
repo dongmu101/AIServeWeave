@@ -41,6 +41,7 @@ import {
   NODE_SIZE,
   removeEdges,
   removeNodes,
+  resultHints,
   serialize,
   toCanvasEdges,
   unavailableModels,
@@ -123,6 +124,9 @@ function Editor({ flow, models, modelsError, imageModels: initialImageModels, te
     [def, models]
   );
   const warnings = React.useMemo(() => warningsFor(catalog), [warningsFor, catalog]);
+  // Why a run would show no result; unlike warnings these never block a run.
+  // 运行为什么会没有结果；与 warnings 不同，它们从不阻止运行。
+  const hints = React.useMemo(() => resultHints(def), [def]);
   // Server issues plus the ones the editor can see itself, such as an artifact
   // referenced where only an output may.
   // 服务端的问题，加上编辑器自己能看出的，例如在只有输出才能引用产物的地方引用了产物。
@@ -146,9 +150,9 @@ function Editor({ flow, models, modelsError, imageModels: initialImageModels, te
         selected: node.id === selected,
         deletable: node.type !== "input" && node.type !== "output",
         measured: measured[node.id],
-        data: { node, definition: def, issues: issueCount[node.id] ?? 0, warning: warningText(warnings.find((w) => w.node === node.id)) },
+        data: { node, definition: def, issues: issueCount[node.id] ?? 0, warning: warningText(warnings.find((w) => w.node === node.id) ?? hints.find((h) => h.node === node.id)) },
       })),
-    [def, selected, issueCount, warnings, measured]
+    [def, selected, issueCount, warnings, hints, measured]
   );
 
   const edges: Edge[] = React.useMemo(
@@ -205,6 +209,7 @@ function Editor({ flow, models, modelsError, imageModels: initialImageModels, te
       return;
     }
     setDef(result.def);
+    if (result.output) toast.success(`已在输出节点添加结果字段「${result.output}」。`);
   }
 
   // add places a node of type centred on the screen point at, where it was
@@ -448,6 +453,7 @@ function Editor({ flow, models, modelsError, imageModels: initialImageModels, te
               catalog={catalog}
               issues={selectedIssues}
               warnings={selectedWarnings}
+              hints={hints.filter((hint) => hint.node === selected)}
               onChange={setDef}
               onDelete={(id) => {
                 setDef(removeNodes(def, [id]));
@@ -455,7 +461,7 @@ function Editor({ flow, models, modelsError, imageModels: initialImageModels, te
               }}
             />
           ) : (
-            <Overview def={def} issues={shownIssues} flowIssues={flowIssues} warnings={warnings} modelsError={modelsError} catalogError={catalogError} onSelect={setSelected} />
+            <Overview def={def} issues={shownIssues} flowIssues={flowIssues} warnings={[...warnings, ...hints]} modelsError={modelsError} catalogError={catalogError} onSelect={setSelected} />
           )}
         </aside>
 
@@ -540,8 +546,8 @@ function Overview({
       ) : null}
       {warnings.length > 0 ? (
         <div className="grid gap-1">
-          {warnings.map((warning) => (
-            <button key={warning.node} type="button" onClick={() => onSelect(warning.node)} className="flex items-center gap-1.5 text-left text-xs text-amber-600 hover:underline">
+          {warnings.map((warning, i) => (
+            <button key={`${warning.node}:${warning.code}:${i}`} type="button" onClick={() => onSelect(warning.node)} className="flex items-center gap-1.5 text-left text-xs text-amber-600 hover:underline">
               <TriangleAlertIcon className="size-3.5 shrink-0" />
               {label(warning.node)}：{issueText(warning)}
             </button>

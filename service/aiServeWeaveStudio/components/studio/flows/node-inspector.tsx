@@ -65,6 +65,7 @@ export function NodeInspector({
   catalog,
   issues,
   warnings,
+  hints = [],
   onChange,
   onDelete,
 }: {
@@ -76,6 +77,9 @@ export function NodeInspector({
   /** why the node cannot run now, such as an unavailable model or template
    * 节点当前无法运行的原因，例如不可用的模型或模板 */
   warnings: FlowIssue[];
+  /** why a run would not show the node's result; it can still run
+   * 运行结果为什么不会展示这个节点的结果；它仍然可以运行 */
+  hints?: FlowIssue[];
   onChange: (def: FlowDefinition) => void;
   onDelete: (id: string) => void;
 }) {
@@ -123,6 +127,17 @@ export function NodeInspector({
             <li key={i} className="flex items-start gap-1.5">
               <TriangleAlertIcon className="mt-px size-3.5 shrink-0" />
               {issueText(warning)}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {hints.length > 0 ? (
+        <ul className="grid gap-1 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300" aria-label="运行结果提醒">
+          {hints.map((hint, i) => (
+            <li key={i} className="flex items-start gap-1.5">
+              <TriangleAlertIcon className="mt-px size-3.5 shrink-0" />
+              {issueText(hint)}
             </li>
           ))}
         </ul>
