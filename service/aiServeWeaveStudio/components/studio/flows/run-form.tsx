@@ -27,8 +27,14 @@ export function RunForm({
   serverErrors,
   onSubmit,
   onClose,
+  title = "运行编排",
+  note,
 }: {
   inputs: FlowInput[];
+  /** the dialog's heading / 对话框标题 */
+  title?: string;
+  /** a line under the heading / 标题下方的一行说明 */
+  note?: string;
   previous?: Record<string, unknown>;
   /** the run that `previous` came from, so its files can be kept
    * `previous` 所属的运行，使其文件可以沿用 */
@@ -72,11 +78,12 @@ export function RunForm({
       <form role="dialog" aria-modal="true" aria-labelledby="run-form-title" onSubmit={submit}
         className="relative grid max-h-[85svh] w-full max-w-lg gap-4 overflow-y-auto rounded-2xl border bg-background p-5 shadow-xl">
         <div className="flex items-center justify-between">
-          <h2 id="run-form-title" className="font-heading text-lg font-medium">运行编排</h2>
+          <h2 id="run-form-title" className="font-heading text-lg font-medium">{title}</h2>
           <Button variant="ghost" size="icon-sm" aria-label="关闭" onClick={onClose}>
             <XIcon />
           </Button>
         </div>
+        {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}
         {inputs.length === 0 ? <p className="text-sm text-muted-foreground">这个编排没有输入变量，直接运行即可。</p> : null}
         {inputs.map((input, i) => {
           const id = `run-input-${input.name}`;

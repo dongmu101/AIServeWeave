@@ -222,7 +222,8 @@ func (s *Store) ListStudioRuns(_ context.Context, filter store.StudioRunFilter) 
 	}
 	out := []model.StudioFlowRun{}
 	for _, r := range s.studioRuns {
-		if r.FlowID == filter.FlowID && beforeCursor(r.CreatedAt, r.ID, filter.Before) {
+		if r.FlowID == filter.FlowID && (filter.Debug || r.TargetNode == "") && beforeCursor(r.CreatedAt, r.ID, filter.Before) {
+			r.DraftDefinition = ""
 			out = append(out, r)
 		}
 	}

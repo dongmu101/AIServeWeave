@@ -69,25 +69,35 @@ type StudioFlowInvalidResponse struct {
 }
 
 // StartStudioRunRequest records a run a Gateway replica is about to execute.
-// / StartStudioRunRequest 记录 Gateway 副本即将执行的一次运行。
+// Mode, TargetNode and DraftDefinition describe a debug run; a run of the
+// whole flow leaves them out.
+//
+// StartStudioRunRequest 记录 Gateway 副本即将执行的一次运行。Mode、TargetNode 与
+// DraftDefinition 描述调试运行；运行整个编排时省略。
 type StartStudioRunRequest struct {
-	ID           string          `json:"id"`
-	FlowID       string          `json:"flow_id"`
-	FlowVersion  int64           `json:"flow_version"`
-	Inputs       json.RawMessage `json:"inputs,omitempty"`
-	ReplicaID    string          `json:"replica_id"`
-	LeaseSeconds int             `json:"lease_seconds"`
+	ID              string          `json:"id"`
+	FlowID          string          `json:"flow_id"`
+	FlowVersion     int64           `json:"flow_version"`
+	Mode            string          `json:"mode,omitempty"`
+	TargetNode      string          `json:"target_node,omitempty"`
+	DraftDefinition json.RawMessage `json:"draft_definition,omitempty"`
+	Inputs          json.RawMessage `json:"inputs,omitempty"`
+	ReplicaID       string          `json:"replica_id"`
+	LeaseSeconds    int             `json:"lease_seconds"`
 }
 
-// StudioRunResponse is one run. Inputs, Outputs and Steps are left out of
-// lists. A run whose replica stopped renewing its lease reads as interrupted.
+// StudioRunResponse is one run. Inputs, Outputs, DraftDefinition and Steps are
+// left out of lists. A run whose replica stopped renewing its lease reads as interrupted.
 //
-// StudioRunResponse 是一次运行。列表中不包含 Inputs、Outputs 与 Steps。副本已停止续租的
+// StudioRunResponse 是一次运行。列表中不包含 Inputs、Outputs、DraftDefinition 与 Steps。副本已停止续租的
 // 运行读作 interrupted。
 type StudioRunResponse struct {
 	ID               string                  `json:"id"`
 	FlowID           string                  `json:"flow_id"`
 	FlowVersion      int64                   `json:"flow_version"`
+	Mode             string                  `json:"mode"`
+	TargetNode       string                  `json:"target_node,omitempty"`
+	DraftDefinition  json.RawMessage         `json:"draft_definition,omitempty"`
 	Status           string                  `json:"status"`
 	ErrorCode        string                  `json:"error_code,omitempty"`
 	FailedNode       string                  `json:"failed_node,omitempty"`
@@ -118,6 +128,9 @@ type StudioRunStepResponse struct {
 	Model            string            `json:"model,omitempty"`
 	Inputs           map[string]string `json:"inputs,omitempty"`
 	Outputs          map[string]string `json:"outputs,omitempty"`
+	OutputsTruncated bool              `json:"outputs_truncated,omitempty"`
+	SourceRunID      string            `json:"source_run_id,omitempty"`
+	RequestID        string            `json:"request_id,omitempty"`
 	PromptTokens     int64             `json:"prompt_tokens"`
 	CompletionTokens int64             `json:"completion_tokens"`
 	StartedAt        time.Time         `json:"started_at"`
@@ -142,6 +155,9 @@ type RecordStudioRunStepRequest struct {
 	Model            string            `json:"model,omitempty"`
 	Inputs           map[string]string `json:"inputs,omitempty"`
 	Outputs          map[string]string `json:"outputs,omitempty"`
+	OutputsTruncated bool              `json:"outputs_truncated,omitempty"`
+	SourceRunID      string            `json:"source_run_id,omitempty"`
+	RequestID        string            `json:"request_id,omitempty"`
 	PromptTokens     int64             `json:"prompt_tokens"`
 	CompletionTokens int64             `json:"completion_tokens"`
 	StartedAt        time.Time         `json:"started_at"`

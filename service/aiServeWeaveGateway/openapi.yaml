@@ -887,13 +887,21 @@ paths:
     get:
       tags: [studio]
       summary: 列出某个编排的运行记录
-      description: 游标分页；列表中的运行不带 `inputs`、`outputs` 与 `steps`，需要时用 `GET /studio/v1/runs/{id}` 读取。
+      description: |
+        游标分页；列表中的运行不带 `inputs`、`outputs`、`draft_definition` 与 `steps`，需要时用
+        `GET /studio/v1/runs/{id}` 读取。默认只列出完整运行（`mode` 为 `full`）；`debug=true` 时
+        同时列出调试运行（`node` 与 `from`）。
       operationId: studioListFlowRuns
       security:
         - studioSession: []
       parameters:
         - $ref: "#/components/parameters/StudioCursor"
         - $ref: "#/components/parameters/StudioLimit"
+        - name: debug
+          in: query
+          required: false
+          description: 为 `true` 时同时列出调试运行；其他取值视为不列出
+          schema: { type: string, enum: ["true", "false"] }
       responses:
         "200":
           description: 一页运行
@@ -916,7 +924,26 @@ paths:
         以给定输入值运行编排的最新版本，或 `version` 指定的版本。运行在**本副本**上异步执行，
         并且比启动它的请求活得更久；应答 202 附带刚创建的运行（`status: running`），之后用
         `GET /studio/v1/runs/{id}` 轮询，或用 `GET /studio/v1/runs/{id}/events` 订阅事件流。
-        请求体上限 2 MiB（413 `too_large`），未知字段被拒绝（400 `invalid_request`）。
+        JSON 请求体上限约 3.1 MiB（输入值 2 MiB 加一份草稿定义），超出返回 413 `too_large`；
+        未知字段被拒绝（400 `invalid_request`）。
+
+        **调试运行**：带 `partial` 时只运行编排的一部分（见 StudioRunPartial）。`mode: node` 只运行
+        `node` 指定的节点，可以同时给出 `definition`（编辑器中尚未保存的草稿），此时只校验该节点、
+        它的引用与输入声明，草稿随运行保存；`mode: from` 运行该节点及其全部下游，使用已保存的版本。
+        不执行的节点沿用 `source_run_id`（本人同一编排的运行，否则 404）对应步骤的取值，或
+        `values` 中手工给出的文本。图片、视频等产物只能经 `source_run_id` 沿用，不能手工给出。
+        调试运行与普通运行一样计费、限流、计入进行中运行数上限；模型可用性只检查会执行的节点；
+        只记执行的节点的用量。其余事前检查失败另有：
+
+        - `invalid_request`：`partial` 的 `mode` 不是 `node` 或 `from`，或 `definition` 与
+          `version`、`from` 同时出现，或没有 `partial` 却给了 `definition`；
+        - `invalid_flow`：目标节点不存在，或是输入、输出节点（问题码 `missing_node`、`invalid_type`）；
+        - `invalid_values`：`values` 指向不存在的节点或字段（`unknown_reference`）、产物字段
+          （`artifact_reference`），或条件节点的 `result` 不是 `true`/`false`（`invalid_value`）；
+        - `missing_values`：执行的节点引用的取值既没有来源运行，也没有手工给出；每条问题的
+          `node` 与 `field` 指明缺少哪个取值，`code` 为 `missing_value`，截断过的为 `value_truncated`；
+        - `value_truncated`：只缺截断过的取值。步骤保存时每个输入、输出至多 256 KiB，截断过的
+          步骤（`outputs_truncated`）不能沿用，需重跑上游或手工给出该值。
 
         带 `image` 或 `file` 输入的编排以 `multipart/form-data` 启动：`request` 字段放与 JSON
         请求体相同的内容，每个上传的文件一个分片，分片名为输入名。整个请求上限 200 MiB
@@ -2430,6 +2457,11 @@ components:
               - type: number
               - type: boolean
               - $ref: "#/components/schemas/StudioRunReusedFile"
+        partial:
+          $ref: "#/components/schemas/StudioRunPartial"
+        definition:
+          type: object
+          description: 只与 `partial.mode: node` 一起使用：尚未保存的编排定义（同 StudioFlow 的 `definition`），代替已保存的版本
         version:
           type: integer
           format: int64
@@ -2443,6 +2475,32 @@ components:
       properties:
         run_id: { type: string, example: frn_0123456789abcdef }
         artifact_id: { type: string, description: 该运行 `inputs` 中 StudioRunFileValue 的 `artifact_id` }
+
+    StudioRunPartial:
+      type: object
+      description: |
+        调试运行：只运行编排的一部分。不执行的节点不重新运行，其步骤记为 `succeeded` 或 `skipped`，
+        并以 `source_run_id` 标明取值来源。未知字段被拒绝。
+      required: [mode, node]
+      properties:
+        mode:
+          type: string
+          enum: [node, from]
+          description: "`node` 只运行目标节点；`from` 运行目标节点及其全部下游。目标节点总会执行，不受条件分支影响"
+        node:
+          type: string
+          description: 目标节点 id；不能是输入或输出节点
+        source_run_id:
+          type: string
+          description: 取值来源，必须是本人同一编排的运行；只沿用其中成功或跳过、且节点类型未变的步骤
+        values:
+          type: object
+          description: |
+            手工取值：节点 id → 字段 → 文本，只覆盖这一次运行，优先于来源运行。只能是文本字段；
+            条件节点的 `result` 为 `true` 或 `false`。
+          additionalProperties:
+            type: object
+            additionalProperties: { type: string }
 
     StudioRunFileValue:
       type: object
@@ -2483,6 +2541,17 @@ components:
             `[{"artifact_id","filename","kind"}]` 的 JSON 字符串（kind 为 image/video/file）；
             产物 id 用 `GET /studio/v1/runs/{id}/artifacts/{artifact_id}` 下载。过长的值被截断并以「…」结尾
           additionalProperties: { type: string }
+        outputs_truncated:
+          type: boolean
+          description: 有输出在保存时被截断；这样的步骤不能被调试运行沿用
+        source_run_id:
+          type: string
+          description: |
+            调试运行没有执行、而是沿用取值的节点：取值与所指文件最初所属的运行（手工给出的取值为本次运行）。
+            执行过的节点缺省
+        request_id:
+          type: string
+          description: llm 节点模型调用的请求号，可在 Console 请求检索中查找；其他节点缺省
         usage:
           $ref: "#/components/schemas/StudioUsage"
         started_at: { type: string, format: date-time }
@@ -2495,6 +2564,16 @@ components:
         id: { type: string, example: frn_0123456789abcdef }
         flow_id: { type: string }
         flow_version: { type: integer, format: int64 }
+        mode:
+          type: string
+          enum: [full, node, from]
+          description: 运行了编排的多少，见 StudioRunPartial；`full` 为完整运行
+        target_node:
+          type: string
+          description: 调试运行的目标节点；完整运行缺省
+        draft_definition:
+          type: object
+          description: 单节点调试所用的未保存定义；没有使用草稿时与列表中缺省
         status:
           type: string
           enum: [running, succeeded, failed, canceled, interrupted]
@@ -2542,7 +2621,7 @@ components:
       properties:
         data:
           type: array
-          description: 列表中的运行不带 inputs、outputs 与 steps
+          description: 列表中的运行不带 inputs、outputs、draft_definition 与 steps
           items:
             $ref: "#/components/schemas/StudioRun"
         next:

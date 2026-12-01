@@ -3,6 +3,8 @@ package tunnel
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
 	"log/slog"
 	"slices"
 	"strconv"
@@ -32,7 +34,7 @@ import (
 // runControl runs the Control stream until it breaks, the replica asks for
 // shutdown, or ctx is cancelled and the drain completes.
 func (c *Client) runControl(ctx context.Context, stream ControlStream, reader *controlReader) error {
-	sess := &controlSession{client: c, stream: stream, reported: map[string][]byte{}}
+	sess := &controlSession{client: c, stream: stream, reader: reader, reported: map[string][]byte{}}
 
 	// The replica gets the full picture immediately rather than up to a
 	// minute later, so it can schedule to this node from the first heartbeat.
@@ -65,7 +67,7 @@ func (c *Client) runControl(ctx context.Context, stream ControlStream, reader *c
 	for {
 		select {
 		case <-ctx.Done():
-			return c.drain(stream, "agent shutting down", c.cfg.DrainTimeout, nil)
+			return c.drain(stream, reader, "agent shutting down", c.cfg.StopDrainTimeout, nil)
 
 		case err := <-reader.errs:
 			return c.streamError("recv", err)
@@ -118,6 +120,7 @@ func (c *Client) runControl(ctx context.Context, stream ControlStream, reader *c
 type controlSession struct {
 	client *Client
 	stream ControlStream
+	reader *controlReader
 
 	// unacked counts heartbeats sent since the last HeartbeatAck.
 	unacked int
@@ -252,7 +255,7 @@ func (s *controlSession) handle(ctx context.Context, frame *tunnelv1.GatewayCont
 		c.logger.Info("gateway requested shutdown; draining",
 			slog.String("reason", body.Shutdown.GetReason()),
 			slog.Duration("grace", grace))
-		return c.drain(s.stream, body.Shutdown.GetReason(), grace, ErrShutdownRequested)
+		return c.drain(s.stream, s.reader, body.Shutdown.GetReason(), grace, ErrShutdownRequested)
 
 	case *tunnelv1.GatewayControl_Ack:
 		// A second HelloAck is harmless but means the replica is confused
@@ -762,12 +765,28 @@ func (s *controlSession) send(frame *tunnelv1.AgentControl, what string) error {
 // Draining
 // -----------------------------------------------------------------------
 
+// drainAckTimeout bounds the wait for the replica to end the Control stream
+// after the half-close.
+// drainAckTimeout 限定半关闭之后等待副本结束 Control 流的时长。
+const drainAckTimeout = 5 * time.Second
+
 // drain performs the graceful shutdown of one tunnel: tell the replica to
 // stop dispatching, half-close so it knows nothing more is coming, then give
 // in-flight requests up to grace to finish. It returns cause unchanged so the
 // caller distinguishes "the Agent is stopping" (nil) from "the replica asked
 // us to leave" (ErrShutdownRequested).
-func (c *Client) drain(stream ControlStream, reason string, grace time.Duration, cause error) error {
+//
+// The caller cancels every stream once drain returns, and a cancelled stream
+// drops what the replica has not read. So drain first waits for the replica
+// to end the Control stream, which it does after reading Draining: from then
+// on it dispatches nothing new, and whatever it dispatched before is already
+// counted. The slots are then handed back, which also ends only after the
+// replica has read the last response.
+//
+// 调用方在 drain 返回后取消所有流，而被取消的流会丢弃副本尚未读到的内容。因此 drain 先等
+// 副本结束 Control 流——副本读到 Draining 之后才会这么做：此后它不再派发，而此前派发的都
+// 已计入在途。随后归还槽位，这同样要等副本读完最后一个响应才结束。
+func (c *Client) drain(stream ControlStream, reader *controlReader, reason string, grace time.Duration, cause error) error {
 	c.setState(StateDraining)
 
 	deadline := c.clock.Now().Add(grace)
@@ -785,25 +804,66 @@ func (c *Client) drain(stream ControlStream, reason string, grace time.Duration,
 		c.logger.Debug("could not half-close the control stream", slog.String("error", err.Error()))
 	}
 
-	c.waitInFlight(deadline)
-	c.logger.Info("tunnel drained", slog.String("reason", reason))
+	// A replica that does not answer would never end the slots either, so
+	// only the requests themselves are waited for.
+	// 不应答的副本也不会结束槽位，此时只等请求本身。
+	if c.waitControlEnd(reader, min(drainAckTimeout, grace)) {
+		if pool := c.currentPool(); pool != nil {
+			pool.SetDraining(true)
+		}
+	}
+	if c.waitInFlight(deadline) {
+		c.logger.Info("tunnel drained", slog.String("reason", reason))
+	}
 	return cause
 }
 
-// waitInFlight blocks until no request is running or the deadline passes.
-func (c *Client) waitInFlight(deadline time.Time) {
+// waitControlEnd discards frames until the replica ends the Control stream,
+// and reports whether it did so cleanly within timeout.
+//
+// waitControlEnd 丢弃收到的帧，直到副本结束 Control 流，并报告它是否在 timeout 内正常
+// 结束。
+func (c *Client) waitControlEnd(reader *controlReader, timeout time.Duration) bool {
+	timer, stop := c.clock.NewTimer(timeout)
+	defer stop()
+	for {
+		select {
+		case <-reader.frames:
+		case err := <-reader.errs:
+			return errors.Is(err, io.EOF)
+		case <-timer:
+			c.logger.Debug("the replica did not end the control stream in time")
+			return false
+		}
+	}
+}
+
+// waitInFlight blocks until no request is running or the deadline passes, and
+// reports whether none is.
+// waitInFlight 阻塞到没有请求在执行或期限已过，并报告是否已没有请求在执行。
+func (c *Client) waitInFlight(deadline time.Time) bool {
 	for c.inFlight() > 0 {
 		remaining := deadline.Sub(c.clock.Now())
 		if remaining <= 0 {
 			c.logger.Warn("draining deadline reached with requests still in flight",
 				slog.Int("inflight", c.inFlight()))
-			return
+			return false
 		}
-		wait := min(c.cfg.StatusPollInterval, remaining)
-		timer, stop := c.clock.NewTimer(wait)
-		<-timer
+		// A closing slot ends the wait at once; the poll covers a counter
+		// of the caller's own, and a wake-up another drain took.
+		// 槽关闭会立即结束等待；轮询兜住调用方自带的计数器，以及被另一次排空取走的唤醒。
+		var finished <-chan struct{}
+		if pool := c.currentPool(); pool != nil {
+			finished = pool.finished
+		}
+		timer, stop := c.clock.NewTimer(min(c.cfg.StatusPollInterval, remaining))
+		select {
+		case <-timer:
+		case <-finished:
+		}
 		stop()
 	}
+	return true
 }
 
 // inFlight counts the requests running on this tunnel: the slot pool's own

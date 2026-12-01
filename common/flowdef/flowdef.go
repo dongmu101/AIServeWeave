@@ -718,6 +718,89 @@ func Validate(def Definition) error {
 	return &ValidationError{Issues: v.issues, Truncated: v.truncated}
 }
 
+// ValidateNode reports whether node nodeID of def can be run on its own, as a
+// partial run does: def may be a draft that Validate refuses, as long as the
+// node itself, what it refers to and the declared inputs are in order. The
+// input and output nodes cannot be run on their own. It returns nil or a
+// *ValidationError.
+//
+// ValidateNode 报告 def 的节点 nodeID 能否像部分运行那样单独运行：def 可以是 Validate
+// 会拒绝的草稿，只要该节点本身、它引用的内容与声明的输入没有问题。输入与输出节点不能单独
+// 运行。返回 nil 或 *ValidationError。
+func ValidateNode(def Definition, nodeID string) error {
+	refuse := func(code IssueCode, msg string) error {
+		return &ValidationError{Issues: []Issue{{Node: nodeID, Code: code, Message: msg}}}
+	}
+	i := slices.IndexFunc(def.Nodes, func(n Node) bool { return n.ID == nodeID })
+	if i < 0 || !isIdent(nodeID) || nodeID == InputsScope {
+		return refuse(CodeMissingNode, "the flow has no such node")
+	}
+	if t := def.Nodes[i].Type; t == NodeInput || t == NodeOutput {
+		return refuse(CodeInvalidType, "the input and output nodes cannot be run on their own")
+	}
+	v := &validator{def: def, keep: func(i Issue) bool {
+		switch {
+		case i.Code == CodeTooMany && i.Node == "":
+			return true
+		case strings.HasPrefix(i.Field, "inputs.") || strings.HasPrefix(i.Field, "inputs["):
+			return true
+		case i.Node != nodeID:
+			return false
+		}
+		// Where the node sits in an unfinished graph does not matter: its
+		// references have to be upstream of it, and nothing else does.
+		// 节点在未完成的图中的位置无关紧要：只有它的引用必须位于上游。
+		return i.Field != "edges" && i.Code != CodeUnreachable
+	}}
+	v.run()
+	if len(v.issues) > 0 {
+		return &ValidationError{Issues: v.issues, Truncated: v.truncated}
+	}
+	named := make(map[string]int, len(def.Nodes))
+	for _, n := range def.Nodes {
+		named[n.ID]++
+	}
+	for _, u := range v.uses {
+		if u.owner != nodeID {
+			continue
+		}
+		for _, r := range u.tmpl.Refs() {
+			if named[r.Scope] > 1 {
+				return refuse(CodeDuplicateName, "refers to a node id that is used more than once")
+			}
+		}
+	}
+	return nil
+}
+
+// OutputFields lists the fields other nodes may reference on n, in no
+// particular order. A node whose config does not decode has none.
+//
+// OutputFields 列出其他节点可以在 n 上引用的字段，没有固定顺序。配置无法解码的节点没有
+// 字段。
+func OutputFields(n Node) []string {
+	v := &validator{nodes: map[string]Node{}, fields: map[string]map[string]bool{}}
+	switch n.Type {
+	case NodeLLM:
+		v.checkLLM(n.ID, n)
+	case NodeTemplate:
+		v.checkTemplateNode(n.ID, n)
+	case NodeCondition:
+		v.checkCondition(n.ID, n)
+	case NodeImage:
+		v.checkImage(n.ID, n)
+	case NodeComfyUI:
+		v.checkComfyUI(n.ID, n)
+	case NodeVideo:
+		v.checkVideo(n.ID, n)
+	}
+	fields := make([]string, 0, len(v.fields[n.ID]))
+	for f := range v.fields[n.ID] {
+		fields = append(fields, f)
+	}
+	return fields
+}
+
 // templateUse is one template found in a node's config or an output, kept so
 // its references can be checked once the whole graph is known. owner is the
 // node whose upstream the references must lie in, and the node a problem is
@@ -752,6 +835,10 @@ type validator struct {
 	def       Definition
 	issues    []Issue
 	truncated bool
+	// keep, when set, decides which problems are reported, so that the ones
+	// it passes over do not use up MaxIssues.
+	// keep 设置时决定报告哪些问题，使它略过的问题不占用 MaxIssues。
+	keep func(Issue) bool
 
 	inputs    map[string]ValueType       // declared, well-named inputs
 	nodes     map[string]Node            // well-named, unique nodes
@@ -763,11 +850,15 @@ type validator struct {
 }
 
 func (v *validator) add(node, field string, code IssueCode, format string, args ...any) {
+	issue := Issue{Node: node, Field: field, Code: code, Message: fmt.Sprintf(format, args...)}
+	if v.keep != nil && !v.keep(issue) {
+		return
+	}
 	if len(v.issues) >= MaxIssues {
 		v.truncated = true
 		return
 	}
-	v.issues = append(v.issues, Issue{Node: node, Field: field, Code: code, Message: fmt.Sprintf(format, args...)})
+	v.issues = append(v.issues, issue)
 }
 
 func (v *validator) run() {

@@ -67,12 +67,19 @@ type StudioFlowVersion struct {
 	CreatedAt  time.Time
 }
 
-// StudioRun is one stored run. Inputs, Outputs and Steps are empty in lists.
-// StudioRun 是一次已存储的运行。列表中 Inputs、Outputs 与 Steps 为空。
+// StudioRun is one stored run. Inputs, Outputs, DraftDefinition and Steps are
+// empty in lists. Mode, TargetNode and DraftDefinition are as in
+// StudioRunStart.
+//
+// StudioRun 是一次已存储的运行。列表中 Inputs、Outputs、DraftDefinition 与 Steps 为空。
+// Mode、TargetNode 与 DraftDefinition 同 StudioRunStart。
 type StudioRun struct {
 	ID               string
 	FlowID           string
 	FlowVersion      int64
+	Mode             string
+	TargetNode       string
+	DraftDefinition  json.RawMessage
 	Status           string
 	ErrorCode        string
 	FailedNode       string
@@ -93,8 +100,15 @@ type StudioRunPage struct {
 	Next string
 }
 
-// StudioRunStep is how one node of a run ended.
-// StudioRunStep 是运行中某个节点的结束情况。
+// StudioRunStep is how one node of a run ended. OutputsTruncated means some
+// output was cut to be stored. SourceRunID is set on a node the run did not
+// execute: its outcome was taken from that run, where any files it names are
+// kept; a value given by hand is taken from the run itself. RequestID is the
+// request the node's model call was recorded under.
+//
+// StudioRunStep 是运行中某个节点的结束情况。OutputsTruncated 表示有输出为存储而被截断。
+// SourceRunID 在运行没有执行的节点上设置：其结果取自那次运行，所指的文件也存放在那里；手工
+// 给出的取值视为取自本次运行。RequestID 是该节点的模型调用所记录的请求号。
 type StudioRunStep struct {
 	NodeID           string
 	NodeType         string
@@ -103,21 +117,31 @@ type StudioRunStep struct {
 	Model            string
 	Inputs           map[string]string
 	Outputs          map[string]string
+	OutputsTruncated bool
+	SourceRunID      string
+	RequestID        string
 	PromptTokens     int64
 	CompletionTokens int64
 	StartedAt        time.Time
 	FinishedAt       time.Time
 }
 
-// StudioRunStart records a run this replica is about to execute.
-// StudioRunStart 记录本副本即将执行的一次运行。
+// StudioRunStart records a run this replica is about to execute. Mode is a
+// flow.Mode; a debug run names its TargetNode and, when it runs an unsaved
+// definition instead of FlowVersion's, has it in DraftDefinition.
+//
+// StudioRunStart 记录本副本即将执行的一次运行。Mode 是 flow.Mode；调试运行指明 TargetNode，
+// 在运行未保存的定义而不是 FlowVersion 的定义时，以 DraftDefinition 携带它。
 type StudioRunStart struct {
-	ID          string
-	FlowID      string
-	FlowVersion int64
-	Inputs      json.RawMessage
-	ReplicaID   string
-	Lease       time.Duration
+	ID              string
+	FlowID          string
+	FlowVersion     int64
+	Mode            string
+	TargetNode      string
+	DraftDefinition json.RawMessage
+	Inputs          json.RawMessage
+	ReplicaID       string
+	Lease           time.Duration
 }
 
 // StudioRunFinish is how a run ended.
@@ -145,7 +169,7 @@ type StudioFlowStore interface {
 	UpdateFlow(ctx context.Context, owner StudioOwner, id string, patch StudioFlowPatch) (StudioFlow, error)
 	DeleteFlow(ctx context.Context, owner StudioOwner, id string) error
 	GetFlowVersion(ctx context.Context, owner StudioOwner, id string, version int64) (StudioFlowVersion, error)
-	ListRuns(ctx context.Context, owner StudioOwner, flowID, cursor string, limit int) (StudioRunPage, error)
+	ListRuns(ctx context.Context, owner StudioOwner, flowID, cursor string, limit int, debug bool) (StudioRunPage, error)
 	StartRun(ctx context.Context, owner StudioOwner, start StudioRunStart) (StudioRun, error)
 	GetRun(ctx context.Context, owner StudioOwner, id string) (StudioRun, error)
 	RenewRun(ctx context.Context, owner StudioOwner, id, replica string, lease time.Duration) error

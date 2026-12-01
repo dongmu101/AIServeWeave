@@ -66,9 +66,25 @@ var version = "dev"
 var agentUpgradePublicKeyHex = ""
 
 const (
-	// shutdownTimeout bounds how long the agent waits for in-flight runtime
-	// work to wind down before exiting anyway.
-	shutdownTimeout = 15 * time.Second
+	// The service manager kills the process 25 seconds after asking it to
+	// stop (TimeoutStopSec, ExitTimeOut; the Windows script waits as long), so
+	// everything below counts from that moment and ends before it.
+	//
+	// 服务管理器在要求停止 25 秒后强制结束进程（TimeoutStopSec、ExitTimeOut；Windows 脚本
+	// 等待同样长），因此以下时限都从那一刻起算，并在其之前结束。
+
+	// tunnelDrainTimeout bounds the wait for in-flight requests to finish.
+	// tunnelDrainTimeout 限定等待在途请求完成的时长。
+	tunnelDrainTimeout = 18 * time.Second
+	// tunnelStopTimeout additionally covers the tunnels closing once that
+	// wait is over.
+	// tunnelStopTimeout 还包含等待结束之后隧道关闭的时间。
+	tunnelStopTimeout = 20 * time.Second
+	// shutdownTimeout bounds the whole shutdown, and hardExitTimeout ends the
+	// process when a stuck backend outlasts it.
+	// shutdownTimeout 限定整个停止过程；卡住的后端超出它时，hardExitTimeout 结束进程。
+	shutdownTimeout = 23 * time.Second
+	hardExitTimeout = 24 * time.Second
 
 	// dialTimeout and responseHeaderTimeout bound how long the agent waits to
 	// reach a local backend and to see its response headers. They are set on
@@ -354,7 +370,7 @@ func run(logger *slog.Logger, opts *tunnelOptions, mpOpts *modelPullOptions, cmO
 	// A stuck backend must not outlive the service stop budget.
 	// 卡住的后端不得让进程超过服务停止期限。
 	context.AfterFunc(ctx, func() {
-		timer := time.NewTimer(shutdownTimeout + 2*time.Second)
+		timer := time.NewTimer(hardExitTimeout)
 		defer timer.Stop()
 		select {
 		case <-timer.C:
@@ -514,9 +530,10 @@ func run(logger *slog.Logger, opts *tunnelOptions, mpOpts *modelPullOptions, cmO
 	// shutdown rather than short-circuiting it.
 	// 操作者停止或隧道遇到不可恢复错误时都先排空运行时，再返回可能的致命错误。
 	var fatal error
+	stopping := false
 	select {
 	case <-ctx.Done():
-		logger.Info("shutdown signal received, draining runtimes")
+		stopping = true
 	case err := <-tunnelErr:
 		stop()
 		if err != nil && !errors.Is(err, tunnel.ErrShutdownRequested) {
@@ -527,14 +544,21 @@ func run(logger *slog.Logger, opts *tunnelOptions, mpOpts *modelPullOptions, cmO
 		}
 	}
 
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	if stopping {
+		logger.Info("shutdown signal received, draining")
+		// Requests still running need the runtimes, so the tunnels go first.
+		// 仍在执行的请求需要运行时，所以先排空隧道。
+		waitTunnelDrain(logger, tunnelErr, tunnelStopTimeout)
+	}
+
 	select {
 	case <-discoveryDone:
-	case <-time.After(shutdownTimeout):
+	case <-shutdownCtx.Done():
 		return errors.New("local discovery stop deadline exceeded")
 	}
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-	defer cancel()
 	if err := manager.Close(shutdownCtx); err != nil {
 		return err
 	}
@@ -551,6 +575,25 @@ func run(logger *slog.Logger, opts *tunnelOptions, mpOpts *modelPullOptions, cmO
 
 	logger.Info("agent stopped")
 	return nil
+}
+
+// waitTunnelDrain waits until the tunnels have drained and closed, or timeout.
+// done is nil when no gateway is configured. Its outcome no longer matters:
+// the agent is stopping either way.
+//
+// waitTunnelDrain 等待隧道排空并关闭，或到 timeout 为止。未配置 Gateway 时 done 为 nil。
+// 结果已不重要：Agent 无论如何都在停止。
+func waitTunnelDrain(logger *slog.Logger, done <-chan error, timeout time.Duration) {
+	if done == nil {
+		return
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		logger.Warn("tunnels did not finish draining in time; closing the runtimes anyway")
+	}
 }
 
 // reloadSource is where a runtime reload reads declarations from: the config

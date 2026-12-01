@@ -45,6 +45,10 @@ type studioFlowDispatcher struct {
 	// files 是按产物 id 索引的运行输入文件，已存放在该运行之下；comfyui_template 节点以
 	// 它们自己的文件名上传它们。
 	files map[string]flowdef.FileValue
+	// origins names the run an artifact taken from an earlier run is stored
+	// under; any other is stored under session.
+	// origins 指明取自更早运行的产物存放在哪次运行之下；其他产物存放在 session 之下。
+	origins map[string]string
 }
 
 var _ flow.Dispatcher = studioFlowDispatcher{}
@@ -75,7 +79,8 @@ func (d studioFlowDispatcher) Chat(ctx context.Context, call flow.ChatCall, delt
 		return flow.ChatReply{}, &flow.Error{Code: flow.CodeUpstream}
 	}
 
-	ctx = reqid.WithValue(ctx, reqid.New())
+	requestID := reqid.New()
+	ctx = reqid.WithValue(ctx, requestID)
 	var tap *chatTap
 	err = d.h.withQuota(ctx, func(ctx context.Context) {
 		// A node with no free slot is refused before anything streams, and
@@ -104,10 +109,10 @@ func (d studioFlowDispatcher) Chat(ctx context.Context, call flow.ChatCall, delt
 		}
 	})
 	if err != nil {
-		return flow.ChatReply{}, &flow.Error{Code: "rate_limited"}
+		return flow.ChatReply{RequestID: requestID}, &flow.Error{Code: "rate_limited"}
 	}
 
-	reply := flow.ChatReply{Text: tap.content.String(), Usage: flow.Usage{PromptTokens: tap.usage.PromptTokens, CompletionTokens: tap.usage.CompletionTokens}}
+	reply := flow.ChatReply{Text: tap.content.String(), RequestID: requestID, Usage: flow.Usage{PromptTokens: tap.usage.PromptTokens, CompletionTokens: tap.usage.CompletionTokens}}
 	status, code := tap.outcome(ctx.Err() != nil)
 	switch {
 	case status == studioReplyComplete:

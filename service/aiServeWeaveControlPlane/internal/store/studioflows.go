@@ -66,12 +66,15 @@ type StudioFlowUpdate struct {
 	At          time.Time
 }
 
-// StudioRunFilter selects one page of a flow's runs, newest first.
+// StudioRunFilter selects one page of a flow's runs, newest first, without
+// their draft definitions. Debug runs are left out unless Debug is set.
 //
-// StudioRunFilter 选取某个编排运行记录的一页，最新的在前。
+// StudioRunFilter 选取某个编排运行记录的一页，最新的在前，不含草稿定义。Debug 未设置时
+// 不包含调试运行。
 type StudioRunFilter struct {
 	Owner  StudioOwner
 	FlowID string
+	Debug  bool
 	Before *StudioCursor
 	Limit  int
 }

@@ -1,6 +1,6 @@
 # 变量选择器
 
-Status: ready-for-agent
+Status: done
 Blocked by: 无
 
 只改 Studio。`{{` 与 `/` 触发、分组搜索、高亮标签、无效引用标红。

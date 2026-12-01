@@ -6,21 +6,23 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
 	"AIServeWeave/common/flowdef"
 	"AIServeWeave/common/idgen"
+	"AIServeWeave/service/aiServeWeaveGateway/flow"
 )
 
 // Studio flow request bounds: a definition of up to flowdef.MaxDefinitionBytes
-// with room for the name, and a run's input values.
+// with room for the name, and a run's input values, which may come with such a definition.
 //
 // Studio 编排请求的上限：一份至多 flowdef.MaxDefinitionBytes 的定义加上名称的余量，以及
-// 一次运行的输入值。
+// 一次运行的输入值（可能附带一份这样的定义）。
 const (
 	maxStudioFlowBodyBytes = flowdef.MaxDefinitionBytes + 64<<10
-	maxStudioRunBodyBytes  = 2 << 20
+	maxStudioRunBodyBytes  = 2<<20 + maxStudioFlowBodyBytes
 	studioKeepAlive        = 15 * time.Second
 	studioFlowIDPrefix     = "flw_"
 )
@@ -68,22 +70,26 @@ func renderFlow(f StudioFlow) studioFlowJSON {
 }
 
 type studioRunStepJSON struct {
-	NodeID     string            `json:"node_id"`
-	NodeType   string            `json:"node_type"`
-	Status     string            `json:"status"`
-	ErrorCode  string            `json:"error_code,omitempty"`
-	Model      string            `json:"model,omitempty"`
-	Inputs     map[string]string `json:"inputs,omitempty"`
-	Outputs    map[string]string `json:"outputs,omitempty"`
-	Usage      *studioUsageJSON  `json:"usage,omitempty"`
-	StartedAt  time.Time         `json:"started_at"`
-	FinishedAt time.Time         `json:"finished_at"`
+	NodeID           string            `json:"node_id"`
+	NodeType         string            `json:"node_type"`
+	Status           string            `json:"status"`
+	ErrorCode        string            `json:"error_code,omitempty"`
+	Model            string            `json:"model,omitempty"`
+	Inputs           map[string]string `json:"inputs,omitempty"`
+	Outputs          map[string]string `json:"outputs,omitempty"`
+	OutputsTruncated bool              `json:"outputs_truncated,omitempty"`
+	SourceRunID      string            `json:"source_run_id,omitempty"`
+	RequestID        string            `json:"request_id,omitempty"`
+	Usage            *studioUsageJSON  `json:"usage,omitempty"`
+	StartedAt        time.Time         `json:"started_at"`
+	FinishedAt       time.Time         `json:"finished_at"`
 }
 
 func renderRunStep(s StudioRunStep) studioRunStepJSON {
 	out := studioRunStepJSON{
 		NodeID: s.NodeID, NodeType: s.NodeType, Status: s.Status, ErrorCode: s.ErrorCode, Model: s.Model,
-		Inputs: s.Inputs, Outputs: s.Outputs, StartedAt: s.StartedAt, FinishedAt: s.FinishedAt,
+		Inputs: s.Inputs, Outputs: s.Outputs, OutputsTruncated: s.OutputsTruncated, SourceRunID: s.SourceRunID, RequestID: s.RequestID,
+		StartedAt: s.StartedAt, FinishedAt: s.FinishedAt,
 	}
 	if s.PromptTokens > 0 || s.CompletionTokens > 0 {
 		out.Usage = &studioUsageJSON{PromptTokens: s.PromptTokens, CompletionTokens: s.CompletionTokens}
@@ -92,23 +98,27 @@ func renderRunStep(s StudioRunStep) studioRunStepJSON {
 }
 
 type studioRunJSON struct {
-	ID          string              `json:"id"`
-	FlowID      string              `json:"flow_id"`
-	FlowVersion int64               `json:"flow_version"`
-	Status      string              `json:"status"`
-	ErrorCode   string              `json:"error_code,omitempty"`
-	FailedNode  string              `json:"failed_node,omitempty"`
-	Inputs      json.RawMessage     `json:"inputs,omitempty"`
-	Outputs     map[string]string   `json:"outputs,omitempty"`
-	Usage       studioUsageJSON     `json:"usage"`
-	CreatedAt   time.Time           `json:"created_at"`
-	FinishedAt  *time.Time          `json:"finished_at,omitempty"`
-	Steps       []studioRunStepJSON `json:"steps,omitempty"`
+	ID              string              `json:"id"`
+	FlowID          string              `json:"flow_id"`
+	FlowVersion     int64               `json:"flow_version"`
+	Mode            string              `json:"mode,omitempty"`
+	TargetNode      string              `json:"target_node,omitempty"`
+	DraftDefinition json.RawMessage     `json:"draft_definition,omitempty"`
+	Status          string              `json:"status"`
+	ErrorCode       string              `json:"error_code,omitempty"`
+	FailedNode      string              `json:"failed_node,omitempty"`
+	Inputs          json.RawMessage     `json:"inputs,omitempty"`
+	Outputs         map[string]string   `json:"outputs,omitempty"`
+	Usage           studioUsageJSON     `json:"usage"`
+	CreatedAt       time.Time           `json:"created_at"`
+	FinishedAt      *time.Time          `json:"finished_at,omitempty"`
+	Steps           []studioRunStepJSON `json:"steps,omitempty"`
 }
 
 func renderRun(r StudioRun) studioRunJSON {
 	out := studioRunJSON{
-		ID: r.ID, FlowID: r.FlowID, FlowVersion: r.FlowVersion, Status: r.Status, ErrorCode: r.ErrorCode, FailedNode: r.FailedNode,
+		ID: r.ID, FlowID: r.FlowID, FlowVersion: r.FlowVersion, Mode: r.Mode, TargetNode: r.TargetNode, DraftDefinition: r.DraftDefinition,
+		Status: r.Status, ErrorCode: r.ErrorCode, FailedNode: r.FailedNode,
 		Inputs: r.Inputs, Outputs: r.Outputs, Usage: studioUsageJSON{PromptTokens: r.PromptTokens, CompletionTokens: r.CompletionTokens},
 		CreatedAt: r.CreatedAt, FinishedAt: r.FinishedAt,
 	}
@@ -316,7 +326,11 @@ func (s *studioFlows) version(w http.ResponseWriter, r *http.Request) {
 	}{v.Version, v.Definition, v.CreatedAt})
 }
 
-// runs implements GET /studio/v1/flows/{id}/runs?cursor=&limit=.
+// runs implements GET /studio/v1/flows/{id}/runs?cursor=&limit=&debug=. Runs of
+// part of the flow are listed only with debug=true.
+//
+// runs 实现 GET /studio/v1/flows/{id}/runs?cursor=&limit=&debug=。只运行编排一部分的运行
+// 仅在 debug=true 时列出。
 func (s *studioFlows) runs(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, studioFlowIDPrefix, "flow")
 	if !ok {
@@ -326,7 +340,7 @@ func (s *studioFlows) runs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	page, err := s.store.ListRuns(r.Context(), studioOwnerOf(r), id, cursor, limit)
+	page, err := s.store.ListRuns(r.Context(), studioOwnerOf(r), id, cursor, limit, r.URL.Query().Get("debug") == "true")
 	if err != nil {
 		s.storeError(w, err)
 		return
@@ -346,12 +360,13 @@ func (s *studioFlows) runs(w http.ResponseWriter, r *http.Request) {
 // models that are not available are refused before the run is stored; the
 // run then executes on this replica and the answer is 202 with the run. A run
 // with image or file inputs is started as multipart/form-data; see
-// studio_inputs.go.
+// studio_inputs.go. A request with "partial" runs part of the flow; see
+// studio_partial.go.
 //
 // startRun 实现 POST /studio/v1/flows/{id}/runs：以给定的输入值运行最新版本或指定版本。
 // 输入值有误或模型不可用时，在存下运行之前就被拒绝；之后运行在本副本上执行，应答为
 // 202 并附上运行。带 image 或 file 输入的运行以 multipart/form-data 启动，见
-// studio_inputs.go。
+// studio_inputs.go。带「partial」的请求运行编排的一部分，见 studio_partial.go。
 func (s *studioFlows) startRun(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, studioFlowIDPrefix, "flow")
 	if !ok {
@@ -362,6 +377,10 @@ func (s *studioFlows) startRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer form.close()
+	if !req.valid() {
+		writeStudioError(w, http.StatusBadRequest, "invalid_request", "the partial run is not valid")
+		return
+	}
 	owner := studioOwnerOf(r)
 	var definition json.RawMessage
 	version := req.Version
@@ -380,28 +399,53 @@ func (s *studioFlows) startRun(w http.ResponseWriter, r *http.Request) {
 		}
 		definition, version = f.Definition, f.Version
 	}
+	if len(req.Definition) > 0 {
+		definition = req.Definition
+	}
 	def, err := flowdef.Decode(definition)
-	if err == nil {
+	switch {
+	case err != nil:
+	case req.Partial == nil:
 		err = flowdef.Validate(def)
+	case len(req.Definition) > 0:
+		err = flowdef.ValidateNode(def, req.Partial.Node)
+	default:
+		if err = flowdef.Validate(def); err == nil {
+			err = flowdef.ValidateNode(def, req.Partial.Node)
+		}
 	}
 	if err != nil {
 		s.storeError(w, err)
 		return
 	}
-	if issues := s.unavailableModels(r.Context(), def); len(issues) > 0 {
+	runID := studioRunIDPrefix + idgen.New()
+	spec := studioRunSpec{id: runID, flowID: id, version: version, def: def, draft: req.Definition}
+	executed := def
+	if req.Partial != nil {
+		if spec.part, spec.origins, ok = s.partOf(w, r, owner, runID, id, def, req.Partial); !ok {
+			return
+		}
+		runs := spec.part.Executes(def)
+		executed.Nodes = slices.DeleteFunc(slices.Clone(def.Nodes), func(n flowdef.Node) bool { return !runs[n.ID] })
+	}
+	if issues := s.unavailableModels(r.Context(), executed); len(issues) > 0 {
 		writeStudioIssues(w, "model_unavailable", "a model of this flow is not available", issues, false)
 		return
 	}
-	runID := studioRunIDPrefix + idgen.New()
 	staged, ok := s.stageInputFiles(w, r, owner, runID, def, req, form)
 	if !ok {
 		return
 	}
-	inputs, _ := json.Marshal(staged.values)
-	run, err := s.runner.start(r.Context(), owner, runID, id, version, inputs, def, staged.values, staged.files)
+	spec.inputs, spec.files = staged.values, staged.files
+	run, err := s.runner.start(r.Context(), owner, spec)
 	if err != nil {
 		s.discard(r.Context(), staged)
 		var invalid *flowdef.ValidationError
+		var lacking *flow.SeedError
+		if errors.As(err, &lacking) {
+			writeSeedError(w, lacking)
+			return
+		}
 		if errors.As(err, &invalid) {
 			writeStudioIssues(w, "invalid_inputs", "the input values are not valid", invalid.Issues, invalid.Truncated)
 			return
@@ -486,12 +530,7 @@ func (s *studioFlows) getRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner := studioOwnerOf(r)
-	if active, ok := s.runner.lookup(owner, id); ok {
-		run, _ := active.view()
-		writeStudioJSON(w, http.StatusOK, renderRun(run))
-		return
-	}
-	run, err := s.store.GetRun(r.Context(), owner, id)
+	run, err := s.ownRun(r.Context(), owner, id)
 	if err != nil {
 		s.storeError(w, err)
 		return

@@ -139,8 +139,10 @@ func startTunnel(ctx context.Context, logger *slog.Logger, manager runtime.Manag
 			CLIUsage:        cliUsageSource(cliUsage),
 			Load:            admissionController,
 			RemoteProviders: remoteStore,
-			Metrics:         metrics,
-			Logger:          logger,
+
+			StopDrainTimeout: tunnelDrainTimeout,
+			Metrics:          metrics,
+			Logger:           logger,
 		},
 		SeedEndpoints: opts.seeds(),
 		MaxGateways:   opts.maxGateways,

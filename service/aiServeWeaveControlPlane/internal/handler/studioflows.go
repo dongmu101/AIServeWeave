@@ -52,17 +52,19 @@ func renderStudioFlow(f model.StudioFlow, v *model.StudioFlowVersion) types.Stud
 // renderStudioRun renders a run; full adds its inputs, outputs and steps.
 func renderStudioRun(r model.StudioFlowRun, steps []model.StudioFlowRunStep, full bool) types.StudioRunResponse {
 	out := types.StudioRunResponse{
-		ID: r.ID, FlowID: r.FlowID, FlowVersion: r.FlowVersion, Status: r.Status, ErrorCode: r.ErrorCode, FailedNode: r.FailedNode,
+		ID: r.ID, FlowID: r.FlowID, FlowVersion: r.FlowVersion, Mode: r.Mode, TargetNode: r.TargetNode, Status: r.Status, ErrorCode: r.ErrorCode, FailedNode: r.FailedNode,
 		PromptTokens: r.PromptTokens, CompletionTokens: r.CompletionTokens, ReplicaID: r.ReplicaID, CreatedAt: r.CreatedAt, FinishedAt: r.FinishedAt,
 	}
 	if !full {
 		return out
 	}
+	out.DraftDefinition = json.RawMessage(r.DraftDefinition)
 	out.Inputs, out.Outputs = json.RawMessage(r.Inputs), json.RawMessage(r.Outputs)
 	out.Steps = make([]types.StudioRunStepResponse, len(steps))
 	for i, s := range steps {
 		step := types.StudioRunStepResponse{
 			NodeID: s.NodeID, NodeType: s.NodeType, Status: s.Status, ErrorCode: s.ErrorCode, Model: s.Model,
+			OutputsTruncated: s.OutputsTruncated, SourceRunID: s.SourceRunID, RequestID: s.RequestID,
 			PromptTokens: s.PromptTokens, CompletionTokens: s.CompletionTokens, StartedAt: s.StartedAt, FinishedAt: s.FinishedAt,
 		}
 		_ = json.Unmarshal([]byte(s.Inputs), &step.Inputs)
@@ -186,7 +188,7 @@ func listStudioRuns(ctx *svc.ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		limit, _ := strconv.Atoi(q.Get("limit"))
-		page, err := ctx.Logic.ListStudioRuns(r.Context(), studioOwner(r), pathvar.Vars(r)["id"], q.Get("cursor"), limit)
+		page, err := ctx.Logic.ListStudioRuns(r.Context(), studioOwner(r), pathvar.Vars(r)["id"], q.Get("cursor"), limit, q.Get("debug") == "true")
 		if err != nil {
 			respondStudioFlowErr(w, err)
 			return
@@ -207,7 +209,8 @@ func startStudioRun(ctx *svc.ServiceContext) http.HandlerFunc {
 			return
 		}
 		run, err := ctx.Logic.StartStudioRun(r.Context(), studioOwner(r), logic.StudioRunParams{
-			ID: req.ID, FlowID: req.FlowID, FlowVersion: req.FlowVersion, Inputs: req.Inputs, ReplicaID: req.ReplicaID, Lease: leaseOf(req.LeaseSeconds),
+			ID: req.ID, FlowID: req.FlowID, FlowVersion: req.FlowVersion, Mode: req.Mode, Target: req.TargetNode,
+			Draft: req.DraftDefinition, Inputs: req.Inputs, ReplicaID: req.ReplicaID, Lease: leaseOf(req.LeaseSeconds),
 		})
 		if err != nil {
 			respondStudioFlowErr(w, err)
@@ -253,7 +256,8 @@ func recordStudioRunStep(ctx *svc.ServiceContext) http.HandlerFunc {
 		}
 		err := ctx.Logic.RecordStudioRunStep(r.Context(), studioOwner(r), pathvar.Vars(r)["id"], logic.StudioStepParams{
 			ReplicaID: req.ReplicaID, NodeID: req.NodeID, NodeType: req.NodeType, Status: req.Status, ErrorCode: req.ErrorCode, Model: req.Model,
-			Inputs: req.Inputs, Outputs: req.Outputs, PromptTokens: req.PromptTokens, CompletionTokens: req.CompletionTokens,
+			Inputs: req.Inputs, Outputs: req.Outputs, OutputsTruncated: req.OutputsTruncated, SourceRunID: req.SourceRunID, RequestID: req.RequestID,
+			PromptTokens: req.PromptTokens, CompletionTokens: req.CompletionTokens,
 			StartedAt: req.StartedAt, FinishedAt: req.FinishedAt,
 		})
 		if err != nil {

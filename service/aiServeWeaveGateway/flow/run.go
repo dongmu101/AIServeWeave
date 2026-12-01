@@ -64,6 +64,7 @@ func (r *run) execute(parent context.Context) Result {
 
 	r.mu.Lock()
 	r.send(Event{Type: EventRunStarted})
+	r.settle()
 	r.mu.Unlock()
 	if _, err := r.p.graph.Invoke(context.WithValue(r.ctx, runKey{}, r), token{}); err != nil {
 		// A node failure or the caller already canceled the run, and then
@@ -434,6 +435,7 @@ func (r *run) call(n *planNode, do callFunc) (c callResult) {
 // finishCall settles a call's step. A call that failed because the run was
 // stopping is cancelled, not failed, so the run's own reason wins.
 func (r *run) finishCall(n *planNode, step *Step, c callResult) {
+	step.RequestID = c.reply.RequestID
 	step.Usage = c.reply.Usage
 	step.Usage.add(c.media.Usage)
 	r.usage.add(step.Usage)
@@ -582,8 +584,8 @@ func (r *run) value(ref flowdef.Ref) string {
 func (r *run) result(started time.Time) Result {
 	res := Result{Outputs: r.outputs, Usage: r.usage, StartedAt: started, FinishedAt: r.clock.Now()}
 	complete := true
-	for _, s := range r.status {
-		if s != NodeSucceeded && s != NodeSkipped {
+	for i, s := range r.status {
+		if !r.p.nodes[i].seeded && s != NodeSucceeded && s != NodeSkipped {
 			complete = false
 			break
 		}

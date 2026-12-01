@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -727,13 +728,12 @@ func (s *studioFlows) artifact(w http.ResponseWriter, r *http.Request) {
 	}
 	artifactID := r.PathValue("artifact_id")
 	owner := studioOwnerOf(r)
-	var run StudioRun
-	if active, ok := s.runner.lookup(owner, id); ok {
-		run, _ = active.view()
-	} else if run, ok = s.storedRun(w, r, owner, id); !ok {
+	run, err := s.ownRun(r.Context(), owner, id)
+	if err != nil {
+		s.storeError(w, err)
 		return
 	}
-	filename, found := runArtifact(run, artifactID)
+	filename, runID, found := runArtifact(run, artifactID)
 	if len(artifactID) > maxStudioArtifactIDBytes || !found {
 		writeStudioError(w, http.StatusNotFound, codeStudioArtifactMissing, "no such artifact in this run")
 		return
@@ -745,16 +745,17 @@ func (s *studioFlows) artifact(w http.ResponseWriter, r *http.Request) {
 		s.h.serveJobArtifact(w, r, owner.TenantID, artifactID)
 		return
 	}
-	s.serveStoredObject(w, r, owner.TenantID, id, artifactID, filename)
+	s.serveStoredObject(w, r, owner.TenantID, runID, artifactID, filename)
 }
 
-func (s *studioFlows) storedRun(w http.ResponseWriter, r *http.Request, owner StudioOwner, id string) (StudioRun, bool) {
-	run, err := s.store.GetRun(r.Context(), owner, id)
-	if err != nil {
-		s.storeError(w, err)
-		return StudioRun{}, false
+// ownRun reads owner's run id as it stands, from memory when it executes here.
+// ownRun 读取 owner 的运行 id 的当前状态；在本副本执行时从内存读取。
+func (s *studioFlows) ownRun(ctx context.Context, owner StudioOwner, id string) (StudioRun, error) {
+	if active, ok := s.runner.lookup(owner, id); ok {
+		run, _ := active.view()
+		return run, nil
 	}
-	return run, true
+	return s.store.GetRun(ctx, owner, id)
 }
 
 // serveStoredObject streams an object Studio stored for a run: an inference
@@ -822,36 +823,39 @@ func sniffedMediaType(head []byte) string {
 }
 
 // runArtifact reports whether artifactID is a file run was started with or
-// one a step of run produced, and returns its filename when known.
+// one a step of run produced, and returns its filename when known and the run
+// it is stored under, which for a step taken from an earlier run is that run.
 //
 // runArtifact 报告 artifactID 是否是 run 启动时收到的文件或 run 的某个步骤产出的文件，
-// 已知时返回其文件名。
-func runArtifact(run StudioRun, artifactID string) (string, bool) {
+// 返回已知时的文件名，以及它存放在哪次运行之下；步骤取自更早的运行时即为那次运行。
+func runArtifact(run StudioRun, artifactID string) (filename, runID string, found bool) {
 	if artifactID == "" {
-		return "", false
+		return "", "", false
 	}
 	if f, ok := runInputFiles(run)[artifactID]; ok {
-		return f.Filename, true
+		return f.Filename, run.ID, true
 	}
 	for _, step := range run.Steps {
-		t := flowdef.NodeType(step.NodeType)
-		for _, field := range []string{flowdef.FieldImage, flowdef.FieldVideo, flowdef.FieldLastFrame} {
-			if flowdef.IsFileField(t, field) && step.Outputs[field] == artifactID {
-				return "", true
-			}
-		}
-		if !flowdef.IsArtifactField(t, flowdef.FieldArtifacts) {
-			continue
-		}
-		var list []flow.Artifact
-		if json.Unmarshal([]byte(step.Outputs[flowdef.FieldArtifacts]), &list) != nil {
-			continue
-		}
-		for _, a := range list {
+		for _, a := range nodeArtifacts(flowdef.NodeType(step.NodeType), step.Outputs) {
 			if a.ID == artifactID {
-				return a.Filename, true
+				return a.Filename, cmp.Or(step.SourceRunID, run.ID), true
 			}
 		}
 	}
-	return "", false
+	return "", "", false
+}
+
+// nodeArtifacts lists the files a node of type t names in its outputs.
+// nodeArtifacts 列出 t 类型的节点在其输出中所指的文件。
+func nodeArtifacts(t flowdef.NodeType, outputs map[string]string) []flow.Artifact {
+	var list []flow.Artifact
+	if flowdef.IsArtifactField(t, flowdef.FieldArtifacts) {
+		_ = json.Unmarshal([]byte(outputs[flowdef.FieldArtifacts]), &list)
+	}
+	for _, field := range []string{flowdef.FieldImage, flowdef.FieldVideo, flowdef.FieldLastFrame} {
+		if id := outputs[field]; id != "" && flowdef.IsFileField(t, field) {
+			list = append(list, flow.Artifact{ID: id})
+		}
+	}
+	return list
 }

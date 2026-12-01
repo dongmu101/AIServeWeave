@@ -178,15 +178,32 @@ export interface RunStep {
   model: string;
   inputs: Record<string, string>;
   outputs: Record<string, string>;
+  /** some output was cut when it was stored / 有输出在保存时被截断 */
+  outputsTruncated: boolean;
+  /** set when a debug run took the outcome from that run instead of running
+   * the node / 调试运行沿用了这次运行的结果、而没有运行该节点时设置 */
+  sourceRunId: string;
+  /** the request id of the node's model call / 节点模型调用的请求号 */
+  requestId: string;
   usage: Usage;
   startedAt: string;
   finishedAt: string;
 }
 
+/** RunMode is how much of the flow a run ran: all of it, one node, or one
+ * node and everything after it.
+ * RunMode 是运行执行了编排的多少：全部、一个节点，或一个节点及其之后的全部。 */
+export type RunMode = "full" | "node" | "from";
+
 export interface Run {
   id: string;
   flowId: string;
   flowVersion: number;
+  mode: RunMode;
+  targetNode: string;
+  /** the unsaved definition a node run used, or null
+   * 单节点调试所用的未保存定义，没有时为 null */
+  draftDefinition: FlowDefinition | null;
   status: RunStatus;
   errorCode: string;
   failedNode: string;
@@ -217,6 +234,7 @@ const NODE_TYPES: NodeType[] = ["input", "llm", "template", "condition", "image_
 const INPUT_TYPES: InputType[] = ["text", "number", "boolean", "image", "file"];
 const STEP_STATUSES: StepStatus[] = ["succeeded", "failed", "canceled", "skipped"];
 const RUN_STATUSES: RunStatus[] = ["running", "succeeded", "failed", "canceled", "interrupted"];
+const RUN_MODES: RunMode[] = ["full", "node", "from"];
 const MAX_ISSUES = 50;
 
 function fail(): never {
@@ -354,6 +372,9 @@ export function parseRunStep(value: unknown): RunStep {
     model: str(source, "model"),
     inputs: textMap(source.inputs),
     outputs: textMap(source.outputs),
+    outputsTruncated: source.outputs_truncated === true,
+    sourceRunId: str(source, "source_run_id"),
+    requestId: str(source, "request_id"),
     usage: usage(source.usage),
     startedAt: str(source, "started_at"),
     finishedAt: str(source, "finished_at"),
@@ -368,6 +389,11 @@ export function parseRun(value: unknown): Run {
     id: id(source, "id"),
     flowId: str(source, "flow_id"),
     flowVersion: num(source, "flow_version"),
+    // A Gateway older than debug runs sends no mode: its runs are full ones.
+    // 早于调试运行的 Gateway 不发送 mode：它的运行都是完整运行。
+    mode: str(source, "mode") === "" ? "full" : oneOf(str(source, "mode"), RUN_MODES),
+    targetNode: str(source, "target_node"),
+    draftDefinition: draftOf(source.draft_definition),
     status: oneOf(str(source, "status"), RUN_STATUSES),
     errorCode: str(source, "error_code"),
     failedNode: str(source, "failed_node"),
@@ -378,6 +404,15 @@ export function parseRun(value: unknown): Run {
     finishedAt: str(source, "finished_at"),
     steps: list(source.steps).map(parseRunStep),
   };
+}
+
+function draftOf(value: unknown): FlowDefinition | null {
+  if (value === undefined || value === null) return null;
+  try {
+    return parseDefinition(value);
+  } catch {
+    return null;
+  }
 }
 
 /** parseRunPage reads GET /studio/v1/flows/{id}/runs. / parseRunPage 读取运行记录。 */
@@ -441,6 +476,9 @@ const ISSUE_TEXT: Record<string, string> = {
   invalid_input: "这个输入的值不符合模板的要求：文本输入不能绑定文件、文件输入只能选文件来源，或模板没有这个输入。",
   image_reference_required: "这里只能选一张图片：图片输入，或上游节点生成的图片、尾帧。",
   video_generation_unavailable: "还没有可用的火山方舟 Key：请租户管理员在控制台配置，或联系运维配置平台 Key。",
+  // Debug runs (POST …/runs with partial). / 调试运行（带 partial 的 POST …/runs）。
+  missing_value: "调试需要这个取值：先运行一次上游，或手工填写。",
+  value_truncated: "上次运行保存的这个取值被截断过，不能沿用：请重跑上游节点，或手工填写。",
   // Editor hints that do not block a run (flow-graph.ts resultHints).
   // 编辑器中不阻止运行的提醒（flow-graph.ts 的 resultHints）。
   no_outputs: "还没有结果字段，运行结束后「结果」里不会显示任何内容。把要展示的节点连到输出节点，或在这里添加结果字段。",
@@ -575,6 +613,12 @@ export function flowErrorText(code: string, fallback: (code: string) => string):
       return "编排有错误，请按提示修改。";
     case "invalid_inputs":
       return "输入值有误，请按提示修改。";
+    case "missing_values":
+      return "调试需要的取值不全，请填写后再试。";
+    case "value_truncated":
+      return "上次运行保存的取值被截断过，不能沿用：请重跑上游节点，或手工填写。";
+    case "invalid_values":
+      return "手工填写的取值无效：只能填写文本字段，图片与文件需要来自上次运行。";
     case "storage_unavailable":
       return "编排或上传文件的存储暂不可用，请稍后重试。";
     case "too_large":

@@ -212,14 +212,34 @@ func (rn *studioRunner) lookup(owner StudioOwner, id string) (*studioActiveRun, 
 	return run, true
 }
 
-// start records run id in storage and starts executing it. files are the
-// run's input files, already stored under id. ctx carries the
+// studioRunSpec is a run to start. files are its input files, already stored
+// under id. part is set when only part of the flow runs, with origins naming
+// the run each artifact it takes over is stored under; draft is def as given,
+// when def is not a saved version.
+//
+// studioRunSpec 是要启动的运行。files 是其输入文件，已存放在 id 之下。只运行编排的一部分
+// 时设置 part，并以 origins 指明它沿用的每个产物存放在哪次运行之下；def 不是已保存的版本时，
+// draft 是所给的 def。
+type studioRunSpec struct {
+	id      string
+	flowID  string
+	version int64
+	def     flowdef.Definition
+	draft   json.RawMessage
+	inputs  map[string]json.RawMessage
+	files   map[string]flowdef.FileValue
+	part    *flow.Partial
+	origins map[string]string
+}
+
+// start records a run in storage and starts executing it. ctx carries the
 // member's identity and scheduling access; its cancellation is not inherited,
 // so the run outlives the request that started it.
 //
-// start 在存储中记录运行 id 并开始执行。files 是该运行的输入文件，已存放在 id 之下。
-// ctx 携带成员的身份与调度权限；它的取消不被继承，因此运行比启动它的请求活得更久。
-func (rn *studioRunner) start(ctx context.Context, owner StudioOwner, id, flowID string, version int64, inputs json.RawMessage, def flowdef.Definition, rawInputs map[string]json.RawMessage, files map[string]flowdef.FileValue) (StudioRun, error) {
+// start 在存储中记录一次运行并开始执行。ctx 携带成员的身份与调度权限；它的取消不被继承，
+// 因此运行比启动它的请求活得更久。
+func (rn *studioRunner) start(ctx context.Context, owner StudioOwner, spec studioRunSpec) (StudioRun, error) {
+	id := spec.id
 	rn.mu.Lock()
 	closed := rn.closed
 	rn.mu.Unlock()
@@ -227,7 +247,7 @@ func (rn *studioRunner) start(ctx context.Context, owner StudioOwner, id, flowID
 		return StudioRun{}, errStudioShutdown
 	}
 	engine, err := flow.New(flow.Config{
-		Dispatcher: studioFlowDispatcher{h: rn.h, session: id, files: files},
+		Dispatcher: studioFlowDispatcher{h: rn.h, session: id, files: spec.files, origins: spec.origins},
 		Clock:      rn.h.clock,
 		OnPanic: func(node string, stack []byte) {
 			rn.logger.Error("a studio flow run panicked", slog.String("run_id", id), slog.String("node_id", node), slog.String("stack", string(stack)))
@@ -236,13 +256,22 @@ func (rn *studioRunner) start(ctx context.Context, owner StudioOwner, id, flowID
 	if err != nil {
 		return StudioRun{}, err
 	}
-	plan, err := engine.Plan(def, rawInputs)
+	start := StudioRunStart{
+		ID: id, FlowID: spec.flowID, FlowVersion: spec.version, Mode: string(flow.ModeFull), DraftDefinition: spec.draft,
+		ReplicaID: rn.replica, Lease: studioRunLease,
+	}
+	start.Inputs, _ = json.Marshal(spec.inputs)
+	var plan *flow.Plan
+	if spec.part == nil {
+		plan, err = engine.Plan(spec.def, spec.inputs)
+	} else {
+		start.Mode, start.TargetNode = string(spec.part.Mode), spec.part.Node
+		plan, err = engine.PlanPartial(spec.def, spec.inputs, *spec.part)
+	}
 	if err != nil {
 		return StudioRun{}, err
 	}
-	stored, err := rn.store.StartRun(ctx, owner, StudioRunStart{
-		ID: id, FlowID: flowID, FlowVersion: version, Inputs: inputs, ReplicaID: rn.replica, Lease: studioRunLease,
-	})
+	stored, err := rn.store.StartRun(ctx, owner, start)
 	if err != nil {
 		return StudioRun{}, err
 	}
@@ -261,7 +290,7 @@ func (rn *studioRunner) start(ctx context.Context, owner StudioOwner, id, flowID
 	ended := rn.h.metrics.StudioFlowRunStarted()
 	started := rn.h.clock.Now()
 	go func() {
-		rn.execute(runCtx, cancel, active, plan, len(def.Nodes))
+		rn.execute(runCtx, cancel, active, plan, len(spec.def.Nodes))
 		ended(active.status(), rn.h.clock.Now().Sub(started))
 	}()
 	return stored, nil
@@ -300,7 +329,7 @@ func (rn *studioRunner) execute(ctx context.Context, cancel context.CancelCauseF
 	if errors.Is(cause, errStudioRunLost) || errors.Is(cause, errStudioShutdown) {
 		active.run.Status = "interrupted"
 	}
-	active.run.Outputs = fitValues(result.Outputs, maxStudioRunOutputJSON)
+	active.run.Outputs, _ = fitValues(result.Outputs, maxStudioRunOutputJSON)
 	active.run.PromptTokens, active.run.CompletionTokens = result.Usage.PromptTokens, result.Usage.CompletionTokens
 	finished := result.FinishedAt
 	active.run.FinishedAt = &finished
@@ -350,7 +379,9 @@ func (rn *studioRunner) observe(a *studioActiveRun, e flow.Event, steps chan<- S
 			}
 		}
 		step := storedStep(*e.Step)
-		rn.h.metrics.StudioFlowStep(step.NodeType, step.Status)
+		if step.SourceRunID == "" {
+			rn.h.metrics.StudioFlowStep(step.NodeType, step.Status)
+		}
 		a.run.Steps = append(a.run.Steps, step)
 		a.publishLocked(string(e.Type), renderRunStep(step))
 		steps <- step
@@ -362,22 +393,25 @@ func (rn *studioRunner) observe(a *studioActiveRun, e flow.Event, steps chan<- S
 //
 // storedStep 是以存储形式表示的引擎步骤：取值截断到控制面的上限内。
 func storedStep(s flow.Step) StudioRunStep {
+	inputs, _ := fitValues(s.Inputs, maxStudioStepJSON)
+	outputs, cut := fitValues(s.Outputs, maxStudioStepJSON)
 	return StudioRunStep{
 		NodeID: s.Node, NodeType: string(s.Type), Status: string(s.Status), ErrorCode: s.Error, Model: s.Model,
-		Inputs: fitValues(s.Inputs, maxStudioStepJSON), Outputs: fitValues(s.Outputs, maxStudioStepJSON),
+		Inputs: inputs, Outputs: outputs, OutputsTruncated: cut || s.Truncated, SourceRunID: s.SourceRunID, RequestID: s.RequestID,
 		PromptTokens: s.Usage.PromptTokens, CompletionTokens: s.Usage.CompletionTokens, StartedAt: s.StartedAt, FinishedAt: s.FinishedAt,
 	}
 }
 
 // fitValues returns values with its longest values cut until the whole
-// encodes within limit. A cut value ends in "…".
+// encodes within limit, and whether any was cut. A cut value ends in "…".
 //
-// fitValues 返回 values 的副本，并截短其中最长的取值，直到整体编码后不超过 limit。被截断的
-// 取值以「…」结尾。
-func fitValues(values map[string]string, limit int) map[string]string {
+// fitValues 返回 values 的副本，并截短其中最长的取值，直到整体编码后不超过 limit；同时报告
+// 是否有取值被截断。被截断的取值以「…」结尾。
+func fitValues(values map[string]string, limit int) (map[string]string, bool) {
 	if values == nil {
-		return nil
+		return nil, false
 	}
+	cutAny := false
 	out := make(map[string]string, len(values))
 	for k, v := range values {
 		out[k] = v
@@ -385,7 +419,7 @@ func fitValues(values map[string]string, limit int) map[string]string {
 	for {
 		body, _ := json.Marshal(out)
 		if len(body) <= limit {
-			return out
+			return out, cutAny
 		}
 		longest := ""
 		for k, v := range out {
@@ -395,12 +429,13 @@ func fitValues(values map[string]string, limit int) map[string]string {
 		}
 		v := out[longest]
 		if v == "" || v == "…" {
-			return out // only keys remain; the control plane will refuse it
+			return out, true // only keys remain; the control plane will refuse it
 		}
 		cut := len(v) / 2
 		for cut > 0 && !utf8.RuneStart(v[cut]) {
 			cut--
 		}
+		cutAny = true
 		out[longest] = strings.TrimSuffix(v[:cut], "…") + "…"
 	}
 }
@@ -477,9 +512,10 @@ func (rn *studioRunner) writeSteps(ctx context.Context, owner StudioOwner, id st
 //
 // finish 保存运行的结束方式，重试直到保存成功、被拒绝，或其所依据的租约必然已经失效。
 func (rn *studioRunner) finish(ctx context.Context, owner StudioOwner, id string, result flow.Result) {
+	outputs, _ := fitValues(result.Outputs, maxStudioRunOutputJSON)
 	finish := StudioRunFinish{
 		Status: string(result.Status), ErrorCode: result.Error, FailedNode: result.FailedNode,
-		Outputs: fitValues(result.Outputs, maxStudioRunOutputJSON), PromptTokens: result.Usage.PromptTokens, CompletionTokens: result.Usage.CompletionTokens,
+		Outputs: outputs, PromptTokens: result.Usage.PromptTokens, CompletionTokens: result.Usage.CompletionTokens,
 	}
 	deadline := rn.h.clock.Now().Add(studioRunLease)
 	for {

@@ -9,27 +9,40 @@ import { failureText, studioCall } from "@/components/studio/flows/api";
 import { StatusBadge } from "@/components/studio/flows/run-view";
 import { Button } from "@/components/ui/button";
 import { duration } from "@/lib/studio/flow-run";
-import { parseRunPage, runErrorText, type Run } from "@/lib/studio/flows";
+import { parseRunPage, runErrorText, type Run, type RunMode } from "@/lib/studio/flows";
+
+const MODE_LABEL: Record<RunMode, string> = { full: "", node: "单节点调试", from: "从此处运行" };
 
 /**
  * RunHistory lists a flow's runs, newest first, with a button for older ones.
- * RunHistory 列出编排的运行记录，最新的在前，并可加载更早的记录。
+ * Debug runs started in the editor are left out unless "包含调试" is on.
+ * RunHistory 列出编排的运行记录，最新的在前，并可加载更早的记录。编辑器里启动的调试运行
+ * 默认不列出，打开「包含调试」才列出。
  */
 export function RunHistory({ flowId, flowName, runs: first, next: firstNext, error }: { flowId: string; flowName: string; runs: Run[]; next: string; error: string }) {
   const [runs, setRuns] = React.useState(first);
   const [next, setNext] = React.useState(firstNext);
   const [busy, setBusy] = React.useState(false);
+  const [debug, setDebug] = React.useState(false);
 
-  async function more() {
+  async function load(cursor: string, withDebug: boolean) {
     setBusy(true);
-    const result = await studioCall("GET", `flows/${flowId}/runs?cursor=${encodeURIComponent(next)}&limit=30`, undefined, parseRunPage);
+    const query = new URLSearchParams({ limit: "30" });
+    if (cursor) query.set("cursor", cursor);
+    if (withDebug) query.set("debug", "true");
+    const result = await studioCall("GET", `flows/${flowId}/runs?${query}`, undefined, parseRunPage);
     setBusy(false);
     if (!result.ok) {
       toast.error(failureText(result.code));
       return;
     }
-    setRuns([...runs, ...result.data.runs]);
+    setRuns(cursor ? [...runs, ...result.data.runs] : result.data.runs);
     setNext(result.data.next);
+  }
+
+  function toggleDebug(on: boolean) {
+    setDebug(on);
+    void load("", on);
   }
 
   return (
@@ -42,6 +55,10 @@ export function RunHistory({ flowId, flowName, runs: first, next: firstNext, err
           <h1 className="truncate font-heading text-2xl font-medium">{flowName}</h1>
           <p className="text-sm text-muted-foreground">运行记录</p>
         </div>
+        <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <input type="checkbox" checked={debug} disabled={busy} onChange={(event) => toggleDebug(event.target.checked)} />
+          包含调试
+        </label>
         <Link href={`/flows/${flowId}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-sm hover:bg-muted">
           <PencilIcon className="size-4" />
           编辑
@@ -57,6 +74,7 @@ export function RunHistory({ flowId, flowName, runs: first, next: firstNext, err
                 <StatusBadge status={run.status} />
                 <span className="text-sm">{run.createdAt ? new Date(run.createdAt).toLocaleString("zh-CN") : "—"}</span>
                 <span className="text-xs text-muted-foreground">第 {run.flowVersion} 版</span>
+                {MODE_LABEL[run.mode] ? <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{MODE_LABEL[run.mode]}</span> : null}
                 <span className="text-xs text-muted-foreground">{duration(run.createdAt, run.finishedAt) || (run.status === "running" ? "进行中" : "")}</span>
                 <span className="ml-auto text-xs text-muted-foreground">
                   {run.usage.promptTokens + run.usage.completionTokens > 0 ? `${run.usage.promptTokens + run.usage.completionTokens} tokens` : ""}
@@ -68,7 +86,7 @@ export function RunHistory({ flowId, flowName, runs: first, next: firstNext, err
         </ul>
       ) : null}
       {next ? (
-        <Button variant="outline" className="justify-self-center" disabled={busy} onClick={() => void more()}>
+        <Button variant="outline" className="justify-self-center" disabled={busy} onClick={() => void load(next, debug)}>
           {busy ? "加载中…" : "加载更多"}
         </Button>
       ) : null}

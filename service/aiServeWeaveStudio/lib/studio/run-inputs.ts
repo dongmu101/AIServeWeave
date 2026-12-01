@@ -136,12 +136,15 @@ export type RunStartBody = { inputs: Record<string, RunInputValue>; version?: nu
 
 /** runStartBody makes the request body for a built run. Without files it is
  * the JSON body as ever; with files it is a form whose "request" field holds
- * that same JSON and whose file parts are named after their inputs.
+ * that same JSON and whose file parts are named after their inputs. extra
+ * carries the request's other fields, such as a debug run's partial and
+ * definition.
  *
  * runStartBody 为构建好的运行生成请求体。没有文件时是一如既往的 JSON 请求体；有文件时是一个
- * 表单，其「request」字段放同样的 JSON，文件分片以各自的输入名命名。 */
-export function runStartBody(built: BuiltRun, version?: number): RunStartBody {
-  const body: { inputs: Record<string, RunInputValue>; version?: number } = { inputs: built.inputs };
+ * 表单，其「request」字段放同样的 JSON，文件分片以各自的输入名命名。extra 承载请求的其他
+ * 字段，例如调试运行的 partial 与 definition。 */
+export function runStartBody(built: BuiltRun, version?: number, extra: Record<string, unknown> = {}): RunStartBody {
+  const body: { inputs: Record<string, RunInputValue>; version?: number } = { ...extra, inputs: built.inputs };
   if (version !== undefined) body.version = version;
   const names = Object.keys(built.files);
   if (names.length === 0) return body;

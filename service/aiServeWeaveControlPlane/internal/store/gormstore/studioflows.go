@@ -252,7 +252,10 @@ func (s *Store) ListStudioRuns(ctx context.Context, filter store.StudioRunFilter
 	if _, err := ownedFlow(db, filter.Owner, filter.FlowID, false); err != nil {
 		return nil, translate(err)
 	}
-	q := db.Where("flow_id = ?", filter.FlowID)
+	q := db.Omit("draft_definition").Where("flow_id = ?", filter.FlowID)
+	if !filter.Debug {
+		q = q.Where("target_node = ''")
+	}
 	q = keyset(q, "created_at", filter.Before)
 	if filter.Limit > 0 {
 		q = q.Limit(filter.Limit)

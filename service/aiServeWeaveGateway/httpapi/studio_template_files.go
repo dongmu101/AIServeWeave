@@ -54,7 +54,11 @@ func templateFileList(files map[string]string) []templateFile {
 func (d studioFlowDispatcher) openFile(ctx context.Context, tenantID, id string) (io.ReadCloser, string, error) {
 	missing := &flow.Error{Code: codeStudioArtifactMissing}
 	if strings.HasPrefix(id, studioArtifactPrefix) {
-		key, ok := studioArtifactKey(tenantID, d.session, id)
+		runID := d.session
+		if origin := d.origins[id]; origin != "" {
+			runID = origin
+		}
+		key, ok := studioArtifactKey(tenantID, runID, id)
 		if !ok {
 			return nil, "", missing
 		}

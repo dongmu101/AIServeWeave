@@ -129,7 +129,7 @@ func (f *fakeFlowStore) GetFlowVersion(ctx context.Context, owner httpapi.Studio
 	return httpapi.StudioFlowVersion{Version: version, Definition: flow.Definition, CreatedAt: flow.UpdatedAt}, nil
 }
 
-func (f *fakeFlowStore) ListRuns(_ context.Context, owner httpapi.StudioOwner, flowID, _ string, _ int) (httpapi.StudioRunPage, error) {
+func (f *fakeFlowStore) ListRuns(_ context.Context, owner httpapi.StudioOwner, flowID, _ string, _ int, _ bool) (httpapi.StudioRunPage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var page httpapi.StudioRunPage

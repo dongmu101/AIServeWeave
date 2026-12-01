@@ -44,6 +44,7 @@ const (
 	maxStudioReplicaBytes        = 128
 	maxStudioNodeIDBytes         = 64
 	maxStudioNodeTypeBytes       = 32
+	maxStudioRequestIDBytes      = 64
 	defaultStudioRunListLimit    = 20
 )
 
@@ -74,14 +75,19 @@ type StudioFlowPatch struct {
 
 // StudioRunParams starts a run. The Gateway mints ID so a retried start is
 // recognisable, and asks for a lease the control plane times on its own
-// clock.
+// clock. Mode is empty or full for a whole run, and then Target and Draft are
+// empty; Draft, an unsaved definition, goes with a node run only.
 //
 // StudioRunParams 启动一次运行。ID 由 Gateway 铸造，使重试的启动可以被识别；Gateway 请求
-// 一段租约，由控制面用自己的时钟计时。
+// 一段租约，由控制面用自己的时钟计时。Mode 为空或 full 表示完整运行，此时 Target 与 Draft
+// 为空；Draft 是未保存的定义，只用于 node 运行。
 type StudioRunParams struct {
 	ID          string
 	FlowID      string
 	FlowVersion int64
+	Mode        string
+	Target      string
+	Draft       json.RawMessage
 	Inputs      json.RawMessage
 	ReplicaID   string
 	Lease       time.Duration
@@ -100,6 +106,9 @@ type StudioStepParams struct {
 	Model            string
 	Inputs           map[string]string
 	Outputs          map[string]string
+	OutputsTruncated bool
+	SourceRunID      string
+	RequestID        string
 	PromptTokens     int64
 	CompletionTokens int64
 	StartedAt        time.Time
@@ -271,6 +280,41 @@ func validReplica(replica string) bool {
 	return replica != "" && len(replica) <= maxStudioReplicaBytes
 }
 
+// studioRunDraft checks how much of the flow p runs and returns the draft it
+// runs, if any, in the form that is stored.
+//
+// studioRunDraft 检查 p 运行编排的多少，并返回其运行的草稿（如有）的存储形式。
+func studioRunDraft(p StudioRunParams) (string, error) {
+	switch p.Mode {
+	case model.StudioRunModeFull:
+		if p.Target != "" || len(p.Draft) > 0 {
+			return "", ErrInvalidInput
+		}
+		return "", nil
+	case model.StudioRunModeFrom, model.StudioRunModeNode:
+		if p.Target == "" || len(p.Target) > maxStudioNodeIDBytes || p.Mode == model.StudioRunModeFrom && len(p.Draft) > 0 {
+			return "", ErrInvalidInput
+		}
+	default:
+		return "", ErrInvalidInput
+	}
+	if len(p.Draft) == 0 {
+		return "", nil
+	}
+	def, err := flowdef.Decode(p.Draft)
+	if err != nil {
+		return "", err
+	}
+	if err := flowdef.ValidateNode(def, p.Target); err != nil {
+		return "", err
+	}
+	body, err := json.Marshal(def)
+	if err != nil {
+		return "", ErrInvalidInput
+	}
+	return string(body), nil
+}
+
 // StartStudioRun records a run the Gateway is about to execute, held by
 // replica for lease. The flow version must exist; the definition was already
 // validated when it was saved and again by the Gateway before planning.
@@ -294,10 +338,17 @@ func (s *Service) StartStudioRun(ctx context.Context, owner store.StudioOwner, p
 	if err != nil {
 		return model.StudioFlowRun{}, ErrInvalidInput
 	}
+	if p.Mode == "" {
+		p.Mode = model.StudioRunModeFull
+	}
+	draft, err := studioRunDraft(p)
+	if err != nil {
+		return model.StudioFlowRun{}, err
+	}
 	now := s.clock.Now()
 	run := model.StudioFlowRun{
 		ID: p.ID, FlowID: p.FlowID, TenantID: owner.TenantID, UserID: owner.UserID, FlowVersion: p.FlowVersion,
-		Status: model.StudioRunRunning, Inputs: string(body), Outputs: "{}", ReplicaID: p.ReplicaID,
+		Mode: p.Mode, TargetNode: p.Target, DraftDefinition: draft, Status: model.StudioRunRunning, Inputs: string(body), Outputs: "{}", ReplicaID: p.ReplicaID,
 		LeaseUntil: now.Add(p.Lease), CreatedAt: now,
 	}
 	limits := store.StudioRunLimits{PerUser: MaxStudioActiveRunsPerUser, PerTenant: MaxStudioActiveRunsPerTenant}
@@ -339,14 +390,15 @@ func (s *Service) GetStudioRun(ctx context.Context, owner store.StudioOwner, id 
 	return s.readRun(r), steps, nil
 }
 
-// ListStudioRuns reads one page of a flow's runs, newest first.
-// / ListStudioRuns 读取某个编排运行记录的一页，最新的在前。
-func (s *Service) ListStudioRuns(ctx context.Context, owner store.StudioOwner, flowID, cursor string, limit int) (StudioRunPage, error) {
+// ListStudioRuns reads one page of a flow's runs, newest first, with its debug
+// runs only when debug is set.
+// / ListStudioRuns 读取某个编排运行记录的一页，最新的在前；debug 设置时才包含调试运行。
+func (s *Service) ListStudioRuns(ctx context.Context, owner store.StudioOwner, flowID, cursor string, limit int, debug bool) (StudioRunPage, error) {
 	if !validStudioOwner(owner) || !validStudioID(flowID, model.PrefixFlow) {
 		return StudioRunPage{}, ErrNotFound
 	}
 	limit = studioPageLimit(limit, defaultStudioRunListLimit)
-	filter := store.StudioRunFilter{Owner: owner, FlowID: flowID, Limit: limit + 1}
+	filter := store.StudioRunFilter{Owner: owner, FlowID: flowID, Debug: debug, Limit: limit + 1}
 	if cursor != "" {
 		before, ok := decodeStudioKeyset(cursor, model.PrefixFlowRun)
 		if !ok {
@@ -416,12 +468,14 @@ func (s *Service) RecordStudioRunStep(ctx context.Context, owner store.StudioOwn
 	outputs, okOut := studioJSON(p.Outputs, MaxStudioStepBytes)
 	if !okIn || !okOut || !validReplica(p.ReplicaID) || p.NodeID == "" || len(p.NodeID) > maxStudioNodeIDBytes ||
 		p.NodeType == "" || len(p.NodeType) > maxStudioNodeTypeBytes || len(p.ErrorCode) > maxStudioErrorCodeBytes || len(p.Model) > maxStudioModelBytes ||
+		p.SourceRunID != "" && !validStudioID(p.SourceRunID, model.PrefixFlowRun) || len(p.RequestID) > maxStudioRequestIDBytes ||
 		p.PromptTokens < 0 || p.CompletionTokens < 0 || p.StartedAt.IsZero() || p.FinishedAt.Before(p.StartedAt) {
 		return ErrInvalidInput
 	}
 	step := model.StudioFlowRunStep{
 		RunID: runID, NodeID: p.NodeID, TenantID: owner.TenantID, UserID: owner.UserID, NodeType: p.NodeType, Status: p.Status,
-		ErrorCode: p.ErrorCode, Model: p.Model, Inputs: inputs, Outputs: outputs, PromptTokens: p.PromptTokens, CompletionTokens: p.CompletionTokens,
+		ErrorCode: p.ErrorCode, Model: p.Model, Inputs: inputs, Outputs: outputs, OutputsTruncated: p.OutputsTruncated,
+		SourceRunID: p.SourceRunID, RequestID: p.RequestID, PromptTokens: p.PromptTokens, CompletionTokens: p.CompletionTokens,
 		StartedAt: p.StartedAt.UTC(), FinishedAt: p.FinishedAt.UTC(),
 	}
 	return translate(s.store.RecordStudioRunStep(ctx, owner, &step, p.ReplicaID, s.clock.Now()))

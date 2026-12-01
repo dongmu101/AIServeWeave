@@ -1,3 +1,15 @@
+## Studio 调试运行的存储（2026-12-01）
+
+为编排的单节点调试与「从此处运行」加列（迁移 `studio/0009`，MySQL 与 PostgreSQL，带中文注释，`sql/init.sql` 已同步），实现沿用 `internal/logic/studioflows.go` 与两个 store。
+
+- `studio_flow_runs`：`mode`（`full`/`node`/`from`，默认 `full`）、`target_node`、`draft_definition`（单节点调试的未保存定义；MySQL `MEDIUMTEXT`，PostgreSQL `TEXT`）。登记运行时校验三者的组合（`full` 不带目标与草稿，`from` 不带草稿），草稿经 `flowdef.Decode` 与 `ValidateNode`（只查目标节点）后按规范形式存储。
+- `studio_flow_run_steps`：`outputs_truncated`（保存时有输出被截断）、`source_run_id`（沿用自哪次运行，即产物的最初来源）、`request_id`（模型调用的请求号，至多 64 字节）。
+- `GET /internal/v1/studio/flows/:id/runs` 默认只列完整运行，`debug=true` 时一并列出调试运行；列表不读 `draft_definition`。
+
+升级须知：先迁移并升级控制面，再升级 Gateway 与 Studio。只加带默认值的列，旧行读作完整运行。
+
+验证：默认测试；共享存储契约在 memstore 上通过；一次性用例（已删）在 MySQL 9.7 与 PostgreSQL 18 上验证迁移、新列往返、约 300 KB 的中文草稿、列表筛选与分页、旧行的默认值，`TestLiveStudioFlows` 与迁移用例在两种数据库上通过。PostgreSQL 上 `TestLiveSchemaComments` 仍因 `files` 分区（`files_p*`、`files_default`、`files_hist`）缺注释失败，与本次无关，未处理。
+
 ## 注册 IP（2026-11-30）
 
 自助注册的来源 IP 写入 `users.signup_ip`（迁移 `base/0024`，`sql/init.sql` 已同步），新配置 `TrustedProxies` 决定是否采信 `X-Forwarded-For`。规则见「租户自助注册」的「注册 IP」。

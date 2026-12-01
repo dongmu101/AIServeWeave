@@ -107,6 +107,7 @@ type ControlSession struct {
 	mu         sync.Mutex
 	err        error
 	broken     chan struct{}
+	halfClosed chan struct{}
 	sendClosed bool
 }
 
@@ -116,6 +117,8 @@ func newControlSession(ctx context.Context) *ControlSession {
 		toAgent:   make(chan *tunnelv1.GatewayControl, 32),
 		fromAgent: make(chan *tunnelv1.AgentControl, 32),
 		broken:    make(chan struct{}),
+
+		halfClosed: make(chan struct{}),
 	}
 }
 
@@ -143,6 +146,8 @@ func (s *ControlSession) Recv() (*tunnelv1.GatewayControl, error) {
 	select {
 	case frame := <-s.toAgent:
 		return frame, nil
+	case <-s.halfClosed:
+		return nil, io.EOF
 	case <-s.broken:
 		return nil, s.failure()
 	case <-s.ctx.Done():
@@ -150,11 +155,17 @@ func (s *ControlSession) Recv() (*tunnelv1.GatewayControl, error) {
 	}
 }
 
-// CloseSend implements tunnel.ControlStream.
+// CloseSend implements tunnel.ControlStream. The replica ends the stream in
+// answer, as a real one does.
+//
+// CloseSend 实现 tunnel.ControlStream。副本随之结束流，与真实副本的行为相同。
 func (s *ControlSession) CloseSend() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.sendClosed = true
+	if !s.sendClosed {
+		s.sendClosed = true
+		close(s.halfClosed)
+	}
 	return nil
 }
 

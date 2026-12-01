@@ -1,6 +1,17 @@
+# Studio 编排的单节点调试、变量选择器、运行追踪与画布操作（2026-12-01）
+
+参考 Dify 公开文档里的交互（只参考交互，不读其源码），在编辑器里补齐四项能力。规格与偏差见 `.scratch/studio-flow-debug/spec.md`。代码、Go 默认测试（`flow`、`httpapi` 加 `-race`）、Studio 的 lint、typecheck、单元测试与生产构建已通过，控制面迁移在 MySQL 9.7 与 PostgreSQL 18 上验证。**未在浏览器里走通，未接真实上游。**
+
+- **单节点调试与从此处运行**：「调试」只运行选中的节点，未保存的草稿也可以，草稿随该次运行落库；「从此处运行」运行它及其下游，使用已保存的版本。不执行的节点沿用本人同一编排更早运行的结果，或成员手工改过的文本；图片、视频等产物只能沿用运行产出的，不能手工给出。保存时被截断的取值不能沿用。调试运行照常计费、限流，只记执行节点的用量；落库，运行记录默认不显示，可勾选「包含调试」。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#studio-编排的部分运行单节点调试与从此处运行2026-12-01)、[ControlPlane STATUS](service/aiServeWeaveControlPlane/STATUS.md#studio-调试运行的存储2026-12-01)。
+- **编辑器**：配置面板分「设置」「上次运行」（含可复制的请求号）；底部变量面板可修改、还原本次会话的取值；模板输入框的变量选择器（`{{` 或 `/` 触发、分组搜索、取值预览、无效引用标红）；运行页时间线与走过的路径；撤销重做、多选、复制粘贴、「+」加节点、自动排布、查找、右键菜单、对齐线与变量依赖高亮。见 [Studio STATUS](service/aiServeWeaveStudio/STATUS.md#编排的调试变量选择器运行追踪与画布操作2026-12-01)。
+
+升级须知：先迁移并升级控制面（`studio/0009`，只加带默认值的列），再升级 Gateway，最后升级 Studio。
+
+遗留：ComfyUI 上传与视频参考图沿用其他运行的产物时，没有 HTTP 用例覆盖（下载路径有）；PostgreSQL 上 `TestLiveSchemaComments` 因 `files` 分区缺注释失败，与本次无关。
+
 # Studio 编排引擎改用 Eino 调度（2026-12-01）
 
-编排引擎的拓扑调度换成 `github.com/cloudwego/eino` v0.9.23 的 `compose`，引擎的接口、事件与 HTTP 契约不变；新增节点失败码 `internal_error`。代码、默认测试已通过，原有引擎用例未改。**未在真实 Agent、真实上游与浏览器上复验。**见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#studio-编排与运行2026-11-26)与[依赖说明](docs/agents/dependencies.md)；后续的单节点调试、变量选择器、运行追踪与画布交互见 `.scratch/studio-flow-debug/spec.md`，均未实施。只需升级 Gateway（Studio 一并升级可显示新错误码的文案）。
+编排引擎的拓扑调度换成 `github.com/cloudwego/eino` v0.9.23 的 `compose`，引擎的接口、事件与 HTTP 契约不变；新增节点失败码 `internal_error`。代码、默认测试已通过，原有引擎用例未改。**未在真实 Agent、真实上游与浏览器上复验。**见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#studio-编排与运行2026-11-26)与[依赖说明](docs/agents/dependencies.md)；后续的单节点调试、变量选择器、运行追踪与画布交互已于同日实施，见上一节。只需升级 Gateway（Studio 一并升级可显示新错误码的文案）。
 
 # Studio 编排「运行成功却没有结果」（2026-12-01）
 

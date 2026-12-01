@@ -1,12 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { BracesIcon, PlusIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
+import { PlusIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
 import { cn } from "cn";
 
 import { NODE_KIND } from "@/components/studio/flows/flow-node";
+import { TemplateField } from "@/components/studio/flows/template-field";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { StudioModel } from "@/lib/studio/contract";
 import type { FlowCatalog, ImageModelCatalog, TemplateInput, TemplateInputType, VideoModelCatalog, WorkflowTemplate } from "@/lib/studio/flow-catalog";
 import { artifactOutputs } from "@/lib/studio/artifacts";
@@ -186,73 +186,6 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
       {children}
       {hint ? <span className="text-xs text-muted-foreground/80">{hint}</span> : null}
     </label>
-  );
-}
-
-/** TemplateField is a template input with a menu of the variables this node
- * may use, inserted at the caret.
- *
- * TemplateField 是一个模板输入框，附带该节点可用变量的菜单，选中后插入到光标处。 */
-function TemplateField({
-  label,
-  value,
-  onChange,
-  references,
-  rows = 4,
-  placeholder,
-  invalid,
-  single,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  references: Reference[];
-  rows?: number;
-  placeholder?: string;
-  invalid?: boolean;
-  single?: boolean;
-}) {
-  const ref = React.useRef<HTMLTextAreaElement & HTMLInputElement>(null);
-  function insert(text: string) {
-    const element = ref.current;
-    const start = element?.selectionStart ?? value.length;
-    const end = element?.selectionEnd ?? value.length;
-    onChange(value.slice(0, start) + text + value.slice(end));
-    requestAnimationFrame(() => {
-      element?.focus();
-      element?.setSelectionRange(start + text.length, start + text.length);
-    });
-  }
-  return (
-    <div className="grid gap-1.5">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-muted-foreground">{label}</span>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            disabled={references.length === 0}
-            render={<button type="button" className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50" />}
-          >
-            <BracesIcon className="size-3.5" />
-            插入变量
-          </DropdownMenuTrigger>
-          <DropdownMenuContent side="bottom" align="end" className="max-h-72 w-64 overflow-y-auto">
-            {references.map((reference) => (
-              <DropdownMenuItem key={reference.ref} onClick={() => insert(reference.ref)}>
-                <span className="min-w-0 flex-1 truncate">{reference.label}</span>
-                <span className="font-mono text-[10px] text-muted-foreground">{reference.ref}</span>
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-      {single ? (
-        <input ref={ref} className={cn(fieldClass, "font-mono")} value={value} placeholder={placeholder} aria-label={label} aria-invalid={invalid || undefined}
-          onChange={(event) => onChange(event.target.value)} />
-      ) : (
-        <textarea ref={ref} className={cn(fieldClass, "resize-y leading-relaxed")} rows={rows} value={value} placeholder={placeholder} aria-label={label}
-          aria-invalid={invalid || undefined} onChange={(event) => onChange(event.target.value)} />
-      )}
-    </div>
   );
 }
 
@@ -811,7 +744,7 @@ function ConditionForm({
   const operator = OPERATORS.find((o) => o.value === node.op);
   return (
     <>
-      <TemplateField label="比较的值" rows={2} single value={node.left} references={references} invalid={invalid("config.left")}
+      <TemplateField label="比较的值" rows={2} single clearable value={node.left} references={references} invalid={invalid("config.left")}
         placeholder="{{draft.text}}" onChange={(left) => onChange({ ...node, left })} />
       <Field label="比较方式">
         <select className={fieldClass} value={node.op} onChange={(event) => onChange({ ...node, op: event.target.value })}>
@@ -823,7 +756,7 @@ function ConditionForm({
         </select>
       </Field>
       {operator?.unary ? null : (
-        <TemplateField label={operator?.numeric ? "与之比较的数字" : "与之比较的文本"} single value={node.right ?? ""} references={references}
+        <TemplateField label={operator?.numeric ? "与之比较的数字" : "与之比较的文本"} single clearable value={node.right ?? ""} references={references}
           invalid={invalid("config.right")} placeholder={operator?.numeric ? "7" : "TODO"} onChange={(right) => onChange({ ...node, right })} />
       )}
       <p className="text-xs text-muted-foreground">两侧会先去掉首尾空白。结果为「是」时走右侧上方的连接点，「否」时走下方的连接点。</p>
@@ -915,7 +848,7 @@ function OutputsEditor({ def, outputs, references, issues, onChange }: { def: Fl
                 <Trash2Icon />
               </Button>
             </div>
-            <TemplateField label="取值" single value={output.ref} references={references} invalid={invalid} placeholder="{{draft.text}}"
+            <TemplateField label="取值" single clearable value={output.ref} references={references} invalid={invalid} placeholder="{{draft.text}}"
               onChange={(ref) => update(i, { ...output, ref })} />
             {artifacts[output.name] ? (
               <p className="text-xs text-muted-foreground">

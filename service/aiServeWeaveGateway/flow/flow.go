@@ -70,6 +70,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -151,10 +152,12 @@ func (u *Usage) add(o Usage) {
 	u.CompletionTokens += o.CompletionTokens
 }
 
-// ChatReply is a finished model call. / ChatReply 是一次已完成的模型调用。
+// ChatReply is a finished model call; RequestID is the request it was made as.
+// / ChatReply 是一次已完成的模型调用；RequestID 是该调用的请求号。
 type ChatReply struct {
-	Text  string
-	Usage Usage
+	Text      string
+	Usage     Usage
+	RequestID string
 }
 
 // ImageCall is one image_generation node's call, its prompt rendered. Model
@@ -416,17 +419,28 @@ type Event struct {
 // comfyui_template 节点为它设置的每个输入。Error 是错误码，在 Status 为 NodeFailed
 // 时设置。Model 对 llm 与 image_generation 节点是模型，对 comfyui_template 节点是
 // 工作流模板。
+//
+// SourceRunID and Truncated are set from the Seed of a node a partial run did
+// not execute.
+// RequestID is the request id of the call the node made, when it made one
+// that can be looked up by it.
+//
+// SourceRunID 与 Truncated 取自部分运行没有执行的节点的 Seed。RequestID 是节点所做调用的请求号
+// （该调用可以凭它查到时）。
 type Step struct {
-	Node       string
-	Type       flowdef.NodeType
-	Status     NodeStatus
-	Inputs     map[string]string
-	Outputs    map[string]string
-	Error      string
-	Model      string
-	Usage      Usage
-	StartedAt  time.Time
-	FinishedAt time.Time
+	Node        string
+	Type        flowdef.NodeType
+	Status      NodeStatus
+	Inputs      map[string]string
+	Outputs     map[string]string
+	Error       string
+	Model       string
+	SourceRunID string
+	Truncated   bool
+	RequestID   string
+	Usage       Usage
+	StartedAt   time.Time
+	FinishedAt  time.Time
 }
 
 // Result is a finished run. Error and FailedNode are set when Status is
@@ -460,7 +474,6 @@ type Plan struct {
 	inputs     map[string]string
 	nodes      []*planNode
 	byID       map[string]*planNode
-	start      *planNode
 	outputs    []planOutput
 	graph      graph
 }
@@ -479,6 +492,11 @@ type planNode struct {
 	// files names the comfyui_template inputs set to exactly one file.
 	// files 是恰好设为一个文件的 comfyui_template 输入。
 	files map[string]bool
+	// seeded means the plan does not execute the node; seed, when set, is the
+	// outcome it takes instead.
+	// seeded 表示计划不执行该节点；seed 设置时是它改为采用的结果。
+	seeded bool
+	seed   *Seed
 }
 
 type planOutput struct {
@@ -496,54 +514,88 @@ func (e *Engine) Plan(def flowdef.Definition, inputs map[string]json.RawMessage)
 	if err := flowdef.Validate(def); err != nil {
 		return nil, err
 	}
-	values, err := flowdef.BindInputs(def.Inputs, inputs)
-	if err != nil {
+	p := e.newPlan(len(def.Nodes))
+	for _, n := range def.Nodes {
+		if err := p.prepare(p.addNode(n), def); err != nil {
+			return nil, err
+		}
+	}
+	p.addEdges(def)
+	if err := p.addOutputs(def); err != nil {
 		return nil, err
 	}
-	p := &Plan{cfg: e.cfg, runTimeout: e.cfg.RunTimeout, inputs: values, byID: make(map[string]*planNode, len(def.Nodes))}
-	for i, n := range def.Nodes {
-		pn := &planNode{Node: n, index: i, tmpl: map[string]flowdef.Template{}}
-		if err := pn.compile(); err != nil {
-			// Validate accepted the definition, so this is a bug, not input.
-			// Validate 已接受该定义，因此这是缺陷，而不是输入问题。
-			return nil, fmt.Errorf("flow: node %q: %w", n.ID, err)
-		}
-		if n.Type == flowdef.NodeInput {
-			p.start = pn
-		}
-		if n.Type == flowdef.NodeVideo && e.cfg.VideoRunTimeout > p.runTimeout {
-			p.runTimeout = e.cfg.VideoRunTimeout
-		}
-		if n.Type == flowdef.NodeComfyUI {
-			for name := range pn.comfy.Inputs {
-				if ref, ok := pn.tmpl["inputs."+name].SoleRef(); ok && def.RefersToFile(ref) {
-					if pn.files == nil {
-						pn.files = map[string]bool{}
-					}
-					pn.files[name] = true
+	if err := p.bind(def, inputs, func(string) bool { return true }); err != nil {
+		return nil, err
+	}
+	return p, p.buildGraph()
+}
+
+func (e *Engine) newPlan(nodes int) *Plan {
+	return &Plan{cfg: e.cfg, runTimeout: e.cfg.RunTimeout, byID: make(map[string]*planNode, nodes)}
+}
+
+// addNode adds n to the plan, or returns nil for an id already there, which
+// only a draft may have.
+func (p *Plan) addNode(n flowdef.Node) *planNode {
+	if p.byID[n.ID] != nil {
+		return nil
+	}
+	pn := &planNode{Node: n, index: len(p.nodes), tmpl: map[string]flowdef.Template{}}
+	p.nodes = append(p.nodes, pn)
+	p.byID[n.ID] = pn
+	return pn
+}
+
+// prepare compiles a node the plan executes.
+func (p *Plan) prepare(n *planNode, def flowdef.Definition) error {
+	if err := n.compile(); err != nil {
+		// Validation accepted the node, so this is a bug, not input.
+		// 校验已接受该节点，因此这是缺陷，而不是输入问题。
+		return fmt.Errorf("flow: node %q: %w", n.ID, err)
+	}
+	if n.Type == flowdef.NodeVideo && p.cfg.VideoRunTimeout > p.runTimeout {
+		p.runTimeout = p.cfg.VideoRunTimeout
+	}
+	if n.Type == flowdef.NodeComfyUI {
+		for name := range n.comfy.Inputs {
+			if ref, ok := n.tmpl["inputs."+name].SoleRef(); ok && def.RefersToFile(ref) {
+				if n.files == nil {
+					n.files = map[string]bool{}
 				}
+				n.files[name] = true
 			}
 		}
-		p.nodes = append(p.nodes, pn)
-		p.byID[n.ID] = pn
 	}
+	return nil
+}
+
+func (p *Plan) addEdges(def flowdef.Definition) {
 	for _, edge := range def.Edges {
 		p.byID[edge.From].out = append(p.byID[edge.From].out, edge)
 		p.byID[edge.To].in = append(p.byID[edge.To].in, edge)
 	}
+}
+
+func (p *Plan) addOutputs(def flowdef.Definition) error {
 	for _, o := range def.Outputs {
 		t, err := flowdef.ParseTemplate(o.Ref)
 		if err != nil {
-			return nil, fmt.Errorf("flow: output %q: %w", o.Name, err)
+			return fmt.Errorf("flow: output %q: %w", o.Name, err)
 		}
 		p.outputs = append(p.outputs, planOutput{name: o.Name, tmpl: t})
 	}
-	if err := p.buildGraph(); err != nil {
-		// As above: an accepted definition always makes a graph.
-		// 同上：被接受的定义总能构成图。
-		return nil, fmt.Errorf("flow: graph: %w", err)
+	return nil
+}
+
+// bind binds the run's input values; one that is not needed may be absent.
+func (p *Plan) bind(def flowdef.Definition, inputs map[string]json.RawMessage, needed func(name string) bool) error {
+	declared := slices.Clone(def.Inputs)
+	for i, in := range declared {
+		declared[i].Required = in.Required && needed(in.Name)
 	}
-	return p, nil
+	var err error
+	p.inputs, err = flowdef.BindInputs(declared, inputs)
+	return err
 }
 
 func (n *planNode) compile() error {

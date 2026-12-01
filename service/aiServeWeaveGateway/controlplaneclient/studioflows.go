@@ -57,6 +57,9 @@ type studioRunStepWire struct {
 	Model            string            `json:"model,omitempty"`
 	Inputs           map[string]string `json:"inputs,omitempty"`
 	Outputs          map[string]string `json:"outputs,omitempty"`
+	OutputsTruncated bool              `json:"outputs_truncated,omitempty"`
+	SourceRunID      string            `json:"source_run_id,omitempty"`
+	RequestID        string            `json:"request_id,omitempty"`
 	PromptTokens     int64             `json:"prompt_tokens"`
 	CompletionTokens int64             `json:"completion_tokens"`
 	StartedAt        time.Time         `json:"started_at"`
@@ -67,6 +70,9 @@ type studioRunWire struct {
 	ID               string              `json:"id"`
 	FlowID           string              `json:"flow_id"`
 	FlowVersion      int64               `json:"flow_version"`
+	Mode             string              `json:"mode"`
+	TargetNode       string              `json:"target_node"`
+	DraftDefinition  json.RawMessage     `json:"draft_definition"`
 	Status           string              `json:"status"`
 	ErrorCode        string              `json:"error_code"`
 	FailedNode       string              `json:"failed_node"`
@@ -82,13 +88,14 @@ type studioRunWire struct {
 
 func (w studioRunWire) toRun() httpapi.StudioRun {
 	run := httpapi.StudioRun{
-		ID: w.ID, FlowID: w.FlowID, FlowVersion: w.FlowVersion, Status: w.Status, ErrorCode: w.ErrorCode, FailedNode: w.FailedNode,
+		ID: w.ID, FlowID: w.FlowID, FlowVersion: w.FlowVersion, Mode: w.Mode, TargetNode: w.TargetNode, DraftDefinition: w.DraftDefinition, Status: w.Status, ErrorCode: w.ErrorCode, FailedNode: w.FailedNode,
 		Inputs: w.Inputs, Outputs: w.Outputs, PromptTokens: w.PromptTokens, CompletionTokens: w.CompletionTokens,
 		ReplicaID: w.ReplicaID, CreatedAt: w.CreatedAt, FinishedAt: w.FinishedAt,
 	}
 	for _, s := range w.Steps {
 		run.Steps = append(run.Steps, httpapi.StudioRunStep{
 			NodeID: s.NodeID, NodeType: s.NodeType, Status: s.Status, ErrorCode: s.ErrorCode, Model: s.Model, Inputs: s.Inputs, Outputs: s.Outputs,
+			OutputsTruncated: s.OutputsTruncated, SourceRunID: s.SourceRunID, RequestID: s.RequestID,
 			PromptTokens: s.PromptTokens, CompletionTokens: s.CompletionTokens, StartedAt: s.StartedAt, FinishedAt: s.FinishedAt,
 		})
 	}
@@ -161,13 +168,17 @@ func (c *StudioClient) GetFlowVersion(ctx context.Context, owner httpapi.StudioO
 }
 
 // ListRuns implements httpapi.StudioFlowStore.
-func (c *StudioClient) ListRuns(ctx context.Context, owner httpapi.StudioOwner, flowID, cursor string, limit int) (httpapi.StudioRunPage, error) {
+func (c *StudioClient) ListRuns(ctx context.Context, owner httpapi.StudioOwner, flowID, cursor string, limit int, debug bool) (httpapi.StudioRunPage, error) {
 	var out struct {
 		Data []studioRunWire `json:"data"`
 		Next string          `json:"next"`
 	}
 	path := "/flows/" + url.PathEscape(flowID) + "/runs"
-	if err := c.call(ctx, http.MethodGet, internalStudioPath(owner, path, pageQuery(cursor, limit)), nil, &out); err != nil {
+	query := pageQuery(cursor, limit)
+	if debug {
+		query.Set("debug", "true")
+	}
+	if err := c.call(ctx, http.MethodGet, internalStudioPath(owner, path, query), nil, &out); err != nil {
 		return httpapi.StudioRunPage{}, err
 	}
 	page := httpapi.StudioRunPage{Runs: make([]httpapi.StudioRun, len(out.Data)), Next: out.Next}
@@ -180,13 +191,16 @@ func (c *StudioClient) ListRuns(ctx context.Context, owner httpapi.StudioOwner, 
 // StartRun implements httpapi.StudioFlowStore.
 func (c *StudioClient) StartRun(ctx context.Context, owner httpapi.StudioOwner, start httpapi.StudioRunStart) (httpapi.StudioRun, error) {
 	body := struct {
-		ID           string          `json:"id"`
-		FlowID       string          `json:"flow_id"`
-		FlowVersion  int64           `json:"flow_version"`
-		Inputs       json.RawMessage `json:"inputs,omitempty"`
-		ReplicaID    string          `json:"replica_id"`
-		LeaseSeconds int             `json:"lease_seconds"`
-	}{start.ID, start.FlowID, start.FlowVersion, start.Inputs, start.ReplicaID, int(start.Lease / time.Second)}
+		ID              string          `json:"id"`
+		FlowID          string          `json:"flow_id"`
+		FlowVersion     int64           `json:"flow_version"`
+		Mode            string          `json:"mode,omitempty"`
+		TargetNode      string          `json:"target_node,omitempty"`
+		DraftDefinition json.RawMessage `json:"draft_definition,omitempty"`
+		Inputs          json.RawMessage `json:"inputs,omitempty"`
+		ReplicaID       string          `json:"replica_id"`
+		LeaseSeconds    int             `json:"lease_seconds"`
+	}{start.ID, start.FlowID, start.FlowVersion, start.Mode, start.TargetNode, start.DraftDefinition, start.Inputs, start.ReplicaID, int(start.Lease / time.Second)}
 	var out studioRunWire
 	err := c.call(ctx, http.MethodPost, internalStudioPath(owner, "/runs", nil), body, &out)
 	return out.toRun(), err
@@ -215,7 +229,8 @@ func (c *StudioClient) RecordStep(ctx context.Context, owner httpapi.StudioOwner
 		studioRunStepWire
 	}{replica, studioRunStepWire{
 		NodeID: step.NodeID, NodeType: step.NodeType, Status: step.Status, ErrorCode: step.ErrorCode, Model: step.Model,
-		Inputs: step.Inputs, Outputs: step.Outputs, PromptTokens: step.PromptTokens, CompletionTokens: step.CompletionTokens,
+		Inputs: step.Inputs, Outputs: step.Outputs, OutputsTruncated: step.OutputsTruncated,
+		SourceRunID: step.SourceRunID, RequestID: step.RequestID, PromptTokens: step.PromptTokens, CompletionTokens: step.CompletionTokens,
 		StartedAt: step.StartedAt, FinishedAt: step.FinishedAt,
 	}}
 	return c.call(ctx, http.MethodPost, internalStudioPath(owner, "/runs/"+url.PathEscape(runID)+"/steps", nil), body, nil)

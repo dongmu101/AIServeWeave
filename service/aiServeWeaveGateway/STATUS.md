@@ -182,6 +182,21 @@ go run ./service/aiServeWeaveGateway -comfyui-managed-addr 127.0.0.1:8093 ...
 
 `InternalToken` 用 `AISW_CONTROL_PLANE_TOKEN` 环境变量传，不要用 `-control-plane-token` flag —— flag 在 `ps` 输出里可见。
 
+## Studio 编排的部分运行：单节点调试与从此处运行（2026-12-01）
+
+启动运行的 `POST /studio/v1/flows/{id}/runs` 新增可选字段 `partial` 与 `definition`，引擎新增「取值预置」。规格见 `.scratch/studio-flow-debug/spec.md` 第二节，契约见 `openapi.yaml`。实现在 `flow/partial.go`、`httpapi/studio_partial.go`，以及 `studio_flows.go`、`studio_runs.go`、`studio_media.go`、`studio_template_files.go` 的相应改动；`flowdef.ValidateNode` 在 `common/flowdef`。
+
+- **两种模式**：`partial.mode: node` 只运行 `partial.node`，预置它引用到的上游节点；可带 `definition`（未保存的草稿，不能与 `version` 同用），此时只校验目标节点、它的引用与输入声明，草稿存入该次运行。`mode: from` 运行该节点及其下游，预置其余已落定的节点（含 `skipped`），使用已保存的版本。输入节点、输出节点不能作为目标（400 `invalid_flow`）。运行输入只绑定被引用到的，没被引用的必填输入不再必填。
+- **取值来源**：`source_run_id` 必须是本人同一编排的运行（不符一律 404），其中状态为 `succeeded`/`skipped` 且节点类型未变的步骤可作为预置；`values` 只能给文本字段，指向不存在的节点或字段、产物字段，或条件结果不是 `true`/`false` 时 400 `invalid_values`。手工值覆盖来源运行的值。执行的节点缺取值时 400 `missing_values`（问题码 `missing_value`；截断过的为 `value_truncated`），只缺截断过的取值时 400 `value_truncated`。
+- **产物来源**：预置步骤记下产物的最初来源运行（`source_run_id`，来源本身是预置时沿用它的来源），产物下载、ComfyUI 上传与视频参考图都按它解析存储 key，不复制文件。产物 id 仍只来自运行本身，`values` 里的文本不会被当作产物。
+- **步骤与事件**：不新增步骤状态；预置节点在 `run_started` 之后立即以 `node_finished`/`node_skipped` 发出，步骤带 `source_run_id`。步骤新增 `outputs_truncated`（存储时被截断，或预置自截断过的步骤）与 `request_id`（LLM 节点模型调用的请求号；视频、ComfyUI 等没有对应请求的为空）。用量、节点指标与模型可用性检查只针对执行的节点；计费、402、限流与进行中运行数上限与普通运行相同。
+- **列表**：`GET /studio/v1/flows/{id}/runs` 默认只列完整运行，`debug=true` 时一并列出；运行 JSON 新增 `mode`、`target_node`、`draft_definition`（列表中不带）。
+- 运行请求体上限由 2 MiB 提高到约 3.1 MiB（输入值 2 MiB 加一份草稿定义），带文件的 multipart 仍为 200 MiB。
+
+升级须知：先迁移并升级控制面（`studio/0009`），再升级 Gateway，最后升级 Studio。旧版 Studio 不发 `partial`，行为不变。
+
+验证：Gateway 全部默认测试通过，`flow` 与 `httpapi` 在 `-race` 下通过；原有引擎用例未改。一次性用例（已删）覆盖：引擎三种模式、预置被跳过的分支、条件走「否」分支、失败中止、精确值覆盖截断的预置、缺值与截断、输入输出节点与非法模式、草稿的单节点运行、50 个并发运行、取消；HTTP 的手工值、来源运行、来源折叠、手工值覆盖来源值与截断值、长值保存时截断、草稿、跨用户、跨租户与跨编排的来源运行、伪造的产物 id 与非文本取值、只对执行的节点检查模型、429、`debug` 列表、经来源下载产物、multipart 的从此处运行沿用并下载产物；另做了变异检查（放开产物来源、改用当前运行解析下载）确认用例会失败。**ComfyUI 上传与视频参考图经来源解析的路径没有 HTTP 用例覆盖**，只有下载路径有；未接真实上游。
+
 ## Studio 视频生成节点（2026-11-28）
 
 `video_generation` 节点经火山方舟执行。设计见 `.scratch/ark-video-node/spec.md`。代码与默认测试已通过，**未与真实火山方舟联调**。

@@ -274,7 +274,7 @@ func TestStudioFlowsRoundTripThroughTheGatewayClient(t *testing.T) {
 		got.Steps[0].Outputs["text"] != "Cats purr." || got.Steps[0].Inputs["prompt"] != "Summarise cats" || !got.Steps[0].StartedAt.Equal(now) {
 		t.Fatalf("GetRun = %+v, %v", got, err)
 	}
-	if page, err := client.ListRuns(ctx, owner, flow.ID, "", 0); err != nil || len(page.Runs) != 1 || page.Runs[0].Steps != nil {
+	if page, err := client.ListRuns(ctx, owner, flow.ID, "", 0, false); err != nil || len(page.Runs) != 1 || page.Runs[0].Steps != nil {
 		t.Errorf("ListRuns = %+v, %v", page, err)
 	}
 

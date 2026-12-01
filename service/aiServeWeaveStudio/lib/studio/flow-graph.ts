@@ -448,9 +448,48 @@ export function nodeFields(node: FlowNode): string[] {
   }
 }
 
+/** Reference is one variable a template may use: the text to insert, how to
+ * name it, where it comes from (an input, or a node and its type), and what
+ * it holds.
+ * Reference 是模板可以使用的一个变量：要插入的文本、显示名称、来源（输入，或节点及其类型）
+ * 以及它承载的内容。 */
 export interface Reference {
   ref: string;
   label: string;
+  scope: string;
+  field: string;
+  /** what the variable holds / 变量承载的内容 */
+  type: RefType;
+  /** the producing node's type, or "input" for a run input
+   * 产生它的节点的类型；运行输入为 "input" */
+  nodeType: NodeType;
+  /** the group to list it under: the input node's or the node's name
+   * 列在哪一组下：输入节点或该节点的名称 */
+  group: string;
+}
+
+/** RefType is what a variable holds. / RefType 是变量承载的内容。 */
+export type RefType = "text" | "number" | "boolean" | "image" | "file" | "video" | "files";
+
+function refType(def: FlowDefinition, scope: string, field: string): RefType {
+  if (scope === "inputs") return def.inputs.find((i) => i.name === field)?.type ?? "text";
+  const node = def.nodes.find((n) => n.id === scope);
+  if (!node) return "text";
+  switch (node.type) {
+    case "image_generation":
+    case "comfyui_template":
+      return field === "artifacts" ? "files" : "image";
+    case "video_generation":
+      return field === "video" ? "video" : "image";
+    case "condition":
+      return "boolean";
+    case "llm": {
+      const declared = llmConfig(node).json_fields?.find((f) => f.name === field)?.type;
+      return declared ?? "text";
+    }
+    default:
+      return "text";
+  }
 }
 
 /** RefSlot is where a reference is going: "text" is anything fed to a model,
@@ -477,6 +516,7 @@ export type RefSlot = "text" | "output" | "file" | "image";
  * 上游节点的 image——此外一概不列，文本也不列；图片位置列出 image 输入与上游节点产出的图片。 */
 export function referencesFor(def: FlowDefinition, id: string, slot: RefSlot = "text"): Reference[] {
   const out: Reference[] = [];
+  const inputNode = def.nodes.find((n) => n.type === "input");
   const offer = (ref: string, label: string, scope: string, field: string) => {
     const target = { scope, field };
     let ok: boolean;
@@ -493,7 +533,17 @@ export function referencesFor(def: FlowDefinition, id: string, slot: RefSlot = "
       default:
         ok = refFileShape(def, target) !== null;
     }
-    if (ok) out.push({ ref, label });
+    if (!ok) return;
+    const node = scope === "inputs" ? inputNode : def.nodes.find((n) => n.id === scope);
+    out.push({
+      ref,
+      label,
+      scope,
+      field,
+      type: refType(def, scope, field),
+      nodeType: scope === "inputs" ? "input" : (node?.type ?? "input"),
+      group: (scope === "inputs" ? inputNode?.label || "输入" : node?.label || node?.id) ?? scope,
+    });
   };
   for (const input of def.inputs) {
     if (isIdentifier(input.name)) offer(`{{inputs.${input.name}}}`, `输入 · ${input.label || input.name}`, "inputs", input.name);

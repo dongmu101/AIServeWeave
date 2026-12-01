@@ -46,7 +46,7 @@ const ROUTES: Route[] = [
   { method: "PATCH", pattern: ["flows", ":id"], query: [], maxBody: FLOW_BODY_BYTES },
   { method: "DELETE", pattern: ["flows", ":id"], query: [] },
   { method: "GET", pattern: ["flows", ":id", "versions", ":id"], query: [] },
-  { method: "GET", pattern: ["flows", ":id", "runs"], query: ["cursor", "limit"] },
+  { method: "GET", pattern: ["flows", ":id", "runs"], query: ["cursor", "limit", "debug"] },
   { method: "GET", pattern: ["image-models"], query: [] },
   { method: "GET", pattern: ["video-models"], query: [] },
   { method: "GET", pattern: ["workflow-templates"], query: [] },

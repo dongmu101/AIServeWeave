@@ -149,7 +149,7 @@ HOME/USERPROFILE、AppData、TEMP/TMP、SystemRoot、PATH 等按后台环境与�
 
 ## 升级、回退、卸载
 
-安排短暂维护窗口。先取得目标发布版本与摘要，确认平台协议及配置兼容性。安装器先验证下载、SHA256、架构和内嵌版本，并用新程序检查已有 YAML；成功后才停止、备份配置、切换入口、启动并等待本地状态进入 running（最多两分钟；不替代隧道及请求验收）。下载或校验失败不会停止旧实例。升级不替换运行中的 Windows exe。内建自升级默认关闭，部署定义不传启用参数。
+安排短暂维护窗口。先取得目标发布版本与摘要，确认平台协议及配置兼容性。安装器先验证下载、SHA256、架构和内嵌版本，并用新程序检查已有 YAML；成功后才停止、备份配置、切换入口、启动并等待本地状态进入 running（最多两分钟；不替代隧道及请求验收）。下载或校验失败不会停止旧实例。停止时 Agent 先等在途请求完成，最多 18 秒，超过的会被切断（见 [Agent STATUS](../../service/aiServeWeaveAgent/STATUS.md#停止时先排空隧道2026-12-01)）。升级不替换运行中的 Windows exe。内建自升级默认关闭，部署定义不传启用参数。
 
 ```bash
 sudo bash agent.sh upgrade --version v0.99.2 --file ./aiserveweave-agent_v0.99.2_linux_amd64 --checksums ./SHA256SUMS.txt

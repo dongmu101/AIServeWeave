@@ -165,7 +165,7 @@ func TestStudioRunLifecycle(t *testing.T) {
 	if err := s.FinishStudioRun(ctx, owner, run.ID, finish); !errors.Is(err, logic.ErrStudioRunFinished) {
 		t.Errorf("finish after the lease passed = %v, want ErrStudioRunFinished", err)
 	}
-	if page, err := s.ListStudioRuns(ctx, owner, f.ID, "", 0); err != nil || len(page.Runs) != 1 || page.Runs[0].Status != model.StudioRunInterrupted {
+	if page, err := s.ListStudioRuns(ctx, owner, f.ID, "", 0, false); err != nil || len(page.Runs) != 1 || page.Runs[0].Status != model.StudioRunInterrupted {
 		t.Errorf("ListStudioRuns = %+v, %v, want the run listed as interrupted", page.Runs, err)
 	}
 

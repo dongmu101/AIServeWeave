@@ -53,6 +53,12 @@ import (
 type studioRunRequest struct {
 	Inputs  map[string]json.RawMessage `json:"inputs"`
 	Version int64                      `json:"version"`
+	// Partial runs part of the flow, see studio_partial.go. Definition is an
+	// unsaved definition to run one node of, instead of a saved version.
+	// Partial 运行编排的一部分，见 studio_partial.go。Definition 是未保存的定义，用于运行
+	// 其中一个节点，代替已保存的版本。
+	Partial    *studioPartialRequest `json:"partial"`
+	Definition json.RawMessage       `json:"definition"`
 }
 
 // studioReusedFile is the JSON value of an image or file input that reuses
@@ -292,17 +298,12 @@ func (s *studioFlows) stageReuse(ctx context.Context, owner StudioOwner, runID s
 		return flowdef.FileValue{}, string(flowdef.CodeInvalidValue), "must be an uploaded file, or {run_id, artifact_id} naming a file an earlier run was given"
 	}
 	const gone = "the earlier run's file no longer exists"
-	var earlier StudioRun
-	if active, ok := s.runner.lookup(owner, ref.RunID); ok {
-		earlier, _ = active.view()
-	} else {
-		var err error
-		if earlier, err = s.store.GetRun(ctx, owner, ref.RunID); err != nil {
-			if errors.Is(err, ErrStudioNotFound) {
-				return flowdef.FileValue{}, codeStudioArtifactMissing, gone
-			}
-			return flowdef.FileValue{}, "storage", ""
-		}
+	earlier, err := s.ownRun(ctx, owner, ref.RunID)
+	if errors.Is(err, ErrStudioNotFound) {
+		return flowdef.FileValue{}, codeStudioArtifactMissing, gone
+	}
+	if err != nil {
+		return flowdef.FileValue{}, "storage", ""
 	}
 	prior, ok := runInputFiles(earlier)[ref.ArtifactID]
 	if !ok {

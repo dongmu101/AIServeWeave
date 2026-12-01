@@ -316,7 +316,9 @@ if [ "$goos" = linux ];then
     echo 'EnvironmentFile=-/etc/aiserveweave-agent/agent.env'
     printf 'ExecStart=%s -config %s\n' "$(systemd_value "$entry")" "$(systemd_value "$config")"
     printf 'ExecReload=%s -config %s -control reload\n' "$(systemd_value "$entry")" "$(systemd_value "$config")"
-    echo 'Restart=on-failure';echo 'RestartSec=5';echo 'TimeoutStopSec=25';echo 'KillMode=control-group';echo 'UMask=0077'
+    # mixed: a stop signals the Agent only; CLIs serving in-flight requests keep running until it has drained.
+    # mixed：停止时只通知 Agent；正在服务在途请求的 CLI 继续运行，直到 Agent 排空。
+    echo 'Restart=on-failure';echo 'RestartSec=5';echo 'TimeoutStopSec=25';echo 'KillMode=mixed';echo 'UMask=0077'
     echo '[Install]';echo 'WantedBy=multi-user.target'
   } >"$unit"
 else

@@ -1,10 +1,15 @@
 "use client";
 
 import * as React from "react";
-import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
+import { Handle, NodeToolbar, Position, type Node, type NodeProps } from "@xyflow/react";
 import {
   CheckIcon,
   CircleDashedIcon,
+  CopyPlusIcon,
+  FastForwardIcon,
+  PlayIcon,
+  PlusIcon,
+  Trash2Icon,
   CircleSlashIcon,
   ClapperboardIcon,
   FlagIcon,
@@ -20,7 +25,9 @@ import {
 } from "lucide-react";
 import { cn } from "cn";
 
-import { comfyConfig, conditionConfig, imageConfig, llmConfig, OPERATORS, templateConfig, videoConfig } from "@/lib/studio/flow-graph";
+import { EditorActionsContext } from "@/components/studio/flows/editor-actions";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { comfyConfig, conditionConfig, EDITABLE_TYPES, imageConfig, llmConfig, OPERATORS, templateConfig, videoConfig } from "@/lib/studio/flow-graph";
 import type { NodeState } from "@/lib/studio/flow-run";
 import type { FlowDefinition, FlowNode as Definition, NodeType } from "@/lib/studio/flows";
 
@@ -40,6 +47,14 @@ export type FlowCanvasNodeData = {
   /** why the node cannot run now (an unavailable model or template…), or "" */
   warning: string;
   state?: NodeState;
+  /** the node's toolbar is shown (it is the only one selected in the editor)
+   * 显示节点工具栏（它是编辑器中唯一选中的节点） */
+  toolbar?: boolean;
+  /** how the node stands to the one whose variable links are shown
+   * 节点与正在展示变量依赖的节点的关系 */
+  highlight?: "self" | "uses" | "usedBy" | "dim";
+  /** taken over from an earlier run in a debug run / 调试运行中沿用自更早的运行 */
+  reused?: boolean;
 };
 
 export type FlowCanvasNode = Node<FlowCanvasNodeData, "flow">;
@@ -101,19 +116,46 @@ function firstLine(text: string): string {
 }
 
 export function FlowNodeCard({ data, selected }: NodeProps<FlowCanvasNode>) {
-  const { node, definition, issues, warning, state } = data;
+  const { node, definition, issues, warning, state, toolbar, highlight, reused } = data;
+  const actions = React.useContext(EditorActionsContext);
   const kind = NODE_KIND[node.type];
   const badge = state ? STATE_BADGE[state] : null;
+  const editable = node.type !== "input" && node.type !== "output";
   return (
     <div
       className={cn(
-        "w-56 rounded-xl border bg-card text-card-foreground shadow-sm transition-shadow",
+        "group relative w-56 rounded-xl border bg-card text-card-foreground shadow-sm transition-[box-shadow,opacity]",
         selected && "ring-2 ring-ring",
         issues > 0 ? "border-destructive" : warning ? "border-amber-500" : "",
         state === "skipped" && "opacity-60",
-        state === "running" && "shadow-md shadow-sky-500/20"
+        state === "running" && "shadow-md shadow-sky-500/20",
+        highlight === "uses" && "ring-2 ring-sky-500",
+        highlight === "usedBy" && "ring-2 ring-violet-500",
+        highlight === "dim" && "opacity-30"
       )}
     >
+      {actions && toolbar ? (
+        <NodeToolbar isVisible position={Position.Top} className="flex items-center gap-0.5 rounded-lg border bg-popover p-0.5 shadow-md">
+          {editable ? (
+            <>
+              <ToolbarButton label="调试此节点" disabled={actions.debugging} onClick={() => actions.debug(node.id, "node")}>
+                <PlayIcon />
+              </ToolbarButton>
+              <ToolbarButton label="从此处运行" disabled={actions.debugging} onClick={() => actions.debug(node.id, "from")}>
+                <FastForwardIcon />
+              </ToolbarButton>
+              <ToolbarButton label="创建副本（⌘D）" onClick={() => actions.duplicate(node.id)}>
+                <CopyPlusIcon />
+              </ToolbarButton>
+              <ToolbarButton label="删除" onClick={() => actions.remove(node.id)}>
+                <Trash2Icon />
+              </ToolbarButton>
+            </>
+          ) : (
+            <span className="px-2 py-1 text-[11px] text-muted-foreground">{node.type === "input" ? "输入节点不能单独调试" : "输出节点不能单独调试"}</span>
+          )}
+        </NodeToolbar>
+      ) : null}
       {node.type !== "input" ? <Handle type="target" position={Position.Left} className="!size-2.5 !border-2 !bg-background" /> : null}
       <div className="flex items-center gap-2 px-3 pt-2.5">
         <span className={cn("inline-flex size-6 shrink-0 items-center justify-center rounded-md [&_svg]:size-3.5", kind.tint)}>{kind.icon}</span>
@@ -122,7 +164,7 @@ export function FlowNodeCard({ data, selected }: NodeProps<FlowCanvasNode>) {
           <p className="truncate font-mono text-[10px] text-muted-foreground">{node.id}</p>
         </div>
         {badge ? (
-          <span title={badge.label} className={cn("inline-flex size-5 items-center justify-center [&_svg]:size-4", badge.className)}>
+          <span title={reused ? `${badge.label}（沿用上次运行的取值）` : badge.label} className={cn("inline-flex size-5 items-center justify-center [&_svg]:size-4", badge.className, reused && "opacity-50")}>
             {badge.icon}
           </span>
         ) : issues > 0 ? (
@@ -142,11 +184,64 @@ export function FlowNodeCard({ data, selected }: NodeProps<FlowCanvasNode>) {
           <Handle id="false" type="source" position={Position.Right} style={{ top: "72%" }} className="!size-2.5 !border-2 !border-rose-500 !bg-background" />
           <span className="pointer-events-none absolute -right-5 top-[38%] -translate-y-1/2 text-[10px] text-emerald-600">是</span>
           <span className="pointer-events-none absolute -right-5 top-[72%] -translate-y-1/2 text-[10px] text-rose-600">否</span>
+          {actions ? (
+            <>
+              <AppendButton className="-right-11 top-[38%]" visible={selected} onPick={(type) => actions.append(node.id, "true", type)} />
+              <AppendButton className="-right-11 top-[72%]" visible={selected} onPick={(type) => actions.append(node.id, "false", type)} />
+            </>
+          ) : null}
         </>
       ) : node.type !== "output" ? (
-        <Handle type="source" position={Position.Right} className="!size-2.5 !border-2 !bg-background" />
+        <>
+          <Handle type="source" position={Position.Right} className="!size-2.5 !border-2 !bg-background" />
+          {actions ? <AppendButton className="-right-7 top-1/2" visible={selected} onPick={(type) => actions.append(node.id, null, type)} /> : null}
+        </>
       ) : null}
     </div>
+  );
+}
+
+function ToolbarButton({ label, disabled, onClick, children }: { label: string; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" title={label} aria-label={label} disabled={disabled} onClick={onClick}
+      className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40 [&_svg]:size-3.5">
+      {children}
+    </button>
+  );
+}
+
+/** AppendButton is the "+" beside a node's output that adds a node after it.
+ * AppendButton 是节点输出旁的「+」，用于在其后添加节点。 */
+function AppendButton({ className, visible, onPick }: { className: string; visible?: boolean; onPick: (type: NodeType) => void }) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <div className={cn("absolute -translate-y-1/2 transition-opacity", visible || open ? "opacity-100" : "opacity-0 group-hover:opacity-100", className)}>
+      <NodeTypeMenu open={open} onOpenChange={setOpen} onPick={onPick} title="在后面添加节点">
+        <PlusIcon className="size-3" />
+      </NodeTypeMenu>
+    </div>
+  );
+}
+
+/** NodeTypeMenu is a small round button that opens the list of node types.
+ * NodeTypeMenu 是一个小圆形按钮，点开后列出节点类型。 */
+export function NodeTypeMenu({ open, onOpenChange, onPick, title, children }: { open: boolean; onOpenChange: (open: boolean) => void; onPick: (type: NodeType) => void; title: string; children: React.ReactNode }) {
+  return (
+    <DropdownMenu open={open} onOpenChange={(next) => onOpenChange(next)}>
+      <DropdownMenuTrigger
+        render={<button type="button" aria-label={title} title={title} className="nodrag nopan inline-flex size-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm hover:border-ring hover:text-foreground" />}
+      >
+        {children}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="right" align="start" className="w-40">
+        {EDITABLE_TYPES.map((type) => (
+          <DropdownMenuItem key={type} onClick={() => onPick(type)}>
+            <span className={cn("inline-flex size-5 items-center justify-center rounded [&_svg]:size-3.5", NODE_KIND[type].tint)}>{NODE_KIND[type].icon}</span>
+            {NODE_KIND[type].label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

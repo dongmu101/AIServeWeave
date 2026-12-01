@@ -19,6 +19,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Added
 
+- Studio 编排可在编辑器里调试：「调试」只运行一个节点（未保存的草稿也可以），「从此处运行」运行它及其下游，其余节点沿用更早运行的结果或手工改过的文本。`POST /studio/v1/flows/{id}/runs` 新增可选字段 `partial`、`definition`，新错误码 `invalid_values`、`missing_values`、`value_truncated`；`GET /studio/v1/flows/{id}/runs` 默认不列调试运行，`debug=true` 时列出；运行新增 `mode`、`target_node`、`draft_definition`，步骤新增 `outputs_truncated`、`source_run_id`、`request_id`（控制面迁移 `studio/0009`）。编辑器另加变量选择器、变量面板、运行时间线与走过的路径、撤销重做、多选与复制粘贴、「+」加节点、自动排布、查找与右键菜单。升级顺序：控制面 → Gateway → Studio。见 [STATUS.md](STATUS.md#studio-编排的单节点调试变量选择器运行追踪与画布操作2026-12-01)。
+
 - Gateway 的 `node disconnected` 日志增加 `cause`（超时、被重置、对端关闭、本副本关闭、Agent 放弃流、正常下线等，封闭词表）与 `since_last_read`（距最近一次收到该连接数据的时长）。不影响连接行为。只需升级 Gateway。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#隧道断开换节点与断线原因2026-12-01)。
 
 - Agent 的隧道重连日志增加 `cause`、`cause_stage`、`grpc_code`，说明断线是超时、被拒绝、被重置、TLS 失败还是 keepalive 超时等，以及发生在哪个阶段。只写封闭词表，不写错误原文。不影响重连行为。只需升级 Agent。见 [隧道 README](service/aiServeWeaveAgent/tunnel/README.md)。
@@ -130,6 +132,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 - **行为变化**：Compose 部署的 MySQL 重新开启 binlog（`sync_binlog=1`），新增 `MYSQL_BINLOG_EXPIRE_SECONDS`（默认 604800，即 7 天）控制保留时长，可用 mysqldump 加其后的 binlog 做按时间点恢复，见 [database-recovery.md](deploy/database-recovery.md#按时间点恢复mysql-binlog)。每次提交多一次 fsync，数据卷按写入量多占 binlog 空间。升级时 mysql 容器会重建一次。同时修正 deploy/README.md 与 `.env.example` 中 MySQL 内存上限、buffer pool 与最大连接数的默认值，使其与 compose 一致（1024m、512M、256）。
 
 ### Fixed
+
+- Agent：停止、重启或升级时先等在途请求完成（最多 18 秒）再退出，不再直接切断；正常停止在 Gateway 日志里记为 `drained`，不再误记为 `eof` 或 `stream_canceled`。Ubuntu 的 systemd 单元改为 `KillMode=mixed`，否则 systemd 会同时终止 CLI 子进程；用 `agent.sh upgrade` 升级会重写单元，只替换二进制的节点须手动改。只需升级 Agent，升级当次的停止仍按旧方式。见 [Agent STATUS](service/aiServeWeaveAgent/STATUS.md#停止时先排空隧道2026-12-01)。
 
 - Gateway：节点隧道断开时，尚未产出内容的 Chat 与 Messages 请求换到另一个节点（每轮派发最多一次），不再直接返回 503；已开始输出的流照旧报错。断开的节点可能已开始生成，换节点会多消耗一次上游额度。只需升级 Gateway。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#隧道断开换节点与断线原因2026-12-01)。
 

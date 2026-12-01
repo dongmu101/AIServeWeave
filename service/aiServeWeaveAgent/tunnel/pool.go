@@ -182,6 +182,10 @@ type Pool struct {
 	// the maintenance loop. It holds one token: a second change arriving
 	// before the loop wakes is covered by the reconcile the first one causes.
 	wake chan struct{}
+	// finished holds one token while a slot has closed that no drain has
+	// looked at yet.
+	// finished 在有槽关闭而尚无排空查看过时持有一个令牌。
+	finished chan struct{}
 
 	wg     sync.WaitGroup
 	cancel context.CancelFunc
@@ -239,6 +243,7 @@ func NewPool(cfg PoolConfig, transport Transport) (*Pool, error) {
 		handler:        cfg.Handler,
 		metrics:        newRecorder(cfg.Metrics, cfg.NodeID, cfg.ReplicaID),
 		wake:           make(chan struct{}, 1),
+		finished:       make(chan struct{}, 1),
 		slots:          map[string]*slot{},
 		activeReplicas: cfg.ActiveReplicas,
 	}, nil
@@ -288,16 +293,17 @@ func (p *Pool) Stop() {
 
 // InFlight reports how many slots still hold work across all classes: a
 // request running, or a closing stream the replica may not have read to its
-// end. Client uses it to decide when draining is done.
+// end. While draining an idle slot is about to close, so it counts already.
+// Client uses it to decide when draining is done.
 //
 // InFlight 报告各 class 中仍有未完工作的槽数：正在执行请求，或正在关闭、副本可能尚未读到
-// 结尾的流。Client 据此判断排空是否完成。
+// 结尾的流。排空期间空闲槽即将关闭，因此已计入。Client 据此判断排空是否完成。
 func (p *Pool) InFlight() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	n := 0
 	for _, s := range p.slots {
-		if s.poolParked && (!s.poolIdle || s.poolReaping) {
+		if s.poolParked && (!s.poolIdle || s.poolReaping || p.draining) {
 			n++
 		}
 	}
@@ -688,6 +694,10 @@ func (p *Pool) slotFinished(s *slot) {
 	p.mu.Lock()
 	delete(p.slots, s.id)
 	p.mu.Unlock()
+	select {
+	case p.finished <- struct{}{}:
+	default:
+	}
 	p.refreshServing()
 	p.reportSlots()
 	p.poke()

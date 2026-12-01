@@ -435,6 +435,13 @@ type ClientConfig struct {
 	// draining waits for in-flight requests.
 	HelloTimeout time.Duration
 	DrainTimeout time.Duration
+	// StopDrainTimeout bounds the drain when this Agent itself is stopping,
+	// where the service manager allows less time than a replica asking the
+	// Agent to leave does. Default DrainTimeout.
+	//
+	// StopDrainTimeout 限定本 Agent 自身停止时的排空时长：此时服务管理器给的时间，比副本
+	// 请 Agent 离开时更短。默认等于 DrainTimeout。
+	StopDrainTimeout time.Duration
 	// BackoffInitial and BackoffMax bound the full-jitter reconnect delay.
 	BackoffInitial time.Duration
 	BackoffMax     time.Duration
@@ -490,6 +497,7 @@ func (c *ClientConfig) validate() error {
 	setDefaultDuration(&c.StatusPollInterval, defaultStatusPollInterval)
 	setDefaultDuration(&c.HelloTimeout, defaultHelloTimeout)
 	setDefaultDuration(&c.DrainTimeout, defaultDrainTimeout)
+	setDefaultDuration(&c.StopDrainTimeout, c.DrainTimeout)
 	if c.HeartbeatFailureThreshold <= 0 {
 		c.HeartbeatFailureThreshold = defaultHeartbeatThreshold
 	}
@@ -658,7 +666,15 @@ func (c *Client) connectAndServe(ctx, base context.Context) error {
 	streamCtx, cancel := context.WithCancel(base)
 	defer cancel()
 
+	// There is nothing to drain before the stream is up, so a stopping Agent
+	// does not wait for a replica it cannot reach.
+	//
+	// 流建立之前没有可排空的内容，因此正在停止的 Agent 不等一个连不上的副本。
+	stopDial := context.AfterFunc(ctx, cancel)
 	stream, err := c.transport.Control(streamCtx)
+	if !stopDial() && err == nil {
+		err = ctx.Err()
+	}
 	if err != nil {
 		return c.streamError("dial", err)
 	}
