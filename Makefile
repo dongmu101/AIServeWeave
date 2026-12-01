@@ -207,12 +207,14 @@ deploy: check-server check-git images push ## 构建 + 送达 + 在服务器上 
 
 # publish builds every image for PUBLISH_PLATFORMS and pushes it straight to
 # Docker Hub. A multi-platform push needs a docker-container builder, created
-# here once under its own name so the default builder stays untouched. The
+# here once under its own name so the default builder stays untouched; its
+# cache is capped by deploy/buildkitd.toml. The
 # tag is git describe's, which names the commit; the server checks its
 # compose file against that commit (check_image_tag in deploy/lib.sh).
 #
 # publish 为 PUBLISH_PLATFORMS 构建全部镜像并直接推送到 Docker Hub。多平台推送需要
-# docker-container 驱动的 builder，这里以独立名字创建一次，不改动默认 builder。tag 取
+# docker-container 驱动的 builder，这里以独立名字创建一次，不改动默认 builder，其缓存
+# 上限见 deploy/buildkitd.toml。tag 取
 # git describe，指明了提交；服务器据此核对自己的 compose 文件（deploy/lib.sh 的
 # check_image_tag）。
 publish: check-git builder $(addprefix publish-,$(SERVICES)) ## 构建 amd64 + arm64 镜像并推送到 Docker Hub
@@ -345,7 +347,7 @@ builder:
 	@docker info >/dev/null 2>&1 || { echo "无法连接 Docker：先启动 Docker Desktop" >&2; exit 1; }
 	@docker buildx inspect $(BUILDER) >/dev/null 2>&1 || { \
 	  echo "==> 创建多平台 builder $(BUILDER)"; \
-	  docker buildx create --name $(BUILDER) --driver docker-container >/dev/null; }
+	  docker buildx create --name $(BUILDER) --driver docker-container --buildkitd-config deploy/buildkitd.toml >/dev/null; }
 
 builder-reset: ## 删除并重建多平台 builder（会清空它的构建缓存）
 	-docker buildx rm $(BUILDER)

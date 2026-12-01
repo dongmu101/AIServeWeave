@@ -1,0 +1,19 @@
+# BuildKit settings of the multi-platform builder that `make publish` creates
+# (BUILDER, default aisw-multiarch). Garbage collection drops the least
+# recently used cache once it passes maxUsedSpace, so the builder's state
+# volume stops growing with every release. Unset, BuildKit's limits are a
+# share of Docker Desktop's disk, tens of GB. Read only when the builder is
+# created: run `make builder-reset` after changing it (this empties the cache).
+#
+# `make publish` 创建的多平台 builder（BUILDER，默认 aisw-multiarch）的 BuildKit 配置。
+# 缓存超过 maxUsedSpace 时，垃圾回收删除最久没用到的部分，builder 的 state 卷不再随每次
+# 发布增长。不配置时 BuildKit 的上限按 Docker Desktop 磁盘的比例计算，有几十 GB。只在
+# 创建 builder 时读取：修改后运行 `make builder-reset`（会清空缓存）。
+
+[worker.oci]
+  gc = true
+  # Cache always kept, so one release's layers survive for the next.
+  # 始终保留的缓存，使一次发布的层能留到下一次。
+  reservedSpace = "2GB"
+  # Two platforms, a few releases deep. 两个平台、几轮发布的缓存。
+  maxUsedSpace = "10GB"
