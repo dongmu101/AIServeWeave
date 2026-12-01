@@ -485,10 +485,12 @@ enum ReplicaState {
 
 | 层 | 机制 | 周期 | 作用 |
 | --- | --- | --- | --- |
-| 传输层 | gRPC keepalive（HTTP/2 PING） | 20s，超时 10s | 检测 TCP 假连接，穿透 NAT 会话表老化 |
+| 传输层 | gRPC keepalive（HTTP/2 PING） | 20s，超时 30s | 检测 TCP 假连接，穿透 NAT 会话表老化 |
 | 应用层 | `Control` 流 `Heartbeat` | 15s，连续 3 次无 `HeartbeatAck` 判死 | 检测服务端逻辑假死，携带轻量负载指标；`load`（`NodeLoad`，2026-11-14 新增字段 4）携带实时 CPU、内存、负载均值与准入判断，准入判断翻转时在下一次状态轮询（≤2s）补发一次不计入判死阈值的心跳。缺席表示「未上报」，绝不视为空闲 |
 
 NAT 设备的 UDP/TCP 会话老化时间常见为 30s 到 5min，20s 的传输层保活足以覆盖绝大多数家用路由器。`Serve` 数据槽长时间空闲也依赖所在 TCP 连接的 PING 保活，不需要各自心跳。
+
+**超时 30s，两端共用 `tunnelwire.KeepaliveInterval` / `KeepaliveTimeout`（2026-12-01，此前为 10s）。** ping 超过这个时间没有应答即判定连接已死；Linux 上 gRPC 还把 `TCP_USER_TIMEOUT` 设为同一个值，已发出的数据这么久没有确认也会断开。跨境链路时常停顿十几秒后自行恢复，10s 会把这样的停顿变成断线，其上的请求全部失败。代价是真正断掉的链路要晚约 20s 才被发现：在此期间派到该节点、尚未产出内容的请求晚 20s 换节点，`direct_fallback` 也晚约 20s 切换路径。两端取较短的一方生效，Agent 和 Gateway 都升级后才是 30s。
 
 **链路 RTT 由 Gateway 测量。** Gateway（`tunnelserver.Config.PingInterval`，`main.go` 设为 15s）连上节点后立即在 Control 流上发一个 `Ping`，之后每 15s 一次；Agent 一直以来都会回显 `Pong`，因此旧版 Agent 同样适用。只有回显本会话最近一次 `Ping` 时间戳的 `Pong` 才计量，Agent 无法声称更短的 RTT；超过 30s 的样本丢弃。首个样本原样采用，之后按 1/4 平滑，重连时清零。结果进入 `NodeInfo.RTT`、`SchedNode.RTT` 与指标 `tunnel_server_node_rtt_seconds`，调度器在负载相同的候选之间优先选 RTT 档位（20ms 一档）更低的节点。
 
@@ -620,7 +622,7 @@ tunnel:
 
   keepalive:
     transport_interval: 20s
-    transport_timeout: 10s
+    transport_timeout: 30s
     heartbeat_interval: 15s
     heartbeat_failure_threshold: 3
 
@@ -851,7 +853,7 @@ go test -race ./service/aiServeWeaveAgent/...
 
 实现说明（正文只给了名字、没给定义的地方，以及为落地补的决定）：
 
-- **`Transport` 与 `ControlStream` 两个窄接口把 gRPC 挡在状态机之外。** 生产实现是 `NewGRPCTransport`（mTLS + 20s/10s keepalive，取自「心跳」一节），测试用 `internal/tunneltest.Gateway` 的内存实现——因此整个阶段没有监听端口、没有 TLS 握手、没有真实网络，却仍然逐帧驱动真实的收发逻辑。阶段 4 给 `Transport` 加 `Serve` 方法即可，状态机不动。
+- **`Transport` 与 `ControlStream` 两个窄接口把 gRPC 挡在状态机之外。** 生产实现是 `NewGRPCTransport`（mTLS + 20s/30s keepalive，取自「心跳」一节），测试用 `internal/tunneltest.Gateway` 的内存实现——因此整个阶段没有监听端口、没有 TLS 握手、没有真实网络，却仍然逐帧驱动真实的收发逻辑。阶段 4 给 `Transport` 加 `Serve` 方法即可，状态机不动。
 - **`Run` 的三种返回语义。** `nil` 表示 ctx 取消后已优雅排空；`ErrShutdownRequested` 表示副本主动请我们离开（正常终态，是否重连交给阶段 6 的名册决定，Client 自己绝不重拨）；`IsFatal(err)` 为真表示身份/协议层面的死结，进 `failed`。其余错误一律不外露，内部退避重连。阶段 2 的 `ErrIdentityFatal` 与本阶段的连接级致命错误合并成同一个 `ErrFatal`/`IsFatal`——状态机只需要一个判据，两个哨兵只会让调用方漏判其一。
 - **取消 ctx 触发排空而不是切流。** 流挂在 `context.WithoutCancel(ctx)` 上，Client 自己在排空结束后取消它。否则 SIGTERM 会让 `Draining` 帧发不出去，在途请求以连接错误告终——正是「优雅下线」要避免的。
 - **排空要等副本读完才算结束（2026-12-01）。** 取消流会丢弃副本尚未读到的内容，所以 `drain` 半关闭后先等副本结束 Control 流（最多 5s，期间收到的帧丢弃）：副本读到 `Draining` 之后才会这么做，此后它不再派发，此前派发的都已计入在途。随后 `Pool.SetDraining` 归还槽位；排空期间空闲槽也计入 `InFlight`，直到副本读完最后一个响应并结束流。槽关闭会立即唤醒等待，`status_poll_interval` 轮询只作兜底。副本不应答时不归还槽位，只等请求本身。

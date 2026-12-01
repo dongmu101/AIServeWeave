@@ -919,10 +919,11 @@ func run() error {
 			grpc.Creds(tunnelserver.RecordDisconnects(creds)),
 			// A home network's NAT ages an idle mapping out in minutes. The
 			// transport-level ping keeps the mapping alive from this side
-			// too, so a silent tunnel does not quietly stop existing.
+			// too, so a silent tunnel does not quietly stop existing. The
+			// values are shared with the Agent (tunnelwire.KeepaliveTimeout).
 			grpc.KeepaliveParams(keepalive.ServerParameters{
-				Time:    20 * time.Second,
-				Timeout: 10 * time.Second,
+				Time:    tunnelwire.KeepaliveInterval,
+				Timeout: tunnelwire.KeepaliveTimeout,
 			}),
 			grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
 				MinTime:             10 * time.Second,

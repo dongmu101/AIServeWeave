@@ -59,6 +59,8 @@
 
 默认测试已通过；真实网络断线下的表现尚未验收。
 
+**keepalive 超时 10s → 30s（2026-12-01）。** 隧道两端改用 `tunnelwire.KeepaliveInterval`（20s）与 `KeepaliveTimeout`（30s），Linux 上 `TCP_USER_TIMEOUT` 随之变为 30s。链路停顿 30s 以内不再断开，真正断掉的链路晚约 20s 被发现。两端取较短者生效，须 Gateway 与 Agent 都升级。说明见 [隧道 README「心跳」](../aiServeWeaveAgent/tunnel/README.md#心跳)。临时测试在 Linux 容器内用 iptables 丢包验证：10s 时 15s 与 22s 的停顿都会断开，30s 时均不断开，45s 以上仍会断开并在恢复后重连；真实跨境链路尚未验收。
+
 ## Gateway 本机 AI 服务清单
 
 启用 `-admin-addr` 后，Gateway 默认也会发现自身运行环境内的 Ollama（`127.0.0.1:11434`）与 vLLM（`127.0.0.1:8000`），使用与 Agent 共用的 `common/localdiscovery` 和运行时适配器。启动后立即扫描，每 30 秒寻找新服务；已发现服务由 `runtime.Manager` 定期更新健康状态与模型。`-auto-discover=false` 关闭，`-auto-discover-interval` 调整扫描间隔；未启用运维监听器时不启动发现。

@@ -93,6 +93,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Changed
 
+- 隧道 keepalive 超时由 10 秒改为 30 秒（Gateway 与 Agent 共用 `tunnelwire.KeepaliveTimeout`，Linux 上的 `TCP_USER_TIMEOUT` 随之改变）：链路停顿 30 秒以内不再断开，在途请求不再因此失败；代价是真正断掉的链路晚约 20 秒被发现，换节点与 `direct_fallback` 切换路径也相应变晚。两端取较短者，须 Gateway 与 Agent 都升级才生效。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#隧道断开换节点与断线原因2026-12-01)。
+
 - Studio 编排引擎的调度改用 Eino `compose`，接口与事件契约不变；编排的调用中发生 panic 时 Gateway 不再退出，节点以 `internal_error` 失败。Gateway 二进制增大约 8.7 MB。只需升级 Gateway。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#studio-编排与运行2026-11-26)。
 
 - Claude 运行时的回合进程默认关闭 CLI 遥测：设置 `DISABLE_TELEMETRY=1` 与 `CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF=1`，CLI 不再在模型请求前等待功能开关拉取，改读磁盘缓存的功能开关；账户额度查询照常开着遥测，每 5 分钟刷新该缓存。Mac mini 实测模型请求发出从约 0.6–1.1 s 提前到约 0.18 s，上游收到的模型请求除每进程 ID 外逐字段一致。install.sh 新装与升级的节点都生效；按运行时写本地字段 `cli_telemetry: true` 恢复开启，Gateway 下发不能改动。只需升级 Agent。见 [Agent README「CLI 遥测（默认关闭）」](service/aiServeWeaveAgent/README.md#cli-遥测默认关闭)。

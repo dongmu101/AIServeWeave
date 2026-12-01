@@ -164,8 +164,8 @@ const (
 	defaultStatusPollInterval = 2 * time.Second
 	defaultHelloTimeout       = 10 * time.Second
 	defaultDrainTimeout       = 30 * time.Second
-	defaultKeepaliveInterval  = 20 * time.Second
-	defaultKeepaliveTimeout   = 10 * time.Second
+	defaultKeepaliveInterval  = tunnelwire.KeepaliveInterval
+	defaultKeepaliveTimeout   = tunnelwire.KeepaliveTimeout
 )
 
 // HTTP/2 flow-control windows the Agent advertises for what the Gateway sends
@@ -1002,9 +1002,9 @@ type grpcTransport struct {
 }
 
 // NewGRPCTransport dials one Gateway replica with the node identity. The
-// keepalive parameters default to the README's 20s interval and 10s timeout,
-// which is short enough to keep a home NAT's session table from dropping an
-// idle tunnel. The connection is lazy: failures surface on the first stream.
+// keepalive parameters default to tunnelwire's 20s interval and 30s timeout;
+// the interval is short enough to keep a home NAT's session table from
+// dropping an idle tunnel. The connection is lazy: failures surface on the first stream.
 func NewGRPCTransport(endpoint string, id *Identity, keepaliveInterval, keepaliveTimeout time.Duration) (Transport, error) {
 	return newGRPCTransport(endpoint, id, keepaliveInterval, keepaliveTimeout, nil)
 }

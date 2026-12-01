@@ -68,7 +68,7 @@ gateway:
 对应的命令行参数为 `-direct-fallback`、`-direct-interface`、`-direct-dns`（逗号分隔），显式传入时优先。改动后需重启 Agent。设置页面不展示这三项，保存时原样保留。
 
 - **默认关闭**：有些环境要求流量必须经过代理或 VPN，直连会绕过它。
-- **何时切换**：Control 流建立不了（DNS、TCP 或 TLS 失败），或已建立的连接 keepalive 超时，下一次重连就换到另一条路径；两条路径都不通时交替尝试。能用的路径一直沿用到它失败或 Agent 重启。副本正常关闭、认证被拒不触发切换。日志为 `switching the tunnel to the other network path`，`path` 为 `direct` 或 `default`。
+- **何时切换**：Control 流建立不了（DNS、TCP 或 TLS 失败），或已建立的连接 keepalive 超时（30 秒无应答），下一次重连就换到另一条路径；两条路径都不通时交替尝试。能用的路径一直沿用到它失败或 Agent 重启。副本正常关闭、认证被拒不触发切换。日志为 `switching the tunnel to the other network path`，`path` 为 `direct` 或 `default`。
 - **域名**：经同一网卡询问 `direct_dns`，丢弃 `198.18.0.0/15` 的占位地址；DNS 都不应答时用上一次的结果。mTLS 与证书域名校验不变。
 - **Registry**：注册与证书续期先试默认路径，10 秒内建立不了连接就直连；选定路径后才发出请求，注册不会重复发送。
 - **只覆盖 Agent 到平台的连接**：本机 CLI 访问模型供应商仍走系统网络，代理出口不通时节点在线，但这些请求可能失败。切换时在途的请求同样会失败。
