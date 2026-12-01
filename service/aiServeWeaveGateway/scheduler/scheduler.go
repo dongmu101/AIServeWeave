@@ -406,6 +406,7 @@ func (s *Scheduler) attemptChat(ctx context.Context, req runtime.ChatRequest) (r
 	var lastErr error
 	var cooled cooledCandidates
 	var pass busyPass
+	var lost lostSlot
 	for _, c := range candidates {
 		if !s.candidateAllowed(ctx, c) {
 			lastErr = ErrNodeNotAllowed
@@ -424,7 +425,7 @@ func (s *Scheduler) attemptChat(ctx context.Context, req runtime.ChatRequest) (r
 		}
 		lastErr = err
 		pass.record(err)
-		if !retryable(err) && !busyError(err) {
+		if !retryable(err) && !busyError(err) && !lost.failover(ctx, err) {
 			return runtime.ChatResponse{}, c, err, false
 		}
 		s.metrics.Retry(runtime.CapabilityChat)
@@ -618,6 +619,7 @@ func (s *Scheduler) attemptChatStream(ctx context.Context, req runtime.ChatReque
 	var lastErr error
 	var cooled cooledCandidates
 	var pass busyPass
+	var lost lostSlot
 	for _, c := range candidates {
 		if !s.candidateAllowed(ctx, c) {
 			lastErr = ErrNodeNotAllowed
@@ -666,7 +668,7 @@ func (s *Scheduler) attemptChatStream(ctx context.Context, req runtime.ChatReque
 		// delivered, so it is necessarily still false here; the check
 		// documents that this is the property being relied on, not an
 		// accident of call order.
-		if !stream.Committed() && (retryable(err) || busyError(err)) {
+		if !stream.Committed() && (retryable(err) || busyError(err) || lost.failover(ctx, err)) {
 			s.metrics.Retry(runtime.CapabilityChatStream)
 			continue
 		}
@@ -1249,6 +1251,25 @@ func retryable(err error) bool {
 		return rtErr.Retryable
 	}
 	return false
+}
+
+// lostSlot lets one dispatch pass move on when a node's tunnel drops before
+// the request produced anything. Chat and Messages requests have no effect on
+// the node to repeat, so the only cost is a generation the lost node may
+// already have started. It does so once per pass: a request that crashes the
+// Agent serving it must not be walked across the whole fleet.
+//
+// lostSlot 让一轮派发在节点隧道断开、而请求尚未产出任何内容时换下一个候选。Chat 与
+// Messages 请求不会在节点上留下需要避免重复的影响，代价只是断开的节点可能已经开始的一次
+// 生成。每轮只换一次：会让 Agent 崩溃的请求不能依次打到整个机群。
+type lostSlot struct{ used bool }
+
+func (l *lostSlot) failover(ctx context.Context, err error) bool {
+	if l.used || ctx.Err() != nil || !errors.Is(err, tunnelserver.ErrSlotClosed) {
+		return false
+	}
+	l.used = true
+	return true
 }
 
 // prefetchStream replays an already-received first event before delegating

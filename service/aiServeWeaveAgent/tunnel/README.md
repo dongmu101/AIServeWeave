@@ -447,7 +447,7 @@ enum ReplicaState {
 
 - **Control 流是该副本判断节点存活的唯一判据。** 它断了，**该副本**立即把节点从自己的调度候选中摘除，不等数据槽超时；其他副本不受影响。
 - **单副本故障不触发全局降级。** 只要还有一个副本连着，节点就仍在服务；Agent 不因某条隧道失败而停止其他隧道。
-- **在途请求不续传。** 重连后该副本的旧槽全部作废，在途请求以 `ErrorConnection` 结束；是否换节点重试由该副本的调度器按 `Committed` 语义决定——已向用户发出首个 token 的流不得重试。
+- **在途请求不续传。** 重连后该副本的旧槽全部作废，在途请求以 `ErrorConnection` 结束；是否换节点重试由该副本的调度器按 `Committed` 语义决定——已向用户发出首个 token 的流不得重试。Gateway 对尚无输出的 Chat 与 Messages 请求换一次节点，见 [Gateway STATUS](../../aiServeWeaveGateway/STATUS.md#隧道断开换节点与断线原因2026-12-01)。
 - **证书无效对所有副本同时生效。** 证书过期或被吊销时所有隧道会一起进入 `failed`，这是正确的（身份是节点级的）；输出一条聚合日志而非每副本一条。
 - **退避带全抖动且按副本独立计算。** `sleep = rand(0, min(30s, 1s * 2^attempt))`。副本各自的 attempt 计数独立，防止某个副本重启后所有 Agent 同时回连，也防止一个副本的故障影响其他副本的重连节奏。
 - **重连日志带断线原因，但只用封闭词表。** `tunnel disconnected; reconnecting after backoff` 这一行附带 `cause`（`refused`、`timeout`、`reset`、`eof`、`tls`、`dns`、`unreachable`、`keepalive_timeout`、`too_many_pings`、`goaway`、`closed`、`canceled`、`other`）、`cause_stage`（`connect`、`tls_handshake`、`http2_preface`、`established`，认不出时省略）和 `grpc_code`（底层是 gRPC 状态时才有）。`Cause` 的原文可能未脱敏，不写入日志；没有 `Cause` 的错误不带这些字段。gRPC 把底层错误压平成文本，因此分类靠短语匹配，升级 gRPC 后若 `other` 增多应核对短语。

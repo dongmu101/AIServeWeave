@@ -916,7 +916,7 @@ func run() error {
 			return err
 		}
 		grpcServer = grpc.NewServer(
-			grpc.Creds(creds),
+			grpc.Creds(tunnelserver.RecordDisconnects(creds)),
 			// A home network's NAT ages an idle mapping out in minutes. The
 			// transport-level ping keeps the mapping alive from this side
 			// too, so a silent tunnel does not quietly stop existing.

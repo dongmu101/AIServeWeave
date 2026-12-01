@@ -19,6 +19,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Added
 
+- Gateway 的 `node disconnected` 日志增加 `cause`（超时、被重置、对端关闭、本副本关闭、Agent 放弃流、正常下线等，封闭词表）与 `since_last_read`（距最近一次收到该连接数据的时长）。不影响连接行为。只需升级 Gateway。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#隧道断开换节点与断线原因2026-12-01)。
+
 - Agent 的隧道重连日志增加 `cause`、`cause_stage`、`grpc_code`，说明断线是超时、被拒绝、被重置、TLS 失败还是 keepalive 超时等，以及发生在哪个阶段。只写封闭词表，不写错误原文。不影响重连行为。只需升级 Agent。见 [隧道 README](service/aiServeWeaveAgent/tunnel/README.md)。
 
 - Gateway 每个请求的 `request` 日志行在有请求体时增加 `body_bytes`、`body_first_read`、`body_last_read`（从请求进入处理链起算），`body_bytes / body_last_read` 即客户端实际上传速度，可按 `request_id` 与请求检索、用量记录关联，用来区分客户端上传慢和节点慢。不限制、不改动请求体。只需升级 Gateway。
@@ -126,6 +128,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 - **行为变化**：Compose 部署的 MySQL 重新开启 binlog（`sync_binlog=1`），新增 `MYSQL_BINLOG_EXPIRE_SECONDS`（默认 604800，即 7 天）控制保留时长，可用 mysqldump 加其后的 binlog 做按时间点恢复，见 [database-recovery.md](deploy/database-recovery.md#按时间点恢复mysql-binlog)。每次提交多一次 fsync，数据卷按写入量多占 binlog 空间。升级时 mysql 容器会重建一次。同时修正 deploy/README.md 与 `.env.example` 中 MySQL 内存上限、buffer pool 与最大连接数的默认值，使其与 compose 一致（1024m、512M、256）。
 
 ### Fixed
+
+- Gateway：节点隧道断开时，尚未产出内容的 Chat 与 Messages 请求换到另一个节点（每轮派发最多一次），不再直接返回 503；已开始输出的流照旧报错。断开的节点可能已开始生成，换节点会多消耗一次上游额度。只需升级 Gateway。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#隧道断开换节点与断线原因2026-12-01)。
 
 - macOS Agent 的 LaunchAgent 服务定义从 `ProcessType=Background` 改为 `Standard`（`deploy/agent/agent.sh` 与 Agent `make install`）。后台类型会让 launchd 对 Agent 及其拉起的 CLI 做 CPU 节流，Claude 回合的 CLI 启动从约 0.18 s 变慢到约 0.9 s。已安装的节点需重新安装一次（会重启 Agent）才生效。见 [Agent 部署指南](deploy/agent/README.md)。
 

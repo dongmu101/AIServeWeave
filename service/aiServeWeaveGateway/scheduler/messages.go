@@ -107,7 +107,8 @@ func (s *Scheduler) MessagesContinue(ctx context.Context, c Candidate, req runti
 // candidate; once an event arrives the stream belongs to the caller, the same
 // Committed rule ChatStream follows. Candidates rank by tunnel slots,
 // which cannot see an Agent's CLI session limit, so this fallback is what
-// keeps one full node from turning into a 429 while another sits idle. When
+// keeps one full node from turning into a 429 while another sits idle. A
+// tunnel that drops before the first event moves on once (see lostSlot). When
 // every candidate is full and Config.ChatQueue is set, it waits
 // for one to free up (see WaitQueue) before answering.
 //
@@ -115,7 +116,7 @@ func (s *Scheduler) MessagesContinue(ctx context.Context, c Candidate, req runti
 // 没有客户端见过这个会话，因此节点已满、正在关闭或不可达时，请求交给下一个候选；
 // 一旦有事件到达，流就归调用方所有，与 ChatStream 遵循的 Committed 规则相同。候选
 // 按隧道槽位排序，看不到 Agent 的 CLI 会话上限，正是这层换节点避免了一个节点已满、
-// 另一个节点空闲时仍返回 429。所有候选都已满且设置了 Config.ChatQueue 时，它会等待
+// 另一个节点空闲时仍返回 429。首个事件之前隧道断开会换一次节点（见 lostSlot）。所有候选都已满且设置了 Config.ChatQueue 时，它会等待
 // 某个候选空出来（见 WaitQueue）再作答。
 func (s *Scheduler) MessagesStart(ctx context.Context, req runtime.MessagesRequest) (runtime.Stream[runtime.MessagesEvent], Candidate, error) {
 	ctx, admitted := admitModel(ctx, req.Model)
@@ -154,6 +155,7 @@ func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.Messag
 	var lastErr error
 	var cooled cooledCandidates
 	var pass busyPass
+	var lost lostSlot
 	for _, c := range candidates {
 		if s.skipCooling(c, &cooled) {
 			continue
@@ -179,7 +181,7 @@ func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.Messag
 		// A failed first Recv delivered nothing, so the stream is never
 		// Committed here and the session can still start elsewhere.
 		// 首次 Recv 失败意味着什么都没交付，此处的流不可能已 Committed，会话仍可在别处开启。
-		if !messagesStartRetryable(err) {
+		if !messagesStartRetryable(err) && !lost.failover(ctx, err) {
 			return nil, c, err, false
 		}
 		s.metrics.Retry(capability)

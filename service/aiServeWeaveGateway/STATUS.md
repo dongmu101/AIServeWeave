@@ -38,6 +38,27 @@
 3. **不缓冲。** 响应帧一帧一交给调用方，调用方不读就阻塞，背压顺着 gRPC 流控传回 Agent。没有队列可以涨，也就没有队列需要限长。
 4. **不转发。** 每个副本只服务连到自己身上的节点。请求路径上没有副本间跳转，这是多副本设计的前提，不是优化。
 
+## 隧道断开：换节点与断线原因（2026-12-01）
+
+**换节点。** 槽在响应结束前断开时，`tunnelserver` 仍以不带 `Retryable` 的 `connection_failed` 结束在途请求，因为它不知道调用方收到过什么；错误的 `Cause` 中带 `tunnelserver.ErrSlotClosed`，由调度器判断。`Chat`、`ChatStream` 与 `MessagesStart` 在首个事件（非流式为响应）之前遇到它时换下一个候选，首个事件之后照旧报错。
+
+- 每轮派发只为断线换一次：会让 Agent 崩溃的请求不能依次打到整个机群。调用方已离开时不换。
+- 断开的节点可能已开始生成，换节点会多消耗一次上游额度。
+- Agent 自己上报的 `connection_failed`（后端连接失败）不属于隧道断开，处理不变。Embed、Rerank、图像、转录、工作流与 Messages 续接不变。
+
+**断线原因。** `node disconnected` 日志带 `cause`；连接经 `tunnelserver.RecordDisconnects` 包装时（Gateway 主程序如此）另带 `since_last_read`，即距最近一次收到该连接数据的时长。gRPC 取消服务端流时不说明连接为何断开，所以原因在 TLS 连接层记录，只记最先发生的一个，只写封闭词表，不写错误原文。底层 TCP 连接不包装，`TCP_USER_TIMEOUT` 等套接字选项照常生效。
+
+| `cause` | 含义 |
+| --- | --- |
+| `timeout` | 套接字超时，通常是已发出的数据在 keepalive 超时内没有确认 |
+| `closed_by_gateway` | 本副本关闭连接：keepalive ping 无应答、对端违反 HTTP/2 规则，或进程停止；用 `since_last_read` 区分 |
+| `reset` / `eof` / `tls` | 对端重置 / 关闭连接 / TLS 层失败 |
+| `stream_canceled` | 连接未见错误，Agent 放弃了 Control 流，例如它的心跳无应答 |
+| `drained` / `node_disabled` / `protocol_error` | 正常下线 / 节点被禁用 / Control 流违反协议 |
+| `other` | 归不了类 |
+
+默认测试已通过；真实网络断线下的表现尚未验收。
+
 ## Gateway 本机 AI 服务清单
 
 启用 `-admin-addr` 后，Gateway 默认也会发现自身运行环境内的 Ollama（`127.0.0.1:11434`）与 vLLM（`127.0.0.1:8000`），使用与 Agent 共用的 `common/localdiscovery` 和运行时适配器。启动后立即扫描，每 30 秒寻找新服务；已发现服务由 `runtime.Manager` 定期更新健康状态与模型。`-auto-discover=false` 关闭，`-auto-discover-interval` 调整扫描间隔；未启用运维监听器时不启动发现。
@@ -1155,7 +1176,7 @@ Claude CLI 模型同样支持 `/v1/responses`（JSON 与 SSE）。Gateway 先按
 - 客户端回退判断仍是单独的非流式请求，带 `stop_sequences: ["</severity>"]`：原生直通时由上游处理，只有落到兼容桥接时才由 Agent 模拟（见 [Claude 运行时说明「停止序列」](../aiServeWeaveAgent/claudecode/README.md#停止序列)）；Gateway 非流式聚合与流式透传都带上 `stop_sequence`。
 - 客户端回退判断的第一阶段固定请求 `claude-sonnet-5`，它不在 CLI 目录里（目录是 `claude-opus-5-5`、`claude-fable-5-1`、`claude-sonnet-5-5`、`claude-haiku-5-5`），会得到 404；Claude Code 随后用当前主模型重发同一请求，判断照常完成。想省掉这次 404，可配置 `claude-sonnet-5` → `claude-sonnet-5-5` 的别名路由，但有路由表时 `GET /v1/models` 只列别名（见「模型别名与节点标签」），需同时为仍要公布的每个模型写一条同名路由。
 
-以下节点续接与 Redis 规则只适用于兼容桥接路径。新会话经 `Scheduler.MessagesStart` 派发：首个事件到达之前，`backpressure`、`runtime_closed` 或带 `Retryable` 的失败换下一个候选，其余错误原样返回。Claude 适配器报告会话名额已满时不带 `Retryable`，所以这里按错误码判断，也兼容旧版 Agent。候选按隧道空闲槽排序，看不到 Agent 的 CLI 会话上限，没有这层回退时，一个已满的节点会让请求直接 429。续接经 `Scheduler.MessagesContinue` 只发往绑定的节点（它与 `MessagesStart` 一样等到首个事件，并把结果记入熔断与限流冷却；绑定账户已在限流冷却中时不发送，直接按 `rate_limited` 处理）。兼容桥接路径要求控制面校验提供 `TenantID`、`KeyID`，以及所有 Gateway 副本共享 `-redis-addr`；未配置分别返回 401、503（原生直通与带安全上下文的请求只要求前者）。Messages 和 `GET /v1/models` 接受 `x-api-key` 或既有 Bearer 认证（优先级见「API Key 鉴权」），其他端点仍要求 Bearer；凭据不进入隧道。
+以下节点续接与 Redis 规则只适用于兼容桥接路径。新会话经 `Scheduler.MessagesStart` 派发：首个事件到达之前，`backpressure`、`runtime_closed` 或带 `Retryable` 的失败换下一个候选，节点隧道断开也换（每轮最多一次，见「[隧道断开](#隧道断开换节点与断线原因2026-12-01)」），其余错误原样返回。Claude 适配器报告会话名额已满时不带 `Retryable`，所以这里按错误码判断，也兼容旧版 Agent。候选按隧道空闲槽排序，看不到 Agent 的 CLI 会话上限，没有这层回退时，一个已满的节点会让请求直接 429。续接经 `Scheduler.MessagesContinue` 只发往绑定的节点（它与 `MessagesStart` 一样等到首个事件，并把结果记入熔断与限流冷却；绑定账户已在限流冷却中时不发送，直接按 `rate_limited` 处理）。兼容桥接路径要求控制面校验提供 `TenantID`、`KeyID`，以及所有 Gateway 副本共享 `-redis-addr`；未配置分别返回 401、503（原生直通与带安全上下文的请求只要求前者）。Messages 和 `GET /v1/models` 接受 `x-api-key` 或既有 Bearer 认证（优先级见「API Key 鉴权」），其他端点仍要求 Bearer；凭据不进入隧道。
 
 Redis 仅保存工具 ID 到归属、公共模型名及原节点/runtime/目标模型的绑定，不保存提示词或工具结果。每个工具 ID 的 key 都保存整份记录（含该回合完整的 ID 列表），存储量随回合内调用数的平方增长，因此每回合最多 64 个工具调用（`messagesession.maxRoundIDs`）。每回合的全部结果原子认领，绑定 1 小时到期（与 Agent 等待工具时限一致），续接成功后保留已使用标记 24 小时，已投递或结果不确定时拒绝重放（409 `continuation_unavailable`）。续接不会因其他错误换节点；唯一的例外是原节点在首个事件之前答复 `rate_limited`（账户额度用完），或该账户已在限流冷却中：此时客户端什么也没收到，调度器已把该节点搁置，请求在同一次 HTTP 请求中按新会话经 `MessagesStart` 调度到别的账户，由 Agent 以文本记录恢复该回合（与绑定过期相同）。新会话产出内容后原租约被消费；新会话也失败时租约恢复，客户端重试仍可续接。绑定已过期（Redis 中完全没有记录，`messagesession.ErrExpired`）时，请求按新会话经 `MessagesStart` 调度，由 Agent 以文本记录恢复该回合；租约有效但原节点的 CLI 已不存在时，新版 Agent 在原节点就地开新会话恢复（旧版 Agent 仍答复 `runtime_closed`，Gateway 返回 409）。节点失联时返回 503，消费绑定。
 

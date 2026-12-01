@@ -43,7 +43,7 @@ func (s *controlSession) send(frame *tunnelv1.GatewayControl) error {
 // Control implements tunnelv1.TunnelServer. It runs for the life of one
 // Agent's control connection to this replica and returns when the Agent
 // disconnects, when the stream fails, or when the handshake is rejected.
-func (s *Server) Control(stream tunnelv1.Tunnel_ControlServer) error {
+func (s *Server) Control(stream tunnelv1.Tunnel_ControlServer) (err error) {
 	ctx := stream.Context()
 	certNodeID, err := peerNodeID(ctx)
 	if err != nil {
@@ -143,7 +143,8 @@ func (s *Server) Control(stream tunnelv1.Tunnel_ControlServer) error {
 		}
 		n.metrics.ControlStreams(remaining)
 		s.forget(n)
-		s.logger.Info("node disconnected", slog.String("node_id", n.id))
+		s.logger.Info("node disconnected",
+			append([]any{slog.String("node_id", n.id)}, disconnectAttrs(ctx, err)...)...)
 	}()
 
 	if err := session.send(&tunnelv1.GatewayControl{Body: &tunnelv1.GatewayControl_Ack{Ack: &tunnelv1.HelloAck{

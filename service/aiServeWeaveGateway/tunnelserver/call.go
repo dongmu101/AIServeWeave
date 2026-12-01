@@ -464,19 +464,25 @@ func dispatchError(code runtime.ErrorCode, req Request, msg string, retryable bo
 	}
 }
 
-// errSlotEndedEarly is the cause reported when a slot's stream ends before the
-// response did.
-var errSlotEndedEarly = errors.New("tunnelserver: slot ended before the response did")
+// ErrSlotClosed is in the cause of the error an in-flight request gets when its
+// slot's stream ends before the response did, so a scheduler can tell a lost
+// tunnel from an error the Agent reported.
+//
+// ErrSlotClosed 位于在途请求因槽的流先于响应结束而得到的错误的 Cause 中，调度器据此把隧道
+// 断开与 Agent 上报的错误区分开。
+var ErrSlotClosed = errors.New("tunnelserver: slot ended before the response did")
 
 // slotDeathError is what an in-flight request is aborted with when its slot
 // dies. It is deliberately not retryable: this replica cannot know whether the
 // Agent had already produced tokens that reached the caller, and the tunnel
 // design forbids transparently retrying a request that may have. A scheduler
 // that wants to retry an uncommitted request must decide that from its own
-// view of what it has already written downstream.
+// view of what it has already written downstream, by matching ErrSlotClosed.
 func slotDeathError(cause error) error {
 	if cause == nil || errors.Is(cause, io.EOF) {
-		cause = errSlotEndedEarly
+		cause = ErrSlotClosed
+	} else {
+		cause = errors.Join(ErrSlotClosed, cause)
 	}
 	return &runtime.RuntimeError{
 		Code:      runtime.ErrorConnection,
