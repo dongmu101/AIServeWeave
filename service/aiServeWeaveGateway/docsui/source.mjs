@@ -1454,5 +1454,5 @@ export const SOURCES = [
   }
 ];
 
-export const SPEC_SHA256 = "dcf701245ca3e3fab64a8f524079990b1a6b03c188d133bb052e2dc9685e83a2";
+export const SPEC_SHA256 = "0d263c32db2b4b6c5936c500adb901d93de936449aeaf28812130f379fd3d1cd";
 export const BUNDLE_SHA256 = "92b9842ad2dc4d85fd74bbd3d4ca85147777bba34751d0e6a45d52493c8d6219";

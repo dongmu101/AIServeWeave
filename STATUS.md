@@ -1,3 +1,7 @@
+# Studio 编排引擎改用 Eino 调度（2026-12-01）
+
+编排引擎的拓扑调度换成 `github.com/cloudwego/eino` v0.9.23 的 `compose`，引擎的接口、事件与 HTTP 契约不变；新增节点失败码 `internal_error`。代码、默认测试已通过，原有引擎用例未改。**未在真实 Agent、真实上游与浏览器上复验。**见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#studio-编排与运行2026-11-26)与[依赖说明](docs/agents/dependencies.md)；后续的单节点调试、变量选择器、运行追踪与画布交互见 `.scratch/studio-flow-debug/spec.md`，均未实施。只需升级 Gateway（Studio 一并升级可显示新错误码的文案）。
+
 # Studio 编排「运行成功却没有结果」（2026-12-01）
 
 生成节点没连到输出节点、输出节点也没有结果字段时，运行成功但「结果」为空，编辑器不提示。现在连到输出节点会自动添加结果字段；编辑器对「没有结果字段」与「结果没被使用的节点」给出不阻止运行的提醒；运行页说明原因并默认选中最后产出内容的节点。只改 Studio，单元测试已通过，**lint、typecheck 与浏览器复验未做**。见 [Studio STATUS](service/aiServeWeaveStudio/STATUS.md#编排运行成功却没有结果2026-12-01)。

@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"AIServeWeave/common/flowdef"
@@ -18,42 +20,36 @@ var (
 	errRunTimeout  = errors.New("flow: run deadline reached")
 	errNodeTimeout = errors.New("flow: node timeout reached")
 	errNodeFailed  = errors.New("flow: a node failed")
+	errInternal    = errors.New("flow: internal failure")
 )
 
-// run is one execution of a Plan. Every field below msgs is owned by the
-// coordinator goroutine, the one inside execute: model calls run on their own
-// goroutines but only ever talk to it through msgs, so node values need no
-// lock.
+// run is one execution of a Plan. Its graph visits nodes on goroutines of its
+// own, so every field below mu is guarded by mu, which is also held while
+// emitting; it is released only while a call is in flight.
 //
-// run 是 Plan 的一次执行。msgs 之后的每个字段都归协调者 goroutine（execute 所在的
-// goroutine）所有：模型调用在各自的 goroutine 上进行，但只通过 msgs 与它通信，因此节点
-// 取值不需要加锁。
+// run 是 Plan 的一次执行。图在自己的 goroutine 上访问节点，因此 mu 之后的每个字段都由
+// mu 保护，发出事件时也持有它；只有调用进行期间才释放。
 type run struct {
 	p      *Plan
 	clock  runtime.Clock
 	emit   func(Event)
 	ctx    context.Context
 	cancel context.CancelCauseFunc
-	msgs   chan message
-	done   chan struct{} // closed when execute returns
+	slots  chan struct{} // holds one value per call in flight
 
-	remaining []int               // unsettled incoming edges, by node index
-	status    []NodeStatus        // "" until the node finishes or is skipped
-	values    []map[string]string // outputs of nodes that succeeded
-	ready     []*planNode         // decided to run, not started yet
-	running   int                 // calls in flight
-	failure   *Step               // the first node failure
-	outputs   map[string]string   // set when the output node ran
-	usage     Usage
+	mu       sync.Mutex
+	idle     sync.Cond           // on mu; signaled when visiting drops to 0
+	visiting int                 // nodes being visited
+	closed   bool                // the graph returned; no further visit may begin
+	status   []NodeStatus        // "" until the node finishes or is skipped
+	values   []map[string]string // outputs of nodes that succeeded
+	failure  *Step               // the first node failure
+	outputs  map[string]string   // set when the output node ran
+	usage    Usage
 }
 
-// message is what a call's goroutine sends the coordinator: a piece of reply
-// text, or, once, the final outcome.
-type message struct {
-	node  *planNode
-	delta string
-	final bool
-	step  Step
+// callResult is what a call brings back.
+type callResult struct {
 	reply ChatReply
 	media MediaReply
 	err   error
@@ -64,48 +60,149 @@ func (r *run) execute(parent context.Context) Result {
 	started := r.clock.Now()
 	r.ctx, r.cancel = context.WithCancelCause(parent)
 	defer r.cancel(nil)
-	defer close(r.done)
 	after(r.clock, r.ctx, r.p.runTimeout, func() { r.cancel(errRunTimeout) })
 
+	r.mu.Lock()
 	r.send(Event{Type: EventRunStarted})
-	for i, n := range r.p.nodes {
-		r.remaining[i] = len(n.in)
-	}
-	r.ready = append(r.ready, r.p.start)
-	for {
-		for len(r.ready) > 0 && r.running < r.p.cfg.MaxParallel && r.ctx.Err() == nil {
-			n := r.ready[0]
-			r.ready = r.ready[1:]
-			r.start(n)
-		}
-		if r.running == 0 {
-			break
-		}
-		m := <-r.msgs
-		if !m.final {
-			r.send(Event{Type: EventNodeDelta, Node: m.node.ID, Delta: m.delta})
-			continue
-		}
-		r.running--
-		r.finishCall(m)
+	r.mu.Unlock()
+	if _, err := r.p.graph.Invoke(context.WithValue(r.ctx, runKey{}, r), token{}); err != nil {
+		// A node failure or the caller already canceled the run, and then
+		// this changes nothing; any other error is the engine's own.
+		// 节点失败或调用方已经取消了运行时，这里不改变任何东西；其他错误都是引擎自身的。
+		r.cancel(errInternal)
 	}
 
+	// The graph returns at the first error, with other nodes still in flight.
+	// 图在第一个错误处就返回，此时其他节点仍在进行。
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.closed = true
+	for r.visiting > 0 {
+		r.idle.Wait()
+	}
 	res := r.result(started)
 	r.send(Event{Type: EventRunFinished, Result: &res})
 	return res
 }
 
+// visit runs or skips one node once everything upstream of it is settled. It
+// returns an error when the run must not go on past it.
+//
+// visit 在节点上游全部落定后运行或跳过它。运行不得越过它继续时返回错误。
+func (r *run) visit(n *planNode) (err error) {
+	r.mu.Lock()
+	if r.closed || r.ctx.Err() != nil {
+		r.mu.Unlock()
+		return context.Canceled
+	}
+	r.visiting++
+	r.mu.Unlock()
+	defer func() {
+		// Anything that gets here is a bug in the engine or in emit: a
+		// call's own panic is contained where the call is made.
+		// 到达这里的都是引擎或 emit 的缺陷：调用自身的 panic 在调用处就已被拦住。
+		if recover() != nil {
+			r.p.cfg.OnPanic(n.ID, debug.Stack())
+			err = errInternal
+		}
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.visiting--; r.visiting == 0 {
+			r.idle.Broadcast()
+		}
+	}()
+
+	if r.skip(n) {
+		return nil
+	}
+	if n.calls() {
+		select {
+		case r.slots <- struct{}{}:
+			defer func() { <-r.slots }()
+		case <-r.ctx.Done():
+			return context.Canceled
+		}
+	}
+	step, do, started := r.begin(n)
+	if !started {
+		return context.Canceled
+	}
+	var c callResult
+	if do != nil {
+		c = r.call(n, do)
+	}
+	return r.end(n, step, do != nil, c)
+}
+
+// skip records n as skipped if none of its incoming edges is active.
+// skip 在 n 没有激活的入边时把它记为跳过。
+func (r *run) skip(n *planNode) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(n.in) == 0 {
+		return false
+	}
+	for _, e := range n.in {
+		if r.active(e) {
+			return false
+		}
+	}
+	now := r.clock.Now()
+	r.status[n.index] = NodeSkipped
+	r.send(Event{Type: EventNodeSkipped, Node: n.ID, Step: &Step{
+		Node: n.ID, Type: n.Type, Status: NodeSkipped, StartedAt: now, FinishedAt: now,
+	}})
+	return true
+}
+
+// begin announces n and evaluates it. A node that makes a call comes back with
+// that call to make; any other comes back with its step finished. It reports
+// false when the run stopped before n could start.
+//
+// begin 宣告 n 开始并求值。需要进行调用的节点返回待进行的调用；其他节点返回已完成的步骤。
+// 运行在 n 开始之前就已停止时返回 false。
+func (r *run) begin(n *planNode) (Step, callFunc, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.ctx.Err() != nil {
+		return Step{}, nil, false
+	}
+	r.send(Event{Type: EventNodeStarted, Node: n.ID})
+	step := Step{Node: n.ID, Type: n.Type, StartedAt: r.clock.Now()}
+	do := r.start(n, &step)
+	return step, do, true
+}
+
+// end records n's outcome: step as start left it, or, when a call was made,
+// what the call brought back.
+//
+// end 记录 n 的结果：start 留下的 step，或者在进行过调用时，调用带回的内容。
+func (r *run) end(n *planNode, step Step, called bool, c callResult) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if called {
+		r.finishCall(n, &step, c)
+	}
+	r.finish(n, step)
+	if step.Status != NodeSucceeded {
+		return errNodeFailed
+	}
+	return nil
+}
+
+// send emits e. The caller holds r.mu.
 func (r *run) send(e Event) {
 	e.Time = r.clock.Now()
 	r.emit(e)
 }
 
-// post hands a message to the coordinator. It gives up once the run is over,
-// so a Dispatcher that breaks its contract cannot strand the goroutine.
-func (r *run) post(m message) {
-	select {
-	case r.msgs <- m:
-	case <-r.done:
+// delta passes on a piece of reply text. One that arrives after its node
+// finished, from a Dispatcher that breaks its contract, is dropped.
+func (r *run) delta(n *planNode, text string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if text != "" && r.status[n.index] == "" && !(r.closed && r.visiting == 0) {
+		r.send(Event{Type: EventNodeDelta, Node: n.ID, Delta: text})
 	}
 }
 
@@ -122,42 +219,41 @@ func after(clock runtime.Clock, ctx context.Context, d time.Duration, fire func(
 	}()
 }
 
-// start runs a node that was decided to run. Every node but those that make a
-// call — llm, image_generation, comfyui_template and video_generation —
-// finishes on the spot.
-func (r *run) start(n *planNode) {
-	r.send(Event{Type: EventNodeStarted, Node: n.ID})
-	step := Step{Node: n.ID, Type: n.Type, StartedAt: r.clock.Now()}
+// callFunc makes a node's call under ctx and fills in what it brought back.
+type callFunc func(ctx context.Context, c *callResult) error
+
+// start evaluates a node into step. It returns the call to make for a node
+// that makes one, and otherwise leaves step with its final status.
+//
+// start 把节点求值到 step 中。需要进行调用的节点返回该调用，否则 step 带有最终状态。
+func (r *run) start(n *planNode, step *Step) callFunc {
 	switch n.Type {
 	case flowdef.NodeInput:
-		r.finish(n, step, NodeSucceeded, "")
+		return step.succeed()
 	case flowdef.NodeOutput:
 		outs := make(map[string]string, len(r.p.outputs))
 		for _, o := range r.p.outputs {
 			v, ok := r.render(o.tmpl)
 			if !ok {
-				r.finish(n, step, NodeFailed, CodeValueTooLarge)
-				return
+				return step.fail(CodeValueTooLarge)
 			}
 			outs[o.name] = v
 		}
 		step.Outputs = outs
 		r.outputs = outs
-		r.finish(n, step, NodeSucceeded, "")
+		return step.succeed()
 	case flowdef.NodeTemplate:
 		text, ok := r.render(n.tmpl["template"])
 		if !ok {
-			r.finish(n, step, NodeFailed, CodeValueTooLarge)
-			return
+			return step.fail(CodeValueTooLarge)
 		}
 		step.Outputs = map[string]string{flowdef.FieldText: text}
-		r.finish(n, step, NodeSucceeded, "")
+		return step.succeed()
 	case flowdef.NodeCondition:
 		left, okL := r.render(n.tmpl["left"])
 		right, okR := r.render(n.tmpl["right"])
 		if !okL || !okR {
-			r.finish(n, step, NodeFailed, CodeValueTooLarge)
-			return
+			return step.fail(CodeValueTooLarge)
 		}
 		step.Inputs = map[string]string{"left": left}
 		if n.cond.Op != flowdef.OpEmpty && n.cond.Op != flowdef.OpNotEmpty {
@@ -165,28 +261,27 @@ func (r *run) start(n *planNode) {
 		}
 		result, ok := compare(n.cond.Op, left, right)
 		if !ok {
-			r.finish(n, step, NodeFailed, CodeNotANumber)
-			return
+			return step.fail(CodeNotANumber)
 		}
 		step.Outputs = map[string]string{flowdef.FieldResult: string(branchOf(result))}
-		r.finish(n, step, NodeSucceeded, "")
+		return step.succeed()
 	case flowdef.NodeLLM:
-		r.startLLM(n, step)
+		return r.startLLM(n, step)
 	case flowdef.NodeImage:
-		r.startImage(n, step)
+		return r.startImage(n, step)
 	case flowdef.NodeComfyUI:
-		r.startTemplate(n, step)
+		return r.startTemplate(n, step)
 	case flowdef.NodeVideo:
-		r.startVideo(n, step)
+		return r.startVideo(n, step)
 	}
+	return step.fail(CodeInternal)
 }
 
-func (r *run) startLLM(n *planNode, step Step) {
+func (r *run) startLLM(n *planNode, step *Step) callFunc {
 	system, okS := r.render(n.tmpl["system"])
 	prompt, okP := r.render(n.tmpl["prompt"])
 	if !okS || !okP {
-		r.finish(n, step, NodeFailed, CodeValueTooLarge)
-		return
+		return step.fail(CodeValueTooLarge)
 	}
 	if len(n.llm.JSONFields) > 0 {
 		system = withJSONInstruction(system, n.llm.JSONFields)
@@ -194,22 +289,17 @@ func (r *run) startLLM(n *planNode, step Step) {
 	call := ChatCall{Model: n.llm.Model, System: system, Prompt: prompt, Temperature: n.llm.Temperature, MaxTokens: n.llm.MaxTokens}
 	step.Model = call.Model
 	step.Inputs = map[string]string{"system": system, "prompt": prompt}
-	r.call(n, step, func(ctx context.Context, m *message) error {
+	return func(ctx context.Context, c *callResult) error {
 		var err error
-		m.reply, err = r.p.cfg.Dispatcher.Chat(ctx, call, func(text string) {
-			if text != "" {
-				r.post(message{node: n, delta: text})
-			}
-		})
+		c.reply, err = r.p.cfg.Dispatcher.Chat(ctx, call, func(text string) { r.delta(n, text) })
 		return err
-	})
+	}
 }
 
-func (r *run) startImage(n *planNode, step Step) {
+func (r *run) startImage(n *planNode, step *Step) callFunc {
 	prompt, ok := r.render(n.tmpl["prompt"])
 	if !ok {
-		r.finish(n, step, NodeFailed, CodeValueTooLarge)
-		return
+		return step.fail(CodeValueTooLarge)
 	}
 	call := ImageCall{Model: n.image.Model, Prompt: prompt, Size: n.image.Size}
 	step.Model = call.Model
@@ -217,21 +307,20 @@ func (r *run) startImage(n *planNode, step Step) {
 	if call.Size != "" {
 		step.Inputs["size"] = call.Size
 	}
-	r.call(n, step, func(ctx context.Context, m *message) error {
+	return func(ctx context.Context, c *callResult) error {
 		var err error
-		m.media, err = r.p.cfg.Dispatcher.GenerateImage(ctx, call)
+		c.media, err = r.p.cfg.Dispatcher.GenerateImage(ctx, call)
 		return err
-	})
+	}
 }
 
-func (r *run) startTemplate(n *planNode, step Step) {
+func (r *run) startTemplate(n *planNode, step *Step) callFunc {
 	call := TemplateCall{Template: n.comfy.Template, Inputs: make(map[string]string, len(n.comfy.Inputs))}
 	total := 0
 	for name := range n.comfy.Inputs {
 		v, ok := r.render(n.tmpl["inputs."+name])
 		if total += len(v); !ok || total > r.p.cfg.MaxValueBytes {
-			r.finish(n, step, NodeFailed, CodeValueTooLarge)
-			return
+			return step.fail(CodeValueTooLarge)
 		}
 		if !n.files[name] {
 			call.Inputs[name] = v
@@ -252,18 +341,17 @@ func (r *run) startTemplate(n *planNode, step Step) {
 	for name, v := range call.Files {
 		step.Inputs[name] = v
 	}
-	r.call(n, step, func(ctx context.Context, m *message) error {
+	return func(ctx context.Context, c *callResult) error {
 		var err error
-		m.media, err = r.p.cfg.Dispatcher.RunTemplate(ctx, call)
+		c.media, err = r.p.cfg.Dispatcher.RunTemplate(ctx, call)
 		return err
-	})
+	}
 }
 
-func (r *run) startVideo(n *planNode, step Step) {
+func (r *run) startVideo(n *planNode, step *Step) callFunc {
 	prompt, ok := r.render(n.tmpl["prompt"])
 	if !ok {
-		r.finish(n, step, NodeFailed, CodeValueTooLarge)
-		return
+		return step.fail(CodeValueTooLarge)
 	}
 	// The image slots are single references to images of the run (flowdef
 	// checked that), so what they render to is an artifact id or "".
@@ -291,15 +379,13 @@ func (r *run) startVideo(n *planNode, step Step) {
 		step.Inputs["last_frame"] = call.LastFrame
 	}
 	if !okF || !okL {
-		r.finish(n, step, NodeFailed, CodeValueTooLarge)
-		return
+		return step.fail(CodeValueTooLarge)
 	}
 	for i := range n.video.ReferenceImages {
 		key := videoReferenceField(i)
 		v, ok := image(key)
 		if !ok {
-			r.finish(n, step, NodeFailed, CodeValueTooLarge)
-			return
+			return step.fail(CodeValueTooLarge)
 		}
 		if v != "" {
 			call.ReferenceImages = append(call.ReferenceImages, v)
@@ -314,69 +400,72 @@ func (r *run) startVideo(n *planNode, step Step) {
 	if call.Duration != 0 {
 		step.Inputs["duration"] = strconv.Itoa(call.Duration)
 	}
-	r.call(n, step, func(ctx context.Context, m *message) error {
+	return func(ctx context.Context, c *callResult) error {
 		var err error
-		m.media, err = r.p.cfg.Dispatcher.GenerateVideo(ctx, call)
+		c.media, err = r.p.cfg.Dispatcher.GenerateVideo(ctx, call)
 		return err
-	})
+	}
 }
 
-// call runs do on its own goroutine under the node timeout, as one of the
-// run's calls in flight, and hands its outcome to the coordinator. do fills
-// in the reply on the message it is given.
-func (r *run) call(n *planNode, step Step, do func(ctx context.Context, m *message) error) {
+// call makes a node's call under the node timeout. It runs without r.mu. A
+// panic in the call fails the node, with no content in the error.
+//
+// call 在节点超时之内进行节点的调用，期间不持有 r.mu。调用中的 panic 令节点失败，错误中
+// 不含内容。
+func (r *run) call(n *planNode, do callFunc) (c callResult) {
 	ctx, cancel := context.WithCancelCause(r.ctx)
+	defer cancel(nil)
 	timeout := r.p.cfg.NodeTimeout
 	if n.Type == flowdef.NodeVideo {
 		timeout = r.p.cfg.VideoNodeTimeout
 	}
 	after(r.clock, ctx, timeout, func() { cancel(errNodeTimeout) })
-	r.running++
-	go func() {
-		defer cancel(nil)
-		m := message{node: n, final: true, step: step}
-		m.err = do(ctx, &m)
-		m.cause = context.Cause(ctx)
-		r.post(m)
+	defer func() {
+		if recover() != nil {
+			r.p.cfg.OnPanic(n.ID, debug.Stack())
+			c.err = &Error{Code: CodeInternal}
+		}
+		c.cause = context.Cause(ctx)
 	}()
+	c.err = do(ctx, &c)
+	return c
 }
 
-// finishCall records a call's outcome. A call that failed because the run was
+// finishCall settles a call's step. A call that failed because the run was
 // stopping is cancelled, not failed, so the run's own reason wins.
-func (r *run) finishCall(m message) {
-	n, step := m.node, m.step
-	step.Usage = m.reply.Usage
-	step.Usage.add(m.media.Usage)
+func (r *run) finishCall(n *planNode, step *Step, c callResult) {
+	step.Usage = c.reply.Usage
+	step.Usage.add(c.media.Usage)
 	r.usage.add(step.Usage)
 	switch {
-	case m.err == nil:
-		outputs, code := r.callOutputs(n, m)
+	case c.err == nil:
+		outputs, code := r.callOutputs(n, c)
 		step.Outputs = outputs
 		if code != "" {
-			r.finish(n, step, NodeFailed, code)
+			step.fail(code)
 			return
 		}
-		r.finish(n, step, NodeSucceeded, "")
+		step.succeed()
 	case r.ctx.Err() != nil:
-		r.finish(n, step, NodeCanceled, "")
-	case errors.Is(m.cause, errNodeTimeout):
-		r.finish(n, step, NodeFailed, CodeNodeTimeout)
+		step.Status = NodeCanceled
+	case errors.Is(c.cause, errNodeTimeout):
+		step.fail(CodeNodeTimeout)
 	default:
 		code := CodeUpstream
 		var fe *Error
-		if errors.As(m.err, &fe) && fe.Code != "" {
+		if errors.As(c.err, &fe) && fe.Code != "" {
 			code = fe.Code
 		}
-		r.finish(n, step, NodeFailed, code)
+		step.fail(code)
 	}
 }
 
 // callOutputs turns a successful call's reply into the node's outputs, or
 // names why the reply does not do.
-func (r *run) callOutputs(n *planNode, m message) (map[string]string, string) {
+func (r *run) callOutputs(n *planNode, c callResult) (map[string]string, string) {
 	switch n.Type {
 	case flowdef.NodeLLM:
-		text := truncate(m.reply.Text, r.p.cfg.MaxValueBytes)
+		text := truncate(c.reply.Text, r.p.cfg.MaxValueBytes)
 		outputs := map[string]string{flowdef.FieldText: text}
 		if fields := n.llm.JSONFields; len(fields) > 0 {
 			values, ok := parseJSONFields(text, fields, r.p.cfg.MaxValueBytes)
@@ -389,14 +478,14 @@ func (r *run) callOutputs(n *planNode, m message) (map[string]string, string) {
 		}
 		return outputs, ""
 	case flowdef.NodeImage:
-		image := firstImage(m.media.Artifacts)
+		image := firstImage(c.media.Artifacts)
 		if image == "" {
 			return nil, CodeNoImage
 		}
 		return map[string]string{flowdef.FieldImage: image}, ""
 	case flowdef.NodeVideo:
 		var video, lastFrame string
-		for _, a := range m.media.Artifacts {
+		for _, a := range c.media.Artifacts {
 			switch {
 			case a.ID == "":
 			case a.Kind == ArtifactVideo && video == "":
@@ -410,7 +499,7 @@ func (r *run) callOutputs(n *planNode, m message) (map[string]string, string) {
 		}
 		return map[string]string{flowdef.FieldVideo: video, flowdef.FieldLastFrame: lastFrame}, ""
 	default: // flowdef.NodeComfyUI
-		list := m.media.Artifacts
+		list := c.media.Artifacts
 		if list == nil {
 			list = []Artifact{}
 		}
@@ -431,50 +520,28 @@ func firstImage(list []Artifact) string {
 	return ""
 }
 
-// finish records a node's end and, if it succeeded, settles its outgoing
-// edges. The first failure stops the run.
-func (r *run) finish(n *planNode, step Step, status NodeStatus, code string) {
-	step.Status, step.Error, step.FinishedAt = status, code, r.clock.Now()
-	r.status[n.index] = status
-	if status == NodeSucceeded {
+func (s *Step) succeed() callFunc {
+	s.Status = NodeSucceeded
+	return nil
+}
+
+func (s *Step) fail(code string) callFunc {
+	s.Status, s.Error = NodeFailed, code
+	return nil
+}
+
+// finish records a node's end. The first failure stops the run.
+func (r *run) finish(n *planNode, step Step) {
+	step.FinishedAt = r.clock.Now()
+	r.status[n.index] = step.Status
+	if step.Status == NodeSucceeded {
 		r.values[n.index] = step.Outputs
 	}
 	r.send(Event{Type: EventNodeFinished, Node: n.ID, Step: &step})
-	switch status {
-	case NodeSucceeded:
-		r.settle(n)
-	case NodeFailed:
-		if r.failure == nil {
-			r.failure = &step
-			r.cancel(errNodeFailed)
-		}
+	if step.Status == NodeFailed && r.failure == nil {
+		r.failure = &step
+		r.cancel(errNodeFailed)
 	}
-}
-
-// settle marks a finished or skipped node's outgoing edges settled and decides
-// every child whose incoming edges are now all settled.
-func (r *run) settle(n *planNode) {
-	for _, e := range n.out {
-		child := r.p.byID[e.To]
-		if r.remaining[child.index]--; r.remaining[child.index] == 0 {
-			r.decide(child)
-		}
-	}
-}
-
-func (r *run) decide(n *planNode) {
-	for _, e := range n.in {
-		if r.active(e) {
-			r.ready = append(r.ready, n)
-			return
-		}
-	}
-	now := r.clock.Now()
-	r.status[n.index] = NodeSkipped
-	r.send(Event{Type: EventNodeSkipped, Node: n.ID, Step: &Step{
-		Node: n.ID, Type: n.Type, Status: NodeSkipped, StartedAt: now, FinishedAt: now,
-	}})
-	r.settle(n)
 }
 
 // active reports whether a settled edge carries the flow on: its source
@@ -525,6 +592,8 @@ func (r *run) result(started time.Time) Result {
 	switch {
 	case r.failure != nil:
 		res.Status, res.Error, res.FailedNode = RunFailed, r.failure.Error, r.failure.Node
+	case errors.Is(cause, errInternal):
+		res.Status, res.Error = RunFailed, CodeInternal
 	case complete:
 		res.Status = RunSucceeded
 	case errors.Is(cause, errRunTimeout) || errors.Is(cause, context.DeadlineExceeded):

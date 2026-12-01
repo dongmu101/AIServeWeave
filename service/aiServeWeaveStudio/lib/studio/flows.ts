@@ -518,6 +518,7 @@ const RUN_ERROR_TEXT: Record<string, string> = {
   invalid_json_output: "模型没有按要求返回 JSON。",
   not_a_number: "条件比较的值不是数字。",
   value_too_large: "内容超过了长度上限。",
+  internal_error: "服务器执行时出错，请重跑；仍然失败请联系管理员。",
   model_unavailable: "模型当前不可用。",
   rate_limited: "请求太频繁或节点正忙，请稍后重试。",
   timeout: "模型响应超时。",

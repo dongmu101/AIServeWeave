@@ -2508,7 +2508,8 @@ components:
             `model_unavailable`、`image_generation_unavailable`、`template_unavailable`、`invalid_input`、
             `not_found`（模板节点要提交的文件已不存在）、`invalid_request`、`no_capable_node`、`queue_timeout`、
             `generation_failed`、`out_of_memory`、`job_cancelled`、`artifact_storage_unavailable`、
-            `rate_limited`、`timeout`、`insufficient_balance`、`account_subscription_expired`；
+            `rate_limited`、`timeout`、`insufficient_balance`、`account_subscription_expired`、
+            `internal_error`（执行时服务端自身出错）；
             video_generation 节点另有 `video_generation_unavailable`、`video_generation_failed`、
             `content_rejected`（未通过方舟内容审核）、`video_task_expired`（方舟任务过期或结果地址已失效）、
             `image_missing`（引用的图片已不存在）、`no_video_produced`

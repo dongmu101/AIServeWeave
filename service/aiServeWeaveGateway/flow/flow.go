@@ -24,6 +24,9 @@
 //     file inputs, hold artifact ids, which flowdef only lets an output
 //     reference, or a comfyui_template input when they name one file; such
 //     an input reaches the Dispatcher in TemplateCall.Files.
+//   - Which node runs next is Eino's decision (see graph.go); what running or
+//     skipping it means is this package's. Independent nodes start in no
+//     particular order.
 //   - The first node failure fails the run: model calls still in flight are
 //     cancelled and nothing further starts.
 //   - The output node renders Definition.Outputs into Result.Outputs. When the
@@ -52,6 +55,8 @@
 //   - image_generation 与 comfyui_template 节点的字段，以及 image 与 file 输入，保存
 //     产物 id。flowdef 只允许输出引用它们；指向单个文件时，也允许 comfyui_template 的
 //     输入引用，这样的输入经 TemplateCall.Files 交给 Dispatcher。
+//   - 接下来轮到哪个节点由 Eino 决定（见 graph.go）；运行或跳过它意味着什么由本包决定。
+//     互不依赖的节点之间没有固定的启动顺序。
 //   - 第一个节点失败即令运行失败：仍在进行的模型调用被取消，之后不再启动任何节点。
 //   - 输出节点把 Definition.Outputs 渲染为 Result.Outputs。输出节点本身被跳过时运行
 //     仍然成功，只是没有输出。
@@ -64,8 +69,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strconv"
 	"fmt"
+	"strconv"
 	"time"
 
 	"AIServeWeave/common/flowdef"
@@ -77,8 +82,8 @@ import (
 //
 // Config 零值对应的默认值。整体期限与单节点超时取自 Studio 规格的默认值。
 const (
-	DefaultRunTimeout    = 30 * time.Minute
-	DefaultNodeTimeout   = 5 * time.Minute
+	DefaultRunTimeout  = 30 * time.Minute
+	DefaultNodeTimeout = 5 * time.Minute
 	// A video generation task routinely queues and renders for longer than
 	// any other call, so a video_generation node has its own timeout, and a
 	// run that contains one its own deadline.
@@ -86,8 +91,8 @@ const (
 	// 超时，含该节点的运行也有自己的整体期限。
 	DefaultVideoNodeTimeout = time.Hour
 	DefaultVideoRunTimeout  = 2 * time.Hour
-	DefaultMaxParallel   = 4
-	DefaultMaxValueBytes = 1 << 20
+	DefaultMaxParallel      = 4
+	DefaultMaxValueBytes    = 1 << 20
 )
 
 // Stable failure codes the engine itself assigns. A Dispatcher adds its own
@@ -102,6 +107,9 @@ const (
 	CodeInvalidJSONOutput = "invalid_json_output"
 	CodeNotANumber        = "not_a_number"
 	CodeValueTooLarge     = "value_too_large"
+	// CodeInternal means the engine or a Dispatcher broke, see Config.OnPanic.
+	// CodeInternal 表示引擎或 Dispatcher 自身出错，见 Config.OnPanic。
+	CodeInternal = "internal_error"
 	// CodeNoImage fails an image_generation node whose call produced no image.
 	// CodeNoImage 表示 image_generation 节点的调用没有产出图片。
 	CodeNoImage = "no_image_produced"
@@ -292,6 +300,12 @@ type Config struct {
 	// MaxValueBytes 限制节点输出值与每个渲染后的模板：更长的回复被截断，更长的渲染
 	// 结果令节点失败。
 	MaxValueBytes int
+	// OnPanic is told of a panic contained while running node, so the caller
+	// can log it: the run fails with CodeInternal and nothing else says why.
+	// The panic value is withheld, as it may quote flow content. nil ignores it.
+	// OnPanic 得知运行 node 时被拦住的 panic，以便调用方记录：运行以 CodeInternal 失败，
+	// 别处不再说明原因。panic 的值可能引用编排内容，因此不提供。nil 表示忽略。
+	OnPanic func(node string, stack []byte)
 }
 
 // Engine runs flows. It is safe for concurrent use.
@@ -308,6 +322,9 @@ func New(cfg Config) (*Engine, error) {
 	}
 	if cfg.RunTimeout < 0 || cfg.NodeTimeout < 0 || cfg.VideoNodeTimeout < 0 || cfg.VideoRunTimeout < 0 || cfg.MaxParallel < 0 || cfg.MaxValueBytes < 0 {
 		return nil, errors.New("flow: timeouts and limits must not be negative")
+	}
+	if cfg.OnPanic == nil {
+		cfg.OnPanic = func(string, []byte) {}
 	}
 	if cfg.Clock == nil {
 		cfg.Clock = runtime.NewSystemClock()
@@ -440,11 +457,12 @@ type Plan struct {
 	// runTimeout 为 cfg.RunTimeout；计划含 video_generation 节点且 cfg.VideoRunTimeout
 	// 更长时为后者。
 	runTimeout time.Duration
-	inputs  map[string]string
-	nodes   []*planNode
-	byID    map[string]*planNode
-	start   *planNode
-	outputs []planOutput
+	inputs     map[string]string
+	nodes      []*planNode
+	byID       map[string]*planNode
+	start      *planNode
+	outputs    []planOutput
+	graph      graph
 }
 
 type planNode struct {
@@ -519,6 +537,11 @@ func (e *Engine) Plan(def flowdef.Definition, inputs map[string]json.RawMessage)
 			return nil, fmt.Errorf("flow: output %q: %w", o.Name, err)
 		}
 		p.outputs = append(p.outputs, planOutput{name: o.Name, tmpl: t})
+	}
+	if err := p.buildGraph(); err != nil {
+		// As above: an accepted definition always makes a graph.
+		// 同上：被接受的定义总能构成图。
+		return nil, fmt.Errorf("flow: graph: %w", err)
 	}
 	return p, nil
 }
@@ -601,16 +624,14 @@ func (p *Plan) Run(ctx context.Context, emit func(Event)) Result {
 	if emit == nil {
 		emit = func(Event) {}
 	}
-	n := len(p.nodes)
 	r := &run{
-		p:         p,
-		clock:     p.cfg.Clock,
-		emit:      emit,
-		msgs:      make(chan message),
-		done:      make(chan struct{}),
-		remaining: make([]int, n),
-		status:    make([]NodeStatus, n),
-		values:    make([]map[string]string, n),
+		p:      p,
+		clock:  p.cfg.Clock,
+		emit:   emit,
+		slots:  make(chan struct{}, p.cfg.MaxParallel),
+		status: make([]NodeStatus, len(p.nodes)),
+		values: make([]map[string]string, len(p.nodes)),
 	}
+	r.idle.L = &r.mu
 	return r.execute(ctx)
 }

@@ -226,7 +226,13 @@ func (rn *studioRunner) start(ctx context.Context, owner StudioOwner, id, flowID
 	if closed {
 		return StudioRun{}, errStudioShutdown
 	}
-	engine, err := flow.New(flow.Config{Dispatcher: studioFlowDispatcher{h: rn.h, session: id, files: files}, Clock: rn.h.clock})
+	engine, err := flow.New(flow.Config{
+		Dispatcher: studioFlowDispatcher{h: rn.h, session: id, files: files},
+		Clock:      rn.h.clock,
+		OnPanic: func(node string, stack []byte) {
+			rn.logger.Error("a studio flow run panicked", slog.String("run_id", id), slog.String("node_id", node), slog.String("stack", string(stack)))
+		},
+	})
 	if err != nil {
 		return StudioRun{}, err
 	}
