@@ -49,13 +49,15 @@ export function UsageByModelCell({ usage }: { usage: ModelUsage[] | undefined })
     return <span className="text-muted-foreground">—</span>;
   }
   return (
-    <ul className="grid gap-0.5 text-xs">
+    <ul className="grid gap-1.5 text-xs">
       {usage.map((entry) => (
-        <li key={entry.model} className="whitespace-nowrap">
-          <code>{entry.model}</code>{" "}
-          <span className="text-muted-foreground">{t("tenant.usageInput")}</span> {entry.promptTokens.toLocaleString(locale)}{" · "}
-          <span className="text-muted-foreground">{t("tenant.usageOutput")}</span> {entry.completionTokens.toLocaleString(locale)}
-          {entry.costMicro !== null ? <>{" · "}<span className="text-muted-foreground">{t("tenant.usageCost")}</span> {formatCredits(entry.costMicro, locale)}</> : null}
+        <li key={entry.model} className="grid gap-0.5">
+          <code className="font-medium">{entry.model}</code>
+          <span className="whitespace-nowrap tabular-nums">
+            <span className="text-muted-foreground">{t("tenant.usageInput")}</span> {entry.promptTokens.toLocaleString(locale)}{" · "}
+            <span className="text-muted-foreground">{t("tenant.usageOutput")}</span> {entry.completionTokens.toLocaleString(locale)}
+            {entry.costMicro !== null ? <>{" · "}<span className="text-muted-foreground">{t("tenant.usageCost")}</span> {formatCredits(entry.costMicro, locale)}</> : null}
+          </span>
         </li>
       ))}
     </ul>

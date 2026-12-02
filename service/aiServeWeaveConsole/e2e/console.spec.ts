@@ -166,7 +166,7 @@ test("key creators are compact and copyable, and recent usage includes ledger hi
   ] } }));
 
   await page.goto("/console/keys");
-  const used = page.getByRole("row").filter({ has: page.getByRole("cell", { name: "Used key", exact: true }) });
+  const used = page.getByRole("row").filter({ has: page.getByText("Used key", { exact: true }) });
   await expect(used.getByRole("cell", { name: formatDateTime(lastVerified) })).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: "Historical key" }).getByRole("cell", { name: formatDateTime(lastUsage) })).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: "Unused key" }).getByRole("cell", { name: "从未使用" })).toBeVisible();

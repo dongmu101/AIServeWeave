@@ -139,11 +139,13 @@ export function KeysView({ role, userId }: { role: string; userId: string }) {
   const columns = React.useMemo(
     () =>
       helper.columns([
-        helper.accessor("name", { header: t("tenant.name") }),
-        helper.accessor("display", {
-          header: "Key",
+        helper.accessor("name", {
+          header: t("tenant.name"),
           cell: (info) => (
-            <span className="font-mono text-xs">{info.getValue()}</span>
+            <div className="grid min-w-28 max-w-56 gap-0.5">
+              <span className="truncate font-medium" title={info.getValue()}>{info.getValue()}</span>
+              <span className="font-mono text-xs text-muted-foreground">{info.row.original.display}</span>
+            </div>
           ),
         }),
         helper.accessor("createdBy", {
@@ -153,21 +155,29 @@ export function KeysView({ role, userId }: { role: string; userId: string }) {
         helper.display({
           id: "state",
           header: t("tenant.status"),
+          // Expiry sits under the state it decides: an "expired" badge is read
+          // off this date, so the two belong in one cell.
+          //
+          // 过期时间放在它所决定的状态下方：「已过期」正是由这个时间算出来的，两者放在同一格。
           cell: (info) => {
-            const state = apiKeyState(info.row.original, new Date(), locale);
+            const key = info.row.original;
+            const state = apiKeyState(key, new Date(), locale);
             return (
-              <Badge
-                variant={state.kind === "active" ? "secondary" : "outline"}
-                className={state.kind === "revoked" ? "text-destructive" : undefined}
-              >
-                {state.label}
-              </Badge>
+              <div className="grid justify-items-start gap-1">
+                <Badge
+                  variant={state.kind === "active" ? "secondary" : "outline"}
+                  className={state.kind === "revoked" ? "text-destructive" : undefined}
+                >
+                  {state.label}
+                </Badge>
+                <span className="text-xs text-muted-foreground">
+                  {key.expiresAt === null
+                    ? NEVER_EXPIRES
+                    : `${t("tenant.expiresAt")} ${formatDateTime(key.expiresAt, NEVER_EXPIRES, locale)}`}
+                </span>
+              </div>
             );
           },
-        }),
-        helper.accessor("expiresAt", {
-          header: t("tenant.expiresAt"),
-          cell: (info) => formatDateTime(info.getValue(), NEVER_EXPIRES, locale),
         }),
         helper.display({
           id: "usage",
@@ -201,14 +211,14 @@ export function KeysView({ role, userId }: { role: string; userId: string }) {
                 {state.kind === "revoked" ? null : (
                   <Button
                     variant="destructive"
-                    size="sm"
+                    size="xs"
                     onClick={() => setTarget(key)}
                   >
                     <Message id="tenant.revoke" /></Button>
                 )}
                 <Button
                   variant="outline"
-                  size="sm"
+                  size="xs"
                   className="text-destructive"
                   onClick={() => setDeleteTarget(key)}
                 >
@@ -281,8 +291,8 @@ export function KeysView({ role, userId }: { role: string; userId: string }) {
 
   return (
     <div className="grid gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="grid gap-1">
           <h1 className="font-heading text-xl font-semibold tracking-tight">API Key</h1>
           <p className="text-sm text-muted-foreground">
             <Message id="tenant.keysForTheCurrentTenantPaginatedByCreation" /></p>
@@ -295,33 +305,41 @@ export function KeysView({ role, userId }: { role: string; userId: string }) {
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <Input
-          className="max-w-xs"
-          placeholder={t("tenant.searchByNameOrKeyDisplayForm")}
-          value={draftQuery}
-          onChange={(event) => setDraftQuery(event.target.value)}
-          aria-label={t("tenant.searchKeysByNameOrDisplayForm")}
-        />
-        <Select
-          value={filters.status === "" ? "all" : filters.status}
-          onValueChange={(next) => {
-            if (next !== null) {
-              setFilters({ status: next === "all" ? "" : next });
-            }
-          }}
-        >
-          <SelectTrigger aria-label={t("tenant.filterByStatus")}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all"><Message id="tenant.allStatuses" /></SelectItem>
-            <SelectItem value="active"><Message id="tenant.notRevoked" /></SelectItem>
-            <SelectItem value="revoked"><Message id="tenant.revoked" /></SelectItem>
-          </SelectContent>
-        </Select>
-        <span className="text-xs text-muted-foreground">
-          <Message id="tenant.filtersUseTheStatusStoredInTheControl" /></span>
+      <div className="grid gap-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <Input
+            className="w-full sm:max-w-xs"
+            placeholder={t("tenant.searchByNameOrKeyDisplayForm")}
+            value={draftQuery}
+            onChange={(event) => setDraftQuery(event.target.value)}
+            aria-label={t("tenant.searchKeysByNameOrDisplayForm")}
+          />
+          <Select
+            value={filters.status === "" ? "all" : filters.status}
+            onValueChange={(next) => {
+              if (next !== null) {
+                setFilters({ status: next === "all" ? "" : next });
+              }
+            }}
+          >
+            <SelectTrigger aria-label={t("tenant.filterByStatus")}>
+              <SelectValue>
+                {filters.status === "active"
+                  ? t("tenant.notRevoked")
+                  : filters.status === "revoked"
+                    ? t("tenant.revoked")
+                    : t("tenant.allStatuses")}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all"><Message id="tenant.allStatuses" /></SelectItem>
+              <SelectItem value="active"><Message id="tenant.notRevoked" /></SelectItem>
+              <SelectItem value="revoked"><Message id="tenant.revoked" /></SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          <Message id="tenant.filtersUseTheStatusStoredInTheControl" /></p>
       </div>
 
       {keys.error ? (
