@@ -360,6 +360,8 @@ const OPERATOR_ROUTES: readonly UpstreamRoute[] = [
   { method: "POST", segments: [literal("operator"), literal("v1"), literal("billing"), literal("catalog"), literal("sync")], query: [] },
   { method: "GET", segments: [literal("operator"), literal("v1"), literal("billing"), literal("catalog"), literal("pending")], query: ["limit", "cursor"] },
   { method: "POST", segments: [literal("operator"), literal("v1"), literal("billing"), literal("catalog"), literal("pending"), literal("approve")], query: [] },
+  { method: "GET", segments: [literal("operator"), literal("v1"), literal("billing"), literal("catalog"), literal("pending"), literal("approve-all")], query: [] },
+  { method: "POST", segments: [literal("operator"), literal("v1"), literal("billing"), literal("catalog"), literal("pending"), literal("approve-all")], query: [] },
   { method: "POST", segments: [literal("operator"), literal("v1"), literal("billing"), literal("catalog"), literal("pending"), literal("reject")], query: [] },
   // Billing settings an operator saves: the signup grant.
   // 运维保存的计费设置：注册赠送点数。

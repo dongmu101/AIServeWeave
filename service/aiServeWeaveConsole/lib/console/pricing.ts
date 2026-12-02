@@ -446,6 +446,21 @@ export function parseCatalogDecision(value: unknown): { model: string } {
   return { model: required(record(value), "model") };
 }
 
+export const CATALOG_APPROVE_ALL_PATH = "/operator/v1/billing/catalog/pending/approve-all";
+
+export function parseCatalogBatchPreview(value: unknown) {
+  const source = record(value);
+  const revision = required(source, "revision");
+  const total = count(source, "count");
+  const removals = count(source, "removals");
+  if (!/^[a-f0-9]{64}$/.test(revision) || removals > total) fail();
+  return { revision, count: total, removals };
+}
+
+export function parseCatalogBatchResult(value: unknown) {
+  return { approved: count(record(value), "approved") };
+}
+
 /** parsePendingUsage validates an optional types.PendingUsage.
  *
  * parsePendingUsage 校验可选的 types.PendingUsage。 */

@@ -71,6 +71,26 @@ func (s *Store) ApproveCatalogPending(ctx context.Context, name string, now time
 	return decision, translate(err)
 }
 
+// CatalogReviewBatch implements store.PriceCatalog.
+func (s *Store) CatalogReviewBatch(ctx context.Context) (store.CatalogReviewBatch, error) {
+	var rows []model.CatalogPending
+	if err := s.db.WithContext(ctx).Select("model", "kind", "prices_hash", "detected_at").Find(&rows).Error; err != nil {
+		return store.CatalogReviewBatch{}, translate(err)
+	}
+	return store.SummarizeCatalogReviews(rows), nil
+}
+
+// ApproveCatalogBatch implements store.PriceCatalog.
+func (s *Store) ApproveCatalogBatch(ctx context.Context, revision string, now time.Time) ([]store.CatalogDecision, error) {
+	var decisions []store.CatalogDecision
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var err error
+		decisions, err = store.ApproveCatalogBatchRules(gormCatalogTx{tx}, revision, now)
+		return err
+	}, catalogTxOptions)
+	return decisions, translate(err)
+}
+
 // RejectCatalogPending implements store.PriceCatalog.
 //
 // RejectCatalogPending 实现 store.PriceCatalog。

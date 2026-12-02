@@ -230,9 +230,13 @@ func RegisterHandlers(server *rest.Server, ctx *svc.ServiceContext) {
 		server.AddRoutes([]rest.Route{
 			billingRoute(http.MethodGet, "/operator/v1/billing/catalog", requirePlatformSession, listPriceCatalog(ctx)),
 			billingRoute(http.MethodGet, "/operator/v1/billing/catalog/pending", requirePlatformSession, listCatalogPending(ctx)),
+			billingRoute(http.MethodGet, "/operator/v1/billing/catalog/pending/approve-all", requirePlatformSession, previewCatalogBatch(ctx)),
 			billingRoute(http.MethodPost, "/operator/v1/billing/catalog/pending/approve", requirePlatformSession, decideCatalogPending(ctx, true)),
 			billingRoute(http.MethodPost, "/operator/v1/billing/catalog/pending/reject", requirePlatformSession, decideCatalogPending(ctx, false)),
 		})
+		server.AddRoutes([]rest.Route{
+			billingRoute(http.MethodPost, "/operator/v1/billing/catalog/pending/approve-all", requirePlatformSession, approveCatalogBatch(ctx)),
+		}, rest.WithTimeout(CatalogBatchTimeout))
 		server.AddRoutes([]rest.Route{
 			billingRoute(http.MethodPost, "/operator/v1/billing/catalog/sync", requirePlatformSession, syncPriceCatalog(ctx)),
 		}, rest.WithTimeout(CatalogSyncTimeout))

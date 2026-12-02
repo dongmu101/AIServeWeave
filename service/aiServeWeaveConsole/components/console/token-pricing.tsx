@@ -27,6 +27,7 @@ import { CATALOG_HISTORY_ACTIONS, parseCatalogHistoryDetail, type CatalogHistory
 import { parseAuditEntries, parsePlatformOperators, type AuditEntry } from "@/lib/console/contract";
 import { formatDateTime } from "@/lib/console/format";
 import {
+  CATALOG_APPROVE_ALL_PATH,
   catalogItems,
   EDITED_METERS,
   emptyPlanDraft,
@@ -36,6 +37,8 @@ import {
   formatMaxChange,
   formatRate,
   isConflict,
+  parseCatalogBatchPreview,
+  parseCatalogBatchResult,
   parseCatalogDecision,
   parseCatalogPage,
   parseCatalogPendingPage,
@@ -69,6 +72,7 @@ import {
 } from "@/lib/console/pricing";
 import { parseNoContent, type Page } from "@/lib/console/contract";
 import type { MessageKey } from "@/lib/i18n/messages";
+import { MessageError } from "@/lib/i18n/problem";
 import type { Translator } from "@/lib/i18n/translate";
 
 const METER_LABELS: Record<EditedMeter, MessageKey> = {
@@ -584,12 +588,22 @@ export function CatalogReviewSection({ pending }: { pending: ReturnType<typeof u
   const { t, locale } = useI18n();
   const run = useConsoleRequest();
   const [deciding, setDeciding] = React.useState<{ item: CatalogPending; approve: boolean } | null>(null);
+  const [approveAll, setApproveAll] = React.useState(false);
 
   const [historyNonce, setHistoryNonce] = React.useState(0);
+  function reloadReviews() {
+    pending.reload();
+    setHistoryNonce((n) => n + 1);
+  }
 
   if (pending.errorKind === "not_found") return <BillingDisabled />;
   return <div className="grid gap-4"><Card>
-    <CardHeader><CardTitle><Message id="operator.billingCatalogReview" /></CardTitle></CardHeader>
+    <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+      <CardTitle><Message id="operator.billingCatalogReview" /></CardTitle>
+      {!!pending.data?.items.length && <Button size="sm" variant="outline" onClick={() => setApproveAll(true)}>
+        <Message id="operator.reviewApproveAll" />
+      </Button>}
+    </CardHeader>
     <CardContent className="grid gap-3">
       <p className="text-sm text-muted-foreground"><Message id="operator.reviewHint" /></p>
       {pending.error ? <ErrorState message={pending.error} onRetry={pending.reload} /> : pending.loading || !pending.data ? <LoadingState label={t("operator.loading")} rows={2} /> : pending.data.items.length === 0 ? <EmptyState title={t("operator.reviewEmpty")} /> : <ul className="grid gap-3">
@@ -640,16 +654,54 @@ export function CatalogReviewSection({ pending }: { pending: ReturnType<typeof u
         try {
           await run({ method: "POST", surface: "operator", path, body: { model: deciding.item.model }, parse: parseCatalogDecision });
         } finally {
-          pending.reload();
-          setHistoryNonce((n) => n + 1);
+          reloadReviews();
         }
         toast.success(<Message id={deciding.approve ? "operator.reviewApproved" : "operator.reviewRejected"} />);
         setDeciding(null);
       }}
     />
+    {approveAll && <CatalogBatchDialog onClose={() => setApproveAll(false)} onDecided={reloadReviews} />}
   </Card>
   <CatalogHistorySection key={historyNonce} />
   </div>;
+}
+
+function CatalogBatchDialog({ onClose, onDecided }: { onClose: () => void; onDecided: () => void }) {
+  const { t } = useI18n();
+  const run = useConsoleRequest();
+  const preview = useResource({
+    method: "GET", surface: "operator", path: CATALOG_APPROVE_ALL_PATH, parse: parseCatalogBatchPreview,
+  });
+  const [stale, setStale] = React.useState(false);
+  const batch = preview.data;
+  return <ConfirmDialog
+    open
+    onOpenChange={(open) => { if (!open) onClose(); }}
+    title={t("operator.reviewApproveAll")}
+    description={batch ? (batch.count === 0 ? t("operator.reviewEmpty") : t("operator.reviewApproveAllConfirm", { count: batch.count })) : preview.loading ? t("operator.loading") : ""}
+    confirmLabel={t("operator.reviewApproveAll")}
+    destructive={!!batch?.removals}
+    confirmDisabled={!batch?.count || stale}
+    onConfirm={async () => {
+      if (!batch?.count || stale) return;
+      try {
+        const result = await run({
+          method: "POST", surface: "operator", path: CATALOG_APPROVE_ALL_PATH,
+          body: { revision: batch.revision }, parse: parseCatalogBatchResult, timeoutMs: 40_000,
+        });
+        toast.success(<Message id="operator.reviewAllApproved" values={{ count: result.approved }} />);
+      } catch (error) {
+        if (!isConflict(error)) throw error;
+        setStale(true);
+        throw new MessageError("operator.reviewBatchChanged");
+      } finally {
+        onDecided();
+      }
+    }}
+  >
+    {preview.error && <ErrorState message={preview.error} onRetry={preview.reload} />}
+    {!!batch?.removals && <p className="text-sm text-muted-foreground">{t("operator.reviewApproveAllRemovals", { count: batch.removals })}</p>}
+  </ConfirmDialog>;
 }
 
 const HISTORY_LABELS: Record<CatalogHistoryAction, MessageKey> = {

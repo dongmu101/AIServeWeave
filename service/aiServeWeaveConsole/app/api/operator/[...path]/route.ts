@@ -2,6 +2,7 @@ import { apiDocBodyLimit } from "@/lib/console/api-docs";
 import { isArkPath, sanitizeArkError } from "@/lib/console/ark";
 import { MAX_ROUTE_DOCUMENT_BYTES, routeBodyLimit } from "@/lib/console/model-routes";
 import { modelAccessBodyLimit } from "@/lib/console/model-access";
+import { CATALOG_APPROVE_ALL_PATH } from "@/lib/console/pricing";
 import { isTrustedWrite } from "@/lib/console/request-origin";
 import { MAX_CONTENT_BYTES, templateBodyLimit } from "@/lib/console/workflow-templates";
 import { resolveOperatorUpstream } from "@/lib/console/upstream-routes";
@@ -29,6 +30,7 @@ interface RouteContext {
  *
  * ARK_CALL_TIMEOUT_MS 限定一次方舟调用（检查 Key、任务列表或取消，上游各 20 秒）。 */
 const ARK_CALL_TIMEOUT_MS = 30_000;
+const CATALOG_APPROVE_ALL_TIMEOUT_MS = 35_000;
 
 /** GET forwards a read.
  *
@@ -123,13 +125,14 @@ async function forward(
   // 方舟端点要访问方舟：保存 Key 先检查，任务列表或取消要询问方舟。它们的 400 与 503 带有页面
   // 需要的 code。
   const isArk = isArkPath("operator", upstream.path);
+  const isCatalogBatchWrite = request.method === "POST" && upstream.path === CATALOG_APPROVE_ALL_PATH;
   const result = await callControlPlane({
     method: request.method,
     path: upstream.path,
     search: upstream.search,
     token: session.token,
     body,
-    timeoutMs: isArk ? ARK_CALL_TIMEOUT_MS : undefined,
+    timeoutMs: isArk ? ARK_CALL_TIMEOUT_MS : isCatalogBatchWrite ? CATALOG_APPROVE_ALL_TIMEOUT_MS : undefined,
     maxResponseBytes:
       upstream.path === "/operator/v1/agent-enrollment"
         ? 128 * 1024

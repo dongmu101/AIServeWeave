@@ -120,3 +120,20 @@ type PriceCatalogDecisionResponse struct {
 	Before  []PriceCatalogPrice `json:"before"`
 	After   []PriceCatalogPrice `json:"after"`
 }
+
+// PriceCatalogBatchPreview describes the pending changes covered by a batch approval.
+type PriceCatalogBatchPreview struct {
+	Revision string `json:"revision"`
+	Count    int    `json:"count"`
+	Removals int    `json:"removals"`
+}
+
+// PriceCatalogBatchRequest confirms a specific preview of the pending queue.
+type PriceCatalogBatchRequest struct {
+	Revision string `json:"revision"`
+}
+
+// PriceCatalogBatchResponse reports how many proposals took effect.
+type PriceCatalogBatchResponse struct {
+	Approved int `json:"approved"`
+}

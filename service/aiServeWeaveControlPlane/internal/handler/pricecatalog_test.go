@@ -12,6 +12,7 @@ import (
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/logic"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/model"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/pricecatalog"
+	"AIServeWeave/service/aiServeWeaveControlPlane/internal/store"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/store/memstore"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/svc"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/types"
@@ -116,5 +117,42 @@ func TestPriceCatalogHTTP(t *testing.T) {
 	w = serve(listPriceCatalog(services), http.MethodGet, "/operator/v1/billing/catalog", "", operator)
 	if !strings.Contains(w.Body.String(), `"last_error":`) {
 		t.Fatalf("the failure is shown: %s", w.Body.String())
+	}
+
+	remote.fail = false
+	remote.data = `{"gpt-x":{"mode":"chat","input_cost_per_token":0.000003,"output_cost_per_token":0.000002}}`
+	if w := serve(syncPriceCatalog(services), http.MethodPost, "/operator/v1/billing/catalog/sync", "", operator); w.Code != http.StatusOK {
+		t.Fatalf("sync before batch = %d %s", w.Code, w.Body.String())
+	}
+	const batchPath = "/operator/v1/billing/catalog/pending/approve-all"
+	if w := serve(previewCatalogBatch(services), http.MethodGet, batchPath, "", owner); w.Code != http.StatusForbidden {
+		t.Fatalf("tenant owner batch preview = %d", w.Code)
+	}
+	w = serve(previewCatalogBatch(services), http.MethodGet, batchPath, "", operator)
+	var preview types.PriceCatalogBatchPreview
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &preview) != nil || preview.Count != 2 || preview.Removals != 1 || len(preview.Revision) != 64 {
+		t.Fatalf("batch preview = %d %s", w.Code, w.Body.String())
+	}
+	if w := serve(approveCatalogBatch(services), http.MethodPost, batchPath, `{}`, operator); w.Code != http.StatusBadRequest {
+		t.Fatalf("missing revision = %d", w.Code)
+	}
+	request, err := json.Marshal(types.PriceCatalogBatchRequest{Revision: preview.Revision})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := serve(approveCatalogBatch(services), http.MethodPost, batchPath, string(request), owner); w.Code != http.StatusForbidden {
+		t.Fatalf("tenant owner batch approval = %d", w.Code)
+	}
+	w = serve(approveCatalogBatch(services), http.MethodPost, batchPath, string(request), operator)
+	var result types.PriceCatalogBatchResponse
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Approved != 2 {
+		t.Fatalf("batch approval = %d %s", w.Code, w.Body.String())
+	}
+	if w := serve(approveCatalogBatch(services), http.MethodPost, batchPath, string(request), operator); w.Code != http.StatusConflict {
+		t.Fatalf("stale batch approval = %d", w.Code)
+	}
+	history, err := st.ListAudit(ctx, model.PlatformScope, store.ListQuery{}, store.AuditFilter{Action: model.ActionBillingCatalogApprove})
+	if err != nil || len(history.Items) != 2 {
+		t.Fatalf("batch approval audit = %+v, %v", history, err)
 	}
 }

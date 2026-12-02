@@ -1192,6 +1192,7 @@ Dodo 控制台里要把 webhook 指向 `<控制面地址>/billing/v1/dodo/webhoo
 | `PUT /operator/v1/billing/tenants/:id/plan` | 平台会话 | `{plan_id}`，`null` 回到默认方案；方案不存在 `400` |
 | `GET /operator/v1/billing/effective-prices` | 平台会话 | 路由别名 ∪ 已配置别名的价格来源、参照条目、基础价与售价，可选 `plan_id`（不存在 `404`）；另带 `unpriced_aliases`、`unpriced_requests_24h` |
 | `GET /operator/v1/billing/catalog`、`.../catalog/pending`；`POST .../catalog/sync`、`.../catalog/pending/approve`、`.../reject` | 平台会话 | 价目表查询（`q` 前缀）与同步状态、待审核变动、立即同步（路由超时 60 秒）、批准或拒绝 |
+| `GET`、`POST /operator/v1/billing/catalog/pending/approve-all` | 平台会话 | `GET` 返回整个队列的 `{revision, count, removals}`。`POST {revision}` 在同一事务中批准确认过的整批提案，返回 `{approved}`，队列变化时返回 `409`。成功的提案逐条记录审核历史，写入路由超时为 30 秒 |
 | `GET /operator/v1/billing/tenants` | 平台会话 | 租户及其模式、余额（另带购买与赠送两部分）、方案与尚未封账的累计 |
 | `PUT /operator/v1/billing/tenants/:id/mode` | 平台会话 | `{mode}`，`204` |
 | `POST /operator/v1/billing/tenants/:id/adjust` | 平台会话 | `{amount_micro, credit_type?, reason}`，写 `adjust` 账目；`credit_type` 为 `gift`（省略时的默认值）或 `purchased`，其他值 `400`；扣减的赠送点数多于租户现有时 `400` |

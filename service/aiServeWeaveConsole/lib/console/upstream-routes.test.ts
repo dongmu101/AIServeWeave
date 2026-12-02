@@ -543,6 +543,8 @@ test("operator billing routes resolve only on the operator surface with their ow
     { name: "catalog sync is not readable", method: "GET", path: "/operator/v1/billing/catalog/sync", search: null },
     { name: "catalog reviews", method: "GET", path: "/operator/v1/billing/catalog/pending", search: "" },
     { name: "approve a review", method: "POST", path: "/operator/v1/billing/catalog/pending/approve", search: "" },
+    { name: "preview all waiting reviews", method: "GET", path: "/operator/v1/billing/catalog/pending/approve-all", search: "" },
+    { name: "approve all waiting reviews", method: "POST", path: "/operator/v1/billing/catalog/pending/approve-all", search: "" },
     { name: "reject a review", method: "POST", path: "/operator/v1/billing/catalog/pending/reject", search: "" },
     { name: "per-request usage", method: "GET", path: "/operator/v1/usage/records", query: "tenant_id=t&model=m&key_id=k&since=a&until=b&limit=5&cursor=c&x=1", search: "?since=a&until=b&tenant_id=t&model=m&key_id=k&limit=5&cursor=c" },
     { name: "list tenants", method: "GET", path: "/operator/v1/billing/tenants", query: "limit=25&cursor=c&status=active&q=acme&debug=1", search: "?limit=25&cursor=c&status=active&q=acme" },
