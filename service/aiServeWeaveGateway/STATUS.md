@@ -219,11 +219,11 @@ go run ./service/aiServeWeaveGateway -comfyui-managed-addr 127.0.0.1:8093 ...
 - **派发**（`httpapi/studio_video.go`）：
   1. 取 Key；没有时 `video_generation_unavailable`，模型不在平台白名单时 `model_unavailable`。
   2. 先确认有可写的对象存储（否则 `artifact_storage_unavailable`），再把图片槽位读成 data URL（图片缺失 `image_missing`）。
-  3. 在租户限流内创建任务（SDK 不重试），`return_last_frame=true`，`execution_expires_after=3600`。
+  3. 在租户限流内创建任务（SDK 不重试），`return_last_frame=true`，`execution_expires_after=3600`；节点或生成参数的 `output_format`（flowdef 封闭列表 `mp4`、`mov`，2026-12-03 起）原样传给方舟，省略时方舟取 mp4，模型是否支持由方舟检查。节点或生成参数的参考链接 `reference_image_urls`、`reference_video_urls`、`reference_audio_urls`（2026-12-03 起；http(s) 或方舟 `asset://`，flowdef 校验格式与数量：参考图引用与链接合计 ≤10，视频、音频各 ≤10，每个 ≤4096 字节）分别以 `image_url`/`reference_image`（排在运行内图片之后）、`video_url`/`reference_video`、`audio_url`/`reference_audio` 原样传给方舟，由方舟获取，Gateway 不访问；模型是否支持、实际个数上限与带参考视频时的计价由方舟决定。步骤输入记为 `reference_<kind>_urls.<i>`。
   4. 每 5 秒查询一次；连续失败 5 次、404 或 401 时放弃（`upstream_error`）。失败按方舟错误码映射为 `content_rejected` 或 `video_generation_failed`，过期为 `video_task_expired`，被取消为 `job_cancelled`。
   5. 节点被停止或超时，用独立的 10 秒上下文调用方舟取消。
   6. 成功后先记账（端点 `video_generation`，`Attributes.credential` 为 `tenant` 或 `platform`，不计入 TPM 限流），再把视频与尾帧从方舟地址流式写入对象存储（文件类别 `video`/`image`）；尾帧失败不影响节点。下载地址失效时 `video_task_expired`。
-- **端点**：`GET /studio/v1/video-models` 返回 `{data, available, source, free_form}`；启动运行前对视频节点做同样的 Key 与模型检查，读不到 Key 时不拦截，留给节点报错。产物下载接受 `video` 与 `last_frame`，视频按嗅探类型命名为 `video.mp4` 等。
+- **端点**：`GET /studio/v1/video-models` 返回 `{data, available, source, free_form}`；启动运行前对视频节点做同样的 Key 与模型检查，读不到 Key 时不拦截，留给节点报错。产物下载接受 `video` 与 `last_frame`，视频按嗅探类型命名为 `video.mp4` 等（`video/quicktime` 直接映射为 `.mov`，不依赖主机的 mime.types）。
 - **新配置字段**（`httpapi.Config`）：`Ark`、`ArkHTTPClient`、`ArkFetchClient`（默认拒绝内网地址）。
 - 已知限制见根 [STATUS](../../STATUS.md)。
 

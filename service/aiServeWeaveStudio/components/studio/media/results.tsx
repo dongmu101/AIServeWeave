@@ -186,11 +186,13 @@ export function History({ entries, selectedId, error, more, busy, onMore, onSele
 }
 
 const PARAM_LABEL: Record<string, string> = {
-  model: "模型", prompt: "提示词", size: "尺寸", count: "图像数量", resolution: "分辨率", ratio: "宽高比", duration: "时长", generate_audio: "生成音频", watermark: "水印",
+  model: "模型", prompt: "提示词", size: "尺寸", count: "图像数量", resolution: "分辨率", ratio: "宽高比", duration: "时长", generate_audio: "生成音频", watermark: "水印", output_format: "输出格式",
+  reference_image_urls: "参考图链接", reference_video_urls: "参考视频", reference_audio_urls: "参考音频",
 };
 
 function paramText(name: string, value: unknown): string {
   if (typeof value === "boolean") return value ? "是" : "否";
+  if (Array.isArray(value)) return value.join("\n");
   if (name === "duration") return value === -1 ? "由模型决定" : `${String(value)} 秒`;
   return String(value);
 }

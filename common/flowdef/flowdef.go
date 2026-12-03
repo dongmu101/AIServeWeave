@@ -78,6 +78,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -115,13 +116,21 @@ const (
 	// MaxImageSide bounds each side of an image_generation node's size.
 	// MaxImageSide 限制 image_generation 节点尺寸的每一边。
 	MaxImageSide = 16384
-	// MaxReferenceImages bounds a video_generation node's reference images
-	// and MaxVideoDuration its duration in seconds. Both only keep a
-	// definition bounded; what a model accepts is checked by the provider.
-	// MaxReferenceImages 限制 video_generation 节点的参考图数量，MaxVideoDuration
-	// 限制其时长（秒）。两者只为让定义有界；模型实际接受什么由供应商检查。
-	MaxReferenceImages = 10
-	MaxVideoDuration   = 3600
+	// MaxReferenceImages bounds a video_generation node's reference images,
+	// referenced and linked together; MaxReferenceVideos and
+	// MaxReferenceAudios its linked reference videos and audios;
+	// MaxReferenceURLLength each link; MaxVideoDuration its duration in
+	// seconds. They only keep a definition bounded; what a model accepts is
+	// checked by the provider.
+	// MaxReferenceImages 限制 video_generation 节点的参考图数量（引用与链接合计），
+	// MaxReferenceVideos 与 MaxReferenceAudios 限制其参考视频与参考音频链接数，
+	// MaxReferenceURLLength 限制每个链接的长度，MaxVideoDuration 限制其时长（秒）。它们
+	// 只为让定义有界；模型实际接受什么由供应商检查。
+	MaxReferenceImages    = 10
+	MaxReferenceVideos    = 10
+	MaxReferenceAudios    = 10
+	MaxReferenceURLLength = 4096
+	MaxVideoDuration      = 3600
 )
 
 // NodeType is the closed set of node kinds.
@@ -485,32 +494,47 @@ type ImageConfig struct {
 // ReferenceImages, when set, are a single reference to one image (an image
 // input, or a node's image or last_frame). The remaining fields are left to
 // the provider's default when unset: Resolution such as "720p", Ratio such as
-// "16:9" or "adaptive", Duration in seconds or -1 for the model to choose.
+// "16:9" or "adaptive", Duration in seconds or -1 for the model to choose,
+// OutputFormat the video container such as "mp4" or "mov".
+//
+// ReferenceImageURLs, ReferenceVideoURLs and ReferenceAudioURLs are links,
+// not templates: each is an http(s) URL or an Ark asset:// id, handed to the
+// provider as it is for the provider to fetch. The Gateway never fetches
+// them.
 //
 // VideoConfig 是 video_generation 节点的配置。Model 是供应商的视频模型 id，Prompt 是
 // 模板。FirstFrame、LastFrame 与 ReferenceImages 的每一项设置时，都是对单张图片的单个
-// 引用（image 输入，或某节点的 image 或 last_frame）。其余字段未设置时取供应商的默认值：
+// 引用（image 输入，或某节点的 image 或 last_frame）。ReferenceImageURLs、
+// ReferenceVideoURLs 与 ReferenceAudioURLs 是链接而不是模板：每项是 http(s) URL 或方舟
+// 的 asset:// id，原样交给供应商由其自行获取，Gateway 从不访问它们。其余字段未设置时取
+// 供应商的默认值：
 // Resolution 如「720p」，Ratio 如「16:9」或「adaptive」，Duration 以秒计，-1 表示由模型
-// 决定。
+// 决定，OutputFormat 是视频封装格式，如「mp4」或「mov」。
 type VideoConfig struct {
-	Model           string   `json:"model"`
-	Prompt          string   `json:"prompt"`
-	FirstFrame      string   `json:"first_frame,omitempty"`
-	LastFrame       string   `json:"last_frame,omitempty"`
-	ReferenceImages []string `json:"reference_images,omitempty"`
-	Resolution      string   `json:"resolution,omitempty"`
-	Ratio           string   `json:"ratio,omitempty"`
-	Duration        int      `json:"duration,omitempty"`
-	GenerateAudio   *bool    `json:"generate_audio,omitempty"`
-	Watermark       *bool    `json:"watermark,omitempty"`
+	Model              string   `json:"model"`
+	Prompt             string   `json:"prompt"`
+	FirstFrame         string   `json:"first_frame,omitempty"`
+	LastFrame          string   `json:"last_frame,omitempty"`
+	ReferenceImages    []string `json:"reference_images,omitempty"`
+	ReferenceImageURLs []string `json:"reference_image_urls,omitempty"`
+	ReferenceVideoURLs []string `json:"reference_video_urls,omitempty"`
+	ReferenceAudioURLs []string `json:"reference_audio_urls,omitempty"`
+	Resolution         string   `json:"resolution,omitempty"`
+	Ratio              string   `json:"ratio,omitempty"`
+	Duration           int      `json:"duration,omitempty"`
+	GenerateAudio      *bool    `json:"generate_audio,omitempty"`
+	Watermark          *bool    `json:"watermark,omitempty"`
+	OutputFormat       string   `json:"output_format,omitempty"`
 }
 
-// Video resolutions and aspect ratios a video_generation node may name.
+// Video resolutions, aspect ratios and output formats a video_generation
+// node may name.
 //
-// video_generation 节点可以指定的分辨率与画面比例。
+// video_generation 节点可以指定的分辨率、画面比例与输出格式。
 var (
-	VideoResolutions = []string{"480p", "720p", "1080p", "4k"}
-	VideoRatios      = []string{"16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"}
+	VideoResolutions   = []string{"480p", "720p", "1080p", "4k"}
+	VideoRatios        = []string{"16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"}
+	VideoOutputFormats = []string{"mp4", "mov"}
 )
 
 // ComfyUIConfig is a comfyui_template node's config: the published workflow
@@ -1212,8 +1236,8 @@ func (v *validator) checkVideo(id string, n Node) {
 	v.template(id, "config.prompt", c.Prompt, true)
 	v.imageSlot(id, "config.first_frame", c.FirstFrame)
 	v.imageSlot(id, "config.last_frame", c.LastFrame)
-	if len(c.ReferenceImages) > MaxReferenceImages {
-		v.add(id, "config.reference_images", CodeTooMany, "at most %d reference images are allowed", MaxReferenceImages)
+	if len(c.ReferenceImages)+len(c.ReferenceImageURLs) > MaxReferenceImages {
+		v.add(id, "config.reference_images", CodeTooMany, "at most %d reference images, referenced and linked together, are allowed", MaxReferenceImages)
 	} else {
 		for i, src := range c.ReferenceImages {
 			field := fmt.Sprintf("config.reference_images[%d]", i)
@@ -1223,12 +1247,18 @@ func (v *validator) checkVideo(id string, n Node) {
 			}
 			v.imageSlot(id, field, src)
 		}
+		v.referenceURLs(id, "config.reference_image_urls", c.ReferenceImageURLs, MaxReferenceImages)
 	}
+	v.referenceURLs(id, "config.reference_video_urls", c.ReferenceVideoURLs, MaxReferenceVideos)
+	v.referenceURLs(id, "config.reference_audio_urls", c.ReferenceAudioURLs, MaxReferenceAudios)
 	if c.Resolution != "" && !slices.Contains(VideoResolutions, c.Resolution) {
 		v.add(id, "config.resolution", CodeInvalidConfig, "resolution must be one of %s", strings.Join(VideoResolutions, ", "))
 	}
 	if c.Ratio != "" && !slices.Contains(VideoRatios, c.Ratio) {
 		v.add(id, "config.ratio", CodeInvalidConfig, "ratio must be one of %s", strings.Join(VideoRatios, ", "))
+	}
+	if c.OutputFormat != "" && !slices.Contains(VideoOutputFormats, c.OutputFormat) {
+		v.add(id, "config.output_format", CodeInvalidConfig, "output_format must be one of %s", strings.Join(VideoOutputFormats, ", "))
 	}
 	if c.Duration != 0 && c.Duration != -1 && (c.Duration < 1 || c.Duration > MaxVideoDuration) {
 		v.add(id, "config.duration", CodeOutOfRange, "duration must be -1 or between 1 and %d seconds", MaxVideoDuration)
@@ -1251,6 +1281,49 @@ func (v *validator) imageSlot(id, field, src string) {
 		return
 	}
 	v.uses[len(v.uses)-1].slot = slotImage
+}
+
+// referenceURLs checks a video_generation node's linked references: at most
+// limit of them, each a link ValidReferenceURL accepts.
+func (v *validator) referenceURLs(id, field string, links []string, limit int) {
+	if len(links) > limit {
+		v.add(id, field, CodeTooMany, "at most %d links are allowed", limit)
+		return
+	}
+	for i, link := range links {
+		if !ValidReferenceURL(link) {
+			v.add(id, fmt.Sprintf("%s[%d]", field, i), CodeInvalidConfig,
+				"must be an http(s) URL or an asset:// id of at most %d bytes, not a template", MaxReferenceURLLength)
+		}
+	}
+}
+
+// ValidReferenceURL reports whether s is a link a video_generation node may
+// hand the provider: an http or https URL with a host, or an Ark asset:// id,
+// at most MaxReferenceURLLength bytes, with no spaces, control characters or
+// template braces.
+//
+// ValidReferenceURL 报告 s 是否是 video_generation 节点可以交给供应商的链接：带主机的
+// http 或 https URL，或方舟的 asset:// id；至多 MaxReferenceURLLength 字节，不含空白、
+// 控制字符或模板花括号。
+func ValidReferenceURL(s string) bool {
+	if s == "" || len(s) > MaxReferenceURLLength || !utf8.ValidString(s) || strings.Contains(s, "{{") {
+		return false
+	}
+	for _, r := range s {
+		if r <= 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return false
+	}
+	switch u.Scheme {
+	case "http", "https", "asset":
+		return u.Host != ""
+	}
+	return false
 }
 
 func validTemplateInputName(s string) bool {

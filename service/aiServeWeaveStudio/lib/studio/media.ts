@@ -1,6 +1,9 @@
 import type { VideoModel } from "./flow-catalog.ts";
 import { ARTIFACT_ID_PATTERN, RUN_ID_PATTERN } from "./artifacts.ts";
-import { MAX_REFERENCE_IMAGES, VIDEO_RATIOS, VIDEO_RESOLUTIONS, flowErrorText, parseRun, runErrorText, type FlowIssue, type Run } from "./flows.ts";
+import {
+  MAX_REFERENCE_AUDIOS, MAX_REFERENCE_IMAGES, MAX_REFERENCE_VIDEOS, VIDEO_OUTPUT_FORMATS, VIDEO_RATIOS, VIDEO_RESOLUTIONS,
+  flowErrorText, isReferenceLink, parseRun, runErrorText, type FlowIssue, type Run,
+} from "./flows.ts";
 
 /**
  * The media pages' logic: what the image and video forms hold, how they turn
@@ -95,15 +98,21 @@ export interface VideoForm {
   ratio: (typeof VIDEO_RATIOS)[number];
   generateAudio: boolean;
   watermark: boolean;
+  outputFormat: (typeof VIDEO_OUTPUT_FORMATS)[number];
+  /** linked references (http(s) URLs or Ark asset:// ids), sent as they are
+   * 链接形式的参考（http(s) URL 或方舟 asset:// id），原样发送 */
+  imageLinks: string[];
+  videoLinks: string[];
+  audioLinks: string[];
 }
 
 /** VIDEO_DURATION bounds the form's slider; the JSON view takes any value
  * the Gateway takes.
  * VIDEO_DURATION 限制表单滑块的范围；JSON 视图接受 Gateway 接受的任何值。 */
-export const VIDEO_DURATION = { min: 2, max: 15, initial: 5 } as const;
+export const VIDEO_DURATION = { min: 2, max: 30, initial: 5 } as const;
 
 export function newVideoForm(): VideoForm {
-  return { model: "", prompt: "", duration: VIDEO_DURATION.initial, resolution: "720p", ratio: "16:9", generateAudio: true, watermark: false };
+  return { model: "", prompt: "", duration: VIDEO_DURATION.initial, resolution: "720p", ratio: "16:9", generateAudio: true, watermark: false, outputFormat: "mp4", imageLinks: [], videoLinks: [], audioLinks: [] };
 }
 
 export interface VideoParams {
@@ -114,13 +123,29 @@ export interface VideoParams {
   duration?: number;
   generate_audio?: boolean;
   watermark?: boolean;
+  output_format?: string;
+  reference_image_urls?: string[];
+  reference_video_urls?: string[];
+  reference_audio_urls?: string[];
 }
 
+/** VIDEO_LINK_PARAMS pairs each list of links in the form with its parameter.
+ * VIDEO_LINK_PARAMS 把表单中的每组链接与其参数对应起来。 */
+export const VIDEO_LINK_PARAMS = [
+  ["imageLinks", "reference_image_urls"],
+  ["videoLinks", "reference_video_urls"],
+  ["audioLinks", "reference_audio_urls"],
+] as const;
+
 export function videoParams(form: VideoForm): VideoParams {
-  return {
+  const out: VideoParams = {
     model: form.model, prompt: form.prompt, resolution: form.resolution, ratio: form.ratio, duration: form.duration,
-    generate_audio: form.generateAudio, watermark: form.watermark,
+    generate_audio: form.generateAudio, watermark: form.watermark, output_format: form.outputFormat,
   };
+  // Links are sent only when there are some, to keep the JSON short.
+  // 只有在有链接时才发送，让 JSON 保持简短。
+  for (const [key, param] of VIDEO_LINK_PARAMS) if (form[key].length > 0) out[param] = form[key];
+  return out;
 }
 
 /** The output sizes of Volcengine Ark's Seedance models, by resolution and
@@ -198,6 +223,7 @@ type Fields = Record<string, (value: unknown) => boolean>;
 const isText = (v: unknown) => typeof v === "string";
 const isBool = (v: unknown) => typeof v === "boolean";
 const isInt = (v: unknown) => typeof v === "number" && Number.isInteger(v);
+const isLinks = (max: number) => (v: unknown) => Array.isArray(v) && v.length <= max && v.every((link) => typeof link === "string" && isReferenceLink(link));
 
 const IMAGE_FIELDS: Fields = {
   model: isText,
@@ -214,6 +240,10 @@ const VIDEO_FIELDS: Fields = {
   duration: (v) => isInt(v) && ((v as number) === -1 || (v as number) >= 1),
   generate_audio: isBool,
   watermark: isBool,
+  output_format: (v) => (VIDEO_OUTPUT_FORMATS as readonly unknown[]).includes(v),
+  reference_image_urls: isLinks(MAX_REFERENCE_IMAGES),
+  reference_video_urls: isLinks(MAX_REFERENCE_VIDEOS),
+  reference_audio_urls: isLinks(MAX_REFERENCE_AUDIOS),
 };
 
 const FIELD_HINT: Record<string, string> = {
@@ -222,6 +252,10 @@ const FIELD_HINT: Record<string, string> = {
   resolution: `resolution 须是 ${VIDEO_RESOLUTIONS.join("、")} 之一`,
   ratio: `ratio 须是 ${VIDEO_RATIOS.join("、")} 之一`,
   duration: "duration 须是正整数，或 -1",
+  output_format: `output_format 须是 ${VIDEO_OUTPUT_FORMATS.join("、")} 之一`,
+  reference_image_urls: `reference_image_urls 须是至多 ${MAX_REFERENCE_IMAGES} 个 http(s) 或 asset:// 链接组成的数组`,
+  reference_video_urls: `reference_video_urls 须是至多 ${MAX_REFERENCE_VIDEOS} 个 http(s) 或 asset:// 链接组成的数组`,
+  reference_audio_urls: `reference_audio_urls 须是至多 ${MAX_REFERENCE_AUDIOS} 个 http(s) 或 asset:// 链接组成的数组`,
 };
 
 function readParams(text: string, fields: Fields): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {
@@ -271,6 +305,8 @@ export function jsonToVideoForm(text: string): ParsedForm<VideoForm> {
   if (p.duration !== undefined) form.duration = p.duration;
   if (p.generate_audio !== undefined) form.generateAudio = p.generate_audio;
   if (p.watermark !== undefined) form.watermark = p.watermark;
+  if (p.output_format !== undefined) form.outputFormat = p.output_format as VideoForm["outputFormat"];
+  for (const [key, param] of VIDEO_LINK_PARAMS) if (p[param] !== undefined) form[key] = p[param];
   return { ok: true, form };
 }
 
@@ -456,9 +492,13 @@ export function historyEntry(run: Run): HistoryEntry {
   if (run.kind === "video") {
     const config = configOf(run, "video_generation") ?? {};
     const params: VideoParams = { model: typeof config.model === "string" ? config.model : "", prompt };
-    for (const key of ["resolution", "ratio"] as const) if (typeof config[key] === "string") params[key] = config[key] as string;
+    for (const key of ["resolution", "ratio", "output_format"] as const) if (typeof config[key] === "string") params[key] = config[key] as string;
     if (typeof config.duration === "number") params.duration = config.duration;
     for (const key of ["generate_audio", "watermark"] as const) if (typeof config[key] === "boolean") params[key] = config[key] as boolean;
+    for (const [, param] of VIDEO_LINK_PARAMS) {
+      const links = config[param];
+      if (Array.isArray(links) && links.length > 0) params[param] = links.filter((link): link is string => typeof link === "string");
+    }
     const slots: VideoSlots = { firstFrame: fileSlot(run, "first_frame"), lastFrame: fileSlot(run, "last_frame"), refs: refSlots(run) };
     return { run, prompt, params, slots, produced };
   }
@@ -492,6 +532,10 @@ export function videoEntryForm(entry: HistoryEntry): VideoForm {
     ratio: (VIDEO_RATIOS as readonly string[]).includes(p.ratio ?? "") ? (p.ratio as VideoForm["ratio"]) : initial.ratio,
     generateAudio: p.generate_audio ?? initial.generateAudio,
     watermark: p.watermark ?? initial.watermark,
+    outputFormat: (VIDEO_OUTPUT_FORMATS as readonly string[]).includes(p.output_format ?? "") ? (p.output_format as VideoForm["outputFormat"]) : initial.outputFormat,
+    imageLinks: p.reference_image_urls ?? [],
+    videoLinks: p.reference_video_urls ?? [],
+    audioLinks: p.reference_audio_urls ?? [],
   };
 }
 

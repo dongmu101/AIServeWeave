@@ -38,13 +38,15 @@ import (
 // DefaultBaseURL 是方舟的北京地址，凭据没有指定地址时使用。
 const DefaultBaseURL = "https://ark.cn-beijing.volces.com/api/v3"
 
-// Image roles Ark accepts on an image content item.
+// Roles Ark accepts on an image, video or audio content item.
 //
-// 方舟在图片内容项上接受的角色。
+// 方舟在图片、视频或音频内容项上接受的角色。
 const (
 	RoleFirstFrame     = "first_frame"
 	RoleLastFrame      = "last_frame"
 	RoleReferenceImage = "reference_image"
+	RoleReferenceVideo = "reference_video"
+	RoleReferenceAudio = "reference_audio"
 )
 
 // Status is a task's lifecycle state as Ark reports it. Values Ark adds later
@@ -138,6 +140,16 @@ type Image struct {
 	URL  string
 }
 
+// Media is one video or audio content item: an http(s) URL or an Ark
+// asset:// id that Ark fetches itself, and its role.
+//
+// Media 是一个视频或音频内容项：由方舟自行获取的 http(s) URL 或方舟 asset:// id，及其
+// 角色。
+type Media struct {
+	Role string
+	URL  string
+}
+
 // TaskRequest is a video generation task. Zero values leave the parameter to
 // Ark's default.
 //
@@ -146,15 +158,21 @@ type TaskRequest struct {
 	Model  string
 	Prompt string
 	Images []Image
+	Videos []Media
+	Audios []Media
 	// Resolution such as "720p"; Ratio such as "16:9" or "adaptive".
 	// Resolution 如 "720p"；Ratio 如 "16:9" 或 "adaptive"。
 	Resolution string
 	Ratio      string
 	// Duration in seconds; 0 leaves it unset, -1 lets the model choose.
 	// Duration 以秒计；0 表示不设置，-1 表示由模型决定。
-	Duration        int64
-	GenerateAudio   *bool
-	Watermark       *bool
+	Duration      int64
+	GenerateAudio *bool
+	Watermark     *bool
+	// OutputFormat is the video container such as "mp4" or "mov"; which ones
+	// a model takes is Ark's to check.
+	// OutputFormat 是视频封装格式，如「mp4」或「mov」；模型支持哪些由方舟检查。
+	OutputFormat    string
 	ReturnLastFrame bool
 	// ExpiresAfter bounds how long Ark keeps the task queued or running;
 	// 0 leaves Ark's default. Ark rounds nothing: it must be whole seconds
@@ -229,6 +247,26 @@ func (c *Client) Create(ctx context.Context, req TaskRequest) (string, error) {
 		}
 		body.Content = append(body.Content, item)
 	}
+	for _, v := range req.Videos {
+		item := contentgeneration.ContentItem{
+			Type:     contentgeneration.ContentTypeVideoURL,
+			VideoURL: contentgeneration.NewOptVideoURL(contentgeneration.VideoURL{URL: v.URL}),
+		}
+		if v.Role != "" {
+			item.Role = contentgeneration.NewOptString(v.Role)
+		}
+		body.Content = append(body.Content, item)
+	}
+	for _, a := range req.Audios {
+		item := contentgeneration.ContentItem{
+			Type:     contentgeneration.ContentTypeAudioURL,
+			AudioURL: contentgeneration.NewOptAudioURL(contentgeneration.AudioURL{URL: a.URL}),
+		}
+		if a.Role != "" {
+			item.Role = contentgeneration.NewOptString(a.Role)
+		}
+		body.Content = append(body.Content, item)
+	}
 	if req.Resolution != "" {
 		body.Resolution = contentgeneration.NewOptString(req.Resolution)
 	}
@@ -243,6 +281,9 @@ func (c *Client) Create(ctx context.Context, req TaskRequest) (string, error) {
 	}
 	if req.Watermark != nil {
 		body.Watermark = contentgeneration.NewOptBool(*req.Watermark)
+	}
+	if req.OutputFormat != "" {
+		body.OutputFormat = contentgeneration.NewOptNilString(req.OutputFormat)
 	}
 	if req.ReturnLastFrame {
 		body.ReturnLastFrame = contentgeneration.NewOptBool(true)

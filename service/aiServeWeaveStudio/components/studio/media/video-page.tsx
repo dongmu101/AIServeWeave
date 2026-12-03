@@ -1,13 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { FilmIcon } from "lucide-react";
+import { AudioLinesIcon, FilmIcon, ImageIcon, VideoIcon } from "lucide-react";
 import { cn } from "cn";
 
-import { Checkbox, Field, ModelPicker, SlotRow, fieldClass, type PickerModel } from "@/components/studio/media/parts";
+import { Checkbox, Field, LinkList, ModelPicker, SlotRow, fieldClass, type PickerModel } from "@/components/studio/media/parts";
 import { MediaWorkspace, type HistoryLoad } from "@/components/studio/media/workspace";
 import type { VideoModel, VideoModelCatalog } from "@/lib/studio/flow-catalog";
-import { MAX_REFERENCE_IMAGES, VIDEO_RATIOS, VIDEO_RESOLUTIONS } from "@/lib/studio/flows";
+import { MAX_REFERENCE_AUDIOS, MAX_REFERENCE_IMAGES, MAX_REFERENCE_VIDEOS, VIDEO_OUTPUT_FORMATS, VIDEO_RATIOS, VIDEO_RESOLUTIONS } from "@/lib/studio/flows";
 import { VIDEO_DURATION, buildGenerationBody, costText, emptySlots, formToJSON, formatCredits, jsonToVideoForm, newVideoForm, videoCost, videoEntryForm, videoParams, type Slot, type VideoForm, type VideoSlots } from "@/lib/studio/media";
 import { VIDEO_EXAMPLES } from "@/lib/studio/media-examples";
 
@@ -20,6 +20,9 @@ export function VideoPage({ catalog, error, history }: { catalog: VideoModelCata
   const set = (patch: Partial<VideoForm>) => setForm((current) => ({ ...current, ...patch }));
   const setSlot = (patch: Partial<VideoSlots>) => setSlots((current) => ({ ...current, ...patch }));
   const upload = (file: File): Slot => ({ kind: "upload", file });
+  // Uploaded and linked reference images share one limit.
+  // 上传与链接的参考图共用一个上限。
+  const refCount = slots.refs.length + form.imageLinks.length;
 
   const source = catalog?.source ?? "";
   const freeForm = catalog?.freeForm ?? false;
@@ -104,6 +107,11 @@ export function VideoPage({ catalog, error, history }: { catalog: VideoModelCata
               {VIDEO_RESOLUTIONS.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
           </Field>
+          <Field label="输出格式" error={errors["params.output_format"]}>
+            <select className={fieldClass} value={form.outputFormat} onChange={(event) => set({ outputFormat: event.target.value as VideoForm["outputFormat"] })}>
+              {VIDEO_OUTPUT_FORMATS.map((f) => <option key={f} value={f}>{f}</option>)}
+            </select>
+          </Field>
           <div className="grid gap-3">
             <Checkbox label="生成音频" checked={form.generateAudio} onChange={(generateAudio) => set({ generateAudio })} />
             <Checkbox label="水印" checked={form.watermark} onChange={(watermark) => set({ watermark })} />
@@ -123,19 +131,35 @@ export function VideoPage({ catalog, error, history }: { catalog: VideoModelCata
           <div className="grid gap-2">
             <div className="flex items-baseline justify-between gap-3">
               <p className="text-sm font-medium">参考图</p>
-              <p className="text-xs text-muted-foreground">{slots.refs.length}/{MAX_REFERENCE_IMAGES}</p>
+              <p className="text-xs text-muted-foreground">{refCount}/{MAX_REFERENCE_IMAGES}</p>
             </div>
             {slots.refs.map((slot, i) => (
               <SlotRow key={i} label={`参考图 ${i + 1}`} slot={slot} error={errors[`inputs.ref_${i + 1}`]}
                 onPick={([file]) => setSlot({ refs: slots.refs.map((ref, j) => (j === i ? upload(file) : ref)) })}
                 onRemove={() => setSlot({ refs: slots.refs.filter((_, j) => j !== i) })} />
             ))}
-            {slots.refs.length < MAX_REFERENCE_IMAGES ? (
-              <SlotRow label="参考图" slot={null} multiple onPick={(files) => setSlot({ refs: [...slots.refs, ...files.map(upload)].slice(0, MAX_REFERENCE_IMAGES) })} />
+            {refCount < MAX_REFERENCE_IMAGES ? (
+              <SlotRow label="参考图" slot={null} multiple onPick={(files) => setSlot({ refs: [...slots.refs, ...files.map(upload)].slice(0, MAX_REFERENCE_IMAGES - form.imageLinks.length) })} />
             ) : null}
+            <LinkList label="参考图链接" icon={<ImageIcon />} placeholder="https://example.com/reference.png 或 asset://…" links={form.imageLinks}
+              room={MAX_REFERENCE_IMAGES - refCount} error={errors["params.reference_image_urls"]} onChange={(imageLinks) => set({ imageLinks })} />
             {errors["params.reference_images"] ? <p role="alert" className="text-xs text-destructive">{errors["params.reference_images"]}</p> : null}
-            <p className="text-xs text-muted-foreground">参考图与首尾帧能否同时使用取决于模型。</p>
+            <p className="text-xs text-muted-foreground">可上传图片，也可填写外链或方舟素材 asset:// 链接，两者合计最多 {MAX_REFERENCE_IMAGES} 张。参考图与首尾帧能否同时使用取决于模型。</p>
           </div>
+          {([
+            ["videoLinks", "参考视频", <VideoIcon key="v" />, "https://example.com/reference.mp4 或 asset://…", MAX_REFERENCE_VIDEOS, "reference_video_urls"],
+            ["audioLinks", "参考音频", <AudioLinesIcon key="a" />, "https://example.com/reference.mp3 或 asset://…", MAX_REFERENCE_AUDIOS, "reference_audio_urls"],
+          ] as const).map(([key, label, icon, placeholder, max, param]) => (
+            <div key={key} className="grid gap-2">
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="text-sm font-medium">{label}</p>
+                <p className="text-xs text-muted-foreground">{form[key].length}/{max}</p>
+              </div>
+              <LinkList label={label} icon={icon} placeholder={placeholder} links={form[key]} room={max - form[key].length}
+                error={errors[`params.${param}`]} onChange={(links) => set({ [key]: links })} />
+            </div>
+          ))}
+          <p className="-mt-2 text-xs text-muted-foreground">参考视频与音频只支持外链或方舟素材 asset:// 链接，由方舟直接获取；模型是否支持、支持几个由方舟检查。</p>
         </>
       }
     />

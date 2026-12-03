@@ -103,7 +103,7 @@ func (d studioFlowDispatcher) GenerateVideo(ctx context.Context, call flow.Video
 	req := arkvideo.TaskRequest{
 		Model: call.Model, Prompt: call.Prompt, Resolution: call.Resolution, Ratio: call.Ratio,
 		Duration: int64(call.Duration), GenerateAudio: call.GenerateAudio, Watermark: call.Watermark,
-		ReturnLastFrame: true, ExpiresAfter: studioVideoExpiresAfter,
+		OutputFormat: call.OutputFormat, ReturnLastFrame: true, ExpiresAfter: studioVideoExpiresAfter,
 	}
 	slots := []struct{ role, id string }{{arkvideo.RoleFirstFrame, call.FirstFrame}, {arkvideo.RoleLastFrame, call.LastFrame}}
 	for _, id := range call.ReferenceImages {
@@ -118,6 +118,18 @@ func (d studioFlowDispatcher) GenerateVideo(ctx context.Context, call flow.Video
 			return flow.MediaReply{}, err
 		}
 		req.Images = append(req.Images, arkvideo.Image{Role: slot.role, URL: url})
+	}
+	// Links go to Ark as they are, after the images of the run; Ark fetches
+	// them, the Gateway never does.
+	// 链接排在本次运行的图片之后原样交给方舟；由方舟获取，Gateway 从不访问。
+	for _, link := range call.ReferenceImageURLs {
+		req.Images = append(req.Images, arkvideo.Image{Role: arkvideo.RoleReferenceImage, URL: link})
+	}
+	for _, link := range call.ReferenceVideoURLs {
+		req.Videos = append(req.Videos, arkvideo.Media{Role: arkvideo.RoleReferenceVideo, URL: link})
+	}
+	for _, link := range call.ReferenceAudioURLs {
+		req.Audios = append(req.Audios, arkvideo.Media{Role: arkvideo.RoleReferenceAudio, URL: link})
 	}
 
 	client := d.h.ark.client(cred)
@@ -313,10 +325,15 @@ func (d studioFlowDispatcher) storeVideoResult(ctx context.Context, target fileT
 }
 
 // videoExtension is the video file extension for contentType, ".mp4" when
-// it names no video type this package treats as one.
+// it names no video type this package treats as one. QuickTime is named
+// outright: Go's built-in table lacks it and a host may have no mime.types.
 //
 // videoExtension 是 contentType 对应的视频扩展名；它不是本包视为视频的类型时为「.mp4」。
+// QuickTime 直接列出：Go 内置表没有它，主机上也可能没有 mime.types。
 func videoExtension(contentType string) string {
+	if mediaType, _, err := mime.ParseMediaType(contentType); err == nil && mediaType == "video/quicktime" {
+		return ".mov"
+	}
 	exts, _ := mime.ExtensionsByType(contentType)
 	for _, ext := range exts {
 		if videoArtifactExtensions[ext] {

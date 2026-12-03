@@ -1,11 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { PlusIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
+import { AudioLinesIcon, ImageIcon, PlusIcon, Trash2Icon, TriangleAlertIcon, VideoIcon } from "lucide-react";
 import { cn } from "cn";
 
 import { NODE_KIND } from "@/components/studio/flows/flow-node";
 import { TemplateField } from "@/components/studio/flows/template-field";
+import { LinkList } from "@/components/studio/media/parts";
 import { Button } from "@/components/ui/button";
 import type { StudioModel } from "@/lib/studio/contract";
 import type { FlowCatalog, ImageModelCatalog, TemplateInput, TemplateInputType, VideoModelCatalog, WorkflowTemplate } from "@/lib/studio/flow-catalog";
@@ -29,8 +30,11 @@ import { templateRefs } from "@/lib/studio/flow-template";
 import {
   isFileInput,
   issueText,
+  MAX_REFERENCE_AUDIOS,
   MAX_REFERENCE_IMAGES,
+  MAX_REFERENCE_VIDEOS,
   MAX_VIDEO_DURATION,
+  VIDEO_OUTPUT_FORMATS,
   VIDEO_RATIOS,
   VIDEO_RESOLUTIONS,
   type FlowDefinition,
@@ -407,6 +411,13 @@ function VideoForm({
   const unavailable = catalog !== null && !catalog.available;
   const refs = config.reference_images ?? [];
   const setRefs = (next: string[]) => set({ reference_images: next.length > 0 ? next : undefined });
+  const imageLinks = config.reference_image_urls ?? [];
+  const videoLinks = config.reference_video_urls ?? [];
+  const audioLinks = config.reference_audio_urls ?? [];
+  type LinkKey = "reference_image_urls" | "reference_video_urls" | "reference_audio_urls";
+  const setLinks = (key: LinkKey, next: string[]) => set({ [key]: next.length > 0 ? next : undefined });
+  const linkError = (key: LinkKey) =>
+    invalid(`config.${key}`) || (config[key] ?? []).some((_, i) => invalid(`config.${key}[${i}]`)) ? "有链接不可用或数量超出上限，请检查。" : undefined;
   const durationBad = config.duration !== undefined && config.duration !== -1 && (config.duration < 1 || config.duration > MAX_VIDEO_DURATION);
   return (
     <>
@@ -467,13 +478,35 @@ function VideoForm({
             </Button>
           </div>
         ))}
-        <Button variant="outline" size="sm" className="justify-self-start" disabled={refs.length >= MAX_REFERENCE_IMAGES} onClick={() => setRefs([...refs, ""])}>
+        <Button variant="outline" size="sm" className="justify-self-start" disabled={refs.length + imageLinks.length >= MAX_REFERENCE_IMAGES} onClick={() => setRefs([...refs, ""])}>
           <PlusIcon />
           添加参考图
         </Button>
+        <div className="grid gap-1.5">
+          <p className="text-xs text-muted-foreground">参考图链接（外链或方舟 asset://，与上面的参考图合计最多 {MAX_REFERENCE_IMAGES} 张）</p>
+          <LinkList label="参考图链接" icon={<ImageIcon />} links={imageLinks} room={MAX_REFERENCE_IMAGES - refs.length - imageLinks.length}
+            error={linkError("reference_image_urls")} onChange={(next) => setLinks("reference_image_urls", next)} />
+        </div>
         {imageReferences.length === 0 ? (
           <p className="text-xs text-muted-foreground">还没有可选的图片：在输入节点添加一个图片输入，或让图像生成、ComfyUI 模板、视频生成节点连到这个节点之前。</p>
         ) : null}
+      </div>
+
+      <div className="grid gap-3 rounded-lg border p-3">
+        <div>
+          <p className="text-xs font-medium text-muted-foreground">参考视频与音频（可选）</p>
+          <p className="mt-0.5 text-xs text-muted-foreground/80">填写外链或方舟素材 asset:// 链接，由方舟直接获取；模型是否支持由方舟检查。</p>
+        </div>
+        <div className="grid gap-1.5">
+          <p className="text-xs text-muted-foreground">参考视频 {videoLinks.length}/{MAX_REFERENCE_VIDEOS}</p>
+          <LinkList label="参考视频" icon={<VideoIcon />} links={videoLinks} room={MAX_REFERENCE_VIDEOS - videoLinks.length}
+            error={linkError("reference_video_urls")} onChange={(next) => setLinks("reference_video_urls", next)} />
+        </div>
+        <div className="grid gap-1.5">
+          <p className="text-xs text-muted-foreground">参考音频 {audioLinks.length}/{MAX_REFERENCE_AUDIOS}</p>
+          <LinkList label="参考音频" icon={<AudioLinesIcon />} links={audioLinks} room={MAX_REFERENCE_AUDIOS - audioLinks.length}
+            error={linkError("reference_audio_urls")} onChange={(next) => setLinks("reference_audio_urls", next)} />
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
@@ -492,6 +525,13 @@ function VideoForm({
           </select>
         </Field>
       </div>
+      <Field label="输出格式（可选）">
+        <select className={fieldClass} value={config.output_format ?? ""} aria-invalid={invalid("config.output_format") || undefined}
+          onChange={(event) => set({ output_format: event.target.value === "" ? undefined : event.target.value })}>
+          <option value="">默认（mp4）</option>
+          {VIDEO_OUTPUT_FORMATS.map((f) => <option key={f} value={f}>{f}</option>)}
+        </select>
+      </Field>
       <Field label="时长（可选）" hint="单位为秒；-1 表示由模型决定；留空使用模型默认">
         <input className={fieldClass} type="number" min={-1} max={MAX_VIDEO_DURATION} step={1} value={config.duration ?? ""} aria-invalid={invalid("config.duration") || durationBad || undefined}
           onChange={(event) => {

@@ -24,8 +24,8 @@ function image(title: string, prompt: string, resolution: "1k" | "2k", ratio: "1
 }
 
 function video(title: string, prompt: string, ratio: VideoForm["ratio"], duration: number, tone: string): MediaExample<VideoForm> {
-  const { resolution, generateAudio, watermark } = newVideoForm();
-  return { title, tags: ["文生视频", ratio, resolution, `${duration}s`], form: { prompt, ratio, duration, resolution, generateAudio, watermark }, tone };
+  const { resolution, generateAudio, watermark, outputFormat, imageLinks, videoLinks, audioLinks } = newVideoForm();
+  return { title, tags: ["文生视频", ratio, resolution, `${duration}s`], form: { prompt, ratio, duration, resolution, generateAudio, watermark, outputFormat, imageLinks, videoLinks, audioLinks }, tone };
 }
 
 export const IMAGE_EXAMPLES: MediaExample<ImageForm>[] = [

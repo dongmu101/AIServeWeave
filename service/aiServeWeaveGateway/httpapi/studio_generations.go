@@ -87,9 +87,11 @@ type studioImageParams struct {
 	Count  int    `json:"count"`
 }
 
-// studioVideoParams are a video generation's parameters; the images are
-// inputs, not parameters.
-// studioVideoParams 是视频生成的参数；图片是输入，不是参数。
+// studioVideoParams are a video generation's parameters; uploaded or reused
+// images are inputs, not parameters, while linked references (http(s) URLs
+// or Ark asset:// ids) are parameters, handed to Ark as they are.
+// studioVideoParams 是视频生成的参数；上传或复用的图片是输入，不是参数；链接形式的参考
+// （http(s) URL 或方舟 asset:// id）是参数，原样交给方舟。
 type studioVideoParams struct {
 	Model         string `json:"model"`
 	Prompt        string `json:"prompt"`
@@ -98,6 +100,11 @@ type studioVideoParams struct {
 	Duration      int    `json:"duration"`
 	GenerateAudio *bool  `json:"generate_audio"`
 	Watermark     *bool  `json:"watermark"`
+	OutputFormat  string `json:"output_format"`
+
+	ReferenceImageURLs []string `json:"reference_image_urls"`
+	ReferenceVideoURLs []string `json:"reference_video_urls"`
+	ReferenceAudioURLs []string `json:"reference_audio_urls"`
 }
 
 // genIssue is a problem with the parameters, located on params.<field>, or on
@@ -201,7 +208,8 @@ func buildGeneration(req studioGenerationRequest, form *studioRunForm) (flowdef.
 		prompt = p.Prompt
 		cfg := flowdef.VideoConfig{
 			Model: strings.TrimSpace(p.Model), Prompt: promptRef, Resolution: p.Resolution, Ratio: p.Ratio, Duration: p.Duration,
-			GenerateAudio: p.GenerateAudio, Watermark: p.Watermark,
+			GenerateAudio: p.GenerateAudio, Watermark: p.Watermark, OutputFormat: p.OutputFormat,
+			ReferenceImageURLs: p.ReferenceImageURLs, ReferenceVideoURLs: p.ReferenceVideoURLs, ReferenceAudioURLs: p.ReferenceAudioURLs,
 		}
 		first, last, refs := generationImages(req, form)
 		image := func(name string) string {
@@ -274,6 +282,11 @@ func generationIssues(def flowdef.Definition, issues []flowdef.Issue) []flowdef.
 				is.Field = "params.reference_images"
 			}
 		default:
+			// A link's issue goes on its list: params.reference_video_urls.
+			// 链接的问题定位到其列表：params.reference_video_urls。
+			if i := strings.IndexByte(field, '['); i >= 0 {
+				field = field[:i]
+			}
 			is.Field = "params." + field
 		}
 		is.Node = ""

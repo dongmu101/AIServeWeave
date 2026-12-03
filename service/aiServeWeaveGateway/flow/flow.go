@@ -198,24 +198,32 @@ type TemplateCall struct {
 // of FirstFrame, LastFrame and ReferenceImages is the artifact id of one
 // image of the run, never text a member typed; an image that is absent (an
 // optional input not given, a node that produced none) is left out.
-// Resolution, Ratio and Duration are empty or zero for the provider's
-// default.
+// ReferenceImageURLs, ReferenceVideoURLs and ReferenceAudioURLs are the
+// node's links as flowdef accepted them, for the provider to fetch.
+// Resolution, Ratio, Duration and OutputFormat are empty or zero for the
+// provider's default.
 //
 // VideoCall 是一个 video_generation 节点的调用，提示词已渲染。FirstFrame、LastFrame
 // 与 ReferenceImages 的每一项都是本次运行中某张图片的产物 id，从不来自成员输入的文本；
-// 图片不存在时（可选输入未提供、节点没有产出）不传该项。Resolution、Ratio 与 Duration
-// 为空或零时取供应商的默认值。
+// 图片不存在时（可选输入未提供、节点没有产出）不传该项。ReferenceImageURLs、
+// ReferenceVideoURLs 与 ReferenceAudioURLs 是 flowdef 接受的节点链接，由供应商自行获取。
+// Resolution、Ratio、Duration 与 OutputFormat 为空或零时取供应商的默认值。
 type VideoCall struct {
 	Model           string
 	Prompt          string
 	FirstFrame      string
 	LastFrame       string
 	ReferenceImages []string
-	Resolution      string
-	Ratio           string
-	Duration        int
-	GenerateAudio   *bool
-	Watermark       *bool
+	// Links in node order. / 按节点中的顺序排列的链接。
+	ReferenceImageURLs []string
+	ReferenceVideoURLs []string
+	ReferenceAudioURLs []string
+	Resolution         string
+	Ratio              string
+	Duration           int
+	GenerateAudio      *bool
+	Watermark          *bool
+	OutputFormat       string
 }
 
 // Artifact kinds. / 产物种类。
