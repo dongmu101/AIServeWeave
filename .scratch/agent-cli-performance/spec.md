@@ -255,3 +255,20 @@ Claude 各阶段（ms，p50 / p95）：
 - 复现：`TestCLIStartupBenchmark`（`AISW_CLI_BENCH=1`）在 Mac mini 上用 `taskpolicy -b` 运行，`cli_ready_ms` p50 930 ms；不加 `-b` 为 178 ms，`request_sent_ms` 192 ms，CLI CPU 265 ms。生产带安全检查回合（395 个）p50：`cli_ready` 832 ms、`request_sent` 978 ms、CLI CPU 1669 ms，与节流下的基准一致。
 - 处理：两份模板改为 `ProcessType=Standard`。预计每回合省约 0.8 s（约占 Agent 耗时的 7%）。已有节点需要重新生成服务定义并重载（`make install`，或重新运行 `install.sh`）才生效；重载会重启 Agent。
 - 验收：重载后 `cli_ready_ms` p50 应回到约 200 ms 以内。
+
+### 2026-12-03 Mac mini 复测
+
+- **部署状态**：Mac mini（192.168.1.4）服务定义为 `ProcessType=Standard`，Agent 优先级为 20。源码为 `f99e113`，配置没有设置 `share_upstream_connections`、`cache_startup_requests`、`cli_telemetry`，三项都按默认值生效。
+- **数据**：按回合结束日志、以每次重启为界分段统计。从 12-01 12:21 那次重启起下降，此后每次重启后各段都稳定在 p50 205–241 ms。
+
+  | p50 / p90（ms） | 修复前（11-29 至 12-01 12:21） | 修复后（12-01 12:21 至 12-03 21:53） |
+  | --- | --- | --- |
+  | `cli_ready` 带安全检查 | 860–906 / 1004–1016（831 个回合） | 227 / 311（1305 个回合） |
+  | `cli_ready` 原生直通 | 854–867 / 1031–1065（166 个回合） | 230 / 288（668 个回合） |
+  | `request_sent` 带安全检查 | 997–1046 / 1218–1245 | 259 / 357 |
+  | `request_sent` 原生直通 | 975–1001 / 1254–1318 | 261 / 334 |
+
+- **结论**：launchd 修复验收基本达标（p50 约 230 ms，目标约 200 ms 以内），每回合省约 0.65 s，CLI CPU p50 从约 1700 ms 降到约 750 ms。共用连接、启动请求缓存和关闭遥测是同一次部署上线的，所以这是合并效果：`cli_ready` 的降幅与节流复现的差值吻合，主要来自 launchd 修复；`request_sent − cli_ready` 从约 130 ms 降到约 30 ms，来自启动请求缓存与关闭遥测。长尾未查：修复后 `cli_ready` p99 带安全检查为 1055 ms、原生直通为 734 ms。
+- **共用上游连接**：`cli_ready` 减本机基线（172 ms）的 p50 从约 734 ms 降到约 58 ms，满足成功标准「p50 下降不少于 200 ms」，但无法单独归因于共用连接。
+- **Claude 预热进程：未达启用门槛，按规格关闭为 `wontfix`。** 门槛是 `request_sent_ms` p50 ≥ 500 ms，实测带安全检查约 259 ms、原生直通约 261 ms，CLI 本机冷启动基线已占其中约 180 ms，预热最多还能省约 80 ms。
+- **剩余项**：只剩 Codex 预热进程，仍缺 Codex 流量数据。
