@@ -118,6 +118,52 @@ test("the catalog review shows old and new prices and approves exactly once", as
   expect(writes).toEqual([{ method: "POST", path: "/api/operator/operator/v1/billing/catalog/pending/approve", body: { model: "gpt-x" } }]);
 });
 
+test("approve all confirms the entire queue and requires a fresh preview after a conflict", async ({ page }) => {
+  const path = "**/api/operator/operator/v1/billing/catalog/pending";
+  const writes: unknown[] = [];
+  let revision = "a".repeat(64);
+  let approved = false;
+  await page.route(`${path}?*`, route => route.fulfill({ json: approved ? { items: [], next_cursor: "" } : {
+    next_cursor: "next-page", items: [{ model: "removed-model", kind: "remove", status: "removed_upstream", detected_at: "2026-11-16T08:00:00Z", current: [], proposed: [] }],
+  } }));
+  await page.route(`${path}/approve-all`, async route => {
+    const request = route.request();
+    if (request.method() === "GET") {
+      return route.fulfill({ json: { revision, count: revision.startsWith("a") ? 201 : 202, removals: 1 } });
+    }
+    const body = request.postDataJSON();
+    writes.push(body);
+    if (body.revision !== revision) return route.fulfill({ status: 409, json: { error: "conflict" } });
+    approved = true;
+    return route.fulfill({ json: { approved: 202 } });
+  });
+  await page.goto("/operator/billing");
+  await page.getByRole("tab", { name: /价目表审核/ }).click();
+  const open = page.getByRole("button", { name: "全部批准", exact: true });
+  const dialog = page.getByRole("dialog");
+  const confirm = dialog.getByRole("button", { name: "全部批准", exact: true });
+  await open.click();
+  await expect(dialog).toContainText("当前待审核的 201 项变动将立即生效");
+  await expect(dialog).toContainText("其中 1 项为移除条目");
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  expect(writes).toEqual([]);
+
+  await open.click();
+  await expect(confirm).toBeEnabled();
+  revision = "b".repeat(64);
+  await confirm.click();
+  await expect(dialog.getByRole("alert")).toContainText("待审核列表已变化");
+  await expect(confirm).toBeDisabled();
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  await open.click();
+  await expect(dialog).toContainText("当前待审核的 202 项变动将立即生效");
+  await confirm.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("没有待审核的变动", { exact: true })).toBeVisible();
+  await expect(open).toHaveCount(0);
+  expect(writes).toEqual([{ revision: "a".repeat(64) }, { revision }]);
+});
+
 test("plans are created with factors and a tenant is moved onto one", async ({ page }) => {
   const writes: Write[] = [];
   const vip = { id: "plan_vip", name: "VIP", default_rate_ppm: 800_000, is_default: false, tenant_count: 0, models: [{ model: "a", rate_ppm: 900_000 }] };
@@ -143,7 +189,7 @@ test("plans are created with factors and a tenant is moved onto one", async ({ p
   ] } }));
   await page.goto("/operator/billing");
   await page.getByRole("tab", { name: "价格方案", exact: true }).click();
-  await expect(page.getByRole("row").filter({ hasText: "Default" })).toContainText("所有未指定方案的租户");
+  await expect(page.getByRole("row").filter({ hasText: "Default" })).toContainText("所有未指定方案的用户");
   await expect(page.getByRole("row").filter({ hasText: "Default" }).getByRole("button", { name: "删除", exact: true })).toHaveCount(0);
 
   await page.getByRole("button", { name: "新建方案", exact: true }).click();

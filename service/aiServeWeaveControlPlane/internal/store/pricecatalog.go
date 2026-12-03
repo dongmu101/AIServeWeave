@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -48,6 +49,10 @@ type PriceCatalog interface {
 	// ApproveCatalogPending 按 ApproveCatalogPendingRules 采用某个条目等待中的审核；
 	// 没有等待中的审核时返回 ErrNotFound。
 	ApproveCatalogPending(ctx context.Context, name string, now time.Time) (CatalogDecision, error)
+	// CatalogReviewBatch reads a summary of the entire pending queue.
+	CatalogReviewBatch(ctx context.Context) (CatalogReviewBatch, error)
+	// ApproveCatalogBatch applies the confirmed queue atomically. ErrConflict if it changed.
+	ApproveCatalogBatch(ctx context.Context, revision string, now time.Time) ([]CatalogDecision, error)
 	// RejectCatalogPending discards the waiting review of one entry under
 	// RejectCatalogPendingRules. ErrNotFound when nothing waits.
 	//
@@ -133,6 +138,28 @@ type CatalogDecision struct {
 	Before  []model.CatalogPrice
 	After   []model.CatalogPrice
 	Version int64
+}
+
+// CatalogReviewBatch identifies the pending proposals covered by a confirmation.
+type CatalogReviewBatch struct {
+	Revision string
+	Count    int
+	Removals int
+}
+
+// SummarizeCatalogReviews sorts the rows by model so both stores produce a stable revision.
+func SummarizeCatalogReviews(rows []model.CatalogPending) CatalogReviewBatch {
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Model < rows[j].Model })
+	hash := sha256.New()
+	batch := CatalogReviewBatch{Count: len(rows)}
+	for _, row := range rows {
+		fmt.Fprintf(hash, "%q %q %q %d\n", row.Model, row.Kind, row.PricesHash, row.DetectedAt.UnixNano())
+		if row.Kind == pricecatalog.PendingRemove {
+			batch.Removals++
+		}
+	}
+	batch.Revision = fmt.Sprintf("%x", hash.Sum(nil))
+	return batch
 }
 
 // CatalogFilter narrows an entry list. Prefix matches the start of the
@@ -396,6 +423,61 @@ func ApproveCatalogPendingRules(tx CatalogTx, name string, now time.Time) (Catal
 	if err != nil {
 		return CatalogDecision{}, err
 	}
+	decision, err := applyCatalogApproval(tx, pending, now)
+	if err != nil {
+		return CatalogDecision{}, err
+	}
+	if err := tx.DeleteCatalogPending([]string{name}); err != nil {
+		return CatalogDecision{}, err
+	}
+	state.Version++
+	if err := tx.SaveCatalogSyncState(state); err != nil {
+		return CatalogDecision{}, err
+	}
+	decision.Version = state.Version
+	return decision, nil
+}
+
+// ApproveCatalogBatchRules checks the confirmed queue under the catalog write lock.
+func ApproveCatalogBatchRules(tx CatalogTx, revision string, now time.Time) ([]CatalogDecision, error) {
+	state, err := tx.LockCatalogSyncState()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.CatalogPendingRows()
+	if err != nil {
+		return nil, err
+	}
+	batch := SummarizeCatalogReviews(rows)
+	if batch.Revision != revision {
+		return nil, ErrConflict
+	}
+	if batch.Count == 0 {
+		return nil, nil
+	}
+	state.Version++
+	names := make([]string, 0, batch.Count)
+	decisions := make([]CatalogDecision, 0, batch.Count)
+	for _, row := range rows {
+		decision, err := applyCatalogApproval(tx, row, now)
+		if err != nil {
+			return nil, err
+		}
+		decision.Version = state.Version
+		decisions = append(decisions, decision)
+		names = append(names, row.Model)
+	}
+	if err := tx.DeleteCatalogPending(names); err != nil {
+		return nil, err
+	}
+	if err := tx.SaveCatalogSyncState(state); err != nil {
+		return nil, err
+	}
+	return decisions, nil
+}
+
+func applyCatalogApproval(tx CatalogTx, pending model.CatalogPending, now time.Time) (CatalogDecision, error) {
+	name := pending.Model
 	row, err := tx.CatalogModel(name)
 	if err != nil {
 		return CatalogDecision{}, err
@@ -434,18 +516,11 @@ func ApproveCatalogPendingRules(tx CatalogTx, name string, now time.Time) (Catal
 	default:
 		return CatalogDecision{}, fmt.Errorf("store: unknown catalog review kind %q", pending.Kind)
 	}
-	if err := tx.DeleteCatalogPending([]string{name}); err != nil {
-		return CatalogDecision{}, err
-	}
 	after, err := tx.CurrentCatalogPriceRows(name)
 	if err != nil {
 		return CatalogDecision{}, err
 	}
-	state.Version++
-	if err := tx.SaveCatalogSyncState(state); err != nil {
-		return CatalogDecision{}, err
-	}
-	decision.After, decision.Version = after, state.Version
+	decision.After = after
 	return decision, nil
 }
 

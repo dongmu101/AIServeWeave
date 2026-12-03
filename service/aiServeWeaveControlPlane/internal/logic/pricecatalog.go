@@ -10,6 +10,8 @@ package logic
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -292,9 +294,43 @@ func (s *Service) ApproveCatalogPending(ctx context.Context, actor Actor, name s
 	if err != nil {
 		return store.CatalogDecision{}, translate(err)
 	}
-	s.audit(ctx, model.PlatformScope, actor.UserID, model.ActionBillingCatalogApprove, truncate(name, 64),
-		truncate(fmt.Sprintf("kind=%s %s version=%d model=%s", decision.Kind, describeCatalogChange(decision), decision.Version, name), 512), actor.IP)
+	s.auditCatalogApproval(ctx, actor, decision)
 	return decision, nil
+}
+
+// CatalogReviewBatch returns the confirmation summary for the entire queue.
+func (s *Service) CatalogReviewBatch(ctx context.Context, actor Actor) (store.CatalogReviewBatch, error) {
+	if err := s.requireCatalogOperator(actor); err != nil {
+		return store.CatalogReviewBatch{}, err
+	}
+	batch, err := s.store.CatalogReviewBatch(ctx)
+	return batch, translate(err)
+}
+
+// ApproveCatalogBatch applies the version of the queue the operator confirmed.
+func (s *Service) ApproveCatalogBatch(ctx context.Context, actor Actor, revision string) (int, error) {
+	if err := s.requireCatalogOperator(actor); err != nil {
+		return 0, err
+	}
+	if len(revision) != 2*sha256.Size {
+		return 0, ErrInvalidInput
+	}
+	if _, err := hex.DecodeString(revision); err != nil {
+		return 0, ErrInvalidInput
+	}
+	decisions, err := s.store.ApproveCatalogBatch(ctx, revision, s.clock.Now())
+	if err != nil {
+		return 0, translate(err)
+	}
+	for _, decision := range decisions {
+		s.auditCatalogApproval(ctx, actor, decision)
+	}
+	return len(decisions), nil
+}
+
+func (s *Service) auditCatalogApproval(ctx context.Context, actor Actor, decision store.CatalogDecision) {
+	s.audit(ctx, model.PlatformScope, actor.UserID, model.ActionBillingCatalogApprove, truncate(decision.Model, 64),
+		truncate(fmt.Sprintf("kind=%s %s version=%d model=%s", decision.Kind, describeCatalogChange(decision), decision.Version, decision.Model), 512), actor.IP)
 }
 
 // RejectCatalogPending discards the change waiting on one entry; its prices

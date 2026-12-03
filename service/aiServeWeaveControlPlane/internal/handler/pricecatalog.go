@@ -20,6 +20,9 @@ import (
 // 首次导入时后者要插入几万行单价。
 const CatalogSyncTimeout = pricecatalog.FetchTimeout + 30*time.Second
 
+// CatalogBatchTimeout allows an entire review queue to be adopted and audited.
+const CatalogBatchTimeout = 30 * time.Second
+
 // listPriceCatalog handles GET /operator/v1/billing/catalog: a page of
 // entries in name order, optionally narrowed by ?q= (a name prefix) and
 // ?status=, with the sync state.
@@ -120,6 +123,34 @@ func decideCatalogPending(ctx *svc.ServiceContext, approve bool) http.HandlerFun
 			Model: decision.Model, Kind: decision.Kind, Version: decision.Version,
 			Before: renderCatalogRows(decision.Before), After: renderCatalogRows(decision.After),
 		})
+	})
+}
+
+func previewCatalogBatch(ctx *svc.ServiceContext) http.HandlerFunc {
+	return withActorHandler(func(w http.ResponseWriter, r *http.Request, actor logic.Actor) {
+		batch, err := ctx.Logic.CatalogReviewBatch(r.Context(), actor)
+		if err != nil {
+			respondErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, types.PriceCatalogBatchPreview{
+			Revision: batch.Revision, Count: batch.Count, Removals: batch.Removals,
+		})
+	})
+}
+
+func approveCatalogBatch(ctx *svc.ServiceContext) http.HandlerFunc {
+	return withActorHandler(func(w http.ResponseWriter, r *http.Request, actor logic.Actor) {
+		var req types.PriceCatalogBatchRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		approved, err := ctx.Logic.ApproveCatalogBatch(r.Context(), actor, req.Revision)
+		if err != nil {
+			respondErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, types.PriceCatalogBatchResponse{Approved: approved})
 	})
 }
 

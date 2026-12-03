@@ -120,6 +120,24 @@ func (s *Store) ApproveCatalogPending(_ context.Context, name string, now time.T
 	return decision, err
 }
 
+// CatalogReviewBatch implements store.PriceCatalog.
+func (s *Store) CatalogReviewBatch(context.Context) (store.CatalogReviewBatch, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return store.SummarizeCatalogReviews(slices.Collect(maps.Values(s.catalog().pending))), nil
+}
+
+// ApproveCatalogBatch implements store.PriceCatalog.
+func (s *Store) ApproveCatalogBatch(_ context.Context, revision string, now time.Time) ([]store.CatalogDecision, error) {
+	var decisions []store.CatalogDecision
+	err := s.inCatalogTx(func(tx store.CatalogTx) error {
+		var err error
+		decisions, err = store.ApproveCatalogBatchRules(tx, revision, now)
+		return err
+	})
+	return decisions, err
+}
+
 // RejectCatalogPending implements store.PriceCatalog.
 //
 // RejectCatalogPending 实现 store.PriceCatalog。

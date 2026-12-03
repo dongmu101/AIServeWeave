@@ -318,4 +318,50 @@ func PriceCatalog(t *testing.T, st store.Store) {
 	if rows, _ := st.CatalogPricesAt(ctx, "model-f", t3.Add(3*time.Hour)); len(rows) != 2 {
 		t.Fatalf("model-f inserted %d price rows, want 2", len(rows))
 	}
+
+	// Change one proposal at the same queue size. The old preview must not authorize it.
+	t4 := t3.Add(4 * time.Hour)
+	upstream := map[string]map[string]float64{
+		"model-a": {"input_cost_per_token": 6e-06, "output_cost_per_token": 1.5e-05, "cache_read_input_token_cost": 3e-07},
+		"model-b": {"input_cost_per_token": 1e-06, "output_cost_per_token": 6e-06, "input_cost_per_token_above_200k_tokens": 2e-06},
+		"model-d": {"input_cost_per_token": 1e-07, "output_cost_per_token": 1e-07},
+		"model-e": {"input_cost_per_token": 1e-07, "output_cost_per_token": 1e-07},
+	}
+	if _, err := st.ApplyCatalogSnapshot(ctx, catalogDoc(t, upstream), opts, t4); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := st.CatalogReviewBatch(ctx)
+	if err != nil || preview.Count != 2 || preview.Removals != 1 || preview.Revision == "" {
+		t.Fatalf("batch preview = %+v, %v", preview, err)
+	}
+	upstream["model-a"]["input_cost_per_token"] = 7e-06
+	if _, err := st.ApplyCatalogSnapshot(ctx, catalogDoc(t, upstream), opts, t4.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	approvedAt := t4.Add(2 * time.Minute)
+	if _, err := st.ApproveCatalogBatch(ctx, preview.Revision, approvedAt); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("stale review returned %v, want a conflict", err)
+	}
+	updated, err := st.CatalogReviewBatch(ctx)
+	if err != nil || updated.Count != preview.Count || updated.Revision == preview.Revision {
+		t.Fatalf("updated preview = %+v, %v; previous = %+v", updated, err, preview)
+	}
+	if prices, err := st.CurrentCatalogPrices(ctx); err != nil || prices.Version != state.Version ||
+		priceIn(prices.Prices["model-a"], pricing.MeterInput, 0) != 3_300_000 || len(prices.Prices["model-f"]) != 2 {
+		t.Fatalf("prices after stale approval = %+v, %v", prices, err)
+	}
+	batch, err := st.ApproveCatalogBatch(ctx, updated.Revision, approvedAt)
+	if err != nil || len(batch) != 2 || batch[0].Version != state.Version+1 || batch[1].Version != batch[0].Version {
+		t.Fatalf("batch approval = %+v, %v", batch, err)
+	}
+	if prices, err := st.CurrentCatalogPrices(ctx); err != nil || prices.Version != state.Version+1 ||
+		priceIn(prices.Prices["model-a"], pricing.MeterInput, 0) != 7_000_000 || len(prices.Prices["model-f"]) != 0 {
+		t.Fatalf("prices after approval = %+v, %v", prices, err)
+	}
+	if empty, err := st.CatalogReviewBatch(ctx); err != nil || empty.Count != 0 {
+		t.Fatalf("queue after approval = %+v, %v", empty, err)
+	}
+	if _, err := st.ApproveCatalogBatch(ctx, updated.Revision, approvedAt); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("replayed review returned %v, want a conflict", err)
+	}
 }
