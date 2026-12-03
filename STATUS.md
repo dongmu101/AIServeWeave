@@ -2,21 +2,25 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Studio 真实环境验收（2026-12-03）
+
+用户确认 Studio 验收完成，范围包括真实 ComfyUI 生图与产物下载、真实火山方舟带参考图生成视频与播放，以及编排的单节点调试和「从此处运行」跨运行复用产物。详见 [Studio 验收记录](service/aiServeWeaveStudio/STATUS.md#studio-真实环境验收2026-12-03)。
+
 ## Studio 图像、视频与音频页（2026-12-01）
 
-图像和视频可直接填表生成。音频只有页面，标为「即将上线」。默认测试、Studio 检查与生产构建通过，迁移和存储在 MySQL 9.7 与 PostgreSQL 18 上验证。浏览器验证使用桩 Gateway，真实控制面、Gateway、ComfyUI 和火山方舟尚未联调。
+图像和视频可直接填表生成。音频只有页面，标为「即将上线」。默认测试、Studio 检查与生产构建通过，迁移和存储在 MySQL 9.7 与 PostgreSQL 18 上验证。12 月 1 日的浏览器验证使用桩 Gateway，真实生成路径的后续验收见上节。
 
 升级顺序为控制面（迁移 `studio/0010`）、Gateway、Studio。详见 [Studio](service/aiServeWeaveStudio/STATUS.md#图像视频与音频页2026-12-01)、[Gateway](service/aiServeWeaveGateway/STATUS.md#studio-生成接口2026-12-01) 和 [控制面](service/aiServeWeaveControlPlane/STATUS.md#studio-生成运行的存储2026-12-01)。
 
 ## Studio 编排的单节点调试、变量选择器、运行追踪与画布操作（2026-12-01）
 
-已交付单节点调试、从此处运行、变量选择与修改、运行追踪和画布操作。默认测试、相关竞态检查及 Studio 检查与构建通过，迁移在 MySQL 9.7 与 PostgreSQL 18 上验证。浏览器和真实上游尚未验收，跨运行复用产物的 ComfyUI 上传与视频参考图缺少 HTTP 用例。
+已交付单节点调试、从此处运行、变量选择与修改、运行追踪和画布操作。默认测试、相关竞态检查及 Studio 检查与构建通过，迁移在 MySQL 9.7 与 PostgreSQL 18 上验证。调试与跨运行复用产物的真实环境验收见 [12 月 3 日记录](#studio-真实环境验收2026-12-03)。跨运行复用产物的 ComfyUI 上传与视频参考图缺少 HTTP 用例。
 
 升级顺序为控制面（迁移 `studio/0009`）、Gateway、Studio。详见 [Studio](service/aiServeWeaveStudio/STATUS.md#编排的调试变量选择器运行追踪与画布操作2026-12-01)、[Gateway](service/aiServeWeaveGateway/STATUS.md#studio-编排的部分运行单节点调试与从此处运行2026-12-01) 和 [控制面](service/aiServeWeaveControlPlane/STATUS.md#studio-调试运行的存储2026-12-01)。
 
 ## Studio 编排引擎改用 Eino 调度（2026-12-01）
 
-默认测试通过。真实 Agent、真实上游和浏览器尚未复验。升级 Gateway 即可启用，更新 Studio 可显示新增错误码 `internal_error` 的文案。详见 [Gateway](service/aiServeWeaveGateway/STATUS.md#studio-编排与运行2026-11-26) 和 [依赖说明](docs/agents/dependencies.md)。
+默认测试通过。单节点调试与从此处运行的真实环境验收见 [12 月 3 日记录](#studio-真实环境验收2026-12-03)。升级 Gateway 即可启用，更新 Studio 可显示新增错误码 `internal_error` 的文案。详见 [Gateway](service/aiServeWeaveGateway/STATUS.md#studio-编排与运行2026-11-26) 和 [依赖说明](docs/agents/dependencies.md)。
 
 ## Studio 编排「运行成功却没有结果」（2026-12-01）
 
@@ -42,11 +46,11 @@ Gateway 已提供 Studio 指标与请求检索。推理生图和火山方舟视�
 
 发现的批量槽争用、LLM 冷启动背压、产物预览误报、模型与尺寸选择、取消和槽轮换截断问题均已修复。槽轮换已在真实 Agent 和 mTLS 隧道上复验。音频转录仍会在批量槽忙时返回 429。详见 [Studio](service/aiServeWeaveStudio/STATUS.md#编排验收2026-11-30)、[Gateway](service/aiServeWeaveGateway/STATUS.md#tunnelserver-的四条约束)、[隧道说明](service/aiServeWeaveAgent/tunnel/README.md) 和 [运行时说明](common/runtime/README.md)。
 
-待验收项包括真实模型、ComfyUI 与火山方舟，S3 云服务和 WebDAV 的运行中部署，nginx 与 Cloudflare，多节点与多副本，Safari 与 Firefox，以及 Console 的方舟设置和视频任务页。12 月 1 日的改动见各自的验证记录。
+ComfyUI 与火山方舟的后续验收范围见 [12 月 3 日记录](#studio-真实环境验收2026-12-03)。待验收项包括真实对话模型，S3 云服务和 WebDAV 的运行中部署，nginx 与 Cloudflare，多节点与多副本，Safari 与 Firefox，以及 Console 的方舟设置和视频任务页。
 
 ## Studio 编排「视频生成」节点（火山方舟，2026-11-28）
 
-视频节点、方舟 Key 设置和任务管理已交付。默认测试、Studio 与 Console 的检查和构建通过，迁移在 MySQL 9.7 执行，PostgreSQL 18 单独验证了 `base/0023`。编排节点的浏览器验证见 11 月 30 日记录，真实方舟与 Console 页面仍待验收。
+视频节点、方舟 Key 设置和任务管理已交付。默认测试、Studio 与 Console 的检查和构建通过，迁移在 MySQL 9.7 执行，PostgreSQL 18 单独验证了 `base/0023`。编排节点的浏览器验证见 11 月 30 日记录，Studio 的真实方舟验收见 [12 月 3 日记录](#studio-真实环境验收2026-12-03)。Console 页面仍待验收。
 
 先升级控制面，再升级 Gateway，最后升级 Studio 与 Console。生成结果需要部署存储或租户自有存储。执行中的方舟任务无法取消，Gateway 重启后也不会接回轮询。详见 [部署说明](deploy/README.md#火山方舟视频生成)、[Gateway](service/aiServeWeaveGateway/STATUS.md#studio-视频生成节点2026-11-28) 和 [Console](service/aiServeWeaveConsole/STATUS.md#火山方舟-key-与视频任务2026-11-28)。
 

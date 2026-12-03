@@ -1,6 +1,6 @@
 # Studio 编排：Eino 调度、单节点调试、变量选择器、运行追踪、画布交互
 
-Status: done（全部实施；浏览器未走通，见文末「实施记录」）
+Status: done（全部实施，单节点调试和「从此处运行」跨运行复用产物已验收，见 [Studio 验收记录](../../STATUS.md#studio-真实环境验收2026-12-03)）
 
 日期：2026-12-01。承接 [studio-chat-flows](../studio-chat-flows/spec.md)。第一节（Eino）与第二至五节均已于 2026-12-01 实施。
 

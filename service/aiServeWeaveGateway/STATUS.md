@@ -193,7 +193,7 @@ go run ./service/aiServeWeaveGateway -comfyui-managed-addr 127.0.0.1:8093 ...
 - `GET /studio/v1/video-models` 的模型新增 `output_micro_per_m`（只在使用平台 Key 时，读不到价格不影响列表）；`GET /studio/v1/image-models` 新增 `billed`，恒为 `false`：Studio 生图目前不记账。
 - 运行 JSON 新增 `kind`；生成运行没有 `flow_id`。
 
-验证：默认测试；一次性用例（已删，`-race`）覆盖参数表（数量 0/1/4/5/-1、参考图 0/10/11 张、首尾帧组合、未知字段、缺提示词、非法种类）、问题定位、视频经假方舟端到端（multipart 首尾帧、复用、产物下载）、图片经假 ComfyUI 端到端、各种拒绝（400/401/402/429/503）、按种类列出与价格读取失败。**未接真实 ComfyUI 与火山方舟。**
+验证：默认测试；一次性用例（已删，`-race`）覆盖参数表（数量 0/1/4/5/-1、参考图 0/10/11 张、首尾帧组合、未知字段、缺提示词、非法种类）、问题定位、视频经假方舟端到端（multipart 首尾帧、复用、产物下载）、图片经假 ComfyUI 端到端、各种拒绝（400/401/402/429/503）、按种类列出与价格读取失败。真实 ComfyUI 和火山方舟的联调范围见 [Studio 验收记录](../../STATUS.md#studio-真实环境验收2026-12-03)。
 
 ## Studio 编排的部分运行：单节点调试与从此处运行（2026-12-01）
 
@@ -208,11 +208,11 @@ go run ./service/aiServeWeaveGateway -comfyui-managed-addr 127.0.0.1:8093 ...
 
 升级须知：先迁移并升级控制面（`studio/0009`），再升级 Gateway，最后升级 Studio。旧版 Studio 不发 `partial`，行为不变。
 
-验证：Gateway 全部默认测试通过，`flow` 与 `httpapi` 在 `-race` 下通过；原有引擎用例未改。一次性用例（已删）覆盖：引擎三种模式、预置被跳过的分支、条件走「否」分支、失败中止、精确值覆盖截断的预置、缺值与截断、输入输出节点与非法模式、草稿的单节点运行、50 个并发运行、取消；HTTP 的手工值、来源运行、来源折叠、手工值覆盖来源值与截断值、长值保存时截断、草稿、跨用户、跨租户与跨编排的来源运行、伪造的产物 id 与非文本取值、只对执行的节点检查模型、429、`debug` 列表、经来源下载产物、multipart 的从此处运行沿用并下载产物；另做了变异检查（放开产物来源、改用当前运行解析下载）确认用例会失败。**ComfyUI 上传与视频参考图经来源解析的路径没有 HTTP 用例覆盖**，只有下载路径有；未接真实上游。
+验证：Gateway 全部默认测试通过，`flow` 与 `httpapi` 在 `-race` 下通过；原有引擎用例未改。一次性用例（已删）覆盖：引擎三种模式、预置被跳过的分支、条件走「否」分支、失败中止、精确值覆盖截断的预置、缺值与截断、输入输出节点与非法模式、草稿的单节点运行、50 个并发运行、取消；HTTP 的手工值、来源运行、来源折叠、手工值覆盖来源值与截断值、长值保存时截断、草稿、跨用户、跨租户与跨编排的来源运行、伪造的产物 id 与非文本取值、只对执行的节点检查模型、429、`debug` 列表、经来源下载产物、multipart 的从此处运行沿用并下载产物；另做了变异检查（放开产物来源、改用当前运行解析下载）确认用例会失败。**ComfyUI 上传与视频参考图经来源解析的路径没有 HTTP 用例覆盖**，只有下载路径有。单节点调试与跨运行复用产物的真实环境验收见 [Studio 验收记录](../../STATUS.md#studio-真实环境验收2026-12-03)。
 
 ## Studio 视频生成节点（2026-11-28）
 
-`video_generation` 节点经火山方舟执行。设计见 `.scratch/ark-video-node/spec.md`。代码与默认测试已通过，**未与真实火山方舟联调**。
+`video_generation` 节点经火山方舟执行。设计见 `.scratch/ark-video-node/spec.md`。代码与默认测试已通过，真实方舟的后续联调范围见 [Studio 验收记录](../../STATUS.md#studio-真实环境验收2026-12-03)。
 
 - **引擎**（`flow/`）：`Dispatcher.GenerateVideo`；`Config.VideoNodeTimeout`（默认 60 分钟）代替单节点超时，含视频节点的计划改用 `VideoRunTimeout`（默认 2 小时，只在比 `RunTimeout` 长时生效）。输出 `video` 与 `last_frame`，没有视频时以 `no_video_produced` 失败。步骤输入记录 prompt、各图片槽位（`first_frame`、`last_frame`、`reference_images.<i>`）与参数。
 - **Key**（`httpapi/ark.go`、`controlplaneclient/ark.go`）：设置了 `-control-plane-addr` 即从控制面内部接口读取，没有新 flag。每租户缓存 30 秒，读不到时沿用 10 分钟内的旧值；旧控制面的 404 视为未配置。平台 Key 只允许其模型白名单中的模型。
