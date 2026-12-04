@@ -133,7 +133,7 @@ func TestNativeSettingsRelayFields(t *testing.T) {
 		t.Fatal("metadata entered settings")
 	}
 	if canonical(body["messages"]) != canonical(extra["messages"]) || canonical(body["context_management"]) != canonical(contextManagement) ||
-		len(relay) != 3 || canonical(relay["system"]) != canonical(extra["system"]) || canonical(relay["metadata"]) != canonical(extra["metadata"]) {
+		canonical(relay) != canonical(withoutKeys(extra, "betas")) {
 		t.Fatalf("settings %s relay %s", parsed.Env["CLAUDE_CODE_EXTRA_BODY"], request)
 	}
 	seed := map[string]json.RawMessage{"context_management": json.RawMessage(`{"edits":[{"type":"clear_thinking_20251015"}]}`)}

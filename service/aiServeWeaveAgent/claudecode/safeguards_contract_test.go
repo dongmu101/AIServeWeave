@@ -105,7 +105,7 @@ func TestNativeCLISafeguardsContract(t *testing.T) {
 	}
 	b := newMessagesBridge(program, "claude-opus-5-5", map[string]principal{"fixture": {"t", "k"}}, runtime.NewSystemClock())
 	defer b.close()
-	b.env = withAccountDir(env, account)
+	b.env = append(withAccountDir(env, account), "CLAUDE_CODE_PROMPT_CACHE_TTL=1h")
 	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
 	defer cancel()
 	t.Logf("CLI version: %s", cliprocess.Version(ctx, program, b.env))
@@ -156,8 +156,12 @@ func TestNativeCLISafeguardsContract(t *testing.T) {
 		expected["stream"] = json.RawMessage(`true`)
 		for key, value := range expected {
 			if canonical(value) != canonical(actual.document[key]) {
-				t.Fatalf("round %d: CLI changed %s", round, key)
+				t.Errorf("round %d: CLI changed %s (caller 1h markers %d, upstream 1h markers %d)", round, key,
+					bytes.Count(value, []byte(`"ttl":"1h"`)), bytes.Count(actual.document[key], []byte(`"ttl":"1h"`)))
 			}
+		}
+		if t.Failed() {
+			return
 		}
 		encoded, _ := json.Marshal(actual.document)
 		if bytes.Contains(encoded, []byte("AGENT_LOCAL_INSTRUCTIONS_MUST_NOT_LEAK")) || bytes.Contains(encoded, []byte("Continue the supplied native Messages request.")) {

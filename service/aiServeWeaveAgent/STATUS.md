@@ -55,6 +55,7 @@
 - **大请求（2026-11-09）**：完整请求超过 CLI 设置文件 2 MiB 上限时，经每进程代理补入主请求；回合日志带 `request_bytes`。真实 CLI 2.1.319 回环验证到 31 MiB 历史与 4 MiB safeguards；原生请求最多 32 MiB。见 [验收记录](../../docs/acceptance/claude-settings-limit-2026-11-09/README.md)。
 - **非 Claude Code 客户端身份补齐（2026-11-15）**：原生直通时调用方 `system` 缺少 Claude Code 身份块、`metadata` 缺少 `user_id` 时由代理补上，自定义工具名在上游改为 Claude Code 形式、返回前改回（带 `safeguards` 的请求不改名），修复 DeepSeek Harness 等经订阅登录被 429 拒绝。只有离线单元测试。
 - **上下文策略（2026-11-24）**：调用方省略 `context_management` 时移除 CLI 自行生成的策略，修复 `clear_thinking_20251015` 与思考模式冲突的 400。VS Code 内置 CLI 2.1.331 回环复现并验证修复；生产与真实上游待验收。
+- **原生缓存断点保真（2026-12-04）**：Agent 的代理在大小请求上都以调用方的完整文档覆盖 CLI 组装的请求，保留原始缓存断点、工具定义和 `safeguards`。修复内部 CLI 将 `1h` 断点放在 `5m` 之后导致的上游 400。Agent 和 Gateway 默认测试通过。Claude Code 2.1.336 配合模拟上游复现并验证了修复，覆盖八轮原生请求。只需升级 Agent，生产修复待验收。见 [原生请求说明](claudecode/README.md#原生大请求与-cli-设置文件上限)。
 - **兼容桥接**：图片（2026-11-04，base64 JPEG/PNG/GIF/WebP，URL 与音频拒绝）与文件/视频（2026-11-04，`attachments/`，本地 LibreOffice/FFmpeg/whisper.cpp/Poppler 转换，设置在顶层 `attachments` YAML）。Chat/Responses 不支持图片与附件。真实转换器、看图与线上未验收。见 [图片说明](claudecode/README.md#messages-图片输入)、[附件说明](attachments/README.md)。
 - **续接与边界（2026-11-04）**：兼容桥接的续接固定原节点、不自动重试，区分入口/历史/配置/归属/工具结果等拒绝原因；beta 按集合比较，实际增删时重建 CLI 并从已执行结果恢复；投递给存活 CLI 的结果 24 小时内拒绝重放。原生与安全检查请求依靠调用方完整历史，可无状态重试与跨副本。真实 Opus 长任务未验收。见 [续接规则](claudecode/README.md#生命周期与限额)。
 

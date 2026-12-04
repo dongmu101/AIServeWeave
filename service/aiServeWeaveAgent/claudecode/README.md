@@ -81,7 +81,7 @@ Agent 启动的每个 CLI 进程（推理、认证检查、模型目录与额度
 
 带非空 `safeguards` 的原生 `/v1/messages` 请求使用独立路径，支持一个 `dangerous_tool_use` 与对象形式的 `classifier_context`。依据 [Claude Code classifier billing 协议](https://code.claude.com/docs/en/auto-mode-classifier-billing) 和 [Gateway 兼容指南](https://code.claude.com/docs/en/llm-gateway-protocol)，Gateway 经隧道传递 `anthropic-version`、`anthropic-beta`，Agent 由已登录的 Claude Code CLI 向真实上游提交请求，转发上游的 `safeguard_results`。不生成或猜测安全判定；`unsupported`、`unavailable`、缺少判定及未来扩展状态交由客户端按官方规则处理。是否获得新计费资格取决于上游账户、模型及真实返回，升级不代表所有账户都已获得免费 classifier 资格。
 
-此路径保留原始 `system`、结构化 `messages`、工具名、工具 ID、思考历史、缓存及安全策略上下文，不经过旧路径的历史折叠、工具改名或 adaptive 思考转换。原生推理顶层字段采用允许列表，HTTP 地址、任意请求头、凭据、CLI 命令及设置不属于推理 JSON，明确拒绝。原始工具只作为上游定义：Agent CLI 的本地工具及 MCP 注册表为空，工具由调用方执行。完整请求通过权限为 `0600` 的临时 CLI 设置文件加载，进程结束后清理；CLI 继续自行管理本机订阅认证。
+此路径保留原始 `system`、结构化 `messages`、工具名、工具 ID、思考历史、缓存及安全策略上下文，不经过旧路径的历史折叠、工具改名或 adaptive 思考转换。原生推理顶层字段采用允许列表，HTTP 地址、任意请求头、凭据、CLI 命令及设置不属于推理 JSON，明确拒绝。原始工具只作为上游定义：Agent CLI 的本地工具及 MCP 注册表为空，工具由调用方执行。CLI 自行管理本机订阅认证，Agent 在回环代理中覆盖主请求的文档。临时 CLI 设置文件权限为 `0600`，进程结束后清理。
 
 原生路径也不运行兼容路径的附件转换、历史渲染、`--effort` / `--thinking-display` 参数映射，或关闭 adaptive、beta 与缓存的环境设置；推理配置直接取自原生请求体。图片、PDF 和文本来源等原生内容由上游校验。Office MIME 与 `video` 是本平台扩展，在此路径不会自动转换；调用方须在生成安全上下文之前准备上游支持的原生内容，不能在策略生成后改写被检查的历史。`model` 按路由选择真实模型，`stream` 在内部设为 `true`，除此之外调用方推理字段保持原始结构。
 
@@ -125,7 +125,9 @@ Agent 启动的每个 CLI 进程（推理、认证检查、模型目录与额度
 
 Claude Code `2.1.319` 对 `--settings` 文件施加 2 MiB 上限。此前 Agent 把完整原生请求放进该文件的 `CLAUDE_CODE_EXTRA_BODY`，长历史、工具结果、图片或较大的 `safeguards` 上下文经过 JSON 再次转义后可超过该上限；CLI 会在输出任何结果前退出，Agent 因而记录 `missing_result`。这比平台原生请求的 32 MiB 上限更早触发。
 
-Agent 现在检查最终设置文件的实际字节数。超过 2 MiB 时，设置中只保留小型 beta 选择参数；完整原生文档保留在本回合内存中，经下文的每进程回环代理覆盖 CLI 的主流式 Messages 请求，与小请求的 `EXTRA_BODY` 合并方式一致。CLI 仍访问官方 API 并管理登录，生成的认证头与未被调用方覆盖的元数据保留；只有主 `POST /v1/messages`、`stream: true` 请求接收该文档，旁路请求保持原样。代理支持识别 gzip 种子请求（编码名不区分大小写），覆盖后更新长度并移除原压缩头。无法识别种子请求时明确失败，避免发送不含原始历史的另一份请求。调用方原生 JSON 仍限制在 32 MiB；代理合并 CLI 生成的元数据后另受 64 MiB 转发保护上限约束，不新增远程地址或配置开关。
+Agent 检查最终设置文件的实际字节数。超过 2 MiB 时，设置中只保留小型 beta 选择参数。大小请求的完整原生文档都保留在本回合内存中，由每进程回环代理在发送上游前覆盖 CLI 构造的主请求。这样保留调用方的缓存断点、工具和 `safeguards`。调用方省略的顶层 `cache_control` 与 `context_management` 也从 CLI 构造的请求中移除。Claude Code 2.1.336 在内部启用一小时缓存时曾把消息末尾的断点改成 `1h`，导致它排在调用方的 `5m` system 断点后，触发上游 400。有效的缓存配置仍正常使用。见 [Anthropic 缓存断点顺序](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#mixing-different-ttls)。
+
+CLI 访问官方 API 并管理登录。代理保留 CLI 生成的认证头与请求合并所需的元数据。只有主 `POST /v1/messages` 的流式请求会覆盖文档。代理识别 gzip 种子请求（编码名不区分大小写），覆盖后更新长度并移除原压缩头。无法识别种子请求时明确失败，避免发出 CLI 的占位历史。调用方原生 JSON 最多 32 MiB，代理合并后的转发保护上限为 64 MiB。
 
 本地缺少 CLI 结果、进程异常退出现在按后端错误报告（`upstream_error`，无已捕获上游错误时 HTTP 502）；已捕获的真实上游错误仍按原有规则透传。回合开始日志另带 `request_bytes`，只记录原始 JSON 字节数。默认测试覆盖设置大小边界、转义膨胀、代理字段与认证头保留、gzip 和旁路请求；真实 CLI `2.1.319` 已通过 2、4、16、31 MiB 历史、4 MiB safeguards 及转义密集请求的逐字段回环契约，见 [验收记录](../../../docs/acceptance/claude-settings-limit-2026-11-09/README.md)。这些测试使用真实 CLI 和模拟上游，不消耗真实模型额度；生产任务、其他系统与 CLI 版本仍待验收。现有运行节点需更新并重启 Agent；平台分发安装包时还需更新 Gateway 镜像内置制品，推理协议无需修改。
 

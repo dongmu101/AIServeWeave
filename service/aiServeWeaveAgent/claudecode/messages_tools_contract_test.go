@@ -24,8 +24,14 @@ import (
 // TestNativeCLICallerToolIsolationContract 用真实 CLI 与回环 API 验证调用方工具不会在 Agent 执行。
 func TestNativeCLICallerToolIsolationContract(t *testing.T) {
 	program := installedContractCLI(t)
-	for _, name := range []string{"Bash", "Read", "Write", "ToolSearch", "future_cli_tool", "mcp__fixture__future"} {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct{ caller, upstream string }{
+		{"Bash", "Bash"}, {"Read", "Read"}, {"Write", "Write"},
+		{"ToolSearch", "mcp__caller__ToolSearch"},
+		{"future_cli_tool", "mcp__caller__future_cli_tool"},
+		{"mcp__fixture__future", "mcp__fixture__future"},
+	} {
+		t.Run(tc.caller, func(t *testing.T) {
+			name := tc.caller
 			marker := filepath.Join(t.TempDir(), "must-not-be-executed")
 			input := map[string]string{"command": "printf fixture > '" + strings.ReplaceAll(marker, "'", "'\\''") + "'"}
 			if name == "Write" {
@@ -43,8 +49,8 @@ func TestNativeCLICallerToolIsolationContract(t *testing.T) {
 				var document struct {
 					Tools []struct{ Name string } `json:"tools"`
 				}
-				if json.NewDecoder(request.Body).Decode(&document) != nil || len(document.Tools) != 1 || document.Tools[0].Name != name {
-					t.Error("local tool restrictions changed the caller's upstream definition")
+				if json.NewDecoder(request.Body).Decode(&document) != nil || len(document.Tools) != 1 || document.Tools[0].Name != tc.upstream {
+					t.Errorf("upstream tool definition did not use %q", tc.upstream)
 					w.WriteHeader(http.StatusBadRequest)
 					return
 				}
@@ -60,7 +66,7 @@ func TestNativeCLICallerToolIsolationContract(t *testing.T) {
 					event := envelope.Event
 					switch event["type"] {
 					case "content_block_start":
-						event["content_block"].(map[string]any)["name"] = name
+						event["content_block"].(map[string]any)["name"] = tc.upstream
 					case "content_block_delta":
 						args, _ := json.Marshal(input)
 						event["delta"].(map[string]any)["partial_json"] = string(args)

@@ -137,6 +137,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Fixed
 
+- Agent 在原生 Claude Messages 发往上游前保留调用方的缓存断点、工具和 `safeguards`，修复内部 CLI 把一小时断点放在五分钟断点之后引起的 HTTP 400。只需升级 Agent。见 [原生请求说明](service/aiServeWeaveAgent/claudecode/README.md#原生大请求与-cli-设置文件上限)。
+
 - PostgreSQL 增加 `base/0025`，为现有 `files` 时间分区同步父表和列的中文注释。升级控制面时执行 `-migrate up`。见 [数据库升级说明](deploy/database-recovery.md#表和字段的中文注释)。
 
 - Agent 并发更新隧道状态时，连接副本数指标按采样顺序写入，避免旧值覆盖新值。
