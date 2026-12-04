@@ -85,6 +85,10 @@ signal handling), are unverified on Windows, and get no Windows artifacts.
 
 ## 打一个版本 / Cutting a release
 
+CI 与 Release 使用同一份固定版本的 Protobuf 生成脚本。修改隧道协议后，在本地运行 `go generate ./api/...` 并提交生成结果。见[开发约定](CONTRIBUTING.md)。
+
+CI and Release use the same pinned Protobuf generators. After changing the tunnel protocol, run `go generate ./api/...` locally and commit the generated files. See the [contribution guide](CONTRIBUTING.md).
+
 1. 确认 `main` 分支的最新提交已通过 CI（`.github/workflows/ci.yml` 的三个作业全绿）。
 2. 更新 [CHANGELOG.md](CHANGELOG.md)：把 `[Unreleased]` 下的条目移到新的
    `## [X.Y.Z] - YYYY-MM-DD` 小节下面，`[Unreleased]` 留空表头；补上文末的对比链接。

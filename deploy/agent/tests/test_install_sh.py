@@ -58,7 +58,7 @@ class InstallScriptTests(unittest.TestCase):
 
         运行 install.sh；可选地像平台下发时那样通过 bash -s 管道执行。
         """
-        env = dict(os.environ, CURL_CA_BUNDLE=str(self.cert))
+        env = dict(os.environ, CURL_CA_BUNDLE=str(self.cert), CURL_HOME=str(self.base), NO_PROXY='*', no_proxy='*')
         common = ['--stage', '--root', str(self.root), '--user', pwd.getpwuid(os.getuid()).pw_name]
         if not network_check:
             common.append('--skip-network-check')

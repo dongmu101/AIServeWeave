@@ -11,7 +11,7 @@
 ## 开发环境
 
 - Go 1.27。
-- 修改 `api/proto/tunnel/v1/tunnel.proto` 需要重新生成代码：`go generate ./api/...`（需先安装 `protoc-gen-go` 与 `protoc-gen-go-grpc`，见 [generate.go](api/proto/tunnel/v1/generate.go)）。生成代码（`*.pb.go`）不手工编辑。
+- 修改 `api/proto/tunnel/v1/tunnel.proto` 后运行 `go generate ./api/...`，并提交生成的 `*.pb.go`。本地、CI 和 Release 共用[固定版本的生成脚本](scripts/generate-tunnel-proto.sh)。脚本复用 PATH 上版本匹配的工具，也可临时下载并校验 Linux 或 macOS 的 `protoc`，以及通过 Go 安装缺少的插件。其他平台需先安装脚本指定的 `protoc`，再通过 Bash 运行生成命令。
 - Console 子项目（`service/aiServeWeaveConsole/`）有独立的依赖安装与测试方式，见其 [AGENTS.md](service/aiServeWeaveConsole/AGENTS.md)。
 
 ## 提交前必须跑通的检查

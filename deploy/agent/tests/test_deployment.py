@@ -44,11 +44,12 @@ class DeploymentTests(unittest.TestCase):
         else: self.assertNotEqual(result.returncode, 0, result.stdout+result.stderr)
         self.assertNotIn('secret-fixture-token',result.stdout+result.stderr)
         return result
-    def install(self):
-        self.run_script('install', ['--version','v0.99.1','--file',str(self.binary),'--checksums',str(self.manifest),'--node-id','node-one','--registry','registry.test:9090','--gateway','gateway.test:9090','--ca-file',str(self.ca),'--token-file',str(self.token)])
+    def install(self, extra=()):
+        result = self.run_script('install', ['--version','v0.99.1','--file',str(self.binary),'--checksums',str(self.manifest),'--node-id','node-one','--registry','registry.test:9090','--gateway','gateway.test:9090','--ca-file',str(self.ca),'--token-file',str(self.token),*extra])
         # Stage intentionally leaves YAML initialization to the target executable.
         # 暂存有意把 YAML 初始化留给目标机上的可执行程序。
         (self.root/'state/agent.yaml').write_text('existing configuration')
+        return result
     def test_upgrade_verification_failure_preserves_active_version(self):
         self.install()
         entry = self.root/'bin/aiserveweave-agent'
@@ -99,8 +100,7 @@ class DeploymentTests(unittest.TestCase):
                 self.assertFalse((self.root/'releases').exists())
     @unittest.skipUnless(platform.system() == 'Linux', 'the Ubuntu service user only exists on Linux / 服务账户只存在于 Linux')
     def test_root_service_user_is_allowed(self):
-        install = ['--version','v0.99.1','--file',str(self.binary),'--checksums',str(self.manifest),'--node-id','node-one','--registry','registry.test:9090','--gateway','gateway.test:9090','--ca-file',str(self.ca),'--token-file',str(self.token),'--user','root']
-        result = self.run_script('install',install)
+        result = self.install(['--user','root'])
         self.assertIn('runs as root',result.stderr)
         self.assertIn('User=root',(self.root/'aiserveweave-agent.service').read_text())
         # systemd rejects a quoted WorkingDirectory as "not absolute" / systemd 把带引号的 WorkingDirectory 判为非绝对路径

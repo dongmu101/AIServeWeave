@@ -32,7 +32,7 @@ Studio 连接输出节点时自动添加结果字段，并提示缺少结果字�
 
 ## Studio 编排小修与 PostgreSQL schema 检查（2026-11-30）
 
-Studio 已修复新增节点重叠并更新文件引用和上传提示，相关测试与构建通过，修复后尚未在浏览器复验。控制面已修复 `tenant_nodes` 索引误报。后续 PostgreSQL 18 检查中，`TestLiveSchemaComments` 仍因 `files` 分区缺注释而失败。详见 [Studio](service/aiServeWeaveStudio/STATUS.md#编排验收2026-11-30) 和 [控制面](service/aiServeWeaveControlPlane/STATUS.md#studio-调试运行的存储2026-12-01)。
+Studio 已修复新增节点重叠并更新文件引用和上传提示，相关测试与构建通过，修复后尚未在浏览器复验。控制面已修复 `tenant_nodes` 索引误报。后续检查发现的 PostgreSQL `files` 分区缺注释问题由 `base/0025` 修复。详见 [Studio](service/aiServeWeaveStudio/STATUS.md#编排验收2026-11-30) 和 [数据库升级说明](deploy/database-recovery.md#表和字段的中文注释)。
 
 ## Studio 数据保留期、编排指标与请求检索（2026-11-30）
 

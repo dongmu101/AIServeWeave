@@ -219,6 +219,25 @@ func TestLiveServiceStartupRelaysRecoveredRevocations(t *testing.T) {
 		if err != nil || generation <= before {
 			t.Fatalf("startup generation = %d, previous = %d, err = %v; want increase", generation, before, err)
 		}
+		// Redis exposes the publication before the relay confirms it in the database.
+		confirmation, stopConfirmation := context.WithTimeout(ctx, 2*time.Second)
+		defer stopConfirmation()
+		ticker := time.NewTicker(10 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			pending, delivered, err := st.RevocationOutboxLag(confirmation)
+			if err != nil {
+				t.Fatalf("reading the recovered outbox: %v", err)
+			}
+			if pending == delivered {
+				break
+			}
+			select {
+			case <-ticker.C:
+			case <-confirmation.Done():
+				t.Fatalf("recovered outbox was not confirmed: generation=%d delivered=%d", pending, delivered)
+			}
+		}
 		_, err = st.FlushRevocations(ctx, func(context.Context) error {
 			t.Error("recovered generation published again after service confirmation")
 			return nil

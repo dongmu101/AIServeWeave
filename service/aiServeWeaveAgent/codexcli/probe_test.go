@@ -24,7 +24,8 @@ func TestProbeProtocol(t *testing.T) {
 		{"eof", ErrProtocol}, {"malformed", ErrProtocol}, {"oversized", ErrProtocol}, {"failed-turn", ErrTurn}, {"wrong-result", ErrTurn},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r, err := probeWithEnv(t.Context(), Config{Executable: os.Args[0]}, append(os.Environ(), "AISW_CODEX_FIXTURE="+tc.name, "CODEX_HOME=/operator/codex"))
+			t.Setenv("CODEX_HOME", t.TempDir())
+			r, err := probeWithEnv(t.Context(), Config{Executable: os.Args[0]}, append(os.Environ(), "AISW_CODEX_FIXTURE="+tc.name))
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("error = %v, want %v", err, tc.want)
 			}

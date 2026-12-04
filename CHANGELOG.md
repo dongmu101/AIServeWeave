@@ -137,6 +137,10 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Fixed
 
+- PostgreSQL 增加 `base/0025`，为现有 `files` 时间分区同步父表和列的中文注释。升级控制面时执行 `-migrate up`。见 [数据库升级说明](deploy/database-recovery.md#表和字段的中文注释)。
+
+- Agent 并发更新隧道状态时，连接副本数指标按采样顺序写入，避免旧值覆盖新值。
+
 - Agent：停止、重启或升级时先等在途请求完成（最多 18 秒）再退出，不再直接切断；正常停止在 Gateway 日志里记为 `drained`，不再误记为 `eof` 或 `stream_canceled`。Ubuntu 的 systemd 单元改为 `KillMode=mixed`，否则 systemd 会同时终止 CLI 子进程；用 `agent.sh upgrade` 升级会重写单元，只替换二进制的节点须手动改。只需升级 Agent，升级当次的停止仍按旧方式。见 [Agent STATUS](service/aiServeWeaveAgent/STATUS.md#停止时先排空隧道2026-12-01)。
 
 - Gateway：节点隧道断开时，尚未产出内容的 Chat 与 Messages 请求换到另一个节点（每轮派发最多一次），不再直接返回 503；已开始输出的流照旧报错。断开的节点可能已开始生成，换节点会多消耗一次上游额度。只需升级 Gateway。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#隧道断开换节点与断线原因2026-12-01)。

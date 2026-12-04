@@ -160,6 +160,8 @@ type Manager struct {
 	// Client template, so a node has one metrics backend rather than one per
 	// configuration site.
 	metrics *recorder
+	// connectedMetricMu keeps concurrent samples from publishing out of order.
+	connectedMetricMu sync.Mutex
 
 	// wake carries "the roster or a tunnel changed, reconsider the table" to
 	// the run loop. It holds one token; a second change before the loop wakes
@@ -317,6 +319,12 @@ func (m *Manager) ConnectedReplicas() int {
 	return n
 }
 
+func (m *Manager) updateConnectedMetric() {
+	m.connectedMetricMu.Lock()
+	defer m.connectedMetricMu.Unlock()
+	m.metrics.ConnectedReplicas(m.ConnectedReplicas())
+}
+
 // TunnelStates reports every live tunnel's state by endpoint, for logs,
 // metrics and tests.
 func (m *Manager) TunnelStates() map[string]State {
@@ -457,7 +465,7 @@ func (m *Manager) reconcile(ctx context.Context) error {
 	m.applyStates(desired, active)
 	// The table itself changed, which moves the count without any tunnel
 	// changing state.
-	m.metrics.ConnectedReplicas(m.ConnectedReplicas())
+	m.updateConnectedMetric()
 
 	return m.fatalIfExhausted(desired)
 }
@@ -649,7 +657,7 @@ func (m *Manager) tunnelExited(entry *tunnelEntry, err error) {
 			slog.String("error", err.Error()))
 	}
 
-	m.metrics.ConnectedReplicas(m.ConnectedReplicas())
+	m.updateConnectedMetric()
 	m.poke()
 }
 
@@ -698,7 +706,7 @@ func (m *Manager) onState(entry *tunnelEntry, state State) {
 	// Republished on every transition rather than on a timer: the number of
 	// usable links is the node's health verdict, and a stale one is worse
 	// than none.
-	m.metrics.ConnectedReplicas(m.ConnectedReplicas())
+	m.updateConnectedMetric()
 }
 
 // onRoster takes a roster broadcast from any tunnel. Every replica broadcasts

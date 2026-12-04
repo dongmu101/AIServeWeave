@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
@@ -93,10 +94,10 @@ func fakeServer(mode string) {
 			}
 			sources := []string{}
 			if mode == "instructions" {
-				sources = []string{"/sensitive/instructions"}
+				sources = []string{filepath.Join(filepath.Dir(os.Getenv("CODEX_HOME")), "unapproved", "AGENTS.md")}
 			}
 			if mode == "global-instructions" {
-				sources = []string{"/operator/codex/AGENTS.md"}
+				sources = []string{filepath.Join(os.Getenv("CODEX_HOME"), "AGENTS.md")}
 			}
 			send(map[string]any{"id": msg.ID, "result": map[string]any{"thread": map[string]string{"id": "thread-test"}, "model": "fixture-model", "instructionSources": sources}})
 		case "turn/start":

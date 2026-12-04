@@ -439,6 +439,10 @@ CREATE TABLE IF NOT EXISTS ark_credentials (
 -- base/mysql/0024_user_signup_ip.sql
 ALTER TABLE users ADD COLUMN signup_ip VARCHAR(64) NOT NULL DEFAULT '' COMMENT '自助注册的来源 IP，以其他方式创建的用户为空';
 
+-- base/mysql/0025_files_partition_comments.sql
+-- MySQL stores these comments on the parent table.
+SELECT 1;
+
 -- ============================================================
 -- routes
 -- ============================================================

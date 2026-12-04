@@ -355,23 +355,24 @@ func TestRunManifest_OllamaKindUnconfigured(t *testing.T) {
 
 func TestValidateSpec(t *testing.T) {
 	validDigest := sha256Hex([]byte("x"))
+	target := filepath.Join(t.TempDir(), "m1.bin")
 
 	tests := []struct {
 		name    string
 		spec    Spec
 		wantErr bool
 	}{
-		{name: "valid", spec: Spec{Name: "m1", SourceURL: "https://example.invalid/m1", SHA256: validDigest, TargetPath: "/abs/m1.bin"}, wantErr: false},
-		{name: "missing name", spec: Spec{SourceURL: "https://example.invalid/m1", SHA256: validDigest, TargetPath: "/abs/m1.bin"}, wantErr: true},
-		{name: "missing source_url", spec: Spec{Name: "m1", SHA256: validDigest, TargetPath: "/abs/m1.bin"}, wantErr: true},
-		{name: "invalid sha256 length", spec: Spec{Name: "m1", SourceURL: "https://example.invalid/m1", SHA256: "abc", TargetPath: "/abs/m1.bin"}, wantErr: true},
-		{name: "non-hex sha256", spec: Spec{Name: "m1", SourceURL: "https://example.invalid/m1", SHA256: strings.Repeat("z", 64), TargetPath: "/abs/m1.bin"}, wantErr: true},
+		{name: "valid", spec: Spec{Name: "m1", SourceURL: "https://example.invalid/m1", SHA256: validDigest, TargetPath: target}, wantErr: false},
+		{name: "missing name", spec: Spec{SourceURL: "https://example.invalid/m1", SHA256: validDigest, TargetPath: target}, wantErr: true},
+		{name: "missing source_url", spec: Spec{Name: "m1", SHA256: validDigest, TargetPath: target}, wantErr: true},
+		{name: "invalid sha256 length", spec: Spec{Name: "m1", SourceURL: "https://example.invalid/m1", SHA256: "abc", TargetPath: target}, wantErr: true},
+		{name: "non-hex sha256", spec: Spec{Name: "m1", SourceURL: "https://example.invalid/m1", SHA256: strings.Repeat("z", 64), TargetPath: target}, wantErr: true},
 		{name: "missing target_path", spec: Spec{Name: "m1", SourceURL: "https://example.invalid/m1", SHA256: validDigest}, wantErr: true},
 		{name: "relative target_path", spec: Spec{Name: "m1", SourceURL: "https://example.invalid/m1", SHA256: validDigest, TargetPath: "relative/m1.bin"}, wantErr: true},
 		{name: "valid ollama", spec: Spec{Name: "qwen3-coder:30b", Kind: KindOllama}, wantErr: false},
 		{name: "ollama with source_url", spec: Spec{Name: "qwen3-coder:30b", Kind: KindOllama, SourceURL: "https://example.invalid/m1"}, wantErr: true},
 		{name: "ollama with sha256", spec: Spec{Name: "qwen3-coder:30b", Kind: KindOllama, SHA256: validDigest}, wantErr: true},
-		{name: "ollama with target_path", spec: Spec{Name: "qwen3-coder:30b", Kind: KindOllama, TargetPath: "/abs/m1.bin"}, wantErr: true},
+		{name: "ollama with target_path", spec: Spec{Name: "qwen3-coder:30b", Kind: KindOllama, TargetPath: target}, wantErr: true},
 		{name: "unknown kind", spec: Spec{Name: "m1", Kind: Kind("bogus")}, wantErr: true},
 	}
 

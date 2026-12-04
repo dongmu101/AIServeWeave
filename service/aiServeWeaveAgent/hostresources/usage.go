@@ -6,7 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"path/filepath"
+	"path"
 	goruntime "runtime"
 	"strconv"
 	"strings"
@@ -243,15 +243,16 @@ func cgroupMemoryDir(root string, procSelfCgroup []byte, readFile func(string) (
 	rel := ""
 	sc := bufio.NewScanner(bytes.NewReader(procSelfCgroup))
 	for sc.Scan() {
-		if path, ok := strings.CutPrefix(sc.Text(), "0::"); ok {
-			rel = path
+		if cgroup, ok := strings.CutPrefix(sc.Text(), "0::"); ok {
+			rel = cgroup
 			break
 		}
 	}
 	best, bestLimit := "", int64(0)
-	dir := filepath.Clean(root + "/" + rel)
+	// Paths reported by cgroup v2 always use Linux separators.
+	dir := path.Join(root, rel)
 	for {
-		if raw, err := readFile(dir + "/memory.max"); err == nil {
+		if raw, err := readFile(path.Join(dir, "memory.max")); err == nil {
 			if limit, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64); err == nil && limit > 0 &&
 				(best == "" || limit < bestLimit) {
 				best, bestLimit = dir, limit
@@ -260,7 +261,7 @@ func cgroupMemoryDir(root string, procSelfCgroup []byte, readFile func(string) (
 		if dir == root || len(dir) <= len(root) {
 			return best
 		}
-		dir = filepath.Dir(dir)
+		dir = path.Dir(dir)
 	}
 }
 

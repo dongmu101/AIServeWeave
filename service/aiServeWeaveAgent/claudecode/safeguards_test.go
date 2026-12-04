@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -89,7 +90,10 @@ func safeguardsProcessFixture() {
 	}
 	data, err := os.ReadFile(settingsPath)
 	info, statErr := os.Stat(settingsPath)
-	if err != nil || statErr != nil || info.Mode().Perm() != 0600 || json.Unmarshal(data, &settings) != nil {
+	if err != nil || statErr != nil || json.Unmarshal(data, &settings) != nil {
+		os.Exit(3)
+	}
+	if goruntime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 		os.Exit(3)
 	}
 	var mcp struct {

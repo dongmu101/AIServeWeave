@@ -1,3 +1,11 @@
+## PostgreSQL 文件分区注释与吊销恢复检查（2026-12-03）
+
+增量迁移 `base/0025_files_partition_comments.sql` 将 `files` 父表及其列的注释同步到现有分区。升级 PostgreSQL 部署时执行 `-migrate up`。之后新建的分区由定时维护同步注释。见 [数据库升级说明](../../deploy/database-recovery.md#表和字段的中文注释)。
+
+双数据库的吊销恢复用例先观察 Redis 发布，再等数据库确认 outbox 代际，随后验证已确认的项不会再次发送。
+
+验证覆盖 PostgreSQL 18、MySQL 9.7 与 Redis 8 的集中回归和原生备份恢复。使用旧二进制初始化 PostgreSQL 实库并插入一条 `files` 记录后，升级验证了分区注释补齐、原记录保留和迁移状态通过。
+
 ## Studio 生成运行的存储（2026-12-01）
 
 生成运行是不属于任何编排的运行，与编排运行共用 `studio_flow_runs`、租约、步骤与上限。
@@ -22,7 +30,7 @@
 
 升级须知：先迁移并升级控制面，再升级 Gateway 与 Studio。只加带默认值的列，旧行读作完整运行。
 
-验证：默认测试；共享存储契约在 memstore 上通过；一次性用例（已删）在 MySQL 9.7 与 PostgreSQL 18 上验证迁移、新列往返、约 300 KB 的中文草稿、列表筛选与分页、旧行的默认值，`TestLiveStudioFlows` 与迁移用例在两种数据库上通过。PostgreSQL 上 `TestLiveSchemaComments` 仍因 `files` 分区（`files_p*`、`files_default`、`files_hist`）缺注释失败，与本次无关，未处理。
+验证：默认测试；共享存储契约在 memstore 上通过；一次性用例（已删）在 MySQL 9.7 与 PostgreSQL 18 上验证迁移、新列往返、约 300 KB 的中文草稿、列表筛选与分页、旧行的默认值，`TestLiveStudioFlows` 与迁移用例在两种数据库上通过。当时 `TestLiveSchemaComments` 发现的 `files` 分区注释缺失由后续 `base/0025` 修复。
 
 ## 注册 IP（2026-11-30）
 
