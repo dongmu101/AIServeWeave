@@ -2167,6 +2167,22 @@ components:
         duration: { type: integer, description: 秒数，-1 表示由模型决定 }
         generate_audio: { type: boolean }
         watermark: { type: boolean }
+        output_format: { type: string, enum: [mp4, mov] }
+        reference_image_urls:
+          type: array
+          maxItems: 10
+          description: 参考图链接（http(s) URL 或方舟 asset:// id），与上传或复用的参考图（`ref_<n>` 输入）合计至多 10 张，排在它们之后；问题定位到 `params.reference_image_urls`，合计超限定位到 `params.reference_images`
+          items: { type: string, maxLength: 4096 }
+        reference_video_urls:
+          type: array
+          maxItems: 10
+          description: 参考视频链接（http(s) URL 或方舟 asset:// id），由方舟获取
+          items: { type: string, maxLength: 4096 }
+        reference_audio_urls:
+          type: array
+          maxItems: 10
+          description: 参考音频链接（http(s) URL 或方舟 asset:// id），由方舟获取
+          items: { type: string, maxLength: 4096 }
 
     StudioUsage:
       type: object
@@ -2493,8 +2509,25 @@ components:
         reference_images:
           type: array
           maxItems: 10
-          description: 参考图，每项规则同 first_frame
+          description: 参考图，每项规则同 first_frame；与 reference_image_urls 合计至多 10 张
           items: { type: string }
+        reference_image_urls:
+          type: array
+          maxItems: 10
+          description: |
+            参考图链接，不是模板：每项是带主机的 http(s) URL 或方舟 asset:// id，至多 4096 字节，不含空白、控制字符与 `{{`，
+            否则报 `invalid_config`。原样交给方舟、排在 reference_images 之后，由方舟获取，Gateway 从不访问
+          items: { type: string, maxLength: 4096 }
+        reference_video_urls:
+          type: array
+          maxItems: 10
+          description: 参考视频链接（角色 `reference_video`），规则同 reference_image_urls；模型是否支持由方舟检查
+          items: { type: string, maxLength: 4096 }
+        reference_audio_urls:
+          type: array
+          maxItems: 10
+          description: 参考音频链接（角色 `reference_audio`），规则同 reference_image_urls；模型是否支持由方舟检查
+          items: { type: string, maxLength: 4096 }
         resolution:
           type: string
           enum: ["480p", "720p", "1080p", "4k"]
@@ -2507,6 +2540,10 @@ components:
           description: 时长（秒），1 到 3600，或 -1 由模型决定；省略时取模型默认
         generate_audio: { type: boolean, description: 是否生成音频；省略时取模型默认 }
         watermark: { type: boolean, description: 是否加水印；省略时取模型默认 }
+        output_format:
+          type: string
+          enum: [mp4, mov]
+          description: 视频封装格式；省略时为 mp4，模型实际支持哪些由方舟检查
 
     FlowComfyUIConfig:
       type: object

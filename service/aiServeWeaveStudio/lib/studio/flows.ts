@@ -132,19 +132,45 @@ export interface VideoConfig {
   first_frame?: string;
   last_frame?: string;
   reference_images?: string[];
+  /** links (http(s) URLs or Ark asset:// ids) Ark fetches itself
+   * 由方舟自行获取的链接（http(s) URL 或方舟 asset:// id） */
+  reference_image_urls?: string[];
+  reference_video_urls?: string[];
+  reference_audio_urls?: string[];
   resolution?: string;
   ratio?: string;
   duration?: number;
   generate_audio?: boolean;
   watermark?: boolean;
+  output_format?: string;
 }
 
-/** VIDEO_RESOLUTIONS and VIDEO_RATIOS mirror flowdef's closed lists.
- * VIDEO_RESOLUTIONS 与 VIDEO_RATIOS 与 flowdef 的封闭列表一致。 */
+/** VIDEO_RESOLUTIONS, VIDEO_RATIOS and VIDEO_OUTPUT_FORMATS mirror flowdef's
+ * closed lists; Ark takes mp4 when no output format is given.
+ * VIDEO_RESOLUTIONS、VIDEO_RATIOS 与 VIDEO_OUTPUT_FORMATS 与 flowdef 的封闭列表一致；
+ * 不指定输出格式时方舟取 mp4。 */
 export const VIDEO_RESOLUTIONS = ["480p", "720p", "1080p", "4k"] as const;
 export const VIDEO_RATIOS = ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"] as const;
+export const VIDEO_OUTPUT_FORMATS = ["mp4", "mov"] as const;
+/** MAX_REFERENCE_IMAGES counts referenced and linked images together; the
+ * limits mirror flowdef's.
+ * MAX_REFERENCE_IMAGES 把引用与链接的参考图合计；这些上限与 flowdef 一致。 */
 export const MAX_REFERENCE_IMAGES = 10;
+export const MAX_REFERENCE_VIDEOS = 10;
+export const MAX_REFERENCE_AUDIOS = 10;
+export const MAX_REFERENCE_URL_LENGTH = 4096;
 export const MAX_VIDEO_DURATION = 3600;
+
+/** isReferenceLink mirrors flowdef.ValidReferenceURL: an http(s) URL with a
+ * host or an Ark asset:// id, with no spaces or template braces.
+ * isReferenceLink 与 flowdef.ValidReferenceURL 一致：带主机的 http(s) URL 或方舟
+ * asset:// id，不含空白与模板花括号。 */
+export function isReferenceLink(link: string): boolean {
+  if (link === "" || new TextEncoder().encode(link).length > MAX_REFERENCE_URL_LENGTH || link.includes("{{")) return false;
+  for (const ch of link) if (ch.codePointAt(0)! <= 0x20 || ch === "\x7f") return false;
+  const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/?#]*)/.exec(link);
+  return scheme !== null && ["http", "https", "asset"].includes(scheme[1].toLowerCase()) && scheme[2].replace(/^[^@]*@/, "") !== "";
+}
 
 export interface FlowSummary {
   id: string;
@@ -506,6 +532,9 @@ const FIELD_TEXT: Record<string, string> = {
   "config.first_frame": "首帧",
   "config.last_frame": "尾帧",
   "config.reference_images": "参考图",
+  "config.reference_image_urls": "参考图链接",
+  "config.reference_video_urls": "参考视频",
+  "config.reference_audio_urls": "参考音频",
   "config.resolution": "分辨率",
   "config.ratio": "画面比例",
   "config.duration": "时长",
@@ -534,6 +563,8 @@ function fieldPath(field: string): string {
   if (templateInput) return `模板输入「${templateInput[1]}」`;
   const reference = /^config\.reference_images\[(\d+)\]$/.exec(field);
   if (reference) return `参考图 ${Number(reference[1]) + 1}`;
+  const link = /^config\.reference_(image|video|audio)_urls\[(\d+)\]$/.exec(field);
+  if (link) return `${{ image: "参考图链接", video: "参考视频", audio: "参考音频" }[link[1]]} ${Number(link[2]) + 1}`;
   if (field.startsWith("inputs")) return "输入";
   if (field.startsWith("outputs")) return "输出";
   if (field.startsWith("config.json_fields")) return "结构化字段";

@@ -369,6 +369,11 @@ func (r *run) startVideo(n *planNode, step *Step) callFunc {
 		Duration:      n.video.Duration,
 		GenerateAudio: n.video.GenerateAudio,
 		Watermark:     n.video.Watermark,
+		OutputFormat:  n.video.OutputFormat,
+
+		ReferenceImageURLs: n.video.ReferenceImageURLs,
+		ReferenceVideoURLs: n.video.ReferenceVideoURLs,
+		ReferenceAudioURLs: n.video.ReferenceAudioURLs,
 	}
 	step.Model = call.Model
 	step.Inputs = map[string]string{"prompt": prompt}
@@ -393,7 +398,14 @@ func (r *run) startVideo(n *planNode, step *Step) callFunc {
 			step.Inputs[key] = v
 		}
 	}
-	for k, v := range map[string]string{"resolution": call.Resolution, "ratio": call.Ratio} {
+	for key, links := range map[string][]string{
+		"reference_image_urls": call.ReferenceImageURLs, "reference_video_urls": call.ReferenceVideoURLs, "reference_audio_urls": call.ReferenceAudioURLs,
+	} {
+		for i, link := range links {
+			step.Inputs[key+"."+strconv.Itoa(i)] = link
+		}
+	}
+	for k, v := range map[string]string{"resolution": call.Resolution, "ratio": call.Ratio, "output_format": call.OutputFormat} {
 		if v != "" {
 			step.Inputs[k] = v
 		}

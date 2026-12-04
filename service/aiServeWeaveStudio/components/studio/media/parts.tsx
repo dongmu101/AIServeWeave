@@ -1,11 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { CheckIcon, ChevronDownIcon, ImageIcon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, ImageIcon, LinkIcon, XIcon } from "lucide-react";
 import { cn } from "cn";
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { artifactURL } from "@/lib/studio/artifacts";
+import { isReferenceLink } from "@/lib/studio/flows";
 import type { Slot } from "@/lib/studio/media";
 
 /** The controls the media forms are made of. / 媒体表单所用的控件。 */
@@ -138,6 +139,75 @@ export function SlotRow({ label, slot, error, disabled, multiple, onPick, onRemo
         }} />
       </div>
       {error ? <span role="alert" className="text-xs text-destructive">{error}</span> : null}
+    </div>
+  );
+}
+
+/** LinkList holds links a video is given, http(s) URLs or Ark asset:// ids
+ * that Ark fetches itself: add (several at once, separated by spaces or new
+ * lines) or remove them. room is how many more may be added.
+ * LinkList 管理视频收到的链接（由方舟自行获取的 http(s) URL 或方舟 asset:// id）：添加
+ * （可一次粘贴多个，以空格或换行分隔）或移除。room 是还能添加的数量。 */
+export function LinkList({ label, icon, placeholder, links, room, error, onChange }: {
+  label: string;
+  icon?: React.ReactNode;
+  placeholder?: string;
+  links: string[];
+  room: number;
+  error?: string;
+  onChange: (links: string[]) => void;
+}) {
+  const [draft, setDraft] = React.useState("");
+  const [problem, setProblem] = React.useState("");
+  const add = () => {
+    const given = draft.split(/\s+/).filter((link) => link !== "");
+    if (given.length === 0) return;
+    const bad = given.find((link) => !isReferenceLink(link));
+    if (bad !== undefined) {
+      setProblem("链接须以 http://、https:// 或 asset:// 开头，不含空格与花括号。");
+      return;
+    }
+    const fresh = [...new Set(given)].filter((link) => !links.includes(link));
+    if (fresh.length > room) {
+      setProblem(room > 0 ? `最多还能添加 ${room} 个。` : "已达到数量上限。");
+      return;
+    }
+    onChange([...links, ...fresh]);
+    setDraft("");
+    setProblem("");
+  };
+  const shown = problem || error;
+  return (
+    <div className={cn("grid gap-2 rounded-lg border bg-muted/30 p-2", shown && "border-destructive")}>
+      {links.map((link, i) => (
+        <div key={i} className="flex items-center gap-2 rounded-md border bg-background p-1.5 pl-2">
+          <span className="inline-flex size-7 shrink-0 items-center justify-center rounded bg-muted text-muted-foreground [&_svg]:size-3.5">{icon ?? <LinkIcon />}</span>
+          <span className="min-w-0 flex-1 truncate font-mono text-xs" title={link}>{link}</span>
+          <button type="button" aria-label={`移除${label} ${i + 1}`} onClick={() => onChange(links.filter((_, j) => j !== i))}
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
+            <XIcon className="size-4" />
+          </button>
+        </div>
+      ))}
+      <div className="flex items-center gap-2">
+        <input className={cn(fieldClass, "font-mono text-xs")} aria-label={`添加${label}`} value={draft} disabled={room <= 0}
+          placeholder={room > 0 ? (placeholder ?? "https://… 或 asset://…") : "已达到数量上限"}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            setProblem("");
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              add();
+            }
+          }} />
+        <button type="button" disabled={room <= 0 || draft.trim() === ""} onClick={add}
+          className="h-9 shrink-0 rounded-md border bg-background px-3 text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50">
+          添加
+        </button>
+      </div>
+      {shown ? <span role="alert" className="text-xs text-destructive">{shown}</span> : null}
     </div>
   );
 }

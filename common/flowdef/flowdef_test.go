@@ -198,6 +198,29 @@ func TestValidate(t *testing.T) {
 			setConfig(d, "fix", `{"template":"{{ghost.text}}"}`)
 		}, []want{{"fix", CodeCycle}, {"fix", CodeUnknownReference}}},
 
+		// Video config.
+		{"video with an output format", func(d *Definition) {
+			d.Nodes[3] = Node{ID: "fix", Type: NodeVideo, Config: json.RawMessage(`{"model":"seedance","prompt":"{{draft.text}}","output_format":"mov"}`)}
+		}, nil},
+		{"video with an unknown output format", func(d *Definition) {
+			d.Nodes[3] = Node{ID: "fix", Type: NodeVideo, Config: json.RawMessage(`{"model":"seedance","prompt":"{{draft.text}}","output_format":"avi"}`)}
+		}, []want{{"fix", CodeInvalidConfig}}},
+		{"video with reference links", func(d *Definition) {
+			d.Nodes[3] = Node{ID: "fix", Type: NodeVideo, Config: json.RawMessage(`{"model":"seedance","prompt":"{{draft.text}}",
+				"reference_image_urls":["https://example.com/a.png"],"reference_video_urls":["asset://asset-20260506174848-zzmc8"],"reference_audio_urls":["http://example.com/a.mp3"]}`)}
+		}, nil},
+		{"video with a bad reference link", func(d *Definition) {
+			d.Nodes[3] = Node{ID: "fix", Type: NodeVideo, Config: json.RawMessage(`{"model":"seedance","prompt":"{{draft.text}}","reference_video_urls":["ftp://example.com/a.mp4"]}`)}
+		}, []want{{"fix", CodeInvalidConfig}}},
+		{"video with a templated reference link", func(d *Definition) {
+			d.Nodes[3] = Node{ID: "fix", Type: NodeVideo, Config: json.RawMessage(`{"model":"seedance","prompt":"{{draft.text}}","reference_audio_urls":["https://{{draft.text}}"]}`)}
+		}, []want{{"fix", CodeInvalidConfig}}},
+		{"video with too many reference images, linked and referenced", func(d *Definition) {
+			links := `"https://example.com/a.png"` + strings.Repeat(`,"https://example.com/a.png"`, MaxReferenceImages-1)
+			d.Nodes[3] = Node{ID: "fix", Type: NodeVideo, Config: json.RawMessage(`{"model":"seedance","prompt":"{{draft.text}}",
+				"reference_images":["{{inputs.photo}}"],"reference_image_urls":[` + links + `]}`)}
+		}, []want{{"fix", CodeTooMany}}},
+
 		// Inputs and outputs.
 		{"invalid input name", func(d *Definition) { d.Inputs[0].Name = "my topic" }, []want{{"start", CodeInvalidName}, {"draft", CodeUnknownReference}}},
 		{"duplicate input", func(d *Definition) { d.Inputs = append(d.Inputs, Input{Name: "topic", Type: TypeText}) }, []want{{"start", CodeDuplicateName}}},

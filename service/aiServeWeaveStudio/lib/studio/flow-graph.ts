@@ -17,7 +17,7 @@ import type {
   TemplateConfig,
   VideoConfig,
 } from "./flows.ts";
-import { isFileInput, VIDEO_RATIOS, VIDEO_RESOLUTIONS } from "./flows.ts";
+import { isFileInput, VIDEO_OUTPUT_FORMATS, VIDEO_RATIOS, VIDEO_RESOLUTIONS } from "./flows.ts";
 
 /**
  * The editor's model of a flow: pure functions over a FlowDefinition that the
@@ -144,11 +144,15 @@ export function videoConfig(node: FlowNode): VideoConfig {
   if (text(c.first_frame) !== "") out.first_frame = text(c.first_frame);
   if (text(c.last_frame) !== "") out.last_frame = text(c.last_frame);
   if (Array.isArray(c.reference_images)) out.reference_images = c.reference_images.map(text);
+  for (const key of ["reference_image_urls", "reference_video_urls", "reference_audio_urls"] as const) {
+    if (Array.isArray(c[key])) out[key] = (c[key] as unknown[]).map(text);
+  }
   if ((VIDEO_RESOLUTIONS as readonly string[]).includes(text(c.resolution))) out.resolution = text(c.resolution);
   if ((VIDEO_RATIOS as readonly string[]).includes(text(c.ratio))) out.ratio = text(c.ratio);
   if (typeof c.duration === "number" && Number.isInteger(c.duration) && c.duration !== 0) out.duration = c.duration;
   if (typeof c.generate_audio === "boolean") out.generate_audio = c.generate_audio;
   if (typeof c.watermark === "boolean") out.watermark = c.watermark;
+  if ((VIDEO_OUTPUT_FORMATS as readonly string[]).includes(text(c.output_format))) out.output_format = text(c.output_format);
   return out;
 }
 
@@ -737,17 +741,25 @@ export function serialize(def: FlowDefinition): FlowDefinition {
       } else if (node.type === "video_generation") {
         const c = videoConfig(node);
         const references = (c.reference_images ?? []).filter((value) => value.trim() !== "");
+        const links = (key: "reference_image_urls" | "reference_video_urls" | "reference_audio_urls") => {
+          const list = (c[key] ?? []).map((value) => value.trim()).filter((value) => value !== "");
+          return list.length > 0 ? { [key]: list } : {};
+        };
         out.config = {
           model: c.model,
           prompt: c.prompt,
           ...(c.first_frame ? { first_frame: c.first_frame } : {}),
           ...(c.last_frame ? { last_frame: c.last_frame } : {}),
           ...(references.length > 0 ? { reference_images: references } : {}),
+          ...links("reference_image_urls"),
+          ...links("reference_video_urls"),
+          ...links("reference_audio_urls"),
           ...(c.resolution ? { resolution: c.resolution } : {}),
           ...(c.ratio ? { ratio: c.ratio } : {}),
           ...(c.duration ? { duration: c.duration } : {}),
           ...(c.generate_audio !== undefined ? { generate_audio: c.generate_audio } : {}),
           ...(c.watermark !== undefined ? { watermark: c.watermark } : {}),
+          ...(c.output_format ? { output_format: c.output_format } : {}),
         };
       } else if (node.type === "comfyui_template") {
         const c = comfyConfig(node);
