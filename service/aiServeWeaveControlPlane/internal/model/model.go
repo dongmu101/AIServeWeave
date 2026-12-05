@@ -561,7 +561,7 @@ type ModelAccess struct {
 // TableName 钉死表名，与 Tenant.TableName 同理。
 func (ModelAccess) TableName() string { return "model_access" }
 
-// NodeAccess stores an explicit private/shared/dedicated Agent policy.
+// NodeAccess stores an explicit private/shared/dedicated/shared_except Agent policy.
 // No row means private. Legacy dedicated rows retain their tenant assignments.
 // NodeAccess 保存运维指定的 Agent 访问方式，没有行时默认不共享。
 type NodeAccess struct {

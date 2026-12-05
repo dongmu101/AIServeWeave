@@ -77,6 +77,40 @@ test("operator changes an Agent from private to shared and back", async ({ page 
   expect(writes[1]).toEqual({ mode: "private", tenants: [] });
 });
 
+test("operator excludes selected tenants from a shared Agent via the fleet card", async ({ page }) => {
+  const writes: unknown[] = [];
+  await page.route("**/api/operator/operator/v1/nodes/states", route => route.fulfill({ json: { items: [
+    { node_id: "agent-open", pending_approval: false, disabled: false, maintenance: false, first_seen_at: at, last_seen_at: at },
+  ] } }));
+  await page.route("**/api/operator/operator/v1/node-access", route => route.fulfill({ json: { items: [{ node_id: "agent-open", mode: "shared", tenants: [] }] } }));
+  await page.route("**/api/operator/operator/v1/node-access/agent-open", async route => {
+    const body = route.request().postDataJSON();
+    writes.push(body);
+    await route.fulfill({ json: { node_id: "agent-open", ...body, updated_at: at, updated_by: "operator" } });
+  });
+  await page.route("**/api/operator/operator/v1/tenants?*", route => route.fulfill({ json: { items: [
+    { id: "tnt_alpha", name: "Alpha", status: "active", created_at: at },
+    { id: "tnt_beta", name: "Beta", status: "active", created_at: at },
+  ], next_cursor: "" } }));
+  await page.goto("/operator/fleet");
+  await page.getByRole("link", { name: "访问设置", exact: true }).click();
+  await expect(page).toHaveURL(/\/operator\/node-access\?node=agent-open$/);
+  const exceptMode = page.getByRole("radio", { name: "共享（排除指定商户）", exact: true });
+  const save = page.getByRole("button", { name: "保存", exact: true });
+  await expect(page.getByRole("radio", { name: "共享", exact: true })).toBeChecked();
+  await exceptMode.check();
+  await expect(page.getByText("排除的商户", { exact: true })).toBeVisible();
+  await expect(save).toBeDisabled();
+  await page.getByRole("checkbox", { name: /Beta/ }).check();
+  await save.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("除排除的 1 个商户外");
+  await dialog.getByRole("button", { name: "确认执行", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(writes).toEqual([{ mode: "shared_except", tenants: ["tnt_beta"] }]);
+  await expect(page.getByRole("button").filter({ hasText: "agent-open" })).toContainText("共享，排除 1 个商户");
+});
+
 test("node access preserves tenant selections and confirms before discarding them", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   const writes: unknown[] = [];

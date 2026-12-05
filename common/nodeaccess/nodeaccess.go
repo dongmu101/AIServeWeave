@@ -73,12 +73,20 @@ func (p Policy) Allows(nodeID string) bool {
 	return !slices.Contains(p.Excluded, nodeID) && (!p.DefaultDeny || slices.Contains(p.Allowed, nodeID))
 }
 
-// Binding is the operator-controlled access mode and optional tenant list.
+// Access modes an operator may give a platform node. ModeSharedExcept shares
+// the node with every tenant except the listed ones; the listed tenants are a
+// hard exclusion that account leases cannot bypass either.
+//
+// 运维可为平台节点设置的访问方式。ModeSharedExcept 让节点对除所列租户以外的全部
+// 租户共享；所列租户被硬排除，账号购买权益也不能绕过。
 const (
-	ModePrivate   = "private"
-	ModeShared    = "shared"
-	ModeDedicated = "dedicated"
+	ModePrivate      = "private"
+	ModeShared       = "shared"
+	ModeDedicated    = "dedicated"
+	ModeSharedExcept = "shared_except"
 )
+
+// Binding is the operator-controlled access mode and optional tenant list.
 
 type Binding struct {
 	NodeID  string
@@ -98,6 +106,12 @@ func PolicyFor(bindings []Binding, tenantID string) Policy {
 			p.Allowed = append(p.Allowed, binding.NodeID)
 		} else if binding.Mode == ModePrivate {
 			continue
+		} else if binding.Mode == ModeSharedExcept {
+			if slices.Contains(binding.Tenants, tenantID) {
+				p.Excluded = append(p.Excluded, binding.NodeID)
+			} else {
+				p.Allowed = append(p.Allowed, binding.NodeID)
+			}
 		} else if slices.Contains(binding.Tenants, tenantID) {
 			p.Allowed = append(p.Allowed, binding.NodeID)
 		} else if len(binding.Tenants) > 0 {

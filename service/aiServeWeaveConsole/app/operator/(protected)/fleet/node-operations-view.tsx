@@ -25,7 +25,7 @@ import {
   mergeFleetBoard,
   type FleetStatusFilter,
 } from "@/lib/console/fleet-board";
-import { parseNodeAccess, parseNodeAccessList, tenantNodeOwner } from "@/lib/console/node-access";
+import { isSharedMode, parseNodeAccess, parseNodeAccessList, tenantNodeOwner } from "@/lib/console/node-access";
 import { parseNodeBilling, parseNodeBillingList } from "@/lib/console/node-billing";
 import { nodeActionLabels, nodeActionRequest, parseNodeStates, type NodeAction } from "@/lib/console/node-ops";
 import { MessageError } from "@/lib/i18n/problem";
@@ -100,7 +100,7 @@ export function NodeOperationsView() {
     return board.filter((node) => {
       const owner = tenantNodeOwner(node.nodeId);
       if (owner !== null) return scope === "dedicated" && owner !== "";
-      return node.access === (scope === "cloud" ? "shared" : "dedicated");
+      return scope === "cloud" ? isSharedMode(node.access) : node.access === "dedicated";
     });
   }, [board, scope]);
   const counts = React.useMemo(() => countByStatus(scopedNodes), [scopedNodes]);
@@ -118,13 +118,13 @@ export function NodeOperationsView() {
   }
 
   function requestAction(nodeId: string, action: NodeAction) {
-    setShareOnApprove(access?.find((entry) => entry.nodeId === nodeId)?.mode === "shared");
+    setShareOnApprove(isSharedMode(access?.find((entry) => entry.nodeId === nodeId)?.mode ?? null));
     setSelected({ nodeId, action });
   }
 
   function requestSharing(nodeId: string) {
     const mode = access?.find((entry) => entry.nodeId === nodeId)?.mode ?? "private";
-    setSharingTarget({ nodeId, mode: mode === "shared" ? "private" : "shared", replacesDedicated: mode === "dedicated" });
+    setSharingTarget({ nodeId, mode: isSharedMode(mode) ? "private" : "shared", replacesDedicated: mode === "dedicated" });
   }
 
   return (

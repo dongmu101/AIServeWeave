@@ -598,6 +598,12 @@ Agent 接入页面新增默认不勾选的「共享给所有租户」，安装�
 
 验证：Node 默认测试、ESLint、TS7 类型检查与生产构建通过；用模拟控制面本地启动，未登录访问 `/pricing` 返回 200 并渲染套餐/账号，购买链接为 `/login?next=%2Fconsole%2Fbilling`，注册入口按开关显示。未用真实控制面、真实 Dodo 付款或浏览器做 1440/390/320 px 布局检查。
 
+### Agent 排除指定商户（2026-12-05）
+
+新增访问方式「共享（排除指定商户）」`shared_except`：除所选商户外全部商户可用，被排除商户即使购买了该节点上的独享账号也不能使用。`/operator/fleet` 每个平台节点新增「访问设置」，跳转 `/operator/node-access?node=<id>` 并预选该节点；编辑器选择该方式后用同一商户选择器勾选「排除的商户」，保存前确认。在允许名单（指定商户）与排除名单之间切换时不沿用草稿名单。机群页把 `shared_except` 计入「云端」筛选，徽章显示该方式，「停止共享」改为不共享。八语言文案已同步。
+
+验证：Node 单元测试（487 项）、类型检查与 lint 通过；新增 e2e 用例 `operator excludes selected tenants from a shared Agent via the fleet card`，但本机无法访问 Google Fonts 导致生产构建失败，e2e 未运行；未做真实控制面验收。
+
 ### 机群页设置节点免费 / 收费（2026-11-21）
 
 `/operator/fleet` 每个平台注册节点的操作行新增「设为免费 / 恢复收费」，免费节点显示「免费」徽章。确认后写入 `PUT /operator/v1/node-billing/:node_id`，失败不自动重试，完成或失败后重新读取；读取 `GET /operator/v1/node-billing` 失败时禁用按钮并显示来源错误。商户自有节点不显示该按钮。用量记录新增 `free_node` 解析，显示「免费节点不计费」。八语言文案已同步。

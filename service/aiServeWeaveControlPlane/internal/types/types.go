@@ -538,9 +538,11 @@ type SetModelAccessRequest struct {
 	Models []string `json:"models"`
 }
 
-// NodeAccess is one dedicated node and the tenants it belongs to.
+// NodeAccess is one node's explicit access mode. Tenants lists the allowed
+// tenants for "dedicated" and the excluded tenants for "shared_except".
 //
-// NodeAccess 是一台专属节点及其所属租户。
+// NodeAccess 是一台节点显式配置的访问方式。Tenants 在 dedicated 下是允许的租户，
+// 在 shared_except 下是被排除的租户。
 type NodeAccess struct {
 	Mode      string     `json:"mode"`
 	NodeID    string     `json:"node_id"`

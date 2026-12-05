@@ -4,6 +4,7 @@ import Link from "next/link";
 import { EllipsisIcon } from "lucide-react";
 import { cn } from "cn";
 
+import { NODE_QUERY_PARAM as ACCESS_NODE_PARAM } from "@/app/operator/(protected)/node-access/node-access-view";
 import { NODE_QUERY_PARAM } from "@/app/operator/(protected)/node-providers/node-providers-view";
 import { CliQuota } from "@/components/console/cli-quota";
 import { Message } from "@/components/i18n/message";
@@ -22,7 +23,7 @@ import { Fact, LoadMeters, STATUS_TONES } from "@/components/console/node-load";
 import type { FleetNode, NodeRuntime } from "@/lib/console/fleet";
 import type { FleetBoardNode, Liveness } from "@/lib/console/fleet-board";
 import { formatDateTime } from "@/lib/console/format";
-import { tenantNodeOwner } from "@/lib/console/node-access";
+import { isSharedMode, tenantNodeOwner } from "@/lib/console/node-access";
 import { nodeActionLabels, type NodeAction } from "@/lib/console/node-ops";
 import { nodePathSegment } from "@/lib/console/node-path";
 import { formatNumber } from "@/lib/i18n/format";
@@ -83,8 +84,13 @@ export function FleetNodeCard({
             </Button>
             {owner === null ? (
               <Button size="sm" variant="outline" disabled={busy || !sharingReady || !addressable} onClick={onSharing}>
-                <Message id={node.access === "shared" ? "operator.disableNodeSharing" : "operator.enableNodeSharing"} />
+                <Message id={isSharedMode(node.access) ? "operator.disableNodeSharing" : "operator.enableNodeSharing"} />
               </Button>
+            ) : null}
+            {owner === null && addressable ? (
+              <Link className={buttonVariants({ size: "sm", variant: "outline" })} href={`/operator/node-access?${new URLSearchParams({ [ACCESS_NODE_PARAM]: node.nodeId })}`}>
+                <Message id="operator.nodeAccessSettings" />
+              </Link>
             ) : null}
             {owner === null ? (
               <Button size="sm" variant="outline" disabled={busy || free === null || !addressable} onClick={onBilling}>
@@ -192,7 +198,7 @@ function StatusBadges({ node, owner, free }: { node: FleetBoardNode; owner: stri
         <Badge variant="outline" className="text-muted-foreground" title={owner}>{t("operator.tenantOwnedNode")}</Badge>
       ) : node.access !== null ? (
         <Badge variant="outline" className={node.access === "private" ? "text-muted-foreground" : undefined}>
-          {t(node.access === "shared" ? "operator.sharedNode" : node.access === "dedicated" ? "operator.dedicatedNode" : "operator.privateNode")}
+          {t(node.access === "shared" ? "operator.sharedNode" : node.access === "shared_except" ? "operator.sharedExceptNode" : node.access === "dedicated" ? "operator.dedicatedNode" : "operator.privateNode")}
         </Badge>
       ) : null}
       {free && owner === null ? <Badge variant="outline" className={STATUS_TONES.online.badge}>{t("operator.freeNode")}</Badge> : null}

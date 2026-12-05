@@ -96,10 +96,27 @@ func (s *Service) SetNodeAccessMode(ctx context.Context, actor Actor, nodeID str
 }
 
 // setEnrollmentSharing persists policy before exposing an enrollment credential.
+// Asking to share a node that is already shared_except keeps its exclusions:
+// "share with all tenants" must not silently reopen it to excluded tenants.
+//
+// setEnrollmentSharing 在暴露接入凭据前保存访问方式。对已是 shared_except 的节点要求
+// 共享时保留其排除名单：「共享给所有租户」不能悄悄向被排除的租户重新开放节点。
 func (s *Service) setEnrollmentSharing(ctx context.Context, actor Actor, nodeID string, shared bool) error {
 	mode := nodeaccess.ModePrivate
 	if shared {
 		mode = nodeaccess.ModeShared
+		if err := s.requirePlatformActor(actor); err != nil {
+			return err
+		}
+		rows, err := s.store.ListNodeAccess(ctx)
+		if err != nil {
+			return translate(err)
+		}
+		for _, row := range rows {
+			if row.NodeID == nodeID && nodeAccessMode(row) == nodeaccess.ModeSharedExcept {
+				return nil
+			}
+		}
 	}
 	_, err := s.SetNodeAccessMode(ctx, actor, nodeID, []string{}, mode)
 	return err
@@ -176,7 +193,7 @@ func validNodeAccessMode(mode string, tenants []string) bool {
 	switch mode {
 	case nodeaccess.ModeShared, nodeaccess.ModePrivate:
 		return len(tenants) == 0
-	case nodeaccess.ModeDedicated:
+	case nodeaccess.ModeDedicated, nodeaccess.ModeSharedExcept:
 		return len(tenants) > 0
 	default:
 		return false

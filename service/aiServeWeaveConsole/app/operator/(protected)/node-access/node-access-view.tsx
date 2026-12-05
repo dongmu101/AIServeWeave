@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 
 import { ConfirmDialog } from "@/components/console/confirm-dialog";
@@ -20,26 +21,40 @@ import { Input } from "@/components/ui/input";
 import { parseTenants, type Tenant } from "@/lib/console/contract";
 import { parseFleetSnapshot } from "@/lib/console/fleet";
 import { formatDateTime, matchesQuery } from "@/lib/console/format";
-import { MAX_TENANTS_PER_NODE, mergeNodeRows, normalizeTenants, parseNodeAccess, parseNodeAccessList, tenantNodeOwner, validId, type NodeAccess, type NodeAccessMode, type NodeRow } from "@/lib/console/node-access";
+import { MAX_TENANTS_PER_NODE, mergeNodeRows, modeHasTenants, normalizeTenants, parseNodeAccess, parseNodeAccessList, tenantNodeOwner, validId, type NodeAccess, type NodeAccessMode, type NodeRow } from "@/lib/console/node-access";
 
 const PAGE_SIZE = 25;
+
+/** NODE_QUERY_PARAM preselects a node, e.g. from the fleet page's per-node link.
+ * NODE_QUERY_PARAM 用于预选节点，例如来自节点管理页每台节点上的链接。 */
+export const NODE_QUERY_PARAM = "node";
 
 const MODES = {
   private: { label: "operator.privateNode", hint: "operator.nodeAccessPrivateHint" },
   shared: { label: "operator.sharedNode", hint: "operator.nodeAccessSharedHint" },
+  shared_except: { label: "operator.sharedExceptNode", hint: "operator.nodeAccessSharedExceptHint" },
   dedicated: { label: "operator.dedicatedNode", hint: "operator.nodeAccessDedicatedHint" },
 } as const;
 
-type AccessDraft = Pick<NodeAccess, "mode" | "tenants">;
+/** listFor names the mode the draft's tenant list was chosen under; absent, it
+ * is the draft's own mode when that mode takes tenants.
+ * listFor 表示草稿中的租户列表是在哪种模式下选择的；缺省时，若草稿模式需要租户，即为该模式。 */
+type AccessDraft = Pick<NodeAccess, "mode" | "tenants"> & { listFor?: NodeAccessMode };
 
 export function NodeAccessView() {
   const { t } = useI18n();
+  const params = useSearchParams();
   const fleet = useResource({ method: "GET", surface: "operator", path: "/operator/v1/nodes", parse: parseFleetSnapshot });
   const bindings = useResource({ method: "GET", surface: "operator", path: "/operator/v1/node-access", parse: parseNodeAccessList });
   const [saved, setSaved] = React.useState<Record<string, NodeAccess>>({});
   const [query, setQuery] = React.useState("");
   const [manual, setManual] = React.useState("");
-  const [selected, setSelected] = React.useState<string | null>(null);
+  // A ?node= preselection is checked like typed input, once, on first render.
+  // ?node= 预选值与手动输入同样校验，仅在首次渲染时读取一次。
+  const [selected, setSelected] = React.useState<string | null>(() => {
+    const id = params.get(NODE_QUERY_PARAM)?.trim() ?? "";
+    return validId(id) ? id : null;
+  });
   const [switchTo, setSwitchTo] = React.useState<string | null>(null);
   const [draft, setDraft] = React.useState<AccessDraft | null>(null);
   const [pending, setPending] = React.useState(false);
@@ -70,7 +85,7 @@ export function NodeAccessView() {
   const selectedRow = rows.find((row) => row.nodeId === selected) ?? null;
   const dirty = draft !== null && selectedRow !== null && (
     draft.mode !== selectedRow.mode ||
-    (draft.mode === "dedicated" && (draft.tenants.length !== selectedRow.tenants.length ||
+    (modeHasTenants(draft.mode) && (draft.tenants.length !== selectedRow.tenants.length ||
       !draft.tenants.every((id) => selectedRow.tenants.includes(id))))
   );
   const ready = bindings.data !== null;
@@ -181,7 +196,9 @@ function AccessBadge({ row }: { row: NodeRow }) {
   if (tenantNodeOwner(row.nodeId) !== null) return <Badge>{t("operator.tenantOwnedNode")}</Badge>;
   return <Badge variant={row.mode === "private" ? "outline" : "secondary"}>{row.mode === "dedicated"
     ? t("operator.dedicatedToCount", { count: row.tenants.length })
-    : t(MODES[row.mode].label)}</Badge>;
+    : row.mode === "shared_except"
+      ? t("operator.sharedExceptCount", { count: row.tenants.length })
+      : t(MODES[row.mode].label)}</Badge>;
 }
 
 function TenantOwnedNode({ row }: { row: NodeRow }) {
@@ -211,7 +228,18 @@ function BindingEditor({ row, policy, draft, dirty, pending, names, onNames, onD
   const [confirmSave, setConfirmSave] = React.useState(false);
   const { mode, tenants } = draft;
   const removesBindings = row.mode === "dedicated" && mode !== "dedicated";
-  const canSave = dirty && (mode !== "dedicated" || tenants.length > 0);
+  const canSave = dirty && (!modeHasTenants(mode) || tenants.length > 0);
+  const confirms = mode === "shared" || mode === "shared_except" || removesBindings;
+
+  /** pick keeps the draft's tenants only when they mean the same thing in the
+   * new mode: an allow list never silently becomes an exclusion list.
+   * pick 仅在租户列表在新模式下含义不变时保留草稿中的租户：允许名单绝不会悄悄变成排除名单。 */
+  function pick(option: NodeAccessMode) {
+    const listFor = draft.listFor ?? (modeHasTenants(mode) ? mode : undefined);
+    if (!modeHasTenants(option)) edit({ mode: option, tenants, listFor });
+    else if (listFor === undefined || listFor === option) edit({ mode: option, tenants, listFor: option });
+    else edit({ mode: option, tenants: option === row.mode ? row.tenants : [], listFor: option });
+  }
 
   function edit(next: AccessDraft | null) {
     setError(null);
@@ -226,7 +254,7 @@ function BindingEditor({ row, policy, draft, dirty, pending, names, onNames, onD
         method: "PUT",
         surface: "operator",
         path: `/operator/v1/node-access/${encodeURIComponent(row.nodeId)}`,
-        body: { mode, tenants: mode === "dedicated" ? normalizeTenants(tenants) : [] },
+        body: { mode, tenants: modeHasTenants(mode) ? normalizeTenants(tenants) : [] },
         parse: parseNodeAccess,
       });
       onSaved(result);
@@ -251,7 +279,7 @@ function BindingEditor({ row, policy, draft, dirty, pending, names, onNames, onD
           event.preventDefault();
           if (pending || !canSave) return;
           setError(null);
-          if (mode === "shared" || removesBindings) {
+          if (confirms) {
             setConfirmSave(true);
             return;
           }
@@ -259,10 +287,10 @@ function BindingEditor({ row, policy, draft, dirty, pending, names, onNames, onD
         }}>
           <fieldset className="grid min-w-0 gap-2" disabled={pending}>
             <legend className="mb-2 text-sm font-medium"><Message id="operator.nodeAccessMode" /></legend>
-            <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid gap-2 sm:grid-cols-2">
               {(Object.keys(MODES) as NodeAccessMode[]).map((option) => (
                 <label key={option} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm has-checked:border-primary has-checked:bg-accent has-disabled:cursor-default has-disabled:opacity-60">
-                  <input type="radio" name="access-mode" value={option} checked={mode === option} onChange={() => edit({ mode: option, tenants })} className="shrink-0 accent-primary" />
+                  <input type="radio" name="access-mode" value={option} checked={mode === option} onChange={() => pick(option)} className="shrink-0 accent-primary" />
                   <span className="min-w-0 wrap-break-word"><Message id={MODES[option].label} /></span>
                 </label>
               ))}
@@ -270,8 +298,8 @@ function BindingEditor({ row, policy, draft, dirty, pending, names, onNames, onD
             <p className="text-sm text-muted-foreground"><Message id={MODES[mode].hint} /></p>
           </fieldset>
 
-          {mode === "dedicated" ? (
-            <TenantPicker tenants={tenants} names={names} pending={pending} onNames={onNames} onChange={(next) => edit({ mode, tenants: next })} />
+          {modeHasTenants(mode) ? (
+            <TenantPicker excluded={mode === "shared_except"} tenants={tenants} names={names} pending={pending} onNames={onNames} onChange={(next) => edit({ mode, tenants: next })} />
           ) : null}
 
           <div className="grid gap-2 border-t pt-3">
@@ -287,10 +315,12 @@ function BindingEditor({ row, policy, draft, dirty, pending, names, onNames, onD
       <ConfirmDialog
         open={confirmSave}
         onOpenChange={setConfirmSave}
-        title={t(mode === "shared" ? "operator.enableNodeSharing" : "operator.saveNodeAccess")}
+        title={t(mode === "shared" || mode === "shared_except" ? "operator.enableNodeSharing" : "operator.saveNodeAccess")}
         description={<>
           <code className="block break-all">{row.nodeId}</code>
-          <Message id={mode === "shared" ? "operator.makeNodeSharedConfirm" : MODES.private.hint} />
+          {mode === "shared_except"
+            ? <Message id="operator.makeNodeSharedExceptConfirm" values={{ count: tenants.length }} />
+            : <Message id={mode === "shared" ? "operator.makeNodeSharedConfirm" : MODES[mode].hint} />}
           {removesBindings ? <> <Message id="operator.nodeAccessRemoveBindings" /></> : null}
         </>}
         confirmLabel={t("operator.confirmAction")}
@@ -300,7 +330,9 @@ function BindingEditor({ row, policy, draft, dirty, pending, names, onNames, onD
   );
 }
 
-function TenantPicker({ tenants, names, pending, onNames, onChange }: {
+function TenantPicker({ excluded, tenants, names, pending, onNames, onChange }: {
+  /** excluded labels the list as the tenants closed off rather than the tenants allowed. / excluded 表示该列表是被排除而非被允许的租户。 */
+  excluded: boolean;
   tenants: string[];
   names: Record<string, string>;
   pending: boolean;
@@ -323,7 +355,7 @@ function TenantPicker({ tenants, names, pending, onNames, onChange }: {
   return (
     <div className="grid gap-3">
       <div className="grid gap-2">
-        <p className="text-sm font-medium"><Message id="operator.boundTenants" /></p>
+        <p className="text-sm font-medium"><Message id={excluded ? "operator.excludedTenants" : "operator.boundTenants"} /></p>
         {tenants.length === 0 ? <p className="text-sm text-muted-foreground"><Message id="operator.noBoundTenants" /></p> : (
           <ul className="flex flex-wrap gap-2">
             {tenants.map((id) => (

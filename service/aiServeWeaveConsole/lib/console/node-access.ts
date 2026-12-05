@@ -7,8 +7,18 @@ export const MAX_TENANTS_PER_NODE = 64;
 /** MAX_ID_BYTES mirrors common/nodeaccess.MaxIDBytes. / MAX_ID_BYTES 镜像 common/nodeaccess.MaxIDBytes。 */
 export const MAX_ID_BYTES = 128;
 
-/** NodeAccess mirrors types.NodeAccess: one dedicated node and its tenants. / NodeAccess 镜像 types.NodeAccess：一台专属节点及其租户。 */
-export type NodeAccessMode = "private" | "shared" | "dedicated";
+/** NodeAccess mirrors types.NodeAccess. Tenants are the allowed tenants for "dedicated" and the excluded tenants for "shared_except". / NodeAccess 镜像 types.NodeAccess。tenants 在 dedicated 下是允许的租户，在 shared_except 下是被排除的租户。 */
+export type NodeAccessMode = "private" | "shared" | "dedicated" | "shared_except";
+
+/** modeHasTenants mirrors validNodeAccessMode: these modes require a non-empty tenant list, the others an empty one. / modeHasTenants 镜像 validNodeAccessMode：这些模式要求非空租户列表，其余要求空列表。 */
+export function modeHasTenants(mode: NodeAccessMode): boolean {
+  return mode === "dedicated" || mode === "shared_except";
+}
+
+/** isSharedMode reports whether a mode opens the node to tenants by default. / isSharedMode 报告该模式是否默认向租户开放节点。 */
+export function isSharedMode(mode: NodeAccessMode | null): boolean {
+  return mode === "shared" || mode === "shared_except";
+}
 
 export interface NodeAccess { mode: NodeAccessMode; nodeId: string; tenants: string[]; updatedBy: string | null; updatedAt: string | null }
 
@@ -49,8 +59,8 @@ export function parseNodeAccess(value: unknown): NodeAccess {
   if (typeof source.node_id !== "string" || !validId(source.node_id) || !Array.isArray(source.tenants) || source.tenants.length > MAX_TENANTS_PER_NODE) throw new ApiError("contract");
   const tenants = source.tenants.map((tenant) => { if (typeof tenant !== "string" || !validId(tenant)) throw new ApiError("contract"); return tenant; });
   const mode = source.mode ?? (tenants.length > 0 ? "dedicated" : "shared");
-  if (mode !== "private" && mode !== "shared" && mode !== "dedicated") throw new ApiError("contract");
-  if ((mode === "dedicated") !== (tenants.length > 0)) throw new ApiError("contract");
+  if (mode !== "private" && mode !== "shared" && mode !== "dedicated" && mode !== "shared_except") throw new ApiError("contract");
+  if (modeHasTenants(mode) !== (tenants.length > 0)) throw new ApiError("contract");
   const optional = (key: string) => {
     const field = source[key];
     if (field === undefined || field === null || field === "") return null;
@@ -60,7 +70,7 @@ export function parseNodeAccess(value: unknown): NodeAccess {
   return { mode, nodeId: source.node_id, tenants, updatedBy: optional("updated_by"), updatedAt: optional("updated_at") };
 }
 
-/** parseNodeAccessList validates GET /operator/v1/node-access, where every item is dedicated. / parseNodeAccessList 校验 GET /operator/v1/node-access，其中每一项都是专属节点。 */
+/** parseNodeAccessList validates GET /operator/v1/node-access, every explicitly configured node. / parseNodeAccessList 校验 GET /operator/v1/node-access，即全部显式配置的节点。 */
 export function parseNodeAccessList(value: unknown): NodeAccess[] {
   const source = object(value);
   if (!Array.isArray(source.items) || source.items.length > MAX_DEDICATED_NODES) throw new ApiError("contract");
