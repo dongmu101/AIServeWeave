@@ -336,7 +336,7 @@ func (r *Runtime) inspect(ctx context.Context) ([]runtime.Model, error) {
 					return err
 				}
 				if caps.ImageGeneration {
-					models = append(models, runtime.Model{ID: ImageModelID, Capabilities: imageCapabilities()})
+					models = append(models, runtime.Model{ID: ImageModelID, DisplayName: ImageModelName, Capabilities: imageCapabilities()})
 				}
 				return nil
 			}

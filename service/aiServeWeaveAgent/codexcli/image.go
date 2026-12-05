@@ -24,6 +24,10 @@ import (
 // 选择上游图像模型，因此这个 ID 刻意不标注任何模型版本。
 const ImageModelID = "codex-image"
 
+// ImageModelName is the label shown for ImageModelID; requests still use the ID.
+// ImageModelName 是 ImageModelID 的显示名称；请求仍使用 ID。
+const ImageModelName = "GPT Image"
+
 // maxImageFrameBytes bounds the one frame that carries a finished image as
 // base64, sized for runtime.MaxImageBytes after base64 inflation.
 // maxImageFrameBytes 限制携带 base64 成品图像的那一帧，按 runtime.MaxImageBytes

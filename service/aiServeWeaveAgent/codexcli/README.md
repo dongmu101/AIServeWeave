@@ -70,7 +70,7 @@ app-server 失败时，Agent 只保留其标准错误的最后 8 KiB，并归入
 
 ## 图像生成
 
-账户能生图时（`modelProvider/capabilities/read` 返回 `imageGeneration: true`），模型目录额外发布一个图像模型 `codex-image`。它只带 `image_generation` 能力，各项聊天能力显式标为不支持；对话模型则把 `image_generation` 显式标为不支持，所以 Chat 和生图路由永远不会选中对方的模型。Probe/Health/Discover 仍然不调用推理。
+账户能生图时（`modelProvider/capabilities/read` 返回 `imageGeneration: true`），模型目录额外发布一个图像模型 `codex-image`，显示名称为 `GPT Image`（`/v1/models` 的 `name`/`display_name` 与 Studio 模型选择器显示它，请求仍使用 ID）。它只带 `image_generation` 能力，各项聊天能力显式标为不支持；对话模型则把 `image_generation` 显式标为不支持，所以 Chat 和生图路由永远不会选中对方的模型。Probe/Health/Discover 仍然不调用推理。
 
 `Runtime.GenerateImage` 实现 `runtime.ImageRuntime`：
 
