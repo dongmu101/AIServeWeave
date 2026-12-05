@@ -597,7 +597,7 @@ function Editor({ flow, models, modelsError, imageModels: initialImageModels, te
   /** unavailable reports a refusal for models or templates that cannot run
    * now, marking the nodes. / unavailable 处理因模型或模板当前不可用而被拒绝的情况，并标出节点。 */
   function unavailable(code: string, refused: FlowIssue[]): boolean {
-    if ((code === "model_unavailable" || code === "template_unavailable" || code === "image_generation_unavailable" || code === "video_generation_unavailable") && refused.length > 0) {
+    if ((code === "model_unavailable" || code === "template_unavailable" || code === "image_generation_unavailable" || code === "image_reference_unsupported" || code === "video_generation_unavailable") && refused.length > 0) {
       setIssues(refused);
       toast.error("有节点的模型或模板当前不可用，已在画布上标出。");
       return true;

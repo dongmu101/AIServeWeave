@@ -28,6 +28,28 @@ func (s *Scheduler) ImageCandidates(ctx context.Context, model string) []Candida
 	return s.candidates(ctx, model, runtime.CapabilityImageGeneration)
 }
 
+// ImageEditCandidates ranks the nodes that published model as taking
+// reference images (CapabilityImageEdit). A request with reference images is
+// dispatched only to these, so a runtime that would ignore them is never
+// chosen.
+//
+// ImageEditCandidates 对以接受参考图（CapabilityImageEdit）发布了 model 的节点排序。
+// 带参考图的请求只派发给它们，因此会忽略参考图的运行时永远不会被选中。
+func (s *Scheduler) ImageEditCandidates(ctx context.Context, model string) []Candidate {
+	ctx, _ = admitModel(ctx, model)
+	return s.candidates(ctx, model, runtime.CapabilityImageEdit)
+}
+
+// imageCapability is the capability a request needs: image_edit when it
+// carries reference images, image_generation otherwise.
+// imageCapability 是请求需要的能力：带参考图时为 image_edit，否则为 image_generation。
+func imageCapability(req runtime.ImageRequest) runtime.Capability {
+	if len(req.Images) > 0 {
+		return runtime.CapabilityImageEdit
+	}
+	return runtime.CapabilityImageGeneration
+}
+
 // GenerateImage dispatches req and returns the image's metadata together with
 // a stream positioned at its first byte chunk. A failure before the metadata
 // arrives retries on the next candidate while it is Retryable; once the
@@ -42,10 +64,11 @@ func (s *Scheduler) GenerateImage(ctx context.Context, req runtime.ImageRequest)
 	if !admitted {
 		return runtime.ImageMeta{}, nil, Candidate{}, ErrModelNotAllowed
 	}
-	candidates := s.ImageCandidates(ctx, req.Model)
-	s.metrics.Selection(runtime.CapabilityImageGeneration, len(candidates))
+	capability := imageCapability(req)
+	candidates := s.candidates(ctx, req.Model, capability)
+	s.metrics.Selection(capability, len(candidates))
 	if len(candidates) == 0 {
-		return runtime.ImageMeta{}, nil, Candidate{}, s.noCandidatesFor(ctx, req.Model, runtime.CapabilityImageGeneration)
+		return runtime.ImageMeta{}, nil, Candidate{}, s.noCandidatesFor(ctx, req.Model, capability)
 	}
 	var lastErr error
 	var cooled cooledCandidates
@@ -84,7 +107,7 @@ func (s *Scheduler) GenerateImage(ctx context.Context, req runtime.ImageRequest)
 		if !retryable(err) {
 			return runtime.ImageMeta{}, nil, c, err
 		}
-		s.metrics.Retry(runtime.CapabilityImageGeneration)
+		s.metrics.Retry(capability)
 	}
 	return runtime.ImageMeta{}, nil, Candidate{}, cooled.or(lastErr)
 }

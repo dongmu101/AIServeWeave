@@ -236,3 +236,53 @@ func TestCancellationReapsTheProcess(t *testing.T) {
 		})
 	}
 }
+
+// TestGenerateImageSizeHintAndReferences checks that a size only becomes a
+// prompt hint and that reference images are refused before any subprocess.
+// TestGenerateImageSizeHintAndReferences 检查尺寸只作为提示词提示，参考图在启动任何
+// 子进程之前即被拒绝。
+func TestGenerateImageSizeHintAndReferences(t *testing.T) {
+	t.Run("size hint", func(t *testing.T) {
+		r, dir := geminitest.Fixture(t, "success", nil)
+		s, err := r.GenerateImage(context.Background(), runtime.ImageRequest{Model: "gemini-image", Prompt: "a fox", Size: "1536x1024"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = s.Close()
+		raw, err := os.ReadFile(filepath.Join(dir, "last-request"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sent struct {
+			Arguments struct {
+				Prompt string `json:"prompt"`
+			} `json:"arguments"`
+		}
+		want := "a fox\n\n" + runtime.ImageSizeHint("1536x1024")
+		if json.Unmarshal(raw, &sent) != nil || sent.Arguments.Prompt != want {
+			t.Fatalf("sent prompt=%q,want=%q", sent.Arguments.Prompt, want)
+		}
+	})
+	png, _ := base64.StdEncoding.DecodeString(geminitest.PNG)
+	for _, tc := range []struct {
+		name string
+		req  runtime.ImageRequest
+		code runtime.ErrorCode
+	}{
+		{"reference images", runtime.ImageRequest{Model: "gemini-image", Prompt: "fox", Images: []runtime.ImageInput{{ContentType: "image/png", Data: png}}}, runtime.ErrorCapability},
+		{"invalid size", runtime.ImageRequest{Model: "gemini-image", Prompt: "fox", Size: "1024"}, runtime.ErrorInvalidConfig},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, dir := geminitest.Fixture(t, "success", nil)
+			s, err := r.GenerateImage(context.Background(), tc.req)
+			if s != nil {
+				s.Close()
+				t.Fatal("stream returned on refusal, want nil")
+			}
+			geminitest.WantCode(t, err, tc.code)
+			if _, err := os.Stat(filepath.Join(dir, "last-workdir")); !os.IsNotExist(err) {
+				t.Fatalf("subprocess stat error=%v,want absent", err)
+			}
+		})
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -569,5 +570,62 @@ func TestCompare(t *testing.T) {
 		if result, ok := compare(tt.op, tt.left, tt.right); result != tt.result || ok != tt.ok {
 			t.Errorf("compare(%s, %q, %q) = %v, %v; want %v, %v", tt.op, tt.left, tt.right, result, ok, tt.result, tt.ok)
 		}
+	}
+}
+
+// imageDispatcher records the image calls it is given.
+type imageDispatcher struct {
+	dispatcherFunc
+	mu    sync.Mutex
+	calls []ImageCall
+}
+
+func (d *imageDispatcher) GenerateImage(_ context.Context, call ImageCall) (MediaReply, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.calls = append(d.calls, call)
+	return MediaReply{Artifacts: []Artifact{{ID: "art_out", Filename: "image.png", Kind: ArtifactImage}}}, nil
+}
+
+func TestRunImageNodeRendersReferenceImages(t *testing.T) {
+	d := &imageDispatcher{}
+	def := flowdef.Definition{
+		Inputs: []flowdef.Input{
+			{Name: "prompt", Type: flowdef.TypeText, Required: true},
+			{Name: "ref_1", Type: flowdef.TypeImage, Required: true},
+			{Name: "ref_2", Type: flowdef.TypeImage},
+		},
+		Nodes: []flowdef.Node{
+			node("start", flowdef.NodeInput, ""),
+			node("img", flowdef.NodeImage, `{"model":"codex-image","prompt":"{{inputs.prompt}}","size":"1024x1536","reference_images":["{{inputs.ref_1}}","{{inputs.ref_2}}"]}`),
+			node("end", flowdef.NodeOutput, ""),
+		},
+		Edges:   []flowdef.Edge{edge("start", "img"), edge("img", "end")},
+		Outputs: []flowdef.Output{{Name: "image", Ref: "{{img.image}}"}},
+	}
+	// ref_2 is optional and not given, so it is left out of the call.
+	// ref_2 是可选的且未提供，因此不出现在调用中。
+	inputs := map[string]json.RawMessage{
+		"prompt": json.RawMessage(`"a fox"`),
+		"ref_1":  json.RawMessage(`{"artifact_id":"art_ref1","filename":"cat.png"}`),
+	}
+	rec := &recorder{}
+	res := mustPlan(t, Config{Dispatcher: d}, def, inputs).Run(context.Background(), rec.emit)
+	if res.Status != RunSucceeded || res.Outputs["image"] != "art_out" {
+		t.Fatalf("Run() = %+v", res)
+	}
+	if len(d.calls) != 1 {
+		t.Fatalf("image calls = %d, want 1", len(d.calls))
+	}
+	call := d.calls[0]
+	if call.Model != "codex-image" || call.Prompt != "a fox" || call.Size != "1024x1536" || !slices.Equal(call.ReferenceImages, []string{"art_ref1"}) {
+		t.Fatalf("ImageCall = %+v", call)
+	}
+	step := rec.step("img")
+	if step.Inputs["reference_images.0"] != "art_ref1" || step.Inputs["size"] != "1024x1536" {
+		t.Fatalf("img step inputs = %+v", step.Inputs)
+	}
+	if _, ok := step.Inputs["reference_images.1"]; ok {
+		t.Fatalf("an absent reference image is recorded: %+v", step.Inputs)
 	}
 }

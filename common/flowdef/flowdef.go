@@ -116,6 +116,11 @@ const (
 	// MaxImageSide bounds each side of an image_generation node's size.
 	// MaxImageSide 限制 image_generation 节点尺寸的每一边。
 	MaxImageSide = 16384
+	// MaxImageReferenceImages bounds an image_generation node's reference
+	// images, matching runtime.MaxImageInputs.
+	// MaxImageReferenceImages 限制 image_generation 节点的参考图数量，与
+	// runtime.MaxImageInputs 一致。
+	MaxImageReferenceImages = 16
 	// MaxReferenceImages bounds a video_generation node's reference images,
 	// referenced and linked together; MaxReferenceVideos and
 	// MaxReferenceAudios its linked reference videos and audios;
@@ -479,14 +484,22 @@ type ConditionConfig struct {
 
 // ImageConfig is an image_generation node's config. Prompt is a template.
 // Model is a fixed image model name, or empty for the deployment's own image
-// generation workflow; Size, when set, is "<width>x<height>".
+// generation workflow; Size, when set, is "<width>x<height>": the workflow's
+// output size, or for an image model a hint it may not honour exactly. Each
+// of ReferenceImages is a single reference to one image (an image input, or
+// a node's image or last_frame); only an image model that takes reference
+// images can run a node that has them.
 //
 // ImageConfig 是 image_generation 节点的配置。Prompt 是模板。Model 是固定的图像
-// 模型名，为空时使用部署自己的生图工作流；Size 设置时形如「<宽>x<高>」。
+// 模型名，为空时使用部署自己的生图工作流；Size 设置时形如「<宽>x<高>」：对工作流是
+// 输出尺寸，对图像模型是不一定精确满足的提示。ReferenceImages 的每一项都是对单张图片
+// 的单个引用（image 输入，或某节点的 image 或 last_frame）；只有接受参考图的图像模型
+// 才能运行带参考图的节点。
 type ImageConfig struct {
-	Model  string `json:"model,omitempty"`
-	Prompt string `json:"prompt"`
-	Size   string `json:"size,omitempty"`
+	Model           string   `json:"model,omitempty"`
+	Prompt          string   `json:"prompt"`
+	Size            string   `json:"size,omitempty"`
+	ReferenceImages []string `json:"reference_images,omitempty"`
 }
 
 // VideoConfig is a video_generation node's config. Model is the provider's
@@ -1153,6 +1166,18 @@ func (v *validator) checkImage(id string, n Node) {
 	v.template(id, "config.prompt", c.Prompt, true)
 	if c.Size != "" && !validImageSize(c.Size) {
 		v.add(id, "config.size", CodeInvalidConfig, "size must be <width>x<height>, each between 1 and %d", MaxImageSide)
+	}
+	if len(c.ReferenceImages) > MaxImageReferenceImages {
+		v.add(id, "config.reference_images", CodeTooMany, "at most %d reference images are allowed", MaxImageReferenceImages)
+	} else {
+		for i, src := range c.ReferenceImages {
+			field := fmt.Sprintf("config.reference_images[%d]", i)
+			if strings.TrimSpace(src) == "" {
+				v.add(id, field, CodeRequired, "reference image is required")
+				continue
+			}
+			v.imageSlot(id, field, src)
+		}
 	}
 	v.setFields(id, FieldImage)
 }

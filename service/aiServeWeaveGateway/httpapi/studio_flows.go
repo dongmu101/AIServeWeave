@@ -489,10 +489,11 @@ func (s *studioFlows) unavailableModels(ctx context.Context, def flowdef.Definit
 				issues = append(issues, flowdef.Issue{Node: n.ID, Field: "config.model", Code: codeModelUnavailable, Message: "the image model is not available"})
 			case c.Model == "" && !s.h.defaultImagesAvailable():
 				issues = append(issues, flowdef.Issue{Node: n.ID, Field: "config.model", Code: codeImagesUnavailable, Message: "this deployment has no default image generation"})
-			case c.Model != "" && c.Size != "":
-				// An image model takes a prompt only; see GenerateImage.
-				// 图像模型只接受提示词；见 GenerateImage。
-				issues = append(issues, flowdef.Issue{Node: n.ID, Field: "config.size", Code: codeSizeUnsupported, Message: "an image model takes no size"})
+			case len(c.ReferenceImages) > 0 && (c.Model == "" || len(s.h.sched.ImageEditCandidates(ctx, c.Model)) == 0):
+				// The deployment's workflow takes no reference images, and
+				// neither does an image model not published with image_edit.
+				// 部署的工作流不接受参考图，未以 image_edit 发布的图像模型也不接受。
+				issues = append(issues, flowdef.Issue{Node: n.ID, Field: "config.model", Code: codeImageReferenceUnsupported, Message: "the image model takes no reference images"})
 			}
 		case flowdef.NodeComfyUI:
 			if c, err := n.ComfyUI(); err == nil && !s.h.templateVisible(c.Template, identity.TenantID) {

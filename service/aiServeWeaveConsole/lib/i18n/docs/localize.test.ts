@@ -46,9 +46,9 @@ test("canonical matching ignores object field order and update timestamps", asyn
   assert.equal(localizeApiDoc(copy, "en-US", await loadMessages("en-US")).title, "Download artifact");
 });
 
-test("all 19 seeds retain examples, placeholders, protocol values and nested parameter shapes in eight locales", async () => {
+test("all 20 seeds retain examples, placeholders, protocol values and nested parameter shapes in eight locales", async () => {
   const documents = seeds();
-  assert.equal(documents.length, 19);
+  assert.equal(documents.length, 20);
   for (const locale of LOCALES) {
     const messages = await loadMessages(locale);
     for (const original of documents) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -611,5 +612,52 @@ func TestStudioFlowEndpoints(t *testing.T) {
 	}
 	if resp, _ := studioDo(t, http.MethodGet, url+"/studio/v1/flows/bad-id", ""); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("malformed id = %d, want 404", resp.StatusCode)
+	}
+}
+
+// TestStudioImageReferencesNeedAModelThatTakesThem: the image model catalog
+// says which models take reference images, and a generation with reference
+// images for one that does not is refused before anything is staged or run.
+//
+// TestStudioImageReferencesNeedAModelThatTakesThem：图像模型目录说明哪些模型接受参考图；
+// 给不接受参考图的模型带上参考图的生成，在暂存或运行任何东西之前就被拒绝。
+func TestStudioImageReferencesNeedAModelThatTakesThem(t *testing.T) {
+	for _, edit := range []bool{false, true} {
+		t.Run("image_edit="+strconv.FormatBool(edit), func(t *testing.T) {
+			store := newFakeFlowStore()
+			srv, h := newServer(t, httpapi.Config{StudioFlows: store, StudioSessions: acceptingSessions()})
+			connectImageNode(t, h, edit)
+
+			resp, raw := studioDo(t, http.MethodGet, srv.URL+"/studio/v1/image-models", "")
+			var catalog struct {
+				Data []struct {
+					ID, Name        string
+					ReferenceImages bool `json:"reference_images"`
+				}
+			}
+			_ = json.Unmarshal(raw, &catalog)
+			if resp.StatusCode != http.StatusOK || len(catalog.Data) != 1 || catalog.Data[0].ID != "codex-image" || catalog.Data[0].ReferenceImages != edit {
+				t.Fatalf("image models = %d %s, want codex-image with reference_images %v", resp.StatusCode, raw, edit)
+			}
+			if edit {
+				return
+			}
+			resp, raw = studioDo(t, http.MethodPost, srv.URL+"/studio/v1/generations",
+				`{"kind":"image","params":{"model":"codex-image","prompt":"a fox","size":"1024x1024"},"inputs":{"ref_1":{"run_id":"frn_1","artifact_id":"art_1"}}}`)
+			var refusal struct {
+				Error  struct{ Code string }
+				Issues []flowdef.Issue
+			}
+			_ = json.Unmarshal(raw, &refusal)
+			if resp.StatusCode != http.StatusBadRequest || refusal.Error.Code != "image_reference_unsupported" ||
+				len(refusal.Issues) != 1 || refusal.Issues[0].Field != "params.model" {
+				t.Fatalf("generation = %d %s, want 400 image_reference_unsupported on params.model", resp.StatusCode, raw)
+			}
+			store.mu.Lock()
+			defer store.mu.Unlock()
+			if len(store.runs) != 0 {
+				t.Fatalf("a refused generation was stored: %v", store.runs)
+			}
+		})
 	}
 }

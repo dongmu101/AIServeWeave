@@ -308,6 +308,20 @@ func (r *run) startImage(n *planNode, step *Step) callFunc {
 	if call.Size != "" {
 		step.Inputs["size"] = call.Size
 	}
+	// Reference images are single references to images of the run (flowdef
+	// checked that), so each renders to an artifact id or "".
+	// 参考图是对本次运行中图片的单个引用（flowdef 已检查），因此每项渲染为产物 id 或空。
+	for i := range n.image.ReferenceImages {
+		key := referenceImageField(i)
+		v, ok := r.render(n.tmpl[key])
+		if !ok {
+			return step.fail(CodeValueTooLarge)
+		}
+		if v = strings.TrimSpace(v); v != "" {
+			call.ReferenceImages = append(call.ReferenceImages, v)
+			step.Inputs[key] = v
+		}
+	}
 	return func(ctx context.Context, c *callResult) error {
 		var err error
 		c.media, err = r.p.cfg.Dispatcher.GenerateImage(ctx, call)
@@ -388,7 +402,7 @@ func (r *run) startVideo(n *planNode, step *Step) callFunc {
 		return step.fail(CodeValueTooLarge)
 	}
 	for i := range n.video.ReferenceImages {
-		key := videoReferenceField(i)
+		key := referenceImageField(i)
 		v, ok := image(key)
 		if !ok {
 			return step.fail(CodeValueTooLarge)

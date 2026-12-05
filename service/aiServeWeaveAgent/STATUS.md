@@ -87,8 +87,8 @@
 
 `codexcli/` 注册本地 `kind: codex`，经 Chat/ChatStream 隧道为 Gateway `/v1/responses` 与 `/v1/chat/completions` 提供推理；工具调用返回给调用方执行。每次请求使用独立临时目录和 ephemeral thread，经 `thread/inject_items` 注入完整历史，在首次工具回调处结束响应并回收进程。
 
-- **支持**：文本、SSE、function/custom/namespace 工具循环、JSON Schema 输出（一次响应最多一个工具调用）；思考摘要作为 `ReasoningContent` 透出，思考提示映射为 `effort`/`summary`；账户能生图时额外发布 `codex-image`（每次一张）。
-- **不支持**：图片/音频/文件输入、嵌入、重排、采样参数、强制工具选择、远程压缩。
+- **支持**：文本、SSE、function/custom/namespace 工具循环、JSON Schema 输出（一次响应最多一个工具调用）；思考摘要作为 `ReasoningContent` 透出，思考提示映射为 `effort`/`summary`；账户能生图时额外发布 `codex-image`（每次一张），并发布 `image_edit`：参考图以 `localImage` 输入传入（至多 16 张、合计 24 MiB），尺寸只作为提示词提示（2026-12-05，默认测试覆盖，真实账户未验收）。
+- **不支持**：对话中的图片/音频/文件输入、嵌入、重排、采样参数、强制工具选择、远程压缩；生图结果只以 `fileId` 给出时不读取。
 - **自动发现**：见上方 `clidiscovery/`。
 - **健康检查与诊断（2026-11-18）**：Health 只做 `initialize` 与 `account/read`；协议流损坏与未获准条目改为 502 `upstream_error`；失败信息附 `cli_stderr` 分类；取消时先 SIGTERM、2 秒后 SIGKILL；关闭 `browser_use`、`computer_use` 等默认开启的宿主工具。尚未用真实账户确认这些关闭不影响客户端动态工具（`TestLiveCallerToolRoundTrip`）。
 - **放宽上限与失败分类（2026-11-18）**：去掉每请求 10000 帧上限（长回答曾被截断成 400）；注入历史上限提到 32 MiB，取消消息数与工具数上限；功能开关改用 `-c features.*`；关闭 `unbounded_connection_retries`，断网不再挂到总期限。上下文溢出、`badRequest` 与内容政策失败改为 400 `invalid_config`（不计熔断），`serverOverloaded` 改为 `backpressure`。真实长回答、断网与上下文溢出未验收。见 [失败分类](codexcli/README.md#失败分类)。
@@ -103,7 +103,7 @@
 
 ## Gemini CLI 图片生成
 
-`geminicli/` 注册本地 `kind: gemini-cli`，经官方 Nano Banana 扩展发布 `gemini-image`，复用 Gateway `/v1/images/generations`；只支持单张文生图，凭据只读本机环境，与 `kind: gemini` 互不影响。
+`geminicli/` 注册本地 `kind: gemini-cli`，经官方 Nano Banana 扩展发布 `gemini-image`，复用 Gateway `/v1/images/generations`；只支持单张文生图，尺寸只作为提示词提示，不发布 `image_edit`、拒绝参考图；凭据只读本机环境，与 `kind: gemini` 互不影响。
 
 未用有效 Key 执行付费生图，见 [Gemini CLI 包说明](geminicli/README.md)。
 

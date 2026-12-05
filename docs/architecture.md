@@ -185,7 +185,8 @@ OpenAI Chat Completions 与 Anthropic Messages 的客户端 Base URL 统一填�
 - `GET /v1/models`
 - `POST /v1/messages`（Anthropic Messages，**纯文本+图片子集**：图片内容块已支持，工具调用与文档内容块仍按名字拒绝而非静默丢弃；追求完整功能对等还需要解决工具交互的形状差异，见 [Gateway STATUS「Anthropic Messages」](../service/aiServeWeaveGateway/STATUS.md#anthropic-messages)）
 - `POST /api/chat`、`POST /api/generate`、`POST /api/embeddings`（Ollama 原生 API **纯推理端点**：不支持工具调用、`format`、视觉输入与模型管理类端点，均按名字拒绝或明确答「不支持」而非静默忽略/404，见 [Gateway STATUS「Ollama 原生 API」](../service/aiServeWeaveGateway/STATUS.md#ollama-原生-api)）
-- `POST /v1/images/generations`（OpenAI-compatible 图像生成，映射到管理员指定的单一 ComfyUI 模板，见 [Gateway STATUS「图像生成」](../service/aiServeWeaveGateway/STATUS.md#图像生成)）
+- `POST /v1/images/generations`（OpenAI-compatible 图像生成：`model` 是节点发布的图像模型时由该模型出图，否则映射到管理员指定的单一 ComfyUI 模板，见 [Gateway STATUS「图像生成」](../service/aiServeWeaveGateway/STATUS.md#图像生成)）
+- `POST /v1/images/edits`（OpenAI-compatible，带 1–16 张参考图，只由以 `image_edit` 发布的图像模型出图，见同一节）
 - `POST /v1/audio/transcriptions`、`POST /v1/audio/translations`（协议与传输层已实现：固定扩展名允许列表、`response_format` 仅 `text`/`json`；但没有任何适配器的 `Discover` 报告支持，接一个真实语音后端仍是独立待办，见 [Gateway STATUS「音频转录与翻译」](../service/aiServeWeaveGateway/STATUS.md#音频转录与翻译)）
 - `POST /v1/rerank`（Cohere/Jina 风格 rerank 契约，vLLM 等自托管 OpenAI 生态服务器的事实约定；协议与传输层已实现，但没有任何适配器的 `Discover` 报告 `CapabilityRerank`，接一个真实后端仍是独立待办，见 [Gateway STATUS「Rerank」](../service/aiServeWeaveGateway/STATUS.md#rerank)）
 
@@ -371,7 +372,7 @@ queued → running → succeeded
 
 ComfyUI 的 `prompt_id` 是后端任务 ID，不能直接作为公开 ID。AIServeWeave 应生成自己的 `job_id`，保存二者映射，并使用租户权限保护状态、事件和产物。
 
-对于简单的文生图场景，`POST /v1/images/generations` 已实现，把 OpenAI-compatible 请求映射到管理员通过 `-images-workflow-id` 指定的 ComfyUI 工作流模板；复杂工作流仍使用 AIServeWeave Workflow API，以免丢失 ComfyUI 的图结构、视频输出和自定义参数能力。配置约定、同步执行模型与已知限制见 [Gateway STATUS「图像生成」](../service/aiServeWeaveGateway/STATUS.md#图像生成) 与 [STATUS.md 的 P2](../STATUS.md#p2后续扩展)。
+对于简单的文生图场景，`POST /v1/images/generations` 已实现：`model` 是节点发布的图像模型（如 Codex CLI 的 `codex-image`，显示名 GPT Image）时由该模型出图，否则把 OpenAI-compatible 请求映射到管理员通过 `-images-workflow-id` 指定的 ComfyUI 工作流模板；带参考图的生图用 `POST /v1/images/edits`，只有图像模型支持；复杂工作流仍使用 AIServeWeave Workflow API，以免丢失 ComfyUI 的图结构、视频输出和自定义参数能力。配置约定、同步执行模型与已知限制见 [Gateway STATUS「图像生成」](../service/aiServeWeaveGateway/STATUS.md#图像生成) 与 [STATUS.md 的 P2](../STATUS.md#p2后续扩展)。
 
 ### 文件与产物
 

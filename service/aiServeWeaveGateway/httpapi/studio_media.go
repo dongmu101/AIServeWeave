@@ -82,7 +82,6 @@ const (
 	codeImagesUnavailable     = "image_generation_unavailable"
 	codeTemplateUnavailable   = "template_unavailable"
 	codeInvalidInput          = "invalid_input"
-	codeSizeUnsupported       = "size_unsupported"
 	codeNoCapableNode         = "no_capable_node"
 	codeQueueTimeout          = "queue_timeout"
 	codeGenerationFailed      = "generation_failed"
@@ -91,6 +90,15 @@ const (
 	codeArtifactStorage       = "artifact_storage_unavailable"
 	codeRateLimited           = "rate_limited"
 	codeStudioArtifactMissing = "not_found"
+	// codeImageReferenceUnsupported: an image node has reference images but
+	// its model takes none (or it has no model: the deployment's workflow
+	// takes none). codeImageReferenceTooLarge: the reference images are over
+	// runtime.MaxImageInputBytes together, or one is not PNG/JPEG/WebP/GIF.
+	// codeImageReferenceUnsupported：图像节点带参考图，但其模型不接受参考图（或没有
+	// 模型：部署的工作流不接受参考图）。codeImageReferenceTooLarge：参考图合计超过
+	// runtime.MaxImageInputBytes，或某张不是 PNG/JPEG/WebP/GIF。
+	codeImageReferenceUnsupported = "image_reference_unsupported"
+	codeImageReferenceTooLarge    = "image_reference_too_large"
 )
 
 var videoArtifactExtensions = map[string]bool{".mp4": true, ".webm": true, ".mov": true, ".mkv": true, ".avi": true}
@@ -188,46 +196,107 @@ func inprocBody(ctx context.Context, handler http.HandlerFunc, method, route str
 
 // GenerateImage implements flow.Dispatcher. A named model is an inference
 // image model and must be one this member may call; no model means the
-// deployment's own image generation workflow.
+// deployment's own image generation workflow. For an image model the size is
+// a hint, and reference images need a model that takes them.
 //
 // GenerateImage 实现 flow.Dispatcher。指定的模型是推理生图模型，且必须是该成员可以
-// 调用的；不指定模型表示使用部署自己的生图工作流。
+// 调用的；不指定模型表示使用部署自己的生图工作流。对图像模型尺寸只是提示；参考图需要
+// 接受参考图的模型。
 func (d studioFlowDispatcher) GenerateImage(ctx context.Context, call flow.ImageCall) (flow.MediaReply, error) {
 	ctx = reqid.WithValue(ctx, reqid.New())
 	if call.Model == "" {
+		if len(call.ReferenceImages) > 0 {
+			return flow.MediaReply{}, &flow.Error{Code: codeImageReferenceUnsupported}
+		}
 		return d.workflowImage(ctx, call)
 	}
 	if len(d.h.sched.ImageCandidates(ctx, call.Model)) == 0 {
 		return flow.MediaReply{}, &flow.Error{Code: codeModelUnavailable}
 	}
-	if call.Size != "" {
-		// An inference image model takes a prompt only (inferenceUnsupported).
-		// 推理生图模型只接受提示词（见 inferenceUnsupported）。
-		return flow.MediaReply{}, &flow.Error{Code: codeSizeUnsupported}
+	if len(call.ReferenceImages) > 0 && len(d.h.sched.ImageEditCandidates(ctx, call.Model)) == 0 {
+		return flow.MediaReply{}, &flow.Error{Code: codeImageReferenceUnsupported}
 	}
-	if len(call.Prompt) > runtime.MaxImagePromptBytes || !utf8.ValidString(call.Prompt) {
+	if len(call.Prompt) > runtime.MaxImagePromptBytes || !utf8.ValidString(call.Prompt) || !runtime.ValidImageSize(call.Size) {
 		return flow.MediaReply{}, &flow.Error{Code: codeInvalidInput}
+	}
+	if len(call.ReferenceImages) > runtime.MaxImageInputs {
+		return flow.MediaReply{}, &flow.Error{Code: codeImageReferenceTooLarge}
 	}
 	identity, _ := IdentityFrom(ctx)
 	target, err := d.h.files.writer(ctx, identity.TenantID)
 	if err != nil || target.backend == nil {
 		return flow.MediaReply{}, &flow.Error{Code: codeArtifactStorage}
 	}
+	images, err := d.referenceImages(ctx, identity.TenantID, call.ReferenceImages)
+	if err != nil {
+		return flow.MediaReply{}, err
+	}
 	var reply flow.MediaReply
-	if qerr := d.h.withQuota(ctx, func(ctx context.Context) { reply, err = d.inferenceImage(ctx, call, target) }); qerr != nil {
+	if qerr := d.h.withQuota(ctx, func(ctx context.Context) { reply, err = d.inferenceImage(ctx, call, images, target) }); qerr != nil {
 		return flow.MediaReply{}, &flow.Error{Code: codeRateLimited}
 	}
 	return reply, err
+}
+
+// referenceImages reads the run's images ids names, in order, as reference
+// images, refusing them together past runtime.MaxImageInputBytes or one
+// that is not an accepted format. The bound is checked while reading, so no
+// more than it is ever held.
+//
+// referenceImages 按顺序读取 ids 指名的本次运行的图片作为参考图；合计超过
+// runtime.MaxImageInputBytes 或某张不是可接受的格式时拒绝。读取过程中就检查上限，
+// 因此从不持有超过上限的数据。
+func (d studioFlowDispatcher) referenceImages(ctx context.Context, tenantID string, ids []string) ([]runtime.ImageInput, error) {
+	var images []runtime.ImageInput
+	left := int64(runtime.MaxImageInputBytes)
+	for _, id := range ids {
+		data, err := d.readReference(ctx, tenantID, id, left)
+		if err != nil {
+			return nil, err
+		}
+		contentType := runtime.ImageInputType(data)
+		if contentType == "" {
+			return nil, &flow.Error{Code: codeImageReferenceTooLarge}
+		}
+		left -= int64(len(data))
+		images = append(images, runtime.ImageInput{ContentType: contentType, Data: data})
+	}
+	return images, nil
+}
+
+// readReference reads one image of the run, at most limit bytes.
+// readReference 读取本次运行的一张图片，至多 limit 字节。
+func (d studioFlowDispatcher) readReference(ctx context.Context, tenantID, id string, limit int64) ([]byte, error) {
+	body, _, err := d.openFile(ctx, tenantID, id)
+	if err != nil {
+		var fe *flow.Error
+		if errors.As(err, &fe) && fe.Code == codeStudioArtifactMissing {
+			return nil, &flow.Error{Code: codeImageMissing}
+		}
+		return nil, err
+	}
+	defer body.Close()
+	data, err := io.ReadAll(io.LimitReader(body, limit+1))
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, &flow.Error{Code: codeArtifactStorage}
+	}
+	if int64(len(data)) > limit {
+		return nil, &flow.Error{Code: codeImageReferenceTooLarge}
+	}
+	return data, nil
 }
 
 // inferenceImage generates an image on an inference image model and writes
 // it to target, streaming: the image is never held whole here.
 //
 // inferenceImage 在推理生图模型上生成图片并流式写入 target：图片从不在这里被完整持有。
-func (d studioFlowDispatcher) inferenceImage(ctx context.Context, call flow.ImageCall, target fileTarget) (flow.MediaReply, error) {
+func (d studioFlowDispatcher) inferenceImage(ctx context.Context, call flow.ImageCall, images []runtime.ImageInput, target fileTarget) (flow.MediaReply, error) {
 	identity, _ := IdentityFrom(ctx)
 	meta, stream, _, err := d.h.sched.GenerateImage(ctx, runtime.ImageRequest{
-		Model: call.Model, Prompt: call.Prompt, TenantID: identity.TenantID, KeyID: identity.KeyID,
+		Model: call.Model, Prompt: call.Prompt, TenantID: identity.TenantID, KeyID: identity.KeyID, Size: call.Size, Images: images,
 	})
 	if err != nil {
 		return flow.MediaReply{}, dispatchFailure(ctx, err)
@@ -608,9 +677,19 @@ func dispatchFailure(ctx context.Context, err error) error {
 // studioImageModelsJSON 是 GET /studio/v1/image-models 的答复。Billed 说明 Studio 生图是否
 // 扣点；目前不扣（两条路径都不记用量），因此总为 false，页面可以据此说明。
 type studioImageModelsJSON struct {
-	Data             []studioModelJSON `json:"data"`
-	DefaultAvailable bool              `json:"default_available"`
-	Billed           bool              `json:"billed"`
+	Data             []studioImageModelJSON `json:"data"`
+	DefaultAvailable bool                   `json:"default_available"`
+	Billed           bool                   `json:"billed"`
+}
+
+// studioImageModelJSON is one image model. ReferenceImages says whether it
+// takes reference images (some node published it with image_edit).
+// studioImageModelJSON 是一个图像模型。ReferenceImages 说明它是否接受参考图（有节点以
+// image_edit 发布了它）。
+type studioImageModelJSON struct {
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	ReferenceImages bool   `json:"reference_images"`
 }
 
 // imageModels implements GET /studio/v1/image-models: the image models this
@@ -621,7 +700,7 @@ type studioImageModelsJSON struct {
 // 生图（不指定模型的 image_generation 节点使用它）是否已配置。
 func (s *studioFlows) imageModels(w http.ResponseWriter, r *http.Request) {
 	h := s.h
-	out := studioImageModelsJSON{Data: []studioModelJSON{}}
+	out := studioImageModelsJSON{Data: []studioImageModelJSON{}}
 	for _, m := range h.sched.Models(r.Context()) {
 		if len(h.sched.ImageCandidates(r.Context(), m.ID)) == 0 {
 			continue
@@ -630,7 +709,7 @@ func (s *studioFlows) imageModels(w http.ResponseWriter, r *http.Request) {
 		if name == "" {
 			name = m.ID
 		}
-		out.Data = append(out.Data, studioModelJSON{ID: m.ID, Name: name})
+		out.Data = append(out.Data, studioImageModelJSON{ID: m.ID, Name: name, ReferenceImages: len(h.sched.ImageEditCandidates(r.Context(), m.ID)) > 0})
 	}
 	out.DefaultAvailable = h.defaultImagesAvailable()
 	writeStudioJSON(w, http.StatusOK, out)

@@ -12,22 +12,29 @@ const maxImageMetaField = 256
 
 // validImageRequest enforces the image request contract on both sides of the
 // tunnel. tenantID/keyID are optional attribution, so a deployment without
-// API keys can still generate images; they are only length-bounded.
+// API keys can still generate images; they are only length-bounded. The size
+// hint and the reference images are checked against runtime's bounds.
 //
 // validImageRequest 在隧道两侧执行同一套图像请求契约。tenantID/keyID 是可选的
-// 归属标识，未启用 API Key 的部署同样可以生图，因此只限制长度。
-func validImageRequest(model, prompt, tenantID, keyID string) bool {
-	return model != "" && len(model) <= maxImageMetaField && prompt != "" && len(prompt) <= runtime.MaxImagePromptBytes &&
-		utf8.ValidString(prompt) && len(tenantID) <= maxImageMetaField && len(keyID) <= maxImageMetaField
+// 归属标识，未启用 API Key 的部署同样可以生图，因此只限制长度。尺寸提示与参考图按
+// runtime 的上限检查。
+func validImageRequest(req runtime.ImageRequest) bool {
+	return req.Model != "" && len(req.Model) <= maxImageMetaField && req.Prompt != "" && len(req.Prompt) <= runtime.MaxImagePromptBytes &&
+		utf8.ValidString(req.Prompt) && len(req.TenantID) <= maxImageMetaField && len(req.KeyID) <= maxImageMetaField &&
+		runtime.ValidImageSize(req.Size) && runtime.ValidImageInputs(req.Images)
 }
 
 // MarshalImageRequest encodes an image request, refusing one outside the contract.
 // MarshalImageRequest 编码图像请求，拒绝超出契约的请求。
 func MarshalImageRequest(req runtime.ImageRequest) ([]byte, error) {
-	if !validImageRequest(req.Model, req.Prompt, req.TenantID, req.KeyID) {
+	if !validImageRequest(req) {
 		return nil, protocolError("image generation request", nil)
 	}
-	return marshalPayload(&tunnelv1.ImageGenerateRequest{Model: req.Model, Prompt: req.Prompt, TenantId: req.TenantID, KeyId: req.KeyID}, "image generation request")
+	pb := &tunnelv1.ImageGenerateRequest{Model: req.Model, Prompt: req.Prompt, TenantId: req.TenantID, KeyId: req.KeyID, Size: req.Size}
+	for _, image := range req.Images {
+		pb.Images = append(pb.Images, &tunnelv1.ImageGenerateInput{ContentType: image.ContentType, Data: image.Data})
+	}
+	return marshalPayload(pb, "image generation request")
 }
 
 // UnmarshalImageRequest decodes an image request and re-checks the contract.
@@ -37,10 +44,17 @@ func UnmarshalImageRequest(b []byte) (runtime.ImageRequest, error) {
 	if err := unmarshalPayload(b, &pb, "image generation request"); err != nil {
 		return runtime.ImageRequest{}, err
 	}
-	if !validImageRequest(pb.GetModel(), pb.GetPrompt(), pb.GetTenantId(), pb.GetKeyId()) {
+	if len(pb.GetImages()) > runtime.MaxImageInputs {
 		return runtime.ImageRequest{}, protocolError("image generation request", nil)
 	}
-	return runtime.ImageRequest{Model: pb.GetModel(), Prompt: pb.GetPrompt(), TenantID: pb.GetTenantId(), KeyID: pb.GetKeyId()}, nil
+	req := runtime.ImageRequest{Model: pb.GetModel(), Prompt: pb.GetPrompt(), TenantID: pb.GetTenantId(), KeyID: pb.GetKeyId(), Size: pb.GetSize()}
+	for _, image := range pb.GetImages() {
+		req.Images = append(req.Images, runtime.ImageInput{ContentType: image.GetContentType(), Data: image.GetData()})
+	}
+	if !validImageRequest(req) {
+		return runtime.ImageRequest{}, protocolError("image generation request", nil)
+	}
+	return req, nil
 }
 
 // validImageEvent accepts exactly one of a bounded meta or a non-empty bounded chunk.

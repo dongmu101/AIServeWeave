@@ -10,7 +10,7 @@
 | `routing/` | 已实现 | 逻辑模型到部署的映射：别名、节点选择器、优先级与权重；共享 `common/modelroute` 契约，调度器按不可变快照热切换 |
 | `routesync/` | 已实现 | 控制面版本的有界拉取、校验、持久化最近有效快照与生效状态（P02） |
 | `scheduler/` | 已实现 | 按模型与能力从节点表选节点，处理背压与重试语义，读 Agent 上报的健康状态并维护每候选的熔断器；工作流按 runtime 层能力选节点，见 `workflow.go` |
-| `httpapi/` | 已实现 | `GET /v1/models`、`POST /v1/chat/completions`（含 SSE）、`POST /v1/embeddings`、`POST /v1/responses`（含 SSE）、`POST /v1/images/generations`（P2，ComfyUI 模板或节点发布的图像模型，见「图像生成」）、`POST /v1/messages`（P2，Anthropic Messages v1，见「Anthropic Messages」）、`POST /api/chat`/`POST /api/generate`/`POST /api/embeddings`（P2，Ollama 原生 API，纯推理端点，见「Ollama 原生 API」）、`POST /v1/audio/transcriptions`/`POST /v1/audio/translations`（P2，见「音频转录与翻译」）、`POST /v1/rerank`（P2，见「Rerank」）、`POST /v1/workflows/{workflow_id}/runs`、`GET /v1/jobs/{job_id}`、`GET /v1/jobs/{job_id}/events`（SSE）、`POST /v1/jobs/{job_id}/cancel`、`GET /v1/jobs/{job_id}/artifacts`、`GET /v1/artifacts/{artifact_id}`；鉴权见下面「API Key 鉴权」，工作流见「工作流 Job」 |
+| `httpapi/` | 已实现 | `GET /v1/models`、`POST /v1/chat/completions`（含 SSE）、`POST /v1/embeddings`、`POST /v1/responses`（含 SSE）、`POST /v1/images/generations`（P2，ComfyUI 模板或节点发布的图像模型，见「图像生成」）、`POST /v1/images/edits`（图像模型带参考图生图，见「图像生成」）、`POST /v1/messages`（P2，Anthropic Messages v1，见「Anthropic Messages」）、`POST /api/chat`/`POST /api/generate`/`POST /api/embeddings`（P2，Ollama 原生 API，纯推理端点，见「Ollama 原生 API」）、`POST /v1/audio/transcriptions`/`POST /v1/audio/translations`（P2，见「音频转录与翻译」）、`POST /v1/rerank`（P2，见「Rerank」）、`POST /v1/workflows/{workflow_id}/runs`、`GET /v1/jobs/{job_id}`、`GET /v1/jobs/{job_id}/events`（SSE）、`POST /v1/jobs/{job_id}/cancel`、`GET /v1/jobs/{job_id}/artifacts`、`GET /v1/artifacts/{artifact_id}`；鉴权见下面「API Key 鉴权」，工作流见「工作流 Job」 |
 | `workflow/` | 已实现 | 管理员注册的 ComfyUI 工作流模板目录：文件或控制面来源（P03）、声明式输入/输出/依赖、绑定与校验；`Handle` 原子持有当前生效目录 |
 | `workflowsync/` | 已实现 | 控制面版本的有界拉取、逐模板校验、持久化最近有效整包与生效状态（P03） |
 | `ratelimit/` | 已实现 | 租户配额执行：连续补充的令牌桶，`Memory`（副本内）与 `Redis`（集群级）两个实现 |
@@ -191,6 +191,7 @@ go run ./service/aiServeWeaveGateway -comfyui-managed-addr 127.0.0.1:8093 ...
 - `POST /studio/v1/generations`：`{kind, params, inputs?}`，JSON 或 multipart。合成一份「输入 → 生成节点 → 输出」的定义（图像 `count` 1–4 张时为并行的多个节点），交给编排的执行器运行；运行的读取、事件流、取消、产物、计费与上限都沿用编排运行。提示词作为输入值传入，花括号不会被当作引用。参数问题定位到 `params.<参数>`，图片问题定位到 `inputs.<图片名>`。
 - `GET /studio/v1/generations?kind=`：本人的生成记录，带输入、输出与定义，供页面重现参数。
 - `GET /studio/v1/video-models` 的模型新增 `output_micro_per_m`（只在使用平台 Key 时，读不到价格不影响列表）；`GET /studio/v1/image-models` 新增 `billed`，恒为 `false`：Studio 生图目前不记账。
+- 2026-12-05：图像生成在指定图像模型时也接受 `params.size`（作为提示，见「Studio 编排的产物节点」）；参考图是名为 `ref_1`…`ref_16` 的 image 输入，与视频的参考图一样上传或复用，每个图像节点使用同一组参考图。模型不接受参考图（包括部署默认）时启动前 400 `image_reference_unsupported`，问题定位到 `params.model`。`GET /studio/v1/image-models` 的每个模型新增 `reference_images`（是否有实例以 `image_edit` 发布它）。
 - 运行 JSON 新增 `kind`；生成运行没有 `flow_id`。
 
 验证：默认测试；一次性用例（已删，`-race`）覆盖参数表（数量 0/1/4/5/-1、参考图 0/10/11 张、首尾帧组合、未知字段、缺提示词、非法种类）、问题定位、视频经假方舟端到端（multipart 首尾帧、复用、产物下载）、图片经假 ComfyUI 端到端、各种拒绝（400/401/402/429/503）、按种类列出与价格读取失败。真实 ComfyUI 和火山方舟的联调范围见 [Studio 验收记录](../../STATUS.md#studio-真实环境验收2026-12-03)。
@@ -343,7 +344,7 @@ Gateway 写进对象存储的每个文件（job 产物、Studio 运行输入的�
 `image_generation` 与 `comfyui_template` 两类编排节点在 `httpapi/studio_media.go` 中实现，是 `studioFlowDispatcher` 的 `GenerateImage` 与 `RunTemplate`。两者都在进程内调用 API Key 前门的处理器，不另走一套调度：
 
 - **部署默认生图**（节点不指定模型）：调用 `imagesGenerations`，`response_format` 为 `url`，结果是普通 job 产物。部署未配置 `-images-workflow-id` 时节点以 `image_generation_unavailable` 失败。
-- **推理生图模型**（指定模型）：直接调用 `Scheduler.GenerateImage`，字节经有界流式写入 `-artifact-storage`，key 为 `studio/<租户>/<运行>/<产物 id>`，产物 id 前缀 `sart_`。不配置对象存储时以 `artifact_storage_unavailable` 失败；推理后端只接受提示词，设置了尺寸时以 `size_unsupported` 失败（2026-11-30 前为 `invalid_input`）；启动运行前的检查已会拦下这种节点。
+- **推理生图模型**（指定模型）：直接调用 `Scheduler.GenerateImage`，字节经有界流式写入 `-artifact-storage`，key 为 `studio/<租户>/<运行>/<产物 id>`，产物 id 前缀 `sart_`。不配置对象存储时以 `artifact_storage_unavailable` 失败；尺寸作为提示交给运行时（2026-12-05 起；此前设置尺寸以 `size_unsupported` 失败）。节点的 `reference_images` 渲染为本次运行图片的产物 id，经有界读取（合计 ≤ `runtime.MaxImageInputBytes`，24 MiB，按字节判定须为 PNG/JPEG/WebP/GIF，否则 `image_reference_too_large`；图片已被清理时 `image_missing`）作为 `runtime.ImageRequest.Images` 派发，只选以 `image_edit` 发布模型的实例；没有这样的实例或节点没有模型时以 `image_reference_unsupported` 失败，启动运行前的检查已会拦下这种节点。
 - **ComfyUI 模板**：调用 `submitRun`，然后每秒调用一次 `jobStatus`，直到 job 结束（连续 5 次询问失败才放弃），最后调用 `listArtifacts`，只保留 `output` 分区。节点渲染出的文本按模板声明的类型转换；渲染为空白的输入不传，由模板默认值或 `Bind` 的必填检查处理。文件型模板输入取自整个引用单个文件的绑定，以 multipart 上传（见上一节）；文本绑给文件型输入、文件绑给文本型输入都以 `invalid_input` 失败。节点被停止（取消、超时、兄弟节点失败）时调用 `cancelJob` 撤回该 job。
 - 每次调用使用新的 request id，提交前经 `withQuota` 走租户限流，与模型调用相同。上游的 OpenAI 形状错误由 `openAIFailure` 映射为节点失败码：`template_unavailable`、`no_capable_node`、`queue_timeout`、`generation_failed`、`out_of_memory`、`job_cancelled`、`no_image_produced`、`invalid_input`、`rate_limited`，其余为 `upstream_error`。
 
@@ -363,7 +364,7 @@ Gateway 写进对象存储的每个文件（job 产物、Studio 运行输入的�
 
 - **端点**：
   - `GET`、`POST /studio/v1/flows`；`GET`、`PATCH`、`DELETE /studio/v1/flows/{id}`（`PATCH` 改名和/或保存新定义，可带 `base_version`，过期时 409 `flow_changed`）；`GET /studio/v1/flows/{id}/versions/{version}`；`GET /studio/v1/flows/{id}/runs`。
-  - `POST /studio/v1/flows/{id}/runs`：body `{inputs, version?}`，默认运行最新版本。输入值不合法时 400 `invalid_inputs`，引用的模型对该用户不可用（LLM 节点按 `/studio/v1/models` 的列表判断）或指定了图像模型的生图节点设置了尺寸（问题码 `size_unsupported`）时 400 `model_unavailable`，两者都附 `issues`（节点 id、字段路径、错误码），且都发生在存储运行之前。成功时 202 并返回运行。同时进行的运行超出上限时 429 `run_limit`。
+  - `POST /studio/v1/flows/{id}/runs`：body `{inputs, version?}`，默认运行最新版本。输入值不合法时 400 `invalid_inputs`，引用的模型对该用户不可用（LLM 节点按 `/studio/v1/models` 的列表判断）或生图节点带参考图而模型不接受参考图（问题码 `image_reference_unsupported`；2026-12-05 前指定了图像模型又设置尺寸时为 `size_unsupported`）时 400 `model_unavailable`，两者都附 `issues`（节点 id、字段路径、错误码），且都发生在存储运行之前。成功时 202 并返回运行。同时进行的运行超出上限时 429 `run_limit`。
   - `GET /studio/v1/runs/{id}`：运行及其步骤。在本副本执行的运行从内存读，其余从控制面读。
   - `GET /studio/v1/runs/{id}/events`（SSE）：先发 `run_snapshot`（运行、已结束的步骤、进行中节点迄今的文本），再发 `node_started`、`node_delta`、`node_finished`、`node_skipped`，最后 `run_finished`。已结束的运行立即发快照与 `run_finished`。在其他副本执行的运行只发快照，客户端改为轮询。每 15 秒一行 SSE 注释保活。跟不上的观察者被断开，重连后从新快照开始。
   - `POST /studio/v1/runs/{id}/cancel`：只有执行该运行的副本能取消（202）；在其他副本上 409 `run_elsewhere`，已结束时 409 `run_finished`。
@@ -467,7 +468,7 @@ Gateway 进程的 JSON 日志输出到标准输出。Compose 将容器输出同�
 
 `httpapi/requestlog.go` 与 `httpapi/requestlogpush.go` 是 Gateway 一侧对 STATUS.md P09/C28（请求与错误检索）的实现：把一次已完成、已鉴权的前门请求，采集成可检索的脱敏元数据，异步批量推送给控制面。
 
-1. **中间件插在鉴权之后、限流之前。** 完整链路是 `observe → withLogging → auth.middleware → requestLogMiddleware → rateLimit → mux`。放在 `auth.middleware` 之后，使 `IdentityFrom(ctx)` 已经就绪，不需要跨中间件共享指针；中间件包裹 `rateLimit` 与 `mux`，因此限流拒绝与业务 handler 的最终状态码都能被捕获。只对推理前门生效，`requestLogEndpoint` 把路径映射成封闭短名：`/v1/models`→`models`、`/v1/chat/completions`→`chat`、`/v1/embeddings`→`embeddings`、`/v1/responses`→`responses`、`/v1/images/generations`→`images`、`/v1/messages`→`messages`、`/v1/audio/transcriptions`→`transcriptions`、`/v1/audio/translations`→`translations`、`/v1/rerank`→`rerank`、`/api/chat`→`ollama_chat`、`/api/generate`→`ollama_generate`、`/api/embeddings`→`ollama_embed`。取值刻意不照搬指标或用量账本的名字：控制面 `request_logs.endpoint` 是 `VARCHAR(16)`，`anthropic_messages` 放不下，用短名就不需要迁移。其余路径（工作流 Job、产物下载、从不派发的 Ollama 模型管理路由等）直接跳过，不占用缓冲区容量。key 的展示形式与鉴权取同一把 key（`requestKey`），因此 `/v1/messages` 与 `GET /v1/models` 经 `x-api-key` 认证的请求同样带展示形式。`h.requestLogs` 为 `nil`（未配置控制面推送）时中间件是纯粹透传。
+1. **中间件插在鉴权之后、限流之前。** 完整链路是 `observe → withLogging → auth.middleware → requestLogMiddleware → rateLimit → mux`。放在 `auth.middleware` 之后，使 `IdentityFrom(ctx)` 已经就绪，不需要跨中间件共享指针；中间件包裹 `rateLimit` 与 `mux`，因此限流拒绝与业务 handler 的最终状态码都能被捕获。只对推理前门生效，`requestLogEndpoint` 把路径映射成封闭短名：`/v1/models`→`models`、`/v1/chat/completions`→`chat`、`/v1/embeddings`→`embeddings`、`/v1/responses`→`responses`、`/v1/images/generations` 与 `/v1/images/edits`→`images`、`/v1/messages`→`messages`、`/v1/audio/transcriptions`→`transcriptions`、`/v1/audio/translations`→`translations`、`/v1/rerank`→`rerank`、`/api/chat`→`ollama_chat`、`/api/generate`→`ollama_generate`、`/api/embeddings`→`ollama_embed`。取值刻意不照搬指标或用量账本的名字：控制面 `request_logs.endpoint` 是 `VARCHAR(16)`，`anthropic_messages` 放不下，用短名就不需要迁移。其余路径（工作流 Job、产物下载、从不派发的 Ollama 模型管理路由等）直接跳过，不占用缓冲区容量。key 的展示形式与鉴权取同一把 key（`requestKey`），因此 `/v1/messages` 与 `GET /v1/models` 经 `x-api-key` 认证的请求同样带展示形式。`h.requestLogs` 为 `nil`（未配置控制面推送）时中间件是纯粹透传。
 2. **状态码到 outcome 的封闭映射。** `outcomeForStatus` 是只依赖状态码的纯函数，不读取、不拼接任何业务错误文本，因此 `chat.go`/`responses.go`/`embeddings.go`/`models.go` 都不需要为支持请求检索而改动：
 
    | 状态码 | Outcome |
@@ -913,7 +914,7 @@ Agent 在心跳中上报实时 CPU、内存与准入判断（`Heartbeat.load`，
 
 ## 图像生成
 
-`POST /v1/images/generations` 有两条路径，按请求的 `model` 分流（`images_handler.go`）：
+`POST /v1/images/generations` 有两条路径，按请求的 `model` 分流（`images_handler.go`）；`POST /v1/images/edits` 只走推理路径（见下）：
 
 | 请求 | 走向 |
 | --- | --- |
@@ -925,7 +926,10 @@ Agent 在心跳中上报实时 CPU、内存与准入判断（`Heartbeat.load`，
 **推理路径**目前唯一的后端是 Agent 的 Codex CLI 运行时（模型 `codex-image`，见 [Codex 包说明「图像生成」](../aiServeWeaveAgent/codexcli/README.md#图像生成)）：
 
 - 经 `Scheduler.GenerateImage` 派发隧道操作 `OPERATION_IMAGE_GENERATE`。读到元数据之前的可重试失败换下一个候选；读到元数据之后不再重试，因为节点已经消耗了账户的生图额度。
-- 后端只接受提示词：`n` 只能是 1，`response_format` 只能是 `b64_json`，`size`、`quality`、`background` 只接受 `auto`，`style`、`output_format`、`output_compression`、`moderation`、`partial_images`、`stream` 一律按名字拒绝。
+- 后端接受提示词、尺寸提示与参考图：`n` 只能是 1，`response_format` 只能是 `b64_json`，`quality`、`background` 只接受 `auto`，`style`、`output_format`、`output_compression`、`moderation`、`partial_images`、`stream` 一律按名字拒绝。
+- `size` 接受 `auto` 或 `<宽>x<高>`（每边 1–16384），作为**提示**经隧道交给运行时（`runtime.ImageRequest.Size`）。Codex 无法选择输出尺寸，只能写进提示词让模型尽量照做，实际尺寸可能不同；格式不对答 400 `invalid_request`。
+- **参考图**走 `POST /v1/images/edits`（`images_edits.go`）：只接受 `multipart/form-data`，`image` 或 `image[]` 分片（可混用，按出现顺序）1–16 张，按字节判定须为 PNG/JPEG/WebP/GIF，合计 ≤ 24 MiB（`runtime.MaxImageInputBytes`），请求体 ≤ 25 MiB（超出 413 `request_too_large`）；其余文本字段与 generations 的推理路径同一套规则，`user` 忽略，`mask`、`input_fidelity` 及不认识的字段按名字拒绝。请求体逐片有界读取。参考图作为 `runtime.ImageRequest.Images` 过隧道，整条消息远低于隧道 33 MiB 的消息上限。
+- 带参考图的请求只派发给以 `runtime.CapabilityImageEdit`（`image_edit`）发布该模型的实例（`Scheduler.ImageEditCandidates`），因此不认识参考图字段的旧 Agent 与 Gemini CLI 不会被选中而静默丢图。模型是图像模型但没有这项能力时答 400 `unsupported_parameter`（`image is not supported for model …`）；模型不存在时与 generations 一样按派发错误答复。
 - 图像经有界缓冲读取（`MaxImageResponseBytes`，32 MiB），字节数必须与元数据完全一致，再以 `b64_json` 返回；`data[0].revised_prompt` 带回后端实际使用的提示词。
 - 超时沿用 `-images-generation-timeout`（默认 120s），超时答 504；账户生图额度耗尽答 429。
 - 不需要 API Key 也能用；有 Key 时把 `tenant_id`/`key_id` 作为归属标识带过隧道，它们不是凭据。提示词不写日志。

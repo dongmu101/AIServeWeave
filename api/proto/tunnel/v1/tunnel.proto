@@ -1454,15 +1454,29 @@ enum RemoteRuntimeState {
 }
 
 // ImageGenerateRequest is the OPERATION_IMAGE_GENERATE request payload. It
-// carries only a model ID and a prompt: no URL, path, header or credential,
-// so it cannot make an Agent read or fetch anything it was not configured
-// to. tenant_id/key_id are identifiers from Gateway authentication, never
-// credentials.
+// carries a model ID, a prompt, an optional size hint and optional reference
+// images as bytes: no URL, path, header or credential, so it cannot make an
+// Agent read or fetch anything it was not configured to. tenant_id/key_id
+// are identifiers from Gateway authentication, never credentials.
+//
+// size is "<width>x<height>" or empty, a hint the runtime may not be able to
+// honour exactly. images are reference images, sent only to a model that
+// published the image_edit capability; an Agent too old to know the field
+// never publishes it, so it is never sent images it would drop.
 message ImageGenerateRequest {
   string model = 1;
   string prompt = 2;
   string tenant_id = 3;
   string key_id = 4;
+  string size = 5;
+  repeated ImageGenerateInput images = 6;
+}
+
+// ImageGenerateInput is one reference image. content_type is detected from
+// data and re-checked on both sides of the tunnel.
+message ImageGenerateInput {
+  string content_type = 1;
+  bytes data = 2;
 }
 
 // ImageGenerateEvent is one OPERATION_IMAGE_GENERATE stream event. The first

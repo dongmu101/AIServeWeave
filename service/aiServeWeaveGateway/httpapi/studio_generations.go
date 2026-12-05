@@ -27,8 +27,9 @@ import (
 //
 // The prompt goes in as a text input rather than into the node's template, so
 // braces a user types are text and never references. Images for a video (a
-// first frame, a last frame, reference images) are image inputs, uploaded as
-// multipart parts or reused from an earlier run exactly like a flow run's.
+// first frame, a last frame, reference images) and an image's reference
+// images are image inputs, uploaded as multipart parts or reused from an
+// earlier run exactly like a flow run's.
 //
 // Studio 生成：用表单生成一张图片或一段视频，不需要编排。
 //
@@ -38,8 +39,8 @@ import (
 // GET /studio/v1/runs/{id}、其事件、取消与产物。GET /studio/v1/generations 按种类列出。
 //
 // 提示词作为文本输入传入，而不是写进节点的模板，因此用户输入的花括号只是文字，永远不会被
-// 当作引用。视频用到的图片（首帧、尾帧、参考图）是 image 输入，与编排运行完全一样以
-// multipart 分片上传，或复用更早运行的文件。
+// 当作引用。视频用到的图片（首帧、尾帧、参考图）与图像的参考图是 image 输入，与编排
+// 运行完全一样以 multipart 分片上传，或复用更早运行的文件。
 
 // Generation kinds. / 生成的种类。
 const (
@@ -131,12 +132,12 @@ func decodeParams(raw json.RawMessage, out any) error {
 	return nil
 }
 
-// generationImages returns the image inputs a video generation is given, in
-// slot order: first frame, last frame, then reference images by number. A
-// name that is no slot is left for the input check to refuse.
+// generationImages returns the image inputs a generation is given, in slot
+// order: first frame, last frame (a video's only), then reference images by
+// number. A name that is no slot is left for the input check to refuse.
 //
-// generationImages 按槽位顺序返回视频生成收到的 image 输入：首帧、尾帧，然后按编号排列的
-// 参考图。不是槽位的名称留给输入检查去拒绝。
+// generationImages 按槽位顺序返回一次生成收到的 image 输入：首帧、尾帧（仅视频有），
+// 然后按编号排列的参考图。不是槽位的名称留给输入检查去拒绝。
 func generationImages(req studioGenerationRequest, form *studioRunForm) (first, last bool, refs []string) {
 	given := map[string]bool{}
 	for name, raw := range req.Inputs {
@@ -193,7 +194,15 @@ func buildGeneration(req studioGenerationRequest, form *studioRunForm) (flowdef.
 			return def, "", []flowdef.Issue{genIssue("count", string(flowdef.CodeInvalidValue), fmt.Sprintf("count must be 1 to %d", maxStudioImageCount))}
 		}
 		prompt = p.Prompt
-		cfg, _ := json.Marshal(flowdef.ImageConfig{Model: strings.TrimSpace(p.Model), Prompt: promptRef, Size: strings.TrimSpace(p.Size)})
+		image := flowdef.ImageConfig{Model: strings.TrimSpace(p.Model), Prompt: promptRef, Size: strings.TrimSpace(p.Size)}
+		// Every image node takes the same reference images.
+		// 每个图像节点都使用同一组参考图。
+		_, _, refs := generationImages(req, form)
+		for _, name := range refs {
+			def.Inputs = append(def.Inputs, flowdef.Input{Name: name, Type: flowdef.TypeImage})
+			image.ReferenceImages = append(image.ReferenceImages, ref(flowdef.InputsScope, name))
+		}
+		cfg, _ := json.Marshal(image)
 		for i := 1; i <= p.Count; i++ {
 			id := "image_" + strconv.Itoa(i)
 			def.Nodes = append(def.Nodes, flowdef.Node{ID: id, Type: flowdef.NodeImage, Config: cfg, Position: flowdef.Position{X: 300, Y: float64(i-1) * 140}})
@@ -256,9 +265,18 @@ func buildGeneration(req studioGenerationRequest, form *studioRunForm) (flowdef.
 // 变为 params.<字段>，图片槽位变为它来自的输入。
 func generationIssues(def flowdef.Definition, issues []flowdef.Issue) []flowdef.Issue {
 	var video flowdef.VideoConfig
+	var refs []string
 	for _, n := range def.Nodes {
-		if n.Type == flowdef.NodeVideo {
+		switch n.Type {
+		case flowdef.NodeVideo:
 			video, _ = n.Video()
+			refs = video.ReferenceImages
+		case flowdef.NodeImage:
+			// Every image node of a generation has the same config.
+			// 一次生成的每个图像节点配置都相同。
+			if image, err := n.Image(); err == nil {
+				refs = image.ReferenceImages
+			}
 		}
 	}
 	slot := func(value string) string {
@@ -276,8 +294,8 @@ func generationIssues(def flowdef.Definition, issues []flowdef.Issue) []flowdef.
 			is.Field = "inputs." + slot(video.LastFrame)
 		case strings.HasPrefix(field, "reference_images["):
 			i, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(field, "reference_images["), "]"))
-			if i >= 0 && i < len(video.ReferenceImages) {
-				is.Field = "inputs." + slot(video.ReferenceImages[i])
+			if i >= 0 && i < len(refs) {
+				is.Field = "inputs." + slot(refs[i])
 			} else {
 				is.Field = "params.reference_images"
 			}
@@ -322,7 +340,7 @@ func (s *studioFlows) startGeneration(w http.ResponseWriter, r *http.Request) {
 	}
 	if issues := s.unavailableModels(r.Context(), def); len(issues) > 0 {
 		code := codeModelUnavailable
-		if issues[0].Code == codeImagesUnavailable || issues[0].Code == codeVideoUnavailable || issues[0].Code == codeSizeUnsupported {
+		if issues[0].Code == codeImagesUnavailable || issues[0].Code == codeVideoUnavailable || issues[0].Code == codeImageReferenceUnsupported {
 			code = string(issues[0].Code)
 		}
 		writeStudioIssues(w, code, "the generation cannot run with what is available now", generationIssues(def, issues), false)

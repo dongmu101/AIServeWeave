@@ -1,7 +1,7 @@
 import type { VideoModel } from "./flow-catalog.ts";
 import { ARTIFACT_ID_PATTERN, RUN_ID_PATTERN } from "./artifacts.ts";
 import {
-  MAX_REFERENCE_AUDIOS, MAX_REFERENCE_IMAGES, MAX_REFERENCE_VIDEOS, VIDEO_OUTPUT_FORMATS, VIDEO_RATIOS, VIDEO_RESOLUTIONS,
+  MAX_IMAGE_REFERENCE_BYTES, MAX_IMAGE_REFERENCE_IMAGES, MAX_REFERENCE_AUDIOS, MAX_REFERENCE_IMAGES, MAX_REFERENCE_VIDEOS, VIDEO_OUTPUT_FORMATS, VIDEO_RATIOS, VIDEO_RESOLUTIONS,
   flowErrorText, isReferenceLink, parseRun, runErrorText, type FlowIssue, type Run,
 } from "./flows.ts";
 
@@ -31,9 +31,9 @@ export interface ImageForm {
   /** "" is the deployment's own image generation / "" 表示部署默认的图像生成 */
   model: string;
   prompt: string;
-  /** "<width>x<height>", "" leaves it to the deployment default; only the
-   * deployment default takes a size
-   * 「<宽>x<高>」，"" 表示由部署默认决定；只有部署默认的生图接受尺寸 */
+  /** "<width>x<height>", "" leaves it to the model; exact for the deployment
+   * default, only a hint to an image model
+   * 「<宽>x<高>」，"" 表示由模型决定；对部署默认是精确尺寸，对图像模型只是提示 */
   size: string;
   count: number;
 }
@@ -80,9 +80,9 @@ export interface ImageParams {
 export function imageParams(form: ImageForm): ImageParams {
   const out: ImageParams = { prompt: form.prompt };
   if (form.model !== "") out.model = form.model;
-  // An image model takes a prompt only; the size is the deployment default's.
-  // 图像模型只接受提示词；尺寸只对部署默认的生图有效。
-  else if (form.size !== "") out.size = form.size;
+  // An image model takes the size as a hint; the deployment default exactly.
+  // 图像模型把尺寸当作提示；部署默认按尺寸精确输出。
+  if (form.size !== "") out.size = form.size;
   if (form.count !== 1) out.count = form.count;
   return out;
 }
@@ -286,7 +286,6 @@ export function jsonToImageForm(text: string): ParsedForm<ImageForm> {
   form.prompt = p.prompt ?? "";
   form.count = p.count ?? 1;
   form.size = p.size ?? "";
-  if (form.size !== "" && form.model !== "") return { ok: false, error: "指定 model 时不能设置 size。" };
   return { ok: true, form };
 }
 
@@ -310,13 +309,16 @@ export function jsonToVideoForm(text: string): ParsedForm<VideoForm> {
   return { ok: true, form };
 }
 
-// ---- image slots of a video / 视频的图片槽位 ----
+// ---- image slots / 图片槽位 ----
 
-/** Slot is one image a video is given: a file to upload, or one an earlier
- * run was given.
- * Slot 是视频收到的一张图片：待上传的文件，或更早的运行收到过的文件。 */
+/** Slot is one image a generation is given: a file to upload, or one an
+ * earlier run was given.
+ * Slot 是一次生成收到的一张图片：待上传的文件，或更早的运行收到过的文件。 */
 export type Slot = { kind: "upload"; file: File } | { kind: "reuse"; runId: string; artifactId: string; filename: string };
 
+/** VideoSlots are the images a generation is given. An image has reference
+ * images only; its frames stay null.
+ * VideoSlots 是一次生成收到的图片。图像只有参考图，首尾帧始终为 null。 */
 export interface VideoSlots {
   firstFrame: Slot | null;
   lastFrame: Slot | null;
@@ -327,14 +329,32 @@ export function emptySlots(): VideoSlots {
   return { firstFrame: null, lastFrame: null, refs: [] };
 }
 
-/** slotEntries lists the filled slots by the input name they are sent as.
- * slotEntries 按发送时的输入名列出已填的槽位。 */
-export function slotEntries(slots: VideoSlots): [string, Slot][] {
+/** slotEntries lists the filled slots by the input name they are sent as:
+ * a video's frames and up to 10 reference images, an image's up to 16
+ * reference images.
+ * slotEntries 按发送时的输入名列出已填的槽位：视频的首尾帧与至多 10 张参考图，图像的至多
+ * 16 张参考图。 */
+export function slotEntries(slots: VideoSlots, kind: MediaKind = "video"): [string, Slot][] {
   const out: [string, Slot][] = [];
-  if (slots.firstFrame) out.push(["first_frame", slots.firstFrame]);
-  if (slots.lastFrame) out.push(["last_frame", slots.lastFrame]);
-  slots.refs.slice(0, MAX_REFERENCE_IMAGES).forEach((slot, i) => out.push([`ref_${i + 1}`, slot]));
+  if (kind === "video" && slots.firstFrame) out.push(["first_frame", slots.firstFrame]);
+  if (kind === "video" && slots.lastFrame) out.push(["last_frame", slots.lastFrame]);
+  const max = kind === "video" ? MAX_REFERENCE_IMAGES : MAX_IMAGE_REFERENCE_IMAGES;
+  slots.refs.slice(0, max).forEach((slot, i) => out.push([`ref_${i + 1}`, slot]));
   return out;
+}
+
+/** uploadBytes is the size of the files to upload among the slots; an image
+ * reused from an earlier run is not counted, its size is not known here.
+ * uploadBytes 是槽位中待上传文件的总大小；复用更早运行的图片不计入，这里不知道它的大小。 */
+export function uploadBytes(slots: Slot[]): number {
+  return slots.reduce((sum, slot) => sum + (slot.kind === "upload" ? slot.file.size : 0), 0);
+}
+
+/** imageReferencesTooLarge reports whether an image's reference images to
+ * upload are over what the Gateway takes (24 MiB together).
+ * imageReferencesTooLarge 报告图像待上传的参考图是否超过 Gateway 接受的上限（合计 24 MiB）。 */
+export function imageReferencesTooLarge(refs: Slot[]): boolean {
+  return uploadBytes(refs.slice(0, MAX_IMAGE_REFERENCE_IMAGES)) > MAX_IMAGE_REFERENCE_BYTES;
 }
 
 // ---- request / 请求 ----
@@ -346,18 +366,17 @@ export interface GenerationBody {
 }
 
 /** buildGenerationBody makes the request body: JSON, or a form whose
- * "request" field holds that JSON when images are uploaded with it.
+ * "request" field holds that JSON when images are uploaded with it. A video
+ * sends its frames and reference images, an image its reference images.
  * buildGenerationBody 生成请求体：JSON；带上传图片时为表单，其「request」字段放同样的
- * JSON。 */
+ * JSON。视频发送首尾帧与参考图，图像发送参考图。 */
 export function buildGenerationBody(kind: MediaKind, params: ImageParams | VideoParams, slots: VideoSlots = emptySlots()): GenerationBody | FormData {
   const body: GenerationBody = { kind, params };
   const inputs: Record<string, { run_id: string; artifact_id: string }> = {};
   const files: [string, File][] = [];
-  if (kind === "video") {
-    for (const [name, slot] of slotEntries(slots)) {
-      if (slot.kind === "upload") files.push([name, slot.file]);
-      else if (RUN_ID_PATTERN.test(slot.runId) && ARTIFACT_ID_PATTERN.test(slot.artifactId)) inputs[name] = { run_id: slot.runId, artifact_id: slot.artifactId };
-    }
+  for (const [name, slot] of slotEntries(slots, kind)) {
+    if (slot.kind === "upload") files.push([name, slot.file]);
+    else if (RUN_ID_PATTERN.test(slot.runId) && ARTIFACT_ID_PATTERN.test(slot.artifactId)) inputs[name] = { run_id: slot.runId, artifact_id: slot.artifactId };
   }
   if (Object.keys(inputs).length > 0) body.inputs = inputs;
   if (files.length === 0) return body;
@@ -395,6 +414,10 @@ export function mediaErrorText(code: string, fallback: (code: string) => string)
       return "上传的图片太大（整个请求最大 200 MiB），请换小一点的图片。";
     case "image_generation_unavailable":
       return "部署没有默认的图像生成，请选择一个图像模型。";
+    case "image_reference_unsupported":
+    case "image_reference_too_large":
+    case "image_missing":
+      return mediaRunErrorText(code);
     case "video_generation_unavailable":
     case "size_unsupported":
       return runErrorText(code);
@@ -410,7 +433,11 @@ export function mediaRunErrorText(code: string): string {
     case "image_generation_unavailable":
       return "部署没有默认的图像生成，请选择一个图像模型。";
     case "image_missing":
-      return "首帧、尾帧或参考图已不存在，可能超过保留期被清理了。";
+      return "用到的图片（参考图、首帧或尾帧）已不存在，可能超过保留期被清理了。";
+    case "image_reference_unsupported":
+      return "这个图像模型不支持参考图，请换一个模型或去掉参考图。";
+    case "image_reference_too_large":
+      return "参考图太大或格式不支持：最多 16 张 PNG/JPEG/WebP/GIF，合计不超过 24 MiB。";
     default:
       return runErrorText(code);
   }
@@ -433,7 +460,7 @@ export interface HistoryEntry {
   prompt: string;
   /** the request's parameters, without the prompt / 请求的参数，不含提示词 */
   params: ImageParams | VideoParams;
-  /** images the video was given / 视频收到的图片 */
+  /** images the generation was given / 这次生成收到的图片 */
   slots: VideoSlots;
   produced: Produced[];
 }
@@ -508,7 +535,7 @@ export function historyEntry(run: Run): HistoryEntry {
   if (typeof config.model === "string" && config.model !== "") params.model = config.model;
   if (typeof config.size === "string" && config.size !== "") params.size = config.size;
   if (count > 1) params.count = count;
-  return { run, prompt, params, slots: emptySlots(), produced };
+  return { run, prompt, params, slots: { ...emptySlots(), refs: refSlots(run) }, produced };
 }
 
 /** imageEntryForm and videoEntryForm turn a history entry's parameters back

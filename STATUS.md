@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## GPT Image 的尺寸提示与参考图（2026-12-05）
+
+`codex-image` 的显示名改为 GPT Image（模型 ID 不变）。Studio 生图页与编排的图像节点在指定图像模型时也能设分辨率与宽高比，但这只是写进提示词的要求，Codex 无法精确控制输出尺寸。接受参考图的图像模型可带 1–16 张参考图（合计 ≤ 24 MiB）；OpenAI 兼容接口新增 `POST /v1/images/edits`，`/v1/images/generations` 对图像模型接受 `size` 提示。新能力 `image_edit` 由 Agent 发布，带参考图的请求只派给它，旧 Agent 与 Gemini CLI 不会被选中。代码已交付，默认测试通过；**真实 Codex 账户未验收**（Codex 是否真正参考图片、尺寸提示效果、0.174 回报的 `inputImages` 格式均待确认）。升级顺序：先 Gateway，再 Studio；要用参考图须升级 Agent。详见 [Gateway「图像生成」](service/aiServeWeaveGateway/STATUS.md#图像生成)、[Codex 包说明](service/aiServeWeaveAgent/codexcli/README.md#图像生成) 与 [Studio](service/aiServeWeaveStudio/STATUS.md)。
+
 ## Studio 真实环境验收（2026-12-03）
 
 用户确认 Studio 验收完成，范围包括真实 ComfyUI 生图与产物下载、真实火山方舟带参考图生成视频与播放，以及编排的单节点调试和「从此处运行」跨运行复用产物。详见 [Studio 验收记录](service/aiServeWeaveStudio/STATUS.md#studio-真实环境验收2026-12-03)。

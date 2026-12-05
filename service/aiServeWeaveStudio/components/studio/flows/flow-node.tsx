@@ -94,7 +94,7 @@ export function nodeSummary(node: Definition, definition: FlowDefinition): strin
       return firstLine(templateConfig(node).template) || "空模板";
     case "image_generation": {
       const c = imageConfig(node);
-      return `${c.model || "部署默认"}${c.size ? ` · ${c.size}` : ""}`;
+      return [c.model || "部署默认", c.size ?? "", (c.reference_images?.length ?? 0) > 0 ? "参考图" : ""].filter(Boolean).join(" · ");
     }
     case "comfyui_template":
       return comfyConfig(node).template || "未选择模板";

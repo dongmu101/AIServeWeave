@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { isReferenceLink } from "./flows.ts";
-import { jsonToVideoForm, newVideoForm, videoParams } from "./media.ts";
+import { isReferenceLink, parseRun } from "./flows.ts";
+import {
+  buildGenerationBody, emptySlots, historyEntry, imageEntryForm, imageParams, imageReferencesTooLarge, jsonToImageForm, mediaErrorText, mediaRunErrorText,
+  jsonToVideoForm, newImageForm, newVideoForm, slotEntries, videoParams, type Slot,
+} from "./media.ts";
 
 test("videoParams always sends the output format, mp4 by default", () => {
   const form = { ...newVideoForm(), model: "seedance", prompt: "rain" };
@@ -42,4 +45,98 @@ test("isReferenceLink takes http(s) URLs with a host and asset ids", () => {
   for (const bad of ["", "example.com/a.png", "https:///a.png", "asset://", "data:image/png;base64,AA", "https://example.com/{{x}}", " https://example.com"]) {
     assert.equal(isReferenceLink(bad), false, bad);
   }
+});
+
+test("imageParams sends the size with or without a model", () => {
+  const form = { ...newImageForm(), prompt: "rain", size: "1024x576" };
+  assert.deepEqual(imageParams(form), { prompt: "rain", size: "1024x576" });
+  assert.deepEqual(imageParams({ ...form, model: "codex-image" }), { model: "codex-image", prompt: "rain", size: "1024x576" });
+  assert.deepEqual(imageParams({ ...form, model: "codex-image", size: "" }), { model: "codex-image", prompt: "rain" });
+});
+
+test("jsonToImageForm takes a size with a model, and still refuses a bad size", () => {
+  const read = jsonToImageForm(JSON.stringify({ model: "codex-image", prompt: "rain", size: "2048x1152" }));
+  assert.deepEqual(read, { ok: true, form: { model: "codex-image", prompt: "rain", size: "2048x1152", count: 1 } });
+  assert.equal(jsonToImageForm(JSON.stringify({ model: "codex-image", prompt: "rain", size: "big" })).ok, false);
+});
+
+const file = (name: string, bytes: number) => new File([new Uint8Array(bytes)], name, { type: "image/png" });
+
+test("buildGenerationBody sends an image's reference images as ref_N, uploaded or reused", async () => {
+  const params = { model: "codex-image", prompt: "rain" };
+  assert.deepEqual(buildGenerationBody("image", params), { kind: "image", params });
+  const reused: Slot = { kind: "reuse", runId: "frn_abc", artifactId: "art_1", filename: "a.png" };
+  assert.deepEqual(buildGenerationBody("image", params, { ...emptySlots(), refs: [reused] }), { kind: "image", params, inputs: { ref_1: { run_id: "frn_abc", artifact_id: "art_1" } } });
+
+  const body = buildGenerationBody("image", params, { ...emptySlots(), refs: [reused, { kind: "upload", file: file("b.png", 3) }] });
+  assert.ok(body instanceof FormData);
+  assert.deepEqual(JSON.parse(body.get("request") as string), { kind: "image", params, inputs: { ref_1: { run_id: "frn_abc", artifact_id: "art_1" } } });
+  const sent = body.get("ref_2") as File;
+  assert.equal(sent.name, "b.png");
+  assert.equal(sent.size, 3);
+});
+
+test("an image takes up to 16 reference images and no frames; a video up to 10 and its frames", () => {
+  const refs: Slot[] = Array.from({ length: 20 }, (_, i) => ({ kind: "reuse", runId: "frn_abc", artifactId: `art_${i}`, filename: "" }));
+  const frame: Slot = { kind: "reuse", runId: "frn_abc", artifactId: "frame", filename: "" };
+  const slots = { firstFrame: frame, lastFrame: null, refs };
+  const image = slotEntries(slots, "image").map(([name]) => name);
+  assert.equal(image.length, 16);
+  assert.equal(image[0], "ref_1");
+  assert.equal(image[15], "ref_16");
+  const video = slotEntries(slots).map(([name]) => name);
+  assert.deepEqual(video.slice(0, 2), ["first_frame", "ref_1"]);
+  assert.equal(video.length, 11);
+});
+
+test("imageReferencesTooLarge counts only the files to upload, up to 24 MiB together", () => {
+  const reused: Slot = { kind: "reuse", runId: "frn_abc", artifactId: "art_1", filename: "" };
+  const half = 12 * 1024 * 1024;
+  assert.equal(imageReferencesTooLarge([reused, { kind: "upload", file: file("a.png", half) }, { kind: "upload", file: file("b.png", half) }]), false);
+  assert.equal(imageReferencesTooLarge([{ kind: "upload", file: file("a.png", half) }, { kind: "upload", file: file("b.png", half + 1) }]), true);
+  assert.equal(imageReferencesTooLarge([]), false);
+});
+
+function imageRun(inputs: Record<string, unknown>, config: Record<string, unknown>) {
+  return parseRun({
+    id: "frn_run1",
+    kind: "image",
+    status: "succeeded",
+    inputs,
+    draft_definition: { inputs: [], nodes: [{ id: "image_1", type: "image_generation", config }], edges: [], outputs: [] },
+  });
+}
+
+test("historyEntry reads an image's reference images and size, and imageEntryForm restores them", () => {
+  const run = imageRun(
+    { prompt: "rain", ref_2: { artifact_id: "art_b", filename: "b.png" }, ref_1: { artifact_id: "art_a", filename: "a.png" }, ref_3: { artifact_id: "bad id!" } },
+    { model: "codex-image", prompt: "{{inputs.prompt}}", size: "1024x576", reference_images: ["{{inputs.ref_1}}", "{{inputs.ref_2}}"] },
+  );
+  const entry = historyEntry(run);
+  assert.deepEqual(entry.params, { prompt: "rain", model: "codex-image", size: "1024x576" });
+  assert.deepEqual(entry.slots, {
+    firstFrame: null,
+    lastFrame: null,
+    refs: [
+      { kind: "reuse", runId: "frn_run1", artifactId: "art_a", filename: "a.png" },
+      { kind: "reuse", runId: "frn_run1", artifactId: "art_b", filename: "b.png" },
+    ],
+  });
+  assert.deepEqual(imageEntryForm(entry), { model: "codex-image", prompt: "rain", size: "1024x576", count: 1 });
+  assert.deepEqual(buildGenerationBody("image", imageParams(imageEntryForm(entry)), entry.slots), {
+    kind: "image",
+    params: { model: "codex-image", prompt: "rain", size: "1024x576" },
+    inputs: { ref_1: { run_id: "frn_run1", artifact_id: "art_a" }, ref_2: { run_id: "frn_run1", artifact_id: "art_b" } },
+  });
+  assert.deepEqual(historyEntry(imageRun({ prompt: "rain" }, { prompt: "x" })).slots, emptySlots());
+});
+
+test("the reference image errors have their own wording", () => {
+  const fallback = () => "fallback";
+  for (const code of ["image_reference_unsupported", "image_reference_too_large", "image_missing"]) {
+    assert.notEqual(mediaRunErrorText(code), "出了点问题。", code);
+    assert.notEqual(mediaErrorText(code, fallback), "fallback", code);
+  }
+  assert.match(mediaErrorText("image_reference_unsupported", fallback), /不支持参考图/);
+  assert.match(mediaRunErrorText("image_reference_too_large"), /24 MiB/);
 });

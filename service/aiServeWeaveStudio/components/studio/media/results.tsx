@@ -209,7 +209,7 @@ export function ParamDetail({ entry, onAgain }: { entry: HistoryEntry; onAgain: 
   for (const [name, value] of Object.entries(params)) {
     if (value !== undefined && value !== "") rows.push([PARAM_LABEL[name] ?? name, paramText(name, value)]);
   }
-  for (const [name, slot] of slotEntries(entry.slots)) rows.push([slotLabel(name), slot.kind === "reuse" ? slot.filename || slot.artifactId : slot.file.name]);
+  for (const [name, slot] of slotEntries(entry.slots, entry.run.kind === "image" ? "image" : "video")) rows.push([slotLabel(name), slot.kind === "reuse" ? slot.filename || slot.artifactId : slot.file.name]);
   if (entry.run.usage.completionTokens > 0) rows.push(["用量", `${entry.run.usage.completionTokens} token`]);
   return (
     <div className="grid gap-4">

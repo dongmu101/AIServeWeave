@@ -146,7 +146,7 @@ const portrait: WorkflowTemplate = {
 };
 const needsFile: WorkflowTemplate = { ...portrait, inputs: [...portrait.inputs.slice(0, 1), { name: "ref", type: "file", required: true }] };
 const catalog = (over: Partial<FlowCatalog> = {}): FlowCatalog => ({
-  imageModels: { models: [{ id: "flux", name: "Flux" }], defaultAvailable: true, billed: false },
+  imageModels: { models: [{ id: "flux", name: "Flux", referenceImages: false }], defaultAvailable: true, billed: false },
   templates: [portrait],
   videoModels: null,
   ...over,
@@ -228,11 +228,11 @@ test("image sizes follow flowdef's rule", () => {
 test("an unavailable image model, or no model without a deployment default, is flagged", () => {
   const def = media();
   assert.deepEqual(catalogWarnings(def, catalog()).filter((w) => w.node === "image_generation_1"), []);
-  const gone = catalog({ imageModels: { models: [{ id: "sd", name: "SD" }], defaultAvailable: true, billed: false } });
+  const gone = catalog({ imageModels: { models: [{ id: "sd", name: "SD", referenceImages: false }], defaultAvailable: true, billed: false } });
   assert.deepEqual(catalogWarnings(def, gone).filter((w) => w.node === "image_generation_1"), [{ node: "image_generation_1", field: "config.model", code: "model_unavailable" }]);
   const empty = setConfig(def, "image_generation_1", { model: "", prompt: "" });
   assert.deepEqual(catalogWarnings(empty, catalog()).filter((w) => w.node === "image_generation_1"), []);
-  const noDefault = catalog({ imageModels: { models: [{ id: "flux", name: "Flux" }], defaultAvailable: false, billed: false } });
+  const noDefault = catalog({ imageModels: { models: [{ id: "flux", name: "Flux", referenceImages: false }], defaultAvailable: false, billed: false } });
   assert.deepEqual(catalogWarnings(empty, noDefault).filter((w) => w.node === "image_generation_1"), [{ node: "image_generation_1", field: "config.model", code: "image_generation_unavailable" }]);
 });
 
@@ -421,4 +421,37 @@ test("serialize drops the default of a file input and keeps a text input's", () 
     { name: "photo", type: "image", required: false },
     { name: "doc", type: "file", required: true },
   ]);
+});
+
+test("an image node's reference images survive parse and serialize, without empty ones", () => {
+  const base: FlowDefinition = { ...media(), inputs: [{ name: "photo", type: "image", required: true }] };
+  const def = setConfig(base, "image_generation_1", { model: "flux", prompt: "p", size: "1024x768", reference_images: ["{{inputs.photo}}", " "] });
+  assert.deepEqual(imageConfig(def.nodes.find((n) => n.id === "image_generation_1")!).reference_images, ["{{inputs.photo}}", " "]);
+  const out = serialize(def);
+  assert.deepEqual(out.nodes.find((n) => n.id === "image_generation_1")?.config, { model: "flux", prompt: "p", size: "1024x768", reference_images: ["{{inputs.photo}}"] });
+  assert.deepEqual(serialize(parseDefinition(JSON.parse(JSON.stringify(out)))), out);
+});
+
+test("an image node's reference image must be a single reference to one image", () => {
+  const base: FlowDefinition = { ...media(), inputs: [{ name: "topic", type: "text", required: true }, { name: "photo", type: "image", required: true }] };
+  const ok = setConfig(base, "image_generation_1", { model: "flux", prompt: "p", reference_images: ["{{inputs.photo}}"] });
+  assert.deepEqual(artifactReferenceIssues(ok), []);
+  const bad = setConfig(base, "image_generation_1", { model: "flux", prompt: "p", reference_images: ["{{inputs.photo}}", "{{inputs.topic}}", "x {{inputs.photo}}"] });
+  assert.deepEqual(artifactReferenceIssues(bad), [
+    { node: "image_generation_1", field: "config.reference_images[1]", code: "image_reference_required" },
+    { node: "image_generation_1", field: "config.reference_images[2]", code: "image_reference_required" },
+  ]);
+});
+
+test("a size on an image model is a hint, and reference images need a model that takes them", () => {
+  const sized = setConfig(media(), "image_generation_1", { model: "flux", prompt: "p", size: "1024x768" });
+  assert.deepEqual(catalogWarnings(sized, catalog()).filter((w) => w.node === "image_generation_1"), []);
+  const refs = setConfig(media(), "image_generation_1", { model: "flux", prompt: "p", reference_images: ["{{inputs.photo}}"] });
+  const unsupported = [{ node: "image_generation_1", field: "config.model", code: "image_reference_unsupported" }];
+  assert.deepEqual(catalogWarnings(refs, catalog()).filter((w) => w.node === "image_generation_1"), unsupported);
+  const takes = catalog({ imageModels: { models: [{ id: "flux", name: "Flux", referenceImages: true }], defaultAvailable: true, billed: false } });
+  assert.deepEqual(catalogWarnings(refs, takes).filter((w) => w.node === "image_generation_1"), []);
+  const byDefault = setConfig(media(), "image_generation_1", { model: "", prompt: "p", reference_images: ["{{inputs.photo}}"] });
+  assert.deepEqual(catalogWarnings(byDefault, takes).filter((w) => w.node === "image_generation_1"), unsupported);
+  assert.deepEqual(catalogWarnings(refs, { imageModels: null, templates: null, videoModels: null }), []);
 });

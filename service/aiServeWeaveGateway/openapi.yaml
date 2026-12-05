@@ -1227,13 +1227,16 @@ paths:
         下的接口，计费、限流与进行中运行数上限也与编排运行相同。提示词按原文使用，其中的花括号
         不会被当作引用。
 
-        视频的首帧、尾帧与参考图是名为 `first_frame`、`last_frame`、`ref_1`、`ref_2`… 的图片：
-        以 `multipart/form-data` 上传（`request` 字段放 JSON 请求体，分片名为图片名），或在 `inputs`
-        中复用本人更早运行的文件，规则与 `POST /studio/v1/flows/{id}/runs` 相同。
+        视频的首帧、尾帧与参考图是名为 `first_frame`、`last_frame`、`ref_1`、`ref_2`… 的图片；
+        图像的参考图是 `ref_1`…`ref_16`（只有接受参考图的图像模型可用，见 `GET /studio/v1/image-models`
+        的 `reference_images`；每张图都使用同一组参考图）。图片以 `multipart/form-data` 上传（`request`
+        字段放 JSON 请求体，分片名为图片名），或在 `inputs` 中复用本人更早运行的文件，规则与
+        `POST /studio/v1/flows/{id}/runs` 相同。
 
         参数有误返回 400 `invalid_params`（问题的 `field` 为 `kind`、`params`、`params.<参数>` 或
         `inputs.<图片名>`）；模型当前不可用返回 400 `model_unavailable`、
-        `image_generation_unavailable`、`video_generation_unavailable` 或 `size_unsupported`；
+        `image_generation_unavailable`、`video_generation_unavailable` 或 `image_reference_unsupported`
+        （带参考图而模型不接受，问题定位到 `params.model`）；
         图片有误返回 400 `invalid_inputs`。余额耗尽返回 402。
       operationId: studioStartGeneration
       security:
@@ -2084,13 +2087,23 @@ components:
         data:
           type: array
           items:
-            $ref: "#/components/schemas/StudioModel"
+            $ref: "#/components/schemas/StudioImageModel"
         default_available:
           type: boolean
           description: 部署自己的生图工作流是否已配置并注册；为 false 时不指定 model 的 image_generation 节点无法运行
         billed:
           type: boolean
           description: Studio 生图是否扣点；当前恒为 false
+
+    StudioImageModel:
+      type: object
+      required: [id, name, reference_images]
+      properties:
+        id: { type: string }
+        name: { type: string, description: 显示名，例如 codex-image 的 GPT Image }
+        reference_images:
+          type: boolean
+          description: 是否接受参考图（有实例以 image_edit 能力发布该模型）
 
     StudioVideoModelList:
       type: object
@@ -2136,7 +2149,7 @@ components:
             - $ref: "#/components/schemas/StudioVideoParams"
         inputs:
           type: object
-          description: 复用的图片，键为 first_frame、last_frame 或 ref_N
+          description: 复用的图片，键为 first_frame、last_frame 或 ref_N（图像只有 ref_N）
           additionalProperties:
             type: object
             required: [run_id, artifact_id]
@@ -2151,7 +2164,10 @@ components:
       properties:
         model: { type: string, description: 图像模型；为空时使用部署自己的生图 }
         prompt: { type: string }
-        size: { type: string, example: 1024x576, description: 只在 model 为空时可用 }
+        size:
+          type: string
+          example: 1024x576
+          description: 部署默认时是输出尺寸；指定图像模型时只作为提示交给模型，实际尺寸可能不同
         count: { type: integer, minimum: 1, maximum: 4, default: 1 }
 
     StudioVideoParams:
@@ -2484,8 +2500,17 @@ components:
         prompt: { type: string, description: 提示词模板 }
         size:
           type: string
-          description: "`<宽>x<高>`，每边 1 到 16384 的十进制整数；推理图像模型不支持指定尺寸"
+          description: "`<宽>x<高>`，每边 1 到 16384 的十进制整数；对推理图像模型只是提示，实际尺寸可能不同"
           example: 1024x1024
+        reference_images:
+          type: array
+          maxItems: 16
+          description: |
+            参考图，每项必须恰好是对单张图片的引用（image 运行输入，或上游节点的 `image` / `last_frame`），
+            否则报 `image_reference_required`。只有以 image_edit 发布的图像模型接受；部署默认或不接受的模型
+            启动前报 `image_reference_unsupported`。运行时合计超过 24 MiB 或格式不是 PNG/JPEG/WebP/GIF
+            以 `image_reference_too_large` 失败，图片已被清理以 `image_missing` 失败。
+          items: { type: string }
 
     FlowVideoConfig:
       type: object

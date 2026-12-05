@@ -124,6 +124,14 @@ export function stepFileInputs(def: FlowDefinition, nodeId: string): Record<stri
     refs.forEach((_, i) => (out[`reference_images.${i}`] = "image"));
     return out;
   }
+  if (node?.type === "image_generation") {
+    // An image node's reference images are recorded like a video node's.
+    // 图像节点的参考图与视频节点的一样记录。
+    const out: Record<string, FileShape> = {};
+    const refs = Array.isArray(node.config?.reference_images) ? node.config.reference_images : [];
+    refs.forEach((_, i) => (out[`reference_images.${i}`] = "image"));
+    return out;
+  }
   const inputs = node?.type === "comfyui_template" && typeof node.config?.inputs === "object" && node.config.inputs !== null ? node.config.inputs : {};
   const out: Record<string, FileShape> = {};
   for (const [name, value] of Object.entries(inputs)) {

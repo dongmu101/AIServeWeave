@@ -11,8 +11,14 @@ import { ContractError, parseModels, type StudioModel } from "./contract.ts";
  * 识别的形状时抛出 ContractError。
  */
 
+/** ImageModel is an image model and whether it takes reference images.
+ * ImageModel 是一个图像模型，以及它是否接受参考图。 */
+export interface ImageModel extends StudioModel {
+  referenceImages: boolean;
+}
+
 export interface ImageModelCatalog {
-  models: StudioModel[];
+  models: ImageModel[];
   /** an image node with no model can run: the deployment has its own image
    * generation
    * 不指定模型的图像生成节点可以运行：部署有自己的图像生成 */
@@ -118,7 +124,17 @@ export function parseImageModels(value: unknown): ImageModelCatalog {
     const flag = source[key];
     if (flag !== undefined && flag !== null && typeof flag !== "boolean") fail();
   }
-  return { models: parseModels(source), defaultAvailable: source.default_available === true, billed: source.billed === true };
+  // Like parseModels, the first of duplicate ids wins.
+  // 与 parseModels 一样，重复 id 以第一个为准。
+  const references = new Map<string, boolean>();
+  for (const item of list(source.data)) {
+    const entry = record(item);
+    const flag = entry.reference_images;
+    if (flag !== undefined && flag !== null && typeof flag !== "boolean") fail();
+    if (typeof entry.id === "string" && !references.has(entry.id)) references.set(entry.id, flag === true);
+  }
+  const models: ImageModel[] = parseModels(source).map((m) => ({ ...m, referenceImages: references.get(m.id) === true }));
+  return { models, defaultAvailable: source.default_available === true, billed: source.billed === true };
 }
 
 /** parseVideoModels reads GET /studio/v1/video-models.

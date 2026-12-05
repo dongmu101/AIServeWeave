@@ -15,11 +15,24 @@ import (
 // GenerateImage calls generate_image once and returns bounded image chunks.
 // GenerateImage 只调用一次 generate_image，并返回有大小限制的图像分块。
 func (r *Runtime) GenerateImage(parent context.Context, req runtime.ImageRequest) (runtime.Stream[runtime.ImageEvent], error) {
-	if req.Model != ImageModelID {
+	// Reference images need image_edit, which this runtime never publishes,
+	// so the Gateway should never send them; refuse rather than drop them.
+	// 参考图需要 image_edit，本运行时从不发布它，Gateway 本不应发来；拒绝而不是丢弃。
+	if req.Model != ImageModelID || len(req.Images) > 0 {
 		return nil, r.wrap("image_generate", runtime.ErrCapabilityUnsupported)
 	}
 	if strings.TrimSpace(req.Prompt) == "" || len(req.Prompt) > runtime.MaxImagePromptBytes || !utf8.ValidString(req.Prompt) {
 		return nil, &runtime.RuntimeError{Code: runtime.ErrorInvalidConfig, RuntimeID: r.cfg.ID, Kind: runtime.KindGeminiCLI, Operation: "image_generate", Message: "image prompt must be non-empty UTF-8 within the byte limit"}
+	}
+	if !runtime.ValidImageSize(req.Size) {
+		return nil, &runtime.RuntimeError{Code: runtime.ErrorInvalidConfig, RuntimeID: r.cfg.ID, Kind: runtime.KindGeminiCLI, Operation: "image_generate", Message: "image size must be empty or <width>x<height>"}
+	}
+	// The extension cannot choose an output size, so the size is only a hint
+	// in the prompt.
+	// 扩展无法选择输出尺寸，因此尺寸只作为提示词中的提示。
+	prompt := req.Prompt
+	if hint := runtime.ImageSizeHint(req.Size); hint != "" {
+		prompt += "\n\n" + hint
 	}
 	release, err := r.limiter.Acquire()
 	if err != nil {
@@ -43,7 +56,7 @@ func (r *Runtime) GenerateImage(parent context.Context, req runtime.ImageRequest
 				Text string `json:"text"`
 			} `json:"content"`
 		}
-		args := map[string]any{"prompt": req.Prompt, "outputCount": 1, "format": "separate", "preview": false, "noPreview": true}
+		args := map[string]any{"prompt": prompt, "outputCount": 1, "format": "separate", "preview": false, "noPreview": true}
 		if err := p.request(3, "tools/call", map[string]any{"name": "generate_image", "arguments": args}, &result); err != nil {
 			return err
 		}

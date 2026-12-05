@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -15,19 +16,19 @@ import (
 )
 
 // inferenceUnsupported names the first field the inference image path cannot
-// honour. Its backend takes a prompt only, so every size, quality and output
-// control is refused by name instead of being silently dropped.
+// honour. Its backend takes a prompt, a size hint and (on /v1/images/edits)
+// reference images, so every quality and output control is refused by name
+// instead of being silently dropped. size is checked by inferenceSize.
 //
-// inferenceUnsupported 指出推理生图路径无法兑现的第一个字段。它的后端只接受
-// 提示词，因此尺寸、质量和输出控制一律按名字拒绝，而不是静默丢弃。
+// inferenceUnsupported 指出推理生图路径无法兑现的第一个字段。它的后端只接受提示词、
+// 尺寸提示与（/v1/images/edits 上的）参考图，因此质量和输出控制一律按名字拒绝，而不是
+// 静默丢弃。size 由 inferenceSize 检查。
 func (req imagesRequest) inferenceUnsupported() string {
 	switch {
 	case req.N != nil && *req.N != 1:
 		return "n"
 	case req.ResponseFormat != "" && req.ResponseFormat != "b64_json":
 		return "response_format"
-	case req.Size != "" && req.Size != "auto":
-		return "size"
 	case req.Quality != "" && req.Quality != "auto":
 		return "quality"
 	case req.Style != "":
@@ -46,6 +47,19 @@ func (req imagesRequest) inferenceUnsupported() string {
 		return "stream"
 	}
 	return ""
+}
+
+// inferenceSize reads a request's size as the hint an image model is given:
+// "" for none or "auto", otherwise "<width>x<height>". ok is false for any
+// other value.
+//
+// inferenceSize 把请求的 size 读作交给图像模型的提示：没有或为「auto」时为 ""，否则为
+// 「<宽>x<高>」。其他取值时 ok 为 false。
+func inferenceSize(size string) (hint string, ok bool) {
+	if size == "" || size == "auto" {
+		return "", true
+	}
+	return size, runtime.ValidImageSize(size)
 }
 
 // inferenceImages serves POST /v1/images/generations for a model a node
@@ -70,12 +84,27 @@ func (h *handlers) inferenceImages(w http.ResponseWriter, r *http.Request, req i
 			field+" is not supported for model "+req.Model)
 		return
 	}
+	size, ok := inferenceSize(req.Size)
+	if !ok {
+		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request",
+			fmt.Sprintf("size must be auto or <width>x<height>, each between 1 and %d", runtime.MaxImageSide))
+		return
+	}
+	h.answerInferenceImage(w, r, req.Model, req.Prompt, size, nil)
+}
 
+// answerInferenceImage generates one image on an image model and answers
+// with it as b64_json. The image is read through a bounded buffer; the
+// prompt is never logged.
+//
+// answerInferenceImage 在图像模型上生成一张图片并以 b64_json 作答。图像经有界缓冲读取；
+// 提示词从不写入日志。
+func (h *handlers) answerInferenceImage(w http.ResponseWriter, r *http.Request, model, prompt, size string, images []runtime.ImageInput) {
 	ctx, cancel := context.WithTimeout(r.Context(), h.imagesGenerationTimeout)
 	defer cancel()
 	identity, _ := IdentityFrom(r.Context())
 	meta, stream, candidate, err := h.sched.GenerateImage(ctx, runtime.ImageRequest{
-		Model: req.Model, Prompt: req.Prompt, TenantID: identity.TenantID, KeyID: identity.KeyID,
+		Model: model, Prompt: prompt, TenantID: identity.TenantID, KeyID: identity.KeyID, Size: size, Images: images,
 	})
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -88,7 +117,7 @@ func (h *handlers) inferenceImages(w http.ResponseWriter, r *http.Request, req i
 	}
 	defer stream.Close()
 	if meta.Size <= 0 || meta.Size > MaxImageResponseBytes {
-		h.logger.Error("image metadata is out of bounds", slog.String("model", req.Model), slog.Int64("size", meta.Size))
+		h.logger.Error("image metadata is out of bounds", slog.String("model", model), slog.Int64("size", meta.Size))
 		writeOpenAIError(w, http.StatusBadGateway, "api_error", "response_too_large", "the generated image exceeds this gateway's size limit")
 		return
 	}
@@ -103,19 +132,19 @@ func (h *handlers) inferenceImages(w http.ResponseWriter, r *http.Request, req i
 			return
 		}
 		if event.Meta != nil || int64(len(data)+len(event.Data)) > meta.Size {
-			h.logger.Error("image stream does not match its metadata", slog.String("model", req.Model))
+			h.logger.Error("image stream does not match its metadata", slog.String("model", model))
 			writeOpenAIError(w, http.StatusBadGateway, "api_error", "upstream_protocol", "the node returned a malformed image")
 			return
 		}
 		data = append(data, event.Data...)
 	}
 	if int64(len(data)) != meta.Size {
-		h.logger.Error("image stream ended early", slog.String("model", req.Model))
+		h.logger.Error("image stream ended early", slog.String("model", model))
 		writeOpenAIError(w, http.StatusBadGateway, "api_error", "upstream_protocol", "the node returned a truncated image")
 		return
 	}
 	h.logger.Info("image generated",
-		slog.String("model", req.Model), slog.String("node_id", candidate.NodeID), slog.String("runtime_id", candidate.RuntimeID),
+		slog.String("model", model), slog.String("node_id", candidate.NodeID), slog.String("runtime_id", candidate.RuntimeID),
 		slog.String("content_type", meta.ContentType), slog.Int("bytes", len(data)), slog.String("request_id", requestIDFrom(r.Context())))
 
 	w.Header().Set("Content-Type", "application/json")

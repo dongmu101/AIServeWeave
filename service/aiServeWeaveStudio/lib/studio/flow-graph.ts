@@ -125,6 +125,7 @@ export function imageConfig(node: FlowNode): ImageConfig {
   const c = node.config ?? {};
   const out: ImageConfig = { model: typeof c.model === "string" ? c.model : "", prompt: typeof c.prompt === "string" ? c.prompt : "" };
   if (typeof c.size === "string" && c.size !== "") out.size = c.size;
+  if (Array.isArray(c.reference_images)) out.reference_images = c.reference_images.map((value) => (typeof value === "string" ? value : ""));
   return out;
 }
 
@@ -578,14 +579,14 @@ export function unavailableModels(def: FlowDefinition, models: string[]): FlowIs
  * no default), a workflow template that is not offered, an input the
  * template lacks, a required input left unset, a file input bound to
  * anything but one file, or a text input bound to a file. A catalog that
- * failed to load flags nothing. A size set on an image node with a model is
- * flagged whatever the catalogs say.
+ * failed to load flags nothing. Reference images on an image node whose
+ * model does not take them (or with no model) are flagged too.
  *
  * catalogWarnings 把按目录当前内容无法运行的 image_generation 与 comfyui_template 节点标出
  * 来，作为定位到这些节点的问题：图像模型已不存在（或未指定模型而部署没有默认生图）、
  * 工作流模板不在可用列表中、模板没有的输入、必填却未设置的输入、文件型输入绑定了文件以外的
- * 内容，以及文本型输入绑定了文件。加载失败的目录不标记任何东西。指定了模型的图像节点设置了
- * 尺寸，无论目录如何都会标出。 */
+ * 内容，以及文本型输入绑定了文件。加载失败的目录不标记任何东西。图像节点设置了参考图而所选
+ * 模型不接受（或未指定模型）时也会标出。 */
 export function catalogWarnings(def: FlowDefinition, catalog: FlowCatalog): FlowIssue[] {
   const out: FlowIssue[] = [];
   for (const node of def.nodes) {
@@ -596,15 +597,14 @@ export function catalogWarnings(def: FlowDefinition, catalog: FlowCatalog): Flow
       else if (model !== "" && !videos.freeForm && !videos.models.some((m) => m.id === model)) out.push({ node: node.id, field: "config.model", code: "model_unavailable" });
     }
     if (node.type === "image_generation" && catalog.imageModels) {
-      const { model } = imageConfig(node);
+      const { model, reference_images: refs } = imageConfig(node);
+      const known = catalog.imageModels.models.find((m) => m.id === model);
       if (model === "" && !catalog.imageModels.defaultAvailable) out.push({ node: node.id, field: "config.model", code: "image_generation_unavailable" });
-      else if (model !== "" && !catalog.imageModels.models.some((m) => m.id === model)) out.push({ node: node.id, field: "config.model", code: "model_unavailable" });
-    }
-    if (node.type === "image_generation") {
-      // An image model takes a prompt only; the Gateway refuses a size with one.
-      // 图像模型只接受提示词；指定模型时 Gateway 拒绝尺寸。
-      const { model, size } = imageConfig(node);
-      if (model !== "" && size !== undefined) out.push({ node: node.id, field: "config.size", code: "size_unsupported" });
+      else if (model !== "" && !known) out.push({ node: node.id, field: "config.model", code: "model_unavailable" });
+      // Reference images need an image model that takes them; the deployment
+      // default never does.
+      // 参考图需要接受参考图的图像模型；部署默认从不接受。
+      else if ((refs ?? []).length > 0 && !known?.referenceImages) out.push({ node: node.id, field: "config.model", code: "image_reference_unsupported" });
     }
     if (node.type === "comfyui_template" && catalog.templates) {
       const config = comfyConfig(node);
@@ -655,6 +655,13 @@ export function artifactReferenceIssues(def: FlowDefinition): FlowIssue[] {
   const check = (node: string, field: string, text: string) => {
     if (names(text)) out.push({ node, field, code: "artifact_reference" });
   };
+  // An image slot holds a single reference to one image.
+  // 图片槽位只能是对单张图片的单个引用。
+  const imageSlot = (node: string, field: string, value: string | undefined) => {
+    if (!value || value.trim() === "") return;
+    const { refs, sole } = templateRefs(value);
+    if (!sole || !refIsImage(def, refs[0])) out.push({ node, field, code: "image_reference_required" });
+  };
   for (const node of def.nodes) {
     const c = node.config ?? {};
     const text = (value: unknown) => (typeof value === "string" ? value : "");
@@ -672,15 +679,12 @@ export function artifactReferenceIssues(def: FlowDefinition): FlowIssue[] {
         break;
       case "image_generation":
         check(node.id, "config.prompt", text(c.prompt));
+        (imageConfig(node).reference_images ?? []).forEach((value, i) => imageSlot(node.id, `config.reference_images[${i}]`, value));
         break;
       case "video_generation": {
         check(node.id, "config.prompt", text(c.prompt));
         const config = videoConfig(node);
-        const slot = (field: string, value: string | undefined) => {
-          if (!value || value.trim() === "") return;
-          const { refs, sole } = templateRefs(value);
-          if (!sole || !refIsImage(def, refs[0])) out.push({ node: node.id, field, code: "image_reference_required" });
-        };
+        const slot = (field: string, value: string | undefined) => imageSlot(node.id, field, value);
         slot("config.first_frame", config.first_frame);
         slot("config.last_frame", config.last_frame);
         (config.reference_images ?? []).forEach((value, i) => slot(`config.reference_images[${i}]`, value));
@@ -737,7 +741,8 @@ export function serialize(def: FlowDefinition): FlowDefinition {
       else if (node.type === "template") out.config = { ...templateConfig(node) };
       else if (node.type === "image_generation") {
         const c = imageConfig(node);
-        out.config = { ...(c.model ? { model: c.model } : {}), prompt: c.prompt, ...(c.size ? { size: c.size } : {}) };
+        const references = (c.reference_images ?? []).filter((value) => value.trim() !== "");
+        out.config = { ...(c.model ? { model: c.model } : {}), prompt: c.prompt, ...(c.size ? { size: c.size } : {}), ...(references.length > 0 ? { reference_images: references } : {}) };
       } else if (node.type === "video_generation") {
         const c = videoConfig(node);
         const references = (c.reference_images ?? []).filter((value) => value.trim() !== "");

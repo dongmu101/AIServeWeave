@@ -103,12 +103,18 @@ export interface ConditionConfig {
 }
 
 /** ImageConfig is an image_generation node's config. An empty model means
- * the deployment's default image generation.
- * ImageConfig 是 image_generation 节点的配置。model 为空表示使用部署默认的图像生成。 */
+ * the deployment's default image generation. size is exact for the
+ * deployment default and only a hint to an image model; each reference image
+ * is a single reference to one image, as on a video node, and only an image
+ * model that takes reference images accepts them.
+ * ImageConfig 是 image_generation 节点的配置。model 为空表示使用部署默认的图像生成。size
+ * 对部署默认是精确尺寸，对图像模型只是提示；每张参考图都是对单张图片的单个引用（同视频节点），
+ * 只有接受参考图的图像模型才接受。 */
 export interface ImageConfig {
   model: string;
   prompt: string;
   size?: string;
+  reference_images?: string[];
 }
 
 /** ComfyUIConfig is a comfyui_template node's config: the workflow template
@@ -158,6 +164,12 @@ export const VIDEO_OUTPUT_FORMATS = ["mp4", "mov"] as const;
 export const MAX_REFERENCE_IMAGES = 10;
 export const MAX_REFERENCE_VIDEOS = 10;
 export const MAX_REFERENCE_AUDIOS = 10;
+/** MAX_IMAGE_REFERENCE_IMAGES and MAX_IMAGE_REFERENCE_BYTES bound an image
+ * node's reference images, as flowdef and runtime do.
+ * MAX_IMAGE_REFERENCE_IMAGES 与 MAX_IMAGE_REFERENCE_BYTES 限制图像节点的参考图，与 flowdef 和
+ * runtime 一致。 */
+export const MAX_IMAGE_REFERENCE_IMAGES = 16;
+export const MAX_IMAGE_REFERENCE_BYTES = 24 * 1024 * 1024;
 export const MAX_REFERENCE_URL_LENGTH = 4096;
 export const MAX_VIDEO_DURATION = 3600;
 
@@ -500,12 +512,14 @@ const ISSUE_TEXT: Record<string, string> = {
   not_found: "上次运行的这个文件已不存在或已过保留期，请重新选择文件。",
   artifact_storage_unavailable: "部署没有配置文件存储，暂时不能上传文件。",
   model_unavailable: "所选模型当前不可用，请换一个。",
-  artifact_reference: "图片或文件只能整个作为结果字段的取值，或整个填入 ComfyUI 模板的文件型输入（ComfyUI 的 artifacts 不行）；单张图片还可以整个作为视频生成节点的首帧、尾帧或参考图。它们不能放进提示词、模板、条件，也不能与其他文字混写。",
+  artifact_reference: "图片或文件只能整个作为结果字段的取值，或整个填入 ComfyUI 模板的文件型输入（ComfyUI 的 artifacts 不行）；单张图片还可以整个作为视频生成节点的首帧、尾帧或参考图，或图像生成节点的参考图。它们不能放进提示词、模板、条件，也不能与其他文字混写。",
   template_unavailable: "所选工作流模板当前不可用（未发布或对你不可见），请换一个。",
   image_generation_unavailable: "部署没有默认的图像生成，请选择一个图像模型。",
   size_unsupported: "指定图像模型时不能设置尺寸，尺寸只对部署默认的图像生成有效；请清空尺寸。",
   invalid_input: "这个输入的值不符合模板的要求：文本输入不能绑定文件、文件输入只能选文件来源，或模板没有这个输入。",
   image_reference_required: "这里只能选一张图片：图片输入，或上游节点生成的图片、尾帧。",
+  image_reference_unsupported: "这个图像模型不支持参考图，请换一个模型或去掉参考图。",
+  image_reference_too_large: "参考图太大或格式不支持：最多 16 张 PNG/JPEG/WebP/GIF，合计不超过 24 MiB。",
   video_generation_unavailable: "还没有可用的火山方舟 Key：请租户管理员在控制台配置，或联系运维配置平台 Key。",
   // Debug runs (POST …/runs with partial). / 调试运行（带 partial 的 POST …/runs）。
   missing_value: "调试需要这个取值：先运行一次上游，或手工填写。",
@@ -621,6 +635,8 @@ const RUN_ERROR_TEXT: Record<string, string> = {
   content_rejected: "提示词、图片或生成的视频没有通过内容审核。",
   video_task_expired: "视频任务过期了，或生成的视频已无法下载。",
   image_missing: "首帧、尾帧或参考图引用的图片不存在（上游节点没有产出，或已过保留期）。",
+  image_reference_unsupported: "这个图像模型不支持参考图，请换一个模型或去掉参考图。",
+  image_reference_too_large: "参考图太大或格式不支持：最多 16 张 PNG/JPEG/WebP/GIF，合计不超过 24 MiB。",
 };
 
 /** runErrorText explains why a run or a node failed.

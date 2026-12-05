@@ -465,6 +465,7 @@ type Config struct {
 // New returns the front door's http.Handler: GET /v1/models,
 // POST /v1/chat/completions (streaming and non-streaming),
 // POST /v1/embeddings, POST /v1/responses, POST /v1/images/generations,
+// POST /v1/images/edits (images_edits.go, image models with image_edit only),
 // POST /v1/messages (Anthropic Messages v1, text-only — see anthropic.go),
 // POST /api/chat, POST /api/generate, POST /api/embeddings (Ollama native
 // API, pure inference only — see ollama.go) plus a clear "not supported"
@@ -702,6 +703,7 @@ func New(sched *scheduler.Scheduler, cfg Config) *Server {
 	mux.HandleFunc("POST /v1/embeddings", h.embeddings)
 	mux.HandleFunc("POST /v1/responses", h.responses)
 	mux.HandleFunc("POST /v1/images/generations", h.imagesGenerations)
+	mux.HandleFunc("POST /v1/images/edits", h.imagesEdits)
 	mux.HandleFunc("POST /v1/messages", h.anthropicMessages)
 	mux.HandleFunc("POST /v1/audio/transcriptions", h.audioTranscriptions)
 	mux.HandleFunc("POST /v1/audio/translations", h.audioTranslations)

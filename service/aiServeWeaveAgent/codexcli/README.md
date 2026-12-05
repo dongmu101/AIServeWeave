@@ -70,20 +70,25 @@ app-server 失败时，Agent 只保留其标准错误的最后 8 KiB，并归入
 
 ## 图像生成
 
-账户能生图时（`modelProvider/capabilities/read` 返回 `imageGeneration: true`），模型目录额外发布一个图像模型 `codex-image`，显示名称为 `GPT Image`（`/v1/models` 的 `name`/`display_name` 与 Studio 模型选择器显示它，请求仍使用 ID）。它只带 `image_generation` 能力，各项聊天能力显式标为不支持；对话模型则把 `image_generation` 显式标为不支持，所以 Chat 和生图路由永远不会选中对方的模型。Probe/Health/Discover 仍然不调用推理。
+账户能生图时（`modelProvider/capabilities/read` 返回 `imageGeneration: true`），模型目录额外发布一个图像模型 `codex-image`，显示名称为 `GPT Image`（`/v1/models` 的 `name`/`display_name` 与 Studio 模型选择器显示它，请求仍使用 ID）。它带 `image_generation` 与 `image_edit`（接受参考图）两项能力，来源都是 `modelProvider/capabilities/read`，各项聊天能力显式标为不支持；对话模型则把这两项显式标为不支持，所以 Chat 和生图路由永远不会选中对方的模型。Probe/Health/Discover 仍然不调用推理。
 
 `Runtime.GenerateImage` 实现 `runtime.ImageRuntime`：
 
 - 每次请求一个独立的临时进程。只有这个进程不带 `features.image_generation=false`，shell、MCP、插件、`view_image` 等其余宿主工具照旧关闭；Chat 进程的参数不变，Chat 回合里出现 `imageGeneration` 条目仍会被拒绝。
-- 不注册动态工具，固定的 `baseInstructions` 要求只生成一张图，调用方提示词作为 `turn/start` 的唯一用户输入。出现工具回调、审批请求或未声明的指令文件即失败。
-- 收到第一个完成的 `imageGeneration` 条目就停止并回收进程组，一次请求不会产出两张图。图像取自 `result` 的 base64，按魔数判定格式，只接受 PNG/JPEG/WebP/GIF，解码后不超过 32 MiB。
+- 不注册动态工具，固定的 `baseInstructions` 要求只生成一张图，`developerInstructions` 要求把用户附带的图片当作参考，并遵守用户写的输出尺寸要求。出现工具回调、审批请求或未声明的指令文件即失败。
+- `turn/start` 的 `input`：先按顺序放参考图（`{"type":"localImage","path":<绝对路径>}`），最后是一段文本。图片放在引用它们的文字之前，与 `codex exec --image` 的回合顺序一致。没有参考图时，文本就是唯一输入。
+- 参考图（`ImageRequest.Images`，至多 16 张、合计至多 24 MiB，PNG/JPEG/WebP/GIF，类型按字节判定）写入该进程私有临时目录下的 `reference-images/`，文件名只由序号与类型扩展名组成（如 `reference-01.png`），不采用调用方给的任何名字，权限 0600，以绝对路径传给 app-server。临时目录在进程回收后整个删除，参考图随之删除。
+- 尺寸（`ImageRequest.Size`，`<宽>x<高>`）只是提示：Codex 的 app-server 协议没有尺寸参数，Agent 把 `runtime.ImageSizeHint` 生成的英文句子另起一段追加到文本末尾，模型未必照做，实际尺寸可能不同。
+- 入口校验：提示词、尺寸、参考图任一超出契约（`runtime.ValidImageSize` / `runtime.ValidImageInputs`），不启动进程，直接返回 `protocol_error`。
+- `codex-cli 0.174` 起，`imageGeneration` 完成条目带 `inputImages: [{path, sha256}]`，即生图工具实际读取的本地文件。字段存在时按内容比对：每一项的 `sha256`（64 位小写十六进制）都必须等于本次请求写入的某张参考图字节的 SHA-256，`path` 只要求非空，不与我们的路径比对（CLI 回报的路径形式未经真实验证）。内容不同的文件摘要必然不同，字节完全相同的文件则不泄露任何内容。摘要缺失、格式不对或不匹配都按隔离失败处理（`upstream_error`）；没有参考图时任何一项都算失败。只报告了部分参考图不算失败；旧版 CLI 不带该字段，跳过这项检查。
+- 收到第一个完成的 `imageGeneration` 条目就停止并回收进程组，一次请求不会产出两张图。图像取自 `result` 的 base64，按魔数判定格式，只接受 PNG/JPEG/WebP/GIF，解码后不超过 32 MiB。`codex-cli 0.174` 的协议里，成品也可能只以 `fileId`（附件存储标识）给出、不带 `result`；目前不读取 `fileId`，这种条目按「回合结束仍没有图」处理。
 - 只有生图进程的 `imageGeneration` 完成帧可以放宽到 48 MiB（一张 1024² PNG 的 base64 就约 2.2 MB），其余帧仍受 1 MiB 限制。
 - Codex 会另存一份到 `CODEX_HOME/generated_images/<thread_id>/`。进程回收后，Agent 删除这个目录。目录由校验过的线程 ID（只允许 `[A-Za-z0-9_-]`）拼出来，不使用 app-server 报回的 `savedPath`，因此不可能删到别处。
 - 生图期间 app-server 可能静默二三十秒，所以只受 `RequestTimeout`（默认 5 分钟）和 Gateway 下发的期限约束，不使用流空闲期限。与 Chat 共用并发限额。
 - 每个请求冷启动一个独立的 app-server 进程，同时运行的进程数由 `max_concurrent` 决定：未配置时 4 个（不沿用通用默认值 32），显式配置的值原样使用。调大前确认内存和订阅额度。
 - 账户生图额度耗尽（`usageLimitExceeded`）映射为可重试的 `rate_limited`，对话回合的额度耗尽同样如此，并附带额度恢复时长（见 [额度耗尽与限流](../README.md#额度耗尽与限流)）；回合结束仍没有图映射为 `upstream_error`；格式、大小或关联校验失败映射为 `protocol_error`。错误文本不含提示词。
 
-Codex 内置生图工具不允许调用方选择上游图像模型。`codex-cli 0.162.1` 的 `thread/start`、`turn/start` 都没有相关字段，`image_generation.model`、`tools.image_generation.model` 等候选配置键也都被 CLI 判为无法识别。所以这里只发布一个不标版本的 ID，不发布 `gpt-image-2.5-flare` / `gpt-image-2.5-sunburst` 这类 API 模型 ID，也不要在 Gateway 路由里把它们设成指向 `codex-image` 的别名。尺寸、质量、背景、输出格式等参数同理，由 Gateway 按名字拒绝。
+Codex 内置生图工具不允许调用方选择上游图像模型。`codex-cli 0.162.1` 的 `thread/start`、`turn/start` 都没有相关字段，`image_generation.model`、`tools.image_generation.model` 等候选配置键也都被 CLI 判为无法识别。所以这里只发布一个不标版本的 ID，不发布 `gpt-image-2.5-flare` / `gpt-image-2.5-sunburst` 这类 API 模型 ID，也不要在 Gateway 路由里把它们设成指向 `codex-image` 的别名。质量、背景、输出格式等参数同理，没有协议字段，由 Gateway 按名字拒绝；尺寸是例外，只作为提示词提示（见上）。
 
 ## 验证
 

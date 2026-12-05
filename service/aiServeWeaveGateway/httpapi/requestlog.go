@@ -136,7 +136,7 @@ func requestLogEndpoint(path string) (string, bool) {
 		return requestLogEndpointEmbeddings, true
 	case "/v1/responses":
 		return requestLogEndpointResponses, true
-	case "/v1/images/generations":
+	case "/v1/images/generations", "/v1/images/edits":
 		return requestLogEndpointImages, true
 	case "/v1/messages":
 		return requestLogEndpointMessages, true

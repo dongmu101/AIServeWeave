@@ -161,14 +161,21 @@ type ChatReply struct {
 }
 
 // ImageCall is one image_generation node's call, its prompt rendered. Model
-// is empty for the deployment's own image generation, Size for its default.
+// is empty for the deployment's own image generation, Size for its default
+// (for an image model Size is a hint). Each of ReferenceImages is the
+// artifact id of one image of the run, never text a member typed; an image
+// that is absent (an optional input not given, a node that produced none) is
+// left out.
 //
 // ImageCall 是一个 image_generation 节点的调用，提示词已渲染。Model 为空表示使用
-// 部署自己的生图，Size 为空表示默认尺寸。
+// 部署自己的生图，Size 为空表示默认尺寸（对图像模型 Size 只是提示）。ReferenceImages
+// 的每一项都是本次运行中某张图片的产物 id，从不来自成员输入的文本；图片不存在时（可选
+// 输入未提供、节点没有产出）不传该项。
 type ImageCall struct {
-	Model  string
-	Prompt string
-	Size   string
+	Model           string
+	Prompt          string
+	Size            string
+	ReferenceImages []string
 }
 
 // TemplateCall is one comfyui_template node's call: the workflow template id
@@ -639,7 +646,11 @@ func (n *planNode) compile() error {
 			return err
 		}
 		n.image = c
-		return parse("prompt", c.Prompt)
+		errs := []error{parse("prompt", c.Prompt)}
+		for i, src := range c.ReferenceImages {
+			errs = append(errs, parse(referenceImageField(i), src))
+		}
+		return errors.Join(errs...)
 	case flowdef.NodeComfyUI:
 		c, err := n.ComfyUI()
 		if err != nil {
@@ -659,16 +670,17 @@ func (n *planNode) compile() error {
 		n.video = c
 		errs := []error{parse("prompt", c.Prompt), parse("first_frame", c.FirstFrame), parse("last_frame", c.LastFrame)}
 		for i, src := range c.ReferenceImages {
-			errs = append(errs, parse(videoReferenceField(i), src))
+			errs = append(errs, parse(referenceImageField(i), src))
 		}
 		return errors.Join(errs...)
 	}
 	return nil
 }
 
-// videoReferenceField is the template key of a video_generation node's i-th
-// reference image, and the key it is recorded under in Step.Inputs.
-func videoReferenceField(i int) string {
+// referenceImageField is the template key of an image_generation or
+// video_generation node's i-th reference image, and the key it is recorded
+// under in Step.Inputs.
+func referenceImageField(i int) string {
 	return "reference_images." + strconv.Itoa(i)
 }
 

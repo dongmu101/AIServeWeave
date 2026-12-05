@@ -30,6 +30,7 @@ import { templateRefs } from "@/lib/studio/flow-template";
 import {
   isFileInput,
   issueText,
+  MAX_IMAGE_REFERENCE_IMAGES,
   MAX_REFERENCE_AUDIOS,
   MAX_REFERENCE_IMAGES,
   MAX_REFERENCE_VIDEOS,
@@ -98,7 +99,7 @@ export function NodeInspector({
   // 全部内容，是单张图片时还可以作为视频节点图片槽位的全部内容；其他变量菜单都不列出它们。
   const references = referencesFor(def, node.id, node.type === "output" ? "output" : "text");
   const fileReferences = node.type === "comfyui_template" ? referencesFor(def, node.id, "file") : [];
-  const imageReferences = node.type === "video_generation" ? referencesFor(def, node.id, "image") : [];
+  const imageReferences = node.type === "video_generation" || node.type === "image_generation" ? referencesFor(def, node.id, "image") : [];
   const config = (next: Record<string, unknown>) => onChange(setConfig(def, node.id, next));
   const invalid = (field: string) => issues.some((issue) => issue.field === field || issue.field.startsWith(`${field}.`));
 
@@ -160,7 +161,7 @@ export function NodeInspector({
       ) : null}
 
       {node.type === "image_generation" ? (
-        <ImageForm config={imageConfig(node)} catalog={catalog.imageModels} references={references} invalid={invalid} onChange={config} />
+        <ImageForm config={imageConfig(node)} catalog={catalog.imageModels} references={references} imageReferences={imageReferences} invalid={invalid} onChange={config} />
       ) : null}
 
       {node.type === "video_generation" ? (
@@ -304,12 +305,15 @@ function ImageForm({
   config,
   catalog,
   references,
+  imageReferences,
   invalid,
   onChange,
 }: {
   config: ReturnType<typeof imageConfig>;
   catalog: ImageModelCatalog | null;
   references: Reference[];
+  /** the images a reference image may be / 参考图可选的图片 */
+  imageReferences: Reference[];
   invalid: (field: string) => boolean;
   onChange: (config: Record<string, unknown>) => void;
 }) {
@@ -322,9 +326,11 @@ function ImageForm({
   const noDefault = catalog !== null && !catalog.defaultAvailable;
   const gone = config.model !== "" && !known;
   const sizeBad = config.size !== undefined && !isImageSize(config.size);
-  // A size is the deployment default's alone: an image model takes a prompt only.
-  // 尺寸只对部署默认的生图有效：图像模型只接受提示词。
-  const sizeRefused = config.model !== "" && config.size !== undefined;
+  const refs = config.reference_images ?? [];
+  const setRefs = (next: string[]) => set({ reference_images: next.length > 0 ? next : undefined });
+  // Unknown while the catalog has not loaded; the deployment default never takes them.
+  // 目录未加载时不得而知；部署默认从不接受参考图。
+  const takesRefs = catalog === null ? config.model !== "" : (catalog.models.find((m) => m.id === config.model)?.referenceImages ?? false);
   return (
     <>
       <Field label="图像模型">
@@ -359,22 +365,45 @@ function ImageForm({
       ) : null}
       <TemplateField label="提示词" rows={6} value={config.prompt} references={references} invalid={invalid("config.prompt")}
         placeholder="例如：一只在雨中打伞的猫，{{inputs.style}} 风格" onChange={(prompt) => set({ prompt })} />
-      {config.model === "" || sizeRefused ? (
-        <Field label="尺寸（可选）" hint="宽x高，每边 1–16384，例如 1024x1024；留空由模型决定">
-          <input className={cn(fieldClass, "font-mono")} value={config.size ?? ""} placeholder="1024x1024" aria-invalid={invalid("config.size") || sizeBad || sizeRefused || undefined}
-            onChange={(event) => set({ size: event.target.value.trim() === "" ? undefined : event.target.value.trim() })} />
-        </Field>
-      ) : (
-        <p className="text-xs text-muted-foreground">指定图像模型时由模型决定尺寸，只有部署默认的图像生成可以设置尺寸。</p>
-      )}
-      {sizeRefused ? (
-        <p className="flex items-center gap-1.5 text-xs text-amber-600">
-          <TriangleAlertIcon className="size-3.5" />
-          图像模型不接受尺寸，运行前请清空尺寸。
-        </p>
+      <Field label="尺寸（可选）"
+        hint={config.model === "" ? "宽x高，每边 1–16384，例如 1024x1024；留空由模型决定" : "宽x高，每边 1–16384；图像模型无法精确控制尺寸，只作为提示交给模型，实际尺寸可能不同"}>
+        <input className={cn(fieldClass, "font-mono")} value={config.size ?? ""} placeholder="1024x1024" aria-invalid={invalid("config.size") || sizeBad || undefined}
+          onChange={(event) => set({ size: event.target.value.trim() === "" ? undefined : event.target.value.trim() })} />
+      </Field>
+      {takesRefs || refs.length > 0 ? (
+        <div className="grid gap-3 rounded-lg border p-3">
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">参考图（可选）</p>
+            <p className="mt-0.5 text-xs text-muted-foreground/80">最多 {MAX_IMAGE_REFERENCE_IMAGES} 张，PNG/JPEG/WebP/GIF，合计不超过 24 MiB。</p>
+          </div>
+          {!takesRefs ? (
+            <p className="flex items-center gap-1.5 text-xs text-amber-600">
+              <TriangleAlertIcon className="size-3.5 shrink-0" />
+              这个图像模型不支持参考图，运行前请换一个模型或删除参考图。
+            </p>
+          ) : null}
+          {refs.map((value, i) => (
+            <div key={i} className="grid grid-cols-[1fr_auto] items-end gap-2">
+              <ImageSource label={`参考图 ${i + 1}`} value={value} sources={imageReferences} invalid={invalid(`config.reference_images[${i}]`)} required
+                onChange={(next) => setRefs(refs.map((r, j) => (j === i ? next : r)))} />
+              <Button variant="ghost" size="icon-sm" aria-label={`删除参考图 ${i + 1}`} onClick={() => setRefs(refs.filter((_, j) => j !== i))}>
+                <Trash2Icon />
+              </Button>
+            </div>
+          ))}
+          {takesRefs ? (
+            <Button variant="outline" size="sm" className="justify-self-start" disabled={refs.length >= MAX_IMAGE_REFERENCE_IMAGES} onClick={() => setRefs([...refs, ""])}>
+              <PlusIcon />
+              添加参考图
+            </Button>
+          ) : null}
+          {imageReferences.length === 0 ? (
+            <p className="text-xs text-muted-foreground">还没有可选的图片：在输入节点添加一个图片输入，或让图像生成、ComfyUI 模板、视频生成节点连到这个节点之前。</p>
+          ) : null}
+        </div>
       ) : null}
       <p className="text-xs text-muted-foreground">
-        产出的图片是 {"{{节点ID.image}}"}：可以在输出节点的结果字段里整个引用，或整个作为后续 ComfyUI 模板节点的文件型输入、视频生成节点的首帧、尾帧或参考图；不能放进提示词、模板或条件。
+        产出的图片是 {"{{节点ID.image}}"}：可以在输出节点的结果字段里整个引用，或整个作为后续 ComfyUI 模板节点的文件型输入、视频生成节点的首帧、尾帧或参考图、图像生成节点的参考图；不能放进提示词、模板或条件。
       </p>
     </>
   );

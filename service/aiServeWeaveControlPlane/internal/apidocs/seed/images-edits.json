@@ -1,0 +1,252 @@
+{
+  "slug": "images-edits",
+  "category": "图像生成",
+  "category_order": 20,
+  "sort_order": 20,
+  "title": "图像编辑",
+  "method": "POST",
+  "path": "/v1/images/edits",
+  "summary": "OpenAI 兼容的图像编辑接口：上传 1–16 张参考图，按提示词生成新图像，同步返回 base64。",
+  "revision": 1,
+  "content": {
+    "highlights": [
+      "同步接口：一次请求直接返回图像，没有轮询或流式变体",
+      "兼容 OpenAI Images API 的 edits 请求（multipart/form-data），可直接使用 OpenAI SDK 的 images.edit",
+      "只支持平台已发布、接受参考图的图像模型（如 GPT Image，ID 为 codex-image），没有预设工作流方式",
+      "每次 1–16 张参考图，格式为 PNG、JPEG、WebP 或 GIF，合计不超过 24 MiB",
+      "size 只作为提示交给模型，不保证实际输出尺寸",
+      "生成超时默认 120 秒（以平台配置为准），超时返回 504",
+      "固定以 b64_json 返回 1 张图像；不支持的参数会按名字报错，不会被静默忽略"
+    ],
+    "notice": "图像生成耗时较长，请把客户端读超时设得比平台生成超时更长（建议 ≥ 150 秒）。请求体大小上限 25 MiB（参考图合计 24 MiB，另留 1 MiB 给其他表单字段）。",
+    "auth": "bearer",
+    "headers": [
+      {
+        "name": "Authorization",
+        "type": "string",
+        "required": true,
+        "description": "鉴权头，格式为 `Bearer {{API_KEY}}`。"
+      },
+      {
+        "name": "Content-Type",
+        "type": "string",
+        "required": true,
+        "description": "multipart/form-data（由 HTTP 客户端自动生成并附带 boundary）。"
+      }
+    ],
+    "path_params": [],
+    "query_params": [],
+    "body_type": "multipart",
+    "body_params": [
+      {
+        "name": "model",
+        "type": "string",
+        "required": true,
+        "description": "图像模型 ID，必须是平台已发布且接受参考图的图像模型（例如 codex-image，即 GPT Image；可通过 GET /v1/models 查看）。已发布但不接受参考图的图像模型返回 400 unsupported_parameter（`image is not supported for model <model>`）；模型不存在或当前没有可用实例时按调度错误返回（见「错误码一览」）。不会改用其他模型或预设工作流。"
+      },
+      {
+        "name": "prompt",
+        "type": "string",
+        "required": true,
+        "description": "图像描述或修改要求，不能为空或全为空白；长度上限 32 KiB（32768 字节），且必须是合法 UTF-8。"
+      },
+      {
+        "name": "image / image[]",
+        "type": "file",
+        "required": true,
+        "description": "参考图文件，表单字段名为 image 或 image[]，两者可以混用；重复字段即可上传多张，按出现顺序作为参考图顺序。共 1–16 张，格式须为 PNG、JPEG、WebP 或 GIF（按文件内容判定，不看扩展名），全部参考图合计不超过 24 MiB。"
+      },
+      {
+        "name": "size",
+        "type": "string",
+        "required": false,
+        "default": "auto",
+        "description": "期望的图像尺寸：`auto`（等同于不传）或 `宽x高`（每边 1–16384 的正整数，如 `1024x1536`）。只作为提示交给模型，后端无法精确控制输出尺寸，实际尺寸可能不同；格式不对返回 400 invalid_request（`size must be auto or <width>x<height>, each between 1 and 16384`）。"
+      },
+      {
+        "name": "n",
+        "type": "integer",
+        "required": false,
+        "default": "1",
+        "description": "生成数量，目前只支持 1，其他值返回 400 unsupported_parameter。"
+      },
+      {
+        "name": "response_format",
+        "type": "string",
+        "required": false,
+        "default": "b64_json",
+        "description": "返回格式，只支持 b64_json，其他值返回 400 unsupported_parameter。",
+        "enum": [
+          "b64_json"
+        ]
+      },
+      {
+        "name": "quality",
+        "type": "string",
+        "required": false,
+        "default": "auto",
+        "description": "图像质量，只接受 `auto`（等同于不传），其他值返回 400 unsupported_parameter。"
+      },
+      {
+        "name": "background",
+        "type": "string",
+        "required": false,
+        "default": "auto",
+        "description": "背景设置，只接受 `auto`（等同于不传），其他值返回 400 unsupported_parameter。"
+      },
+      {
+        "name": "user",
+        "type": "string",
+        "required": false,
+        "description": "最终用户标识。为兼容 OpenAI 而接受，平台忽略该字段。"
+      },
+      {
+        "name": "mask / input_fidelity / output_format / output_compression / moderation / partial_images / style / stream",
+        "type": "any",
+        "required": false,
+        "description": "不支持。提交其中任一字段（stream 为 true 时）或任何无法识别的字段，返回 400 unsupported_parameter，错误信息给出字段名。"
+      }
+    ],
+    "response_fields": [
+      {
+        "name": "created",
+        "type": "integer",
+        "required": true,
+        "description": "生成完成时间，Unix 时间戳（秒）。"
+      },
+      {
+        "name": "data",
+        "type": "array",
+        "required": true,
+        "description": "生成的图像列表，固定 1 项。",
+        "children": [
+          {
+            "name": "b64_json",
+            "type": "string",
+            "required": true,
+            "description": "图像的 base64 编码（标准编码，含填充）。"
+          },
+          {
+            "name": "revised_prompt",
+            "type": "string",
+            "required": false,
+            "description": "模型实际使用的提示词，仅当模型返回了该值时出现。"
+          }
+        ]
+      }
+    ],
+    "request_examples": [
+      {
+        "lang": "curl",
+        "label": "cURL",
+        "code": "curl {{BASE_URL}}/v1/images/edits \\\n  -H \"Authorization: Bearer {{API_KEY}}\" \\\n  --max-time 180 \\\n  -F model={{MODEL}} \\\n  -F \"prompt=把两张图中的柴犬放到同一片雪地里，水彩风格\" \\\n  -F \"image[]=@a.png\" \\\n  -F \"image[]=@b.png\" \\\n  -F size=1024x1536"
+      },
+      {
+        "lang": "python",
+        "label": "Python",
+        "code": "import base64\nimport requests\n\nwith open(\"a.png\", \"rb\") as a, open(\"b.png\", \"rb\") as b:\n    resp = requests.post(\n        \"{{BASE_URL}}/v1/images/edits\",\n        headers={\"Authorization\": \"Bearer {{API_KEY}}\"},\n        files=[\n            (\"image[]\", (\"a.png\", a, \"image/png\")),\n            (\"image[]\", (\"b.png\", b, \"image/png\")),\n        ],\n        data={\n            \"model\": \"{{MODEL}}\",\n            \"prompt\": \"把两张图中的柴犬放到同一片雪地里，水彩风格\",\n            \"size\": \"1024x1536\",\n        },\n        timeout=180,\n    )\nresp.raise_for_status()\nimage = resp.json()[\"data\"][0]\nwith open(\"output.png\", \"wb\") as f:\n    f.write(base64.b64decode(image[\"b64_json\"]))\nprint(image.get(\"revised_prompt\"))"
+      },
+      {
+        "lang": "javascript",
+        "label": "JavaScript",
+        "code": "import { readFile, writeFile } from \"node:fs/promises\";\n\nconst form = new FormData();\nform.append(\"model\", \"{{MODEL}}\");\nform.append(\"prompt\", \"把两张图中的柴犬放到同一片雪地里，水彩风格\");\nform.append(\"size\", \"1024x1536\");\nfor (const name of [\"a.png\", \"b.png\"]) {\n  form.append(\"image[]\", new Blob([await readFile(name)], { type: \"image/png\" }), name);\n}\n\nconst resp = await fetch(\"{{BASE_URL}}/v1/images/edits\", {\n  method: \"POST\",\n  headers: { \"Authorization\": \"Bearer {{API_KEY}}\" },\n  body: form,\n  signal: AbortSignal.timeout(180_000),\n});\nconst body = await resp.json();\nif (!resp.ok) throw new Error(`${body.error.code}: ${body.error.message}`);\nawait writeFile(\"output.png\", Buffer.from(body.data[0].b64_json, \"base64\"));"
+      }
+    ],
+    "response_examples": [
+      {
+        "status": 200,
+        "label": "成功",
+        "content_type": "application/json",
+        "body": "{\n  \"created\": 1760600000,\n  \"data\": [\n    {\n      \"b64_json\": \"iVBORw0KGgoAAAANSUhEUgAA...\",\n      \"revised_prompt\": \"Two shiba inus from the reference images running together through snow, watercolor style\"\n    }\n  ]\n}"
+      },
+      {
+        "status": 400,
+        "label": "缺少 prompt",
+        "content_type": "application/json",
+        "body": "{\n  \"error\": {\n    \"message\": \"prompt is required\",\n    \"type\": \"invalid_request_error\",\n    \"code\": \"invalid_request\"\n  }\n}"
+      },
+      {
+        "status": 400,
+        "label": "参数不受支持",
+        "content_type": "application/json",
+        "body": "{\n  \"error\": {\n    \"message\": \"mask is not supported for model codex-image\",\n    \"type\": \"invalid_request_error\",\n    \"code\": \"unsupported_parameter\"\n  }\n}"
+      },
+      {
+        "status": 400,
+        "label": "不是 multipart 请求",
+        "content_type": "application/json",
+        "body": "{\n  \"error\": {\n    \"message\": \"the request body must be multipart/form-data\",\n    \"type\": \"invalid_request_error\",\n    \"code\": \"invalid_request\"\n  }\n}"
+      },
+      {
+        "status": 400,
+        "label": "模型不接受参考图",
+        "content_type": "application/json",
+        "body": "{\n  \"error\": {\n    \"message\": \"image is not supported for model codex-image\",\n    \"type\": \"invalid_request_error\",\n    \"code\": \"unsupported_parameter\"\n  }\n}"
+      },
+      {
+        "status": 401,
+        "label": "API Key 缺失或无效",
+        "content_type": "application/json",
+        "body": "{\n  \"error\": {\n    \"message\": \"missing or invalid API key\",\n    \"type\": \"invalid_request_error\",\n    \"code\": \"invalid_api_key\"\n  }\n}"
+      },
+      {
+        "status": 402,
+        "label": "账户余额耗尽",
+        "content_type": "application/json",
+        "body": "{\n  \"error\": {\n    \"message\": \"the account balance is exhausted; top up credits to continue\",\n    \"type\": \"insufficient_quota\",\n    \"code\": \"insufficient_balance\"\n  }\n}"
+      },
+      {
+        "status": 404,
+        "label": "模型不可用",
+        "content_type": "application/json",
+        "body": "{\n  \"error\": {\n    \"message\": \"the requested model is not available on any connected node\",\n    \"type\": \"invalid_request_error\",\n    \"code\": \"model_not_found\"\n  }\n}"
+      },
+      {
+        "status": 413,
+        "label": "请求体超过 25 MiB",
+        "content_type": "application/json",
+        "body": "{\n  \"error\": {\n    \"message\": \"the request body is over 25 MiB\",\n    \"type\": \"invalid_request_error\",\n    \"code\": \"request_too_large\"\n  }\n}"
+      },
+      {
+        "status": 429,
+        "label": "超出租户配额（响应带 Retry-After 头）",
+        "content_type": "application/json",
+        "body": "{\n  \"error\": {\n    \"message\": \"this tenant is over its requests_per_minute limit; retry after 12s\",\n    \"type\": \"rate_limit_error\",\n    \"code\": \"requests_per_minute\"\n  }\n}"
+      },
+      {
+        "status": 502,
+        "label": "返回的图像异常（图像模型）",
+        "content_type": "application/json",
+        "body": "{\n  \"error\": {\n    \"message\": \"the node returned a truncated image\",\n    \"type\": \"api_error\",\n    \"code\": \"upstream_protocol\"\n  }\n}"
+      },
+      {
+        "status": 504,
+        "label": "生成超时",
+        "content_type": "application/json",
+        "body": "{\n  \"error\": {\n    \"message\": \"image generation did not finish before the configured timeout\",\n    \"type\": \"timeout_error\",\n    \"code\": \"timeout\"\n  }\n}"
+      }
+    ],
+    "sections": [
+      {
+        "title": "参考图要求",
+        "body": "1. 表单中至少 1 个、至多 16 个名为 image 或 image[] 的文件字段，两种名称可以混用，按出现顺序作为参考图顺序。\n2. 每张图片必须非空，格式为 PNG、JPEG、WebP 或 GIF；平台按文件内容的字节判定格式，不看扩展名。\n3. 全部参考图合计不超过 24 MiB；整个请求体（含参考图和其他表单字段）不超过 25 MiB。\n\n不满足时返回 400 invalid_request：没有图片为 `image is required`，超过 16 张为 `at most 16 images are allowed`，格式不符为 `each image must be a PNG, JPEG, WebP or GIF file`，合计超过 24 MiB 为 `the images are over 24 MiB together`，请求不是 multipart/form-data 为 `the request body must be multipart/form-data`。请求体超过 25 MiB 返回 413 request_too_large。"
+      },
+      {
+        "title": "尺寸提示",
+        "body": "图像模型的后端（如 GPT Image）没有可直接设置输出尺寸的参数。size 为 `宽x高` 时，平台把期望的宽高与宽高比作为提示词约束交给模型：模型会尽量遵循，但不保证，返回图像的实际尺寸可能不同。对尺寸有严格要求时，请在收到图像后自行检查并裁剪或缩放。size 为 auto 或不传时不附加尺寸约束。\n\nPOST /v1/images/generations 使用图像模型时也以同样方式处理 size。"
+      },
+      {
+        "title": "参数校验",
+        "body": "model、prompt 与至少一张参考图为必填，缺少时返回 400 invalid_request（如 `model is required`、`image is required`）；同一文本字段出现两次也返回 400 invalid_request。n 只能为 1，response_format 只能为 b64_json，quality、background 只接受 auto（等同于不传）；取值不符，或提交了 mask、input_fidelity、output_format、output_compression、moderation、partial_images、style、stream=true 以及任何无法识别的字段，一律返回 400 unsupported_parameter，错误信息形如 `mask is not supported for model codex-image`。user 字段被接受但忽略。\n\n所选模型是已发布的图像模型但不接受参考图时，返回 400 unsupported_parameter：`image is not supported for model codex-image`。模型不存在或当前没有可用实例时，返回与图像生成接口相同的调度错误（如 404 model_not_found）。\n\n本接口没有预设工作流方式。不需要参考图时，请使用 POST /v1/images/generations。"
+      },
+      {
+        "title": "错误码一览",
+        "body": "400 invalid_request：不是 multipart/form-data 请求或表单格式损坏；缺少 model、prompt 或参考图；同一文本字段出现两次；prompt 超过 32 KiB 或不是合法 UTF-8；参考图超过 16 张、格式不受支持或合计超过 24 MiB；size 格式不对\n400 unsupported_parameter：n 不为 1、response_format 不是 b64_json、quality 或 background 不是 auto，提交了不支持或无法识别的字段，或所选图像模型不接受参考图\n413 request_too_large：请求体超过 25 MiB\n402 insufficient_balance：账户余额已耗尽，充值后即可恢复\n402 account_subscription_expired：仅使用包月账号的租户，订阅已过期，续订后即可恢复\n404 model_not_found：所选模型不存在或当前没有可用实例\n502 response_too_large：生成的图像超过 32 MiB\n502 upstream_protocol：返回的图像数据不完整或格式异常\n504 timeout：生成超时\n\n上游处理失败时按以下规则返回（OpenAI 错误格式中的 error.code 括号内给出）：\n\n400：请求无法被处理（invalid_config / protocol_error），或所选模型不支持该请求（capability_unsupported）\n401：后端节点拒绝了请求凭证（unauthorized），与你的 API Key 无关\n429：暂时没有可用容量，请稍后重试（rate_limited / backpressure）\n502：后端返回错误（upstream_error）\n503：服务暂时不可用（connection_failed / runtime_closed），或所选图像模型暂时不可用（model_unavailable，带 Retry-After 头）\n504：请求超时（timeout）\n413：响应超过大小上限（response_too_large）\n500：其他内部错误（internal_error）"
+      },
+      {
+        "title": "鉴权与配额",
+        "body": "所有请求都需要在 Authorization 头里携带 `Bearer {{API_KEY}}`。Key 缺失、格式不对、已吊销或已过期统一返回 401 invalid_api_key；平台暂时无法校验 Key 时返回 503 verification_unavailable，这种情况下 Key 本身可能完全有效，稍后重试即可。\n\n租户配额按 Key 所属租户执行，超限返回 429，error.code 为超出的那一项：requests_per_minute（每分钟请求数）、tokens_per_minute（每分钟 Token 数）或 max_concurrent（并发数），并通过 Retry-After 响应头给出建议等待秒数（至少 1 秒）。\n\n账户余额耗尽时发起新请求返回 402，error.type 为 insufficient_quota，error.code 为 insufficient_balance，充值后即可恢复，无需更换 API Key；仅使用包月账号的租户在订阅过期后发起新请求，同样返回 402，error.code 为 account_subscription_expired，续订后恢复。\n\n每个响应都带有 X-Request-Id 头，排查问题时请提供该值。"
+      }
+    ]
+  }
+}

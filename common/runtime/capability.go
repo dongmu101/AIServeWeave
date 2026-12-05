@@ -90,6 +90,16 @@ const (
 	// CapabilityImageGeneration 为 ImageRuntime.GenerateImage 门禁。带有它的模型
 	// 是图像模型，不带任何聊天能力，因此聊天路由与图像路由永远不会选中对方的模型。
 	CapabilityImageGeneration Capability = "image_generation"
+	// CapabilityImageEdit marks an image model that takes reference images
+	// (ImageRequest.Images). It is published alongside
+	// CapabilityImageGeneration, never alone; a request with reference images
+	// is routed only to models that carry it, so a runtime that would ignore
+	// the images is never chosen for one.
+	//
+	// CapabilityImageEdit 标记接受参考图（ImageRequest.Images）的图像模型。它总是与
+	// CapabilityImageGeneration 一起发布，从不单独出现；带参考图的请求只路由到带有它的
+	// 模型，因此会忽略参考图的运行时永远不会被选中。
+	CapabilityImageEdit Capability = "image_edit"
 )
 
 // CapabilitySource records how a piece of capability evidence was obtained,

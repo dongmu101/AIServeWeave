@@ -490,6 +490,12 @@ func evidence(c runtime.Capability, level runtime.SupportLevel, source runtime.C
 	return runtime.CapabilityEvidence{Capability: c, Level: level, Source: source, Detail: detail}
 }
 
+// imageModelCapabilities is what the image model supports: generation, and
+// reference images passed as turn/start localImage inputs.
+// imageModelCapabilities 是图像模型支持的能力：生成图像，以及作为 turn/start 的
+// localImage 输入传入的参考图。
+var imageModelCapabilities = []runtime.Capability{runtime.CapabilityImageGeneration, runtime.CapabilityImageEdit}
+
 // imageCapabilities is the image model's set. A model inherits any capability
 // it does not mention from the runtime-level set (runtime.Intersect), so the
 // chat capabilities are marked unsupported explicitly rather than omitted.
@@ -501,37 +507,40 @@ func imageCapabilities() runtime.CapabilitySet {
 	for _, c := range chatCapabilities {
 		result[c] = evidence(c, runtime.SupportUnsupported, runtime.SourceRuntimeProfile, "image model")
 	}
-	c := runtime.CapabilityImageGeneration
-	result[c] = evidence(c, runtime.SupportSupported, runtime.SourceEndpoint, "app-server modelProvider/capabilities/read")
+	for _, c := range imageModelCapabilities {
+		result[c] = evidence(c, runtime.SupportSupported, runtime.SourceEndpoint, "app-server modelProvider/capabilities/read")
+	}
 	return result
 }
 
 // runtimeCapabilities is the runtime-level set: chat always, image generation
-// only when the image model was published.
-// runtimeCapabilities 是运行时级别的能力集：聊天始终具备，图像生成仅在发布了
+// and reference images only when the image model was published.
+// runtimeCapabilities 是运行时级别的能力集：聊天始终具备，图像生成与参考图仅在发布了
 // 图像模型时具备。
 func runtimeCapabilities(models []runtime.Model) runtime.CapabilitySet {
 	result := capabilities()
 	for _, model := range models {
 		if model.ID == ImageModelID {
-			c := runtime.CapabilityImageGeneration
-			result[c] = evidence(c, runtime.SupportSupported, runtime.SourceEndpoint, "app-server modelProvider/capabilities/read")
+			for _, c := range imageModelCapabilities {
+				result[c] = evidence(c, runtime.SupportSupported, runtime.SourceEndpoint, "app-server modelProvider/capabilities/read")
+			}
 		}
 	}
 	return result
 }
 
-// capabilities is a chat model's set; image generation is marked unsupported
-// so a chat model never inherits it from the runtime level.
-// capabilities 是对话模型的能力集；图像生成被标为不支持，使对话模型永远不会从
-// 运行时级别继承它。
+// capabilities is a chat model's set; the image capabilities are marked
+// unsupported so a chat model never inherits them from the runtime level.
+// capabilities 是对话模型的能力集；图像能力被标为不支持，使对话模型永远不会从
+// 运行时级别继承它们。
 func capabilities() runtime.CapabilitySet {
 	result := runtime.CapabilitySet{}
 	for _, c := range chatCapabilities {
 		result[c] = evidence(c, runtime.SupportSupported, runtime.SourceRuntimeProfile, "isolated Codex app-server adapter")
 	}
-	c := runtime.CapabilityImageGeneration
-	result[c] = evidence(c, runtime.SupportUnsupported, runtime.SourceRuntimeProfile, "chat model")
+	for _, c := range imageModelCapabilities {
+		result[c] = evidence(c, runtime.SupportUnsupported, runtime.SourceRuntimeProfile, "chat model")
+	}
 	return result
 }
 

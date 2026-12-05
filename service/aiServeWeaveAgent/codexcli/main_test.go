@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -21,6 +22,10 @@ func TestMain(m *testing.M) {
 	if mode := os.Getenv("AISW_CODEX_FIXTURE"); mode != "" {
 		if mode == "runtime" {
 			runtimeFixture()
+			os.Exit(0)
+		}
+		if strings.HasPrefix(mode, "image") {
+			imageFixture(mode)
 			os.Exit(0)
 		}
 		fakeServer(mode)

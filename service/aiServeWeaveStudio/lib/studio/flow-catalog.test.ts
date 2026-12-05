@@ -6,11 +6,21 @@ import { parseImageModels, parseWorkflowTemplates } from "./flow-catalog.ts";
 
 test("parseImageModels reads the models and whether the deployment default can run", () => {
   assert.deepEqual(parseImageModels({ data: [{ id: "flux", name: "Flux" }, { id: "sd" }], default_available: true }), {
-    models: [{ id: "flux", name: "Flux" }, { id: "sd", name: "sd" }],
+    models: [{ id: "flux", name: "Flux", referenceImages: false }, { id: "sd", name: "sd", referenceImages: false }],
     defaultAvailable: true,
     billed: false,
   });
   assert.deepEqual(parseImageModels({ data: [], default_available: false }), { models: [], defaultAvailable: false, billed: false });
+});
+
+test("parseImageModels reads whether each model takes reference images, false when left out", () => {
+  const catalog = parseImageModels({ data: [{ id: "codex-image", name: "GPT Image", reference_images: true }, { id: "flux", reference_images: false }, { id: "sd", reference_images: null }, { id: "codex-image", reference_images: false }] });
+  assert.deepEqual(catalog.models, [
+    { id: "codex-image", name: "GPT Image", referenceImages: true },
+    { id: "flux", name: "flux", referenceImages: false },
+    { id: "sd", name: "sd", referenceImages: false },
+  ]);
+  assert.throws(() => parseImageModels({ data: [{ id: "a", reference_images: "yes" }] }), ContractError);
 });
 
 test("parseImageModels tolerates an empty or missing list and flag, and drops duplicate ids", () => {

@@ -275,6 +275,7 @@ const (
 	EndpointEmbeddings        = "embeddings"
 	EndpointResponses         = "responses"
 	EndpointImagesGenerations = "images_generations"
+	EndpointImagesEdits       = "images_edits"
 	EndpointAnthropicMessages = "anthropic_messages"
 	EndpointOllamaChat        = "ollama_chat"
 	EndpointOllamaGenerate    = "ollama_generate"
@@ -461,6 +462,8 @@ func endpointFor(path string) string {
 		return EndpointResponses
 	case "/v1/images/generations":
 		return EndpointImagesGenerations
+	case "/v1/images/edits":
+		return EndpointImagesEdits
 	case "/v1/messages":
 		return EndpointAnthropicMessages
 	case "/api/chat":

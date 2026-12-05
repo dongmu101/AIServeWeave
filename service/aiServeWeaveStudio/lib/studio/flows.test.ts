@@ -93,7 +93,7 @@ test("parseDefinition reads image_generation and comfyui_template nodes", () => 
 });
 
 test("issues of the second-phase nodes read in Chinese and name their field", () => {
-  const reference = "图片或文件只能整个作为结果字段的取值，或整个填入 ComfyUI 模板的文件型输入（ComfyUI 的 artifacts 不行）；单张图片还可以整个作为视频生成节点的首帧、尾帧或参考图。它们不能放进提示词、模板、条件，也不能与其他文字混写。";
+  const reference = "图片或文件只能整个作为结果字段的取值，或整个填入 ComfyUI 模板的文件型输入（ComfyUI 的 artifacts 不行）；单张图片还可以整个作为视频生成节点的首帧、尾帧或参考图，或图像生成节点的参考图。它们不能放进提示词、模板、条件，也不能与其他文字混写。";
   assert.equal(issueText({ node: "end", field: "outputs.cover.ref", code: "artifact_reference" }), `输出「cover」：${reference}`);
   assert.equal(issueText({ node: "n", field: "config.prompt", code: "artifact_reference" }), `提示词：${reference}`);
   assert.equal(issueText({ node: "n", field: "config.inputs.ref", code: "artifact_reference" }), `模板输入「ref」：${reference}`);

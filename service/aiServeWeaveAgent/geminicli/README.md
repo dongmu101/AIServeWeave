@@ -54,7 +54,7 @@ curl https://your-gateway/v1/images/generations \
   -d '{"model":"gemini-image","prompt":"一只在太空喝咖啡的橘猫","n":1,"response_format":"b64_json"}'
 ```
 
-复用 Gateway 推理生图路径的校验与超时；若生成时间较长，需相应配置 Gateway 的 `-images-generation-timeout`。该路径只返回 `b64_json`；不支持图片编辑、批量生成、尺寸/质量/风格控制、图片输入和聊天。这些限制由已有前门按字段拒绝。
+复用 Gateway 推理生图路径的校验与超时；若生成时间较长，需相应配置 Gateway 的 `-images-generation-timeout`。该路径只返回 `b64_json`；不支持图片编辑、批量生成、质量/风格控制、图片输入和聊天，这些限制由已有前门按字段拒绝。`size`（`<宽>x<高>`）只作为提示：Agent 把 `runtime.ImageSizeHint` 生成的英文句子另起一段追加到提示词，扩展不保证输出尺寸。本运行时不发布 `image_edit`，Gateway 不会派来参考图；万一收到，直接返回 `capability_unsupported`，不会忽略参考图照常生成。
 
 ## 隔离与生命周期
 

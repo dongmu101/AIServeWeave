@@ -1373,8 +1373,11 @@ go test -race ./common/runtime/...
 
 `image.go` 定义可选接口 `ImageRuntime`，写法与 `MessagesRuntime` 相同：不具备该能力的后端不需要实现空方法，Agent 的 dispatch 在运行时做类型断言。`GenerateImage` 一次只生成一张图，返回 `Stream[ImageEvent]`：第一个事件只带 `ImageMeta`（按字节内容判定的 `ContentType`、精确的 `Size`、可选的 `RevisedPrompt`），之后每个事件只带一个字节分块。
 
-- `ImageRequest` 只有模型 ID、提示词和可选的归属标识（`TenantID`/`KeyID`），没有 URL、路径、请求头或凭据字段。提示词不得写入日志。
+- `ImageRequest` 只有模型 ID、提示词、可选的归属标识（`TenantID`/`KeyID`）、可选的尺寸提示 `Size` 与可选的参考图 `Images`，没有 URL、路径、请求头或凭据字段。提示词与参考图不得写入日志。
+- `Size` 为空或 `<宽>x<高>`（每边 1–16384，见 `ValidImageSize`/`ParseImageSize`），是提示而不是契约：无法选择输出尺寸的后端把 `ImageSizeHint` 生成的句子追加到提示词，图像可能是别的尺寸。
+- `Images` 是按顺序的参考图字节（`ImageInput{ContentType, Data}`），`ValidImageInputs` 限定至多 `MaxImageInputs`（16）张、合计至多 `MaxImageInputBytes`（24 MiB），每张非空且 `ContentType` 等于按字节判定的类型（PNG/JPEG/WebP/GIF，`ImageInputType`）。
 - `MaxImagePromptBytes`（32 KiB）、`MaxImageBytes`（32 MiB）、`MaxImageChunkBytes`（256 KiB）是契约值，Agent 拒绝产出更多，Gateway 拒绝接收更多。
 - 后端交付完整成品图像时（当前 Codex CLI 与 Gemini CLI 扩展均如此），适配器允许有界持有最多 32 MiB 再拆分事件；隧道两端仍逐个事件转发、每次最多一个分块。所有路径都须遵守上述硬上限。
 - `CapabilityImageGeneration`（`image_generation`）为它门禁。图像模型必须把各项聊天能力**显式**标为 `unsupported`，对话模型也必须把 `image_generation` 显式标为 `unsupported`。原因是 `Intersect` 会用运行时级别的能力补齐模型没提到的项，只省略不写，就会让图像模型继承运行时级别的聊天能力。
-- Agent 的 `codexcli` 发布 `codex-image`；`geminicli` 通过 Gemini CLI 官方 Nano Banana 扩展发布 `gemini-image`，后者只实现 `ImageRuntime`，不实现聊天接口。见 [Codex 包说明](../../service/aiServeWeaveAgent/codexcli/README.md#图像生成) 与 [Gemini CLI 包说明](../../service/aiServeWeaveAgent/geminicli/README.md)。
+- `CapabilityImageEdit`（`image_edit`）标记接受参考图的图像模型，总是与 `image_generation` 一起发布；对话模型同样须显式标为 `unsupported`。Gateway 只把带参考图的请求派给带它的模型，不带它的后端收到参考图时应拒绝而不是忽略。
+- Agent 的 `codexcli` 发布 `codex-image`（带 `image_edit`，参考图作为 `localImage` 输入，尺寸作为提示词提示）；`geminicli` 通过 Gemini CLI 官方 Nano Banana 扩展发布 `gemini-image`，后者只实现 `ImageRuntime`，不实现聊天接口，尺寸同样只作提示，不发布 `image_edit`。见 [Codex 包说明](../../service/aiServeWeaveAgent/codexcli/README.md#图像生成) 与 [Gemini CLI 包说明](../../service/aiServeWeaveAgent/geminicli/README.md)。
