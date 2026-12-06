@@ -43,7 +43,13 @@ func init() {
 		HomeBin:     ".local/bin",
 		PassEnv:     []string{"GEMINI_API_KEY"},
 		SignIn:      []string{"please sign in", "not signed in", "sign-in failed", "sign in required"},
-		Discover:    antigravityDiscover,
+		// agy updates itself in place; concurrent turns must not see the
+		// binary swapped under them. The name is read from agy 1.5.25.
+		// agy 会就地自我更新；并发回合不应遇到二进制被中途替换。变量名取自 agy 1.5.25。
+		Setup: func(_ string, env, _ []string) ([]string, error) {
+			return setEnv(env, "AGY_CLI_DISABLE_AUTO_UPDATE", "1"), nil
+		},
+		Discover: antigravityDiscover,
 		// The prompt goes in as one stream-json user message on stdin: --print
 		// only takes it from argv. --disable-slash-commands keeps a prompt that
 		// starts with "/" from expanding into a command or skill.

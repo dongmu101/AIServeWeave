@@ -124,10 +124,11 @@ OpenCode 与 Pi 透传所有 `*_API_KEY`，这同样包括托管供应商用的�
 **Antigravity**
 
 - 参数为 `--input-format stream-json --output-format stream-json --disable-slash-commands --settings <JSON> --model <id>`。
+- 每个 agy 进程（包括模型发现与清理）都设置 `AGY_CLI_DISABLE_AUTO_UPDATE=1`，避免 agy 在并发回合期间就地替换自己的二进制。变量名取自 agy 1.5.25 的程序，官方文档没有列出；生产主机应固定 CLI 版本，手动执行 `agy update`。
 - `--settings` 只对本次运行生效，不会写回 `settings.json`。它把 `toolPermission` 设为 `strict`，`allowNonWorkspaceAccess` 设为 `false`，并在 `permissions.deny` 中拒绝官方文档列出的全部动作命名空间：`command(*)`、`unsandboxed(*)`、`read_file(*)`、`write_file(*)`、`read_url(*)`、`execute_url(*)`、`mcp(*)`。
 - agy 没有关闭工具的参数。上述设置下它仍会把内建工具（浏览器、子代理、生图等）提供给模型，只是调用会被权限拒绝。所以真正的保障是下一节的「出现工具事件即中止」。实测中，被拒的 `read_file` 先以 `step_type: tool`、`state: ACTIVE` 出现，本包看到这个事件就中止回合。
 - 用户级的插件、技能和 `~/.gemini/GEMINI.md` 仍可能被加载，建议使用专用系统账户。
-- agy 把每个回合都保存到 `~/.gemini/antigravity-cli/` 下，没有关闭持久化的参数。进程退出后（无论回合成功与否），Agent 按 `init` 事件中的 `conversation_id` 依次执行 `agy conversations clean --yes <id>`，并删除 `brain/<id>/`；前者不会删除 `brain/<id>/` 下的转录。会话 ID 只接受 UUID 格式。清理是尽力而为的，限时 10 秒，失败时文件留在原处。未见于本包实测的其他落盘位置（例如 `conversation_summaries.db`）不在清理范围内。
+- agy 把每个回合都保存到 `~/.gemini/antigravity-cli/` 下，没有关闭持久化的参数。进程退出后（无论回合成功与否；成功时在终止事件发出之后），Agent 按 `init` 事件中的 `conversation_id` 依次执行 `agy conversations clean --yes <id>`，并删除 `brain/<id>/`；前者不会删除 `brain/<id>/` 下的转录。会话 ID 只接受 UUID 格式。清理是尽力而为的，限时 10 秒，失败时文件留在原处。未见于本包实测的其他落盘位置（例如 `conversation_summaries.db`）不在清理范围内。
 - 隔离 `HOME` 的办法对 agy 不可行：在临时 `HOME` 下 agy 报告未登录，而本包不复制凭据。
 
 ### 出现工具事件即中止

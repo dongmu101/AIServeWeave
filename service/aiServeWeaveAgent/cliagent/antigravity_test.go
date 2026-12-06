@@ -25,6 +25,7 @@ const fakeConversation = "6aab0f1c-90af-42e4-a0d4-3b0139b54445"
 // argv 都追加到 $HOME/args.log。
 const fakeAgy = `#!/bin/sh
 echo "$*" >> "$HOME/args.log"
+echo "AGY_CLI_DISABLE_AUTO_UPDATE=$AGY_CLI_DISABLE_AUTO_UPDATE" >> "$HOME/env.log"
 case "$1" in
 models)
   if [ -f "$HOME/signedout" ]; then echo "Error: Please sign in to view available models. Launch the CLI without arguments to sign in."; exit 0; fi
@@ -147,6 +148,10 @@ func TestAntigravityChatStreamsReplyAndForgetsConversation(t *testing.T) {
 	args, _ := os.ReadFile(filepath.Join(home, "args.log"))
 	if strings.Contains(string(args), "secret-prompt-text") {
 		t.Fatal("the prompt must not appear in argv")
+	}
+	envLog, _ := os.ReadFile(filepath.Join(home, "env.log"))
+	if strings.Contains(string(envLog), "AGY_CLI_DISABLE_AUTO_UPDATE=\n") || !strings.Contains(string(envLog), "AGY_CLI_DISABLE_AUTO_UPDATE=1") {
+		t.Fatalf("every agy process must run with auto-update disabled; env log:\n%s", envLog)
 	}
 	for _, want := range []string{"--input-format stream-json", "--output-format stream-json", "--disable-slash-commands", "--model gem-low", `"toolPermission":"strict"`} {
 		if !strings.Contains(string(args), want) {
