@@ -8,7 +8,7 @@ Agent 用 `agy usage --json` 查询 Antigravity 账户的 5 小时与周额度�
 
 ## Gemini 原生 API（2026-12-06）
 
-Gateway 新增 Gemini 原生前门（genai 协议）：`POST /v1beta/models/{model}:generateContent`、`:streamGenerateContent`（SSE 或 JSON 数组）、`:embedContent`、`:batchEmbedContents`，以及 `GET /v1beta/models`。Gemini CLI、genai SDK 与 CC Switch「Gemini 原生（genai）」可把基础地址指向 Gateway，用 `x-goog-api-key` 或 `?key=` 传 API Key。文本、图片/音频/文件、函数调用与思考均在边界转换；内置工具（googleSearch 等）、`cachedContent`、多候选、非文本输出按名字拒绝，`countTokens` 答 501。默认测试通过；**真实客户端未验收**，只发布 Messages 能力的 Claude CLI 模型不能经此前门使用，Console 租户 API 参考尚未收录。只需升级 Gateway。详见 [Gateway「Gemini 原生 API」](service/aiServeWeaveGateway/STATUS.md#gemini-原生-api)。
+Gateway 新增 Gemini 原生前门（genai 协议）：`POST /v1beta/models/{model}:generateContent`、`:streamGenerateContent`（SSE 或 JSON 数组）、`:embedContent`、`:batchEmbedContents`，以及 `GET /v1beta/models`。Gemini CLI、genai SDK 与 CC Switch「Gemini 原生（genai）」可把基础地址指向 Gateway，用 `x-goog-api-key` 或 `?key=` 传 API Key。文本、图片/音频/文件、函数调用与思考均在边界转换；内置工具（googleSearch 等）、`cachedContent`、多候选、非文本输出按名字拒绝，`countTokens` 答 501。默认测试通过；**真实客户端未验收**，Claude CLI 模型经原生 Messages 桥接服务（工具循环要求客户端带回函数调用 id），Console 租户 API 参考尚未收录。只需升级 Gateway。详见 [Gateway「Gemini 原生 API」](service/aiServeWeaveGateway/STATUS.md#gemini-原生-api)。
 
 ## GPT Image 的尺寸提示与参考图（2026-12-05）
 

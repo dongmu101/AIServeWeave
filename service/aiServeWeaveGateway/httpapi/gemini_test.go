@@ -475,3 +475,56 @@ func TestGeminiAcceptsGoogleAPIKey(t *testing.T) {
 		t.Errorf("x-goog-api-key on Chat Completions: status = %d, want 401", resp.StatusCode)
 	}
 }
+
+// TestGeminiServesClaudeCLIModels covers a model that publishes only
+// Messages, as Claude CLI does: the Gemini front door reaches it through the
+// native Messages bridge, streamed and not, instead of answering 404.
+func TestGeminiServesClaudeCLIModels(t *testing.T) {
+	events, _, _, _ := nativeScenario(2)
+	for _, path := range []string{":generateContent", ":streamGenerateContent?alt=sse"} {
+		t.Run(path, func(t *testing.T) {
+			srv, h := newServer(t, httpapi.Config{Verifier: acceptingVerifier(), MessagesSessions: discardingStore{}})
+			connectNode(t, h, "node-a", "backend-1", nativeSnapshot("backend-1", "claude-x", false), messagesEventsHandler(events, nil, nil))
+
+			req, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1beta/models/claude-x"+path,
+				strings.NewReader(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"tools":[{"functionDeclarations":[{"name":"read"}]}]}`))
+			req.Header.Set("x-goog-api-key", goodKey)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var chunks []geminiTestResponse
+			if strings.Contains(path, "alt=sse") {
+				chunks = readGeminiSSE(t, resp)
+			} else {
+				chunks = []geminiTestResponse{decodeGemini(t, resp)}
+			}
+			var text strings.Builder
+			var call *struct {
+				ID   string          `json:"id"`
+				Name string          `json:"name"`
+				Args json.RawMessage `json:"args"`
+			}
+			for _, c := range chunks {
+				for _, p := range c.Candidates[0].Content.Parts {
+					if p.Thought {
+						t.Errorf("thought part sent without includeThoughts: %+v", p)
+					}
+					if p.Text != nil {
+						text.WriteString(*p.Text)
+					}
+					if p.FunctionCall != nil {
+						call = p.FunctionCall
+					}
+				}
+			}
+			last := chunks[len(chunks)-1]
+			if text.String() != "w0 w1 " || call == nil || call.ID != "toolu_1" || string(call.Args) != `{"path":"/a"}` {
+				t.Fatalf("text=%q call=%+v, want the bridged text and the read call", text.String(), call)
+			}
+			if last.Candidates[0].FinishReason != "STOP" || last.UsageMetadata == nil || last.UsageMetadata.PromptTokenCount != 12 {
+				t.Fatalf("last chunk = %+v, want STOP with usage", last)
+			}
+		})
+	}
+}

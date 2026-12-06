@@ -1003,8 +1003,9 @@ Agent 在心跳中上报实时 CPU、内存与准入判断（`Heartbeat.load`，
 - **流式**：`?alt=sse` 时为 SSE（`data: {...}`），否则是逐元素写出的 JSON 数组，与 Gemini 相同。文本与思考片段随到随发；函数调用在 Gemini 里是整个发送、参数为对象，而后端流出的是参数片段，因此调用留到最后一块，与 `finishReason`、`usageMetadata` 一起发出。中途出错时写一个 Gemini 形状的错误元素。
 - **嵌入**：`embedContent`、`batchEmbedContents` 合成一次 `Embed` 调用；批量请求里的 `model` 必须与路径一致（或省略），`outputDimensionality` 必须相同。`taskType`、`title` 忽略。
 - **错误体**为 Gemini 的 `{"error":{"code","message","status"}}`（`writeGeminiError`），派发失败分类与其他前门共用 `dispatchErrorDetails`；鉴权中间件的 401/402/503 仍是 OpenAI 形状，与其他前门一致。
-- **已知范围**：只走 Chat/ChatStream 转换路径。只发布 Messages 能力的 Claude CLI 模型没有 Chat 候选，经本前门请求返回 404，需要时走 `/v1/messages` 或 `/v1/chat/completions`；模型列表与 `GET /v1/models` 同源，仍会列出它们。指标 `endpoint` 标签新增 `gemini_generate`、`gemini_embed`、`gemini_models`、`gemini_count_tokens`。
-- **验收状态**：默认测试通过（`httpapi/gemini_test.go`）。**真实 Gemini CLI、genai SDK 与 CC Switch 未验收。** 租户 API 参考（Console 文档种子）尚未收录这些端点。
+- **Claude CLI 模型（2026-12-06 起）**：只发布 Messages 能力的模型（Claude CLI）以及以 `toolu_aisw_` 开头的工具续接，与 Chat、Responses 一样走原生 Messages 兼容桥接（`native_gemini.go`）：Gemini 请求先转成 canonical，再改写为 Chat 形式交给 `toNativeMessages`，因此与 Chat、Responses 共用 CLI 会话、续接校验与容量限制。选路径之前与其他对话前门一样经 `awaitConversationModel` 等过一次节点重连。CLI 无法兑现的参数按 Gemini 字段名拒绝（400）：`topP`（1 除外，Gemini CLI 每次都发这个无效果取值）、`seed`、`stopSequences`、`responseMimeType`/`responseSchema`、`mode` 非 `AUTO` 的 `functionCallingConfig`、`temperature` 超出 0..1、非文本片段。函数调用 id 是 CLI 自己的 `toolu_aisw_*`，客户端必须在 `functionResponse.id` 上带回，工具循环才能续接；不带 id 的结果会被配上合成 id，续接校验失败。流式时文本与（`includeThoughts` 时的）思考随到随发，函数调用在最后一块整个发出；心跳是一个不含片段的空候选块而不是 SSE 注释，因为 genai SDK 只按 `data:` 行解析流。用量记入 `gemini_generate`。
+- **已知范围**：模型列表与 `GET /v1/models` 同源。指标 `endpoint` 标签新增 `gemini_generate`、`gemini_embed`、`gemini_models`、`gemini_count_tokens`。
+- **验收状态**：默认测试通过（`httpapi/gemini_test.go`、`httpapi/native_gemini_test.go`）。**真实 Gemini CLI、genai SDK 与 CC Switch 未验收。** 租户 API 参考（Console 文档种子）尚未收录这些端点。
 
 ## 音频转录与翻译
 

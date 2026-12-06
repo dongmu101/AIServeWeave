@@ -19,6 +19,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Added
 
+- Gemini 原生前门支持 Claude CLI 模型：只发布 Messages 能力的模型经原生 Messages 兼容桥接服务 `generateContent`/`streamGenerateContent`，与 Chat、Responses 共用 CLI 会话与续接校验。CLI 无法兑现的 `topP`（1 除外）、`seed`、`stopSequences`、`responseMimeType`/`responseSchema`、强制函数调用与非文本片段返回 400。函数调用 id 为 `toolu_aisw_*`，客户端需在 `functionResponse.id` 上带回。只需升级 Gateway。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#gemini-原生-api)。
+
 - Antigravity 账户额度：Agent 用 `agy usage --json` 读取 5 小时与周额度窗口（映射为 `five_hour`、`seven_day`，桶名为模型分组），显示在本地配置页并随 `cli_usage` 上报；Gateway 节点视图与调度排序接受 `kind: antigravity` 的额度，分组窗口只作用于 ID 含分组名第一个词的模型。隧道协议不变。先升级 Gateway，再升级 Agent。见 [Agent README](service/aiServeWeaveAgent/README.md#本地-cli-账户额度)。
 
 - Gateway 新增 Gemini 原生 API（genai 协议）前门：`POST /v1beta/models/{model}:generateContent`、`:streamGenerateContent`（`?alt=sse` 或 JSON 数组）、`:embedContent`、`:batchEmbedContents`，`GET /v1beta/models` 与 `GET /v1beta/models/{model}`；`:countTokens` 答 501。Gemini 路由除 Bearer 外接受 `x-goog-api-key` 头与 `?key=` 参数。请求检索新增 `gemini_generate`、`gemini_embed`，用量账本新增同名取值，指标 `endpoint` 标签新增 `gemini_generate`、`gemini_embed`、`gemini_models`、`gemini_count_tokens`，均在现有列宽内，无需迁移。只需升级 Gateway。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#gemini-原生-api)。

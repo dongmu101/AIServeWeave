@@ -1052,6 +1052,14 @@ func (h *handlers) geminiGenerate(w http.ResponseWriter, r *http.Request, rawMod
 	if suffix != nil {
 		conv.chat.Reasoning = suffix
 	}
+	if err := h.awaitConversationModel(r.Context(), model, stream); err != nil {
+		handleGeminiDispatchError(w, h.logger, err)
+		return
+	}
+	if h.useNativeGemini(r.Context(), conv.chat) {
+		h.nativeGemini(w, r, conv, stream, start)
+		return
+	}
 	if stream {
 		h.geminiGenerateStream(w, r, conv, start)
 		return
