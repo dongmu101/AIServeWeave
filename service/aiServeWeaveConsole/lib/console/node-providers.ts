@@ -2,7 +2,9 @@ import type { RequestSpec } from "./api-client.ts";
 import { ApiError } from "./errors.ts";
 
 /**
- * This module mirrors the node provider endpoints of the control plane:
+ * This module mirrors the node provider endpoints of the control plane, which
+ * provision runtimes of three classes: hosted providers, local CLIs and local
+ * inference servers (common/remoteprovider):
  * GET/PUT/DELETE /admin/v1/nodes/:node_id/providers[/:runtime_id] for a
  * tenant's own nodes and /operator/v1/nodes/:id/providers[/:runtime_id] for
  * platform nodes (internal/types NodeProvidersResponse,
@@ -11,7 +13,8 @@ import { ApiError } from "./errors.ts";
  * the control plane checks again. The key is write-only: no response carries
  * it, only its last four characters.
  *
- * 本模块镜像控制面的节点供应商端点：商户自有节点用 GET/PUT/DELETE
+ * 本模块镜像控制面的节点供应商端点，可下发三类运行时：托管供应商、本机 CLI 与本地推理服务
+ * （common/remoteprovider）：商户自有节点用 GET/PUT/DELETE
  * /admin/v1/nodes/:node_id/providers[/:runtime_id]，平台节点用
  * /operator/v1/nodes/:id/providers[/:runtime_id]（internal/types 的
  * NodeProvidersResponse、NodeProviderWriteResponse）。输入检查镜像
@@ -28,15 +31,39 @@ const MAX_KEY_BYTES = 16 << 10;
 const MAX_URL_BYTES = 2048;
 const MAX_MODELS = 256;
 const MAX_MODEL_BYTES = 256;
+const MAX_ACCOUNT_DIR_BYTES = 1024;
 
 /** HOSTED_KINDS mirrors runtime.Kind.IsHosted. / HOSTED_KINDS 镜像 runtime.Kind.IsHosted。 */
 export const HOSTED_KINDS = ["openai", "anthropic", "gemini", "deepseek", "kimi", "qwen", "zhipu", "minimax", "openai_compatible", "anthropic_compatible"] as const;
 /** HostedKind is one hosted provider kind. / HostedKind 是一种托管供应商种类。 */
 export type HostedKind = (typeof HOSTED_KINDS)[number];
 
+/** LOCAL_CLI_KINDS mirrors runtime.Kind.IsLocalCLI. / LOCAL_CLI_KINDS 镜像 runtime.Kind.IsLocalCLI。 */
+export const LOCAL_CLI_KINDS = ["claude", "codex", "grok", "opencode", "cursor", "codebuddy", "qoder", "pi", "antigravity", "gemini-cli"] as const;
+/** LOCAL_SERVER_KINDS mirrors runtime.Kind.IsLocalServer. / LOCAL_SERVER_KINDS 镜像 runtime.Kind.IsLocalServer。 */
+export const LOCAL_SERVER_KINDS = ["ollama", "vllm", "sglang", "trtllm", "tokenspeed", "comfyui"] as const;
+/** ACCOUNT_DIR_KINDS mirrors remoteprovider.TakesAccountDir. / ACCOUNT_DIR_KINDS 镜像 remoteprovider.TakesAccountDir。 */
+export const ACCOUNT_DIR_KINDS = ["claude", "codex"] as const;
+
+/** KindClass groups the provisionable kinds, every kind the Agent can run. / KindClass 对可下发的种类分组，即 Agent 能运行的全部种类。 */
+export type KindClass = "hosted" | "cli" | "server";
+
+/** kindClass returns kind's class, or null for a kind that cannot be provisioned. / kindClass 返回种类所属的类，不能下发的种类返回 null。 */
+export function kindClass(kind: string): KindClass | null {
+  if ((HOSTED_KINDS as readonly string[]).includes(kind)) return "hosted";
+  if ((LOCAL_CLI_KINDS as readonly string[]).includes(kind)) return "cli";
+  if ((LOCAL_SERVER_KINDS as readonly string[]).includes(kind)) return "server";
+  return null;
+}
+
+/** takesAccountDir reports whether kind accepts an account directory. / takesAccountDir 报告种类是否接受账户目录。 */
+export function takesAccountDir(kind: string): boolean {
+  return (ACCOUNT_DIR_KINDS as readonly string[]).includes(kind);
+}
+
 /** kindNeedsBaseURL reports the kinds without a default endpoint. / kindNeedsBaseURL 报告没有默认端点的种类。 */
 export function kindNeedsBaseURL(kind: string): boolean {
-  return kind === "openai_compatible" || kind === "anthropic_compatible";
+  return kind === "openai_compatible" || kind === "anthropic_compatible" || kindClass(kind) === "server";
 }
 
 /** ProviderState mirrors the per-runtime states the Agent reports. / ProviderState 镜像 Agent 回报的单个运行时状态。 */
@@ -53,6 +80,10 @@ export interface NodeProvider {
   kind: string;
   baseUrl: string;
   models: string[];
+  /** accountDir is a codex or claude login directory, empty for the Agent's own. / accountDir 是 codex 或 claude 的登录目录，为空表示 Agent 自己的。 */
+  accountDir: string;
+  /** hasKey is false for a runtime saved without a key. / hasKey 对保存时没有 Key 的运行时为 false。 */
+  hasKey: boolean;
   keyLast4: string;
   updatedBy: string;
   updatedAt: string;
@@ -105,8 +136,13 @@ function parseProvider(raw: unknown): NodeProvider {
   if (typeof item.updated_by !== "string") throw new ApiError("contract");
   const state = item.state === undefined ? "" : item.state;
   if (!STATES.includes(state as ProviderState)) throw new ApiError("contract");
+  // A control plane older than local kinds sends neither field; every row it has carries a key.
+  // 早于本地种类的控制面不发送这两个字段；它的每一行都带 Key。
+  const accountDir = item.account_dir === undefined ? "" : item.account_dir;
+  const hasKey = item.has_key === undefined ? true : item.has_key;
+  if (typeof accountDir !== "string" || typeof hasKey !== "boolean") throw new ApiError("contract");
   return {
-    id: item.id, kind: item.kind, baseUrl: item.base_url, models: item.models as string[], keyLast4: item.key_last4,
+    id: item.id, kind: item.kind, baseUrl: item.base_url, models: item.models as string[], accountDir, hasKey, keyLast4: item.key_last4,
     updatedBy: item.updated_by, updatedAt: time(item.updated_at), state: state as ProviderState,
   };
 }
@@ -144,17 +180,24 @@ export function isRemoteId(id: string): boolean {
   return rest !== "" && id.length <= MAX_ID_BYTES && /^[A-Za-z0-9._-]+$/.test(rest);
 }
 
-/** ProviderDraft is the edit form's content. An empty apiKey keeps the saved key. / ProviderDraft 是编辑表单的内容。apiKey 为空表示保留已保存的 Key。 */
+/**
+ * ProviderDraft is the edit form's content. An empty apiKey keeps the saved
+ * key. Fields the kind does not take are ignored rather than sent.
+ *
+ * ProviderDraft 是编辑表单的内容。apiKey 为空表示保留已保存的 Key。种类不接受的字段被
+ * 忽略，不会发送。
+ */
 export interface ProviderDraft {
   id: string;
   kind: string;
   baseUrl: string;
   apiKey: string;
   models: string;
+  accountDir: string;
 }
 
 /** ProviderProblem names why a draft cannot be sent. / ProviderProblem 说明草稿为何不能发送。 */
-export type ProviderProblem = "id" | "kind" | "base_url" | "key" | "key_required" | "models";
+export type ProviderProblem = "id" | "kind" | "base_url" | "key" | "key_required" | "models" | "account_dir";
 
 /** parseModelList splits a comma or newline separated list. / parseModelList 拆分以逗号或换行分隔的列表。 */
 export function parseModelList(text: string): string[] {
@@ -173,18 +216,61 @@ function privateHost(host: string): boolean {
 }
 
 /**
- * checkProviderDraft returns the first problem with draft, or null. A key is
- * required for a new provider and whenever kind or base URL changes, the
- * control plane's rule that a key never follows its runtime to another
- * endpoint.
+ * forbiddenLocalHost mirrors the addresses a local inference server may not
+ * use: link-local (cloud metadata lives there), multicast and unspecified.
  *
- * checkProviderDraft 返回草稿的第一个问题，没有时返回 null。新建供应商，以及种类或 base URL
- * 改变时都要求填写 Key，即控制面「Key 从不跟随运行时换到另一个端点」的规则。
+ * forbiddenLocalHost 镜像本地推理服务不能使用的地址：链路本地（云厂商元数据服务在那里）、
+ * 组播与未指定地址。
+ */
+function forbiddenLocalHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, "");
+  const v4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return a === 0 || (a === 169 && b === 254) || (a >= 224 && a <= 239);
+  }
+  return h.includes(":") && (h === "::" || h.startsWith("fe80:") || h.startsWith("ff"));
+}
+
+/** checkAccountDir mirrors remoteprovider's account_dir rule. / checkAccountDir 镜像 remoteprovider 的 account_dir 规则。 */
+function checkAccountDir(dir: string): boolean {
+  if (utf8.encode(dir).length > MAX_ACCOUNT_DIR_BYTES || /[\u0000-\u001f\u007f]/.test(dir)) return false;
+  const rest = dir.startsWith("~/") ? dir.slice(2) : dir.startsWith("/") ? dir.slice(1) : null;
+  if (rest === null) return false;
+  if (rest === "") return !dir.startsWith("~/");
+  return rest.split("/").every((part) => part !== "" && part !== "." && part !== "..");
+}
+
+function checkKey(key: string): boolean {
+  return key === key.trim() && !/[\r\n]/.test(key) && utf8.encode(key).length <= MAX_KEY_BYTES;
+}
+
+/**
+ * checkProviderDraft returns the first problem with draft, or null, by the
+ * kind's class. For a hosted provider a key is required when it is new and
+ * whenever kind or base URL changes, the control plane's rule that a key
+ * never follows its runtime to another endpoint; a local server's key is
+ * optional and a local CLI has none.
+ *
+ * checkProviderDraft 按种类所属的类返回草稿的第一个问题，没有时返回 null。托管供应商新建
+ * 以及种类或 base URL 改变时都要求填写 Key，即控制面「Key 从不跟随运行时换到另一个端点」
+ * 的规则；本地推理服务的 Key 可选，本机 CLI 没有 Key。
  */
 export function checkProviderDraft(draft: ProviderDraft, saved: NodeProvider | null): ProviderProblem | null {
   if (!isRemoteId(draft.id)) return "id";
-  if (!(HOSTED_KINDS as readonly string[]).includes(draft.kind)) return "kind";
+  const cls = kindClass(draft.kind);
+  if (cls === null) return "kind";
+  const dir = draft.accountDir.trim();
+  if (takesAccountDir(draft.kind) && dir !== "" && !checkAccountDir(dir)) return "account_dir";
+  if (cls === "cli") return null;
   const base = draft.baseUrl.trim();
+  if (cls === "server") {
+    let url: URL;
+    try { url = new URL(base); } catch { return "base_url"; }
+    if ((url.protocol !== "http:" && url.protocol !== "https:") || url.hostname === "" || url.username !== "" || url.password !== ""
+      || url.search !== "" || url.hash !== "" || utf8.encode(base).length > MAX_URL_BYTES || forbiddenLocalHost(url.hostname)) return "base_url";
+    return draft.apiKey === "" || checkKey(draft.apiKey) ? null : "key";
+  }
   if (base === "") {
     if (kindNeedsBaseURL(draft.kind)) return "base_url";
   } else {
@@ -194,8 +280,8 @@ export function checkProviderDraft(draft: ProviderDraft, saved: NodeProvider | n
   }
   const key = draft.apiKey;
   if (key === "") {
-    if (saved === null || saved.kind !== draft.kind || saved.baseUrl !== base) return "key_required";
-  } else if (key !== key.trim() || /[\r\n]/.test(key) || utf8.encode(key).length > MAX_KEY_BYTES) {
+    if (saved === null || saved.kind !== draft.kind || saved.baseUrl !== base || !saved.hasKey) return "key_required";
+  } else if (!checkKey(key)) {
     return "key";
   }
   const models = parseModelList(draft.models);
@@ -215,10 +301,21 @@ export function nodeProvidersRequest(surface: NodeSurface, nodeId: string): Requ
   return { surface, method: "GET", path: base(surface, nodeId), parse: parseNodeProviders };
 }
 
-/** putNodeProviderRequest writes one provider; an empty key is omitted. / putNodeProviderRequest 写入一个供应商；空 Key 被省略。 */
+/**
+ * putNodeProviderRequest writes one provider, sending only the fields its
+ * kind takes; an empty key is omitted.
+ *
+ * putNodeProviderRequest 写入一个供应商，只发送该种类接受的字段；空 Key 被省略。
+ */
 export function putNodeProviderRequest(surface: NodeSurface, nodeId: string, draft: ProviderDraft): RequestSpec<NodeProviderWrite> {
-  const body: Record<string, unknown> = { kind: draft.kind, base_url: draft.baseUrl.trim(), models: parseModelList(draft.models) };
-  if (draft.apiKey !== "") body.api_key = draft.apiKey;
+  const cls = kindClass(draft.kind);
+  const body: Record<string, unknown> = {
+    kind: draft.kind,
+    base_url: cls === "cli" ? "" : draft.baseUrl.trim(),
+    models: cls === "hosted" ? parseModelList(draft.models) : [],
+  };
+  if (cls !== "cli" && draft.apiKey !== "") body.api_key = draft.apiKey;
+  if (takesAccountDir(draft.kind) && draft.accountDir.trim() !== "") body.account_dir = draft.accountDir.trim();
   return { surface, method: "PUT", path: `${base(surface, nodeId)}/${encodeURIComponent(draft.id)}`, body, parse: parseNodeProviderWrite };
 }
 

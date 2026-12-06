@@ -16,8 +16,12 @@ import { ApiError } from "@/lib/console/errors";
 import { formatDateTime } from "@/lib/console/format";
 import {
   HOSTED_KINDS,
+  LOCAL_CLI_KINDS,
+  LOCAL_SERVER_KINDS,
   REMOTE_ID_PREFIX,
   checkProviderDraft,
+  kindClass,
+  takesAccountDir,
   deleteNodeProviderRequest,
   nodeProvidersRequest,
   putNodeProviderRequest,
@@ -55,18 +59,29 @@ const PROBLEM_LABEL: Record<ProviderProblem, MessageKey> = {
   key: "tenant.providerProblemKey",
   key_required: "tenant.providerProblemKeyRequired",
   models: "tenant.providerProblemModels",
+  account_dir: "tenant.providerProblemAccountDir",
 };
 
-const EMPTY_DRAFT: ProviderDraft = { id: REMOTE_ID_PREFIX, kind: "openai", baseUrl: "", apiKey: "", models: "" };
+/** KIND_GROUPS orders the kind picker. / KIND_GROUPS 决定种类下拉框的分组与顺序。 */
+const KIND_GROUPS: { label: MessageKey; kinds: readonly string[] }[] = [
+  { label: "tenant.providerKindGroupCli", kinds: LOCAL_CLI_KINDS },
+  { label: "tenant.providerKindGroupServer", kinds: LOCAL_SERVER_KINDS },
+  { label: "tenant.providerKindGroupHosted", kinds: HOSTED_KINDS },
+];
+
+const EMPTY_DRAFT: ProviderDraft = { id: REMOTE_ID_PREFIX, kind: "openai", baseUrl: "", apiKey: "", models: "", accountDir: "" };
 
 /**
- * NodeProvidersPanel lists and edits the hosted providers provisioned on one
- * node, for the tenant routes or the operator routes. The key field is
- * write-only and cleared after every attempt; writes are sent once and never
- * retried, like every other write in the Console.
+ * NodeProvidersPanel lists and edits the runtimes provisioned on one node —
+ * hosted providers, local CLIs and local inference servers — for the tenant
+ * routes or the operator routes. They run beside the runtimes the node's own
+ * agent.yaml declares. The key field is write-only and cleared after every
+ * attempt; writes are sent once and never retried, like every other write in
+ * the Console.
  *
- * NodeProvidersPanel 列出并编辑下发到一台节点的托管供应商，可用于商户路由或运维路由。
- * Key 字段只写不读，每次尝试后清空；写操作与 Console 其他写操作一样只发送一次、从不重试。
+ * NodeProvidersPanel 列出并编辑下发到一台节点的运行时（托管供应商、本机 CLI 与本地推理
+ * 服务），可用于商户路由或运维路由。它们与节点自己 agent.yaml 声明的运行时同时生效。Key
+ * 字段只写不读，每次尝试后清空；写操作与 Console 其他写操作一样只发送一次、从不重试。
  */
 export function NodeProvidersPanel({ surface, nodeId, canManage }: { surface: NodeSurface; nodeId: string; canManage: boolean }) {
   const { t, locale } = useI18n();
@@ -81,7 +96,7 @@ export function NodeProvidersPanel({ surface, nodeId, canManage }: { surface: No
   function edit(provider: NodeProvider | null) {
     setSaved(provider);
     setError(null);
-    setDraft(provider ? { id: provider.id, kind: provider.kind, baseUrl: provider.baseUrl, apiKey: "", models: provider.models.join(", ") } : EMPTY_DRAFT);
+    setDraft(provider ? { id: provider.id, kind: provider.kind, baseUrl: provider.baseUrl, apiKey: "", models: provider.models.join(", "), accountDir: provider.accountDir } : EMPTY_DRAFT);
   }
 
   function announce(delivered: boolean) {
@@ -139,9 +154,11 @@ export function NodeProvidersPanel({ surface, nodeId, canManage }: { surface: No
           <Badge variant="outline">{p.kind}</Badge>
           <Badge variant={p.state === "active" ? "default" : p.state === "" ? "outline" : "destructive"}><Message id={STATE_LABEL[p.state]} /></Badge>
         </div>
-        <p className="break-all text-muted-foreground">{p.baseUrl || t("tenant.providerDefaultEndpoint")}</p>
+        <p className="break-all text-muted-foreground">{kindClass(p.kind) === "cli" ? p.accountDir || t("tenant.providerAccountDirDefault") : p.baseUrl || t("tenant.providerDefaultEndpoint")}</p>
         {p.models.length > 0 ? <p className="break-all text-muted-foreground">{p.models.join(", ")}</p> : null}
-        <p className="text-muted-foreground"><Message id="tenant.providerKeyTail" values={{ last4: p.keyLast4 || "····", time: formatDateTime(p.updatedAt, undefined, locale) }} /></p>
+        <p className="text-muted-foreground">{p.hasKey
+          ? <Message id="tenant.providerKeyTail" values={{ last4: p.keyLast4 || "····", time: formatDateTime(p.updatedAt, undefined, locale) }} />
+          : <Message id="tenant.providerNoKey" values={{ time: formatDateTime(p.updatedAt, undefined, locale) }} />}</p>
         {canManage ? <div className="flex gap-2">
           <Button size="sm" variant="outline" disabled={pending} onClick={() => edit(p)}><Message id="tenant.providerEdit" /></Button>
           <Button size="sm" variant="destructive" disabled={pending} onClick={() => remove(p.id)}><Message id="tenant.providerDelete" /></Button>
@@ -161,6 +178,7 @@ function ProviderForm({ draft, saved, pending, nodeId, onChange, onSubmit, onCan
   const { t } = useI18n();
   const field = (name: string) => `provider-${name}-${nodeId}`;
   const set = (patch: Partial<ProviderDraft>) => onChange({ ...draft, ...patch });
+  const cls = kindClass(draft.kind);
   return <form onSubmit={onSubmit} className="grid gap-3 rounded-lg border p-3 text-sm" autoComplete="off">
     <label className="grid gap-1" htmlFor={field("id")}><Message id="tenant.providerId" />
       <Input id={field("id")} value={draft.id} disabled={pending || saved !== null} onChange={(e) => set({ id: e.target.value })} />
@@ -168,22 +186,29 @@ function ProviderForm({ draft, saved, pending, nodeId, onChange, onSubmit, onCan
     </label>
     <label className="grid gap-1" htmlFor={field("kind")}><Message id="tenant.providerKind" />
       <select id={field("kind")} className="h-9 w-fit rounded-md border bg-background px-3" value={draft.kind} disabled={pending} onChange={(e) => set({ kind: e.target.value })}>
-        {HOSTED_KINDS.map((kind) => <option key={kind} value={kind}>{kind}</option>)}
+        {KIND_GROUPS.map((group) => <optgroup key={group.label} label={t(group.label)}>
+          {group.kinds.map((kind) => <option key={kind} value={kind}>{kind}</option>)}
+        </optgroup>)}
       </select>
     </label>
-    <label className="grid gap-1" htmlFor={field("base")}><Message id="tenant.providerBaseUrl" />
-      <Input id={field("base")} value={draft.baseUrl} placeholder="https://" disabled={pending} onChange={(e) => set({ baseUrl: e.target.value })} />
-      <span className="text-muted-foreground"><Message id="tenant.providerBaseUrlHint" /></span>
-    </label>
-    <label className="grid gap-1" htmlFor={field("key")}><Message id="tenant.providerApiKey" />
+    {cls === "cli" && takesAccountDir(draft.kind) ? <label className="grid gap-1" htmlFor={field("dir")}><Message id="tenant.providerAccountDir" />
+      <Input id={field("dir")} value={draft.accountDir} placeholder={`~/.${draft.kind}-2`} spellCheck={false} disabled={pending} onChange={(e) => set({ accountDir: e.target.value })} />
+      <span className="text-muted-foreground"><Message id="tenant.providerAccountDirHint" /></span>
+    </label> : null}
+    {cls === "cli" ? <p className="text-muted-foreground"><Message id="tenant.providerCliHint" /></p> : null}
+    {cls !== "cli" ? <label className="grid gap-1" htmlFor={field("base")}><Message id="tenant.providerBaseUrl" />
+      <Input id={field("base")} value={draft.baseUrl} placeholder={cls === "server" ? "http://127.0.0.1:11434" : "https://"} disabled={pending} onChange={(e) => set({ baseUrl: e.target.value })} />
+      <span className="text-muted-foreground"><Message id={cls === "server" ? "tenant.providerServerBaseUrlHint" : "tenant.providerBaseUrlHint"} /></span>
+    </label> : null}
+    {cls !== "cli" ? <label className="grid gap-1" htmlFor={field("key")}><Message id={cls === "server" ? "tenant.providerServerApiKey" : "tenant.providerApiKey"} />
       <Input id={field("key")} type="password" autoComplete="new-password" spellCheck={false} value={draft.apiKey} disabled={pending}
-        placeholder={saved ? t("tenant.providerApiKeyKeep") : ""} onChange={(e) => set({ apiKey: e.target.value })} />
+        placeholder={saved?.hasKey ? t("tenant.providerApiKeyKeep") : ""} onChange={(e) => set({ apiKey: e.target.value })} />
       <span className="text-muted-foreground"><Message id="tenant.providerApiKeyHint" /></span>
-    </label>
-    <label className="grid gap-1" htmlFor={field("models")}><Message id="tenant.providerModels" />
+    </label> : null}
+    {cls === "hosted" ? <label className="grid gap-1" htmlFor={field("models")}><Message id="tenant.providerModels" />
       <textarea id={field("models")} className="min-h-16 rounded-md border bg-background px-3 py-2" value={draft.models} disabled={pending} onChange={(e) => set({ models: e.target.value })} />
       <span className="text-muted-foreground"><Message id="tenant.providerModelsHint" /></span>
-    </label>
+    </label> : null}
     <div className="flex gap-2">
       <Button type="submit" size="sm" disabled={pending} aria-busy={pending}><Message id={pending ? "tenant.providerSaving" : "tenant.providerSave"} /></Button>
       <Button type="button" size="sm" variant="outline" disabled={pending} onClick={onCancel}><Message id="tenant.providerCancel" /></Button>

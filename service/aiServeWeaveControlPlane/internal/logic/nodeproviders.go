@@ -19,6 +19,7 @@ import (
 
 	"AIServeWeave/common/nodeaccess"
 	"AIServeWeave/common/remoteprovider"
+	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/model"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/remoteproviderrouter"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/store"
@@ -155,28 +156,33 @@ func (p *ProviderSecrets) openWith(aad []byte, ciphertext string) (string, error
 
 // NodeProviderInput is one provider write. A nil APIKey keeps the saved key,
 // which is only allowed while kind and base_url stay the same: a key never
-// follows its runtime to another endpoint.
+// follows its runtime to another endpoint. Otherwise a nil APIKey means no
+// key, which only a local CLI or local inference server may have.
 //
 // NodeProviderInput 是一次供应商写入。APIKey 为 nil 表示保留已保存的 Key，仅在种类与
-// base_url 都不变时允许：Key 从不跟随运行时换到另一个端点。
+// base_url 都不变时允许：Key 从不跟随运行时换到另一个端点。其余情况下 APIKey 为 nil
+// 表示没有 Key，只有本机 CLI 或本地推理服务可以没有 Key。
 type NodeProviderInput struct {
-	Kind    string
-	BaseURL string
-	APIKey  *string
-	Models  []string
+	Kind       string
+	BaseURL    string
+	APIKey     *string
+	Models     []string
+	AccountDir string
 }
 
 // NodeProviderView is a provider without its key.
 //
 // NodeProviderView 是不含 Key 的供应商。
 type NodeProviderView struct {
-	RuntimeID string
-	Kind      string
-	BaseURL   string
-	Models    []string
-	KeyLast4  string
-	UpdatedBy string
-	UpdatedAt time.Time
+	RuntimeID  string
+	Kind       string
+	BaseURL    string
+	Models     []string
+	AccountDir string
+	HasKey     bool
+	KeyLast4   string
+	UpdatedBy  string
+	UpdatedAt  time.Time
 }
 
 // NodeProvidersStatus is a node's provisioned list and what the Agent last
@@ -301,19 +307,21 @@ func (s *Service) PutNodeProvider(ctx context.Context, actor Actor, nodeID, runt
 	case in.APIKey != nil:
 		key = *in.APIKey
 	case existing != nil && existing.Kind == in.Kind && existing.BaseURL == in.BaseURL:
-		if key, err = s.nodeProviders.Secrets.open(nodeID, runtimeID, existing.KeyCiphertext); err != nil {
+		if key, err = s.openProviderKey(nodeID, runtimeID, existing.KeyCiphertext); err != nil {
 			return NodeProviderWrite{}, ErrUnavailable
 		}
-	default:
+	case runtime.Kind(in.Kind).IsHosted():
 		return NodeProviderWrite{}, ErrInvalidInput
 	}
-	provider := remoteprovider.Provider{ID: runtimeID, Kind: in.Kind, BaseURL: in.BaseURL, APIKey: key, Models: in.Models}
+	provider := remoteprovider.Provider{ID: runtimeID, Kind: in.Kind, BaseURL: in.BaseURL, APIKey: key, Models: in.Models, AccountDir: in.AccountDir}
 	if err := remoteprovider.ValidateProvider(provider); err != nil {
 		return NodeProviderWrite{}, fmt.Errorf("%w: %v", ErrInvalidInput, err)
 	}
-	ciphertext, err := s.nodeProviders.Secrets.seal(nodeID, runtimeID, key)
-	if err != nil {
-		return NodeProviderWrite{}, ErrUnavailable
+	var ciphertext string
+	if key != "" {
+		if ciphertext, err = s.nodeProviders.Secrets.seal(nodeID, runtimeID, key); err != nil {
+			return NodeProviderWrite{}, ErrUnavailable
+		}
 	}
 	models, err := json.Marshal(nonNil(in.Models))
 	if err != nil {
@@ -322,7 +330,7 @@ func (s *Service) PutNodeProvider(ctx context.Context, actor Actor, nodeID, runt
 	now := s.clock.Now().UTC()
 	row := model.NodeProvider{
 		NodeID: nodeID, RuntimeID: runtimeID, Scope: scope, Kind: in.Kind, BaseURL: in.BaseURL,
-		ModelsJSON: string(models), KeyCiphertext: ciphertext, KeyLast4: last4(key),
+		ModelsJSON: string(models), KeyCiphertext: ciphertext, KeyLast4: last4(key), AccountDir: in.AccountDir,
 		UpdatedBy: actor.UserID, CreatedAt: now, UpdatedAt: now,
 	}
 	version, err := s.store.PutNodeProvider(ctx, &row)
@@ -330,7 +338,7 @@ func (s *Service) PutNodeProvider(ctx context.Context, actor Actor, nodeID, runt
 		return NodeProviderWrite{}, translate(err)
 	}
 	s.audit(ctx, scope, actor.UserID, model.ActionNodeProviderUpdate, nodeID+"/"+runtimeID,
-		"kind="+in.Kind+" host="+endpointHost(in.BaseURL), actor.IP)
+		"kind="+in.Kind+" host="+endpointHost(in.Kind, in.BaseURL), actor.IP)
 	return NodeProviderWrite{Provider: providerView(row), Version: version, Delivered: s.deliverNodeProviders(ctx, nodeID)}, nil
 }
 
@@ -401,7 +409,7 @@ func (s *Service) pushNodeProviders(ctx context.Context, nodeID string) (bool, e
 	}
 	bundle := remoteprovider.Bundle{NodeID: nodeID, Version: version, Providers: make([]remoteprovider.Provider, 0, len(rows))}
 	for _, row := range rows {
-		key, err := cfg.Secrets.open(row.NodeID, row.RuntimeID, row.KeyCiphertext)
+		key, err := s.openProviderKey(row.NodeID, row.RuntimeID, row.KeyCiphertext)
 		if err != nil {
 			return false, err
 		}
@@ -409,7 +417,7 @@ func (s *Service) pushNodeProviders(ctx context.Context, nodeID string) (bool, e
 		if err := json.Unmarshal([]byte(row.ModelsJSON), &models); err != nil {
 			return false, errors.New("provider models are malformed")
 		}
-		bundle.Providers = append(bundle.Providers, remoteprovider.Provider{ID: row.RuntimeID, Kind: row.Kind, BaseURL: row.BaseURL, APIKey: key, Models: models})
+		bundle.Providers = append(bundle.Providers, remoteprovider.Provider{ID: row.RuntimeID, Kind: row.Kind, BaseURL: row.BaseURL, APIKey: key, Models: models, AccountDir: row.AccountDir})
 	}
 	sealed, err := remoteprovider.Seal(pub, bundle)
 	if err != nil {
@@ -521,12 +529,23 @@ func (s *Service) nodeProviderLogger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
+// openProviderKey decrypts a saved key; an empty ciphertext is a runtime
+// saved without a key.
+//
+// openProviderKey 解密已保存的 Key；密文为空表示该运行时保存时没有 Key。
+func (s *Service) openProviderKey(nodeID, runtimeID, ciphertext string) (string, error) {
+	if ciphertext == "" {
+		return "", nil
+	}
+	return s.nodeProviders.Secrets.open(nodeID, runtimeID, ciphertext)
+}
+
 func providerView(row model.NodeProvider) NodeProviderView {
 	var models []string
 	_ = json.Unmarshal([]byte(row.ModelsJSON), &models)
 	return NodeProviderView{
-		RuntimeID: row.RuntimeID, Kind: row.Kind, BaseURL: row.BaseURL, Models: nonNil(models),
-		KeyLast4: row.KeyLast4, UpdatedBy: row.UpdatedBy, UpdatedAt: row.UpdatedAt,
+		RuntimeID: row.RuntimeID, Kind: row.Kind, BaseURL: row.BaseURL, Models: nonNil(models), AccountDir: row.AccountDir,
+		HasKey: row.KeyCiphertext != "", KeyLast4: row.KeyLast4, UpdatedBy: row.UpdatedBy, UpdatedAt: row.UpdatedAt,
 	}
 }
 
@@ -541,9 +560,14 @@ func last4(key string) string {
 	return key[len(key)-4:]
 }
 
-// endpointHost is the audited host: the base URL's, or the kind's default.
-// endpointHost 是审计记录的主机名：base URL 的主机名，或该种类默认端点的主机名。
-func endpointHost(baseURL string) string {
+// endpointHost is the audited host: the base URL's, "local" for a local CLI,
+// or "default" for a hosted kind's default endpoint.
+// endpointHost 是审计记录的主机名：base URL 的主机名；本机 CLI 为 "local"；托管种类的
+// 默认端点为 "default"。
+func endpointHost(kind, baseURL string) string {
+	if runtime.Kind(kind).IsLocalCLI() {
+		return "local"
+	}
 	if baseURL == "" {
 		return "default"
 	}

@@ -54,6 +54,17 @@ log_level: info
 
 `allowed_runtimes` 是执行白名单：显式配置后，每个要对外服务的运行时 ID 都必须列入，改动后需重启 Agent。
 
+## 在 Console 配置运行时
+
+除了在 `runtimes:` 里声明，也可以在 Console 的「运行时配置」面板里为节点添加运行时（商户在 `/console/nodes`，平台运维在 `/operator/fleet` 的节点卡片里）。控制面把配置加密保存，并整份封装后经 Gateway 下发，Agent 存到节点密钥目录下的 `remote-providers.json`（0600）并热加载，不会改写 `agent.yaml`。两处同时生效：
+
+- 页面下发的 ID 一律以 `remote-` 开头；与 `runtimes:` 里的 ID 相同时以本地为准，页面显示「与本地声明的 ID 冲突」。
+- 代码支持的种类都能直接下发，节点上不需要额外配置：本机 CLI（`claude`、`codex`、`grok`、`opencode`、`cursor`、`codebuddy`、`qoder`、`pi`、`antigravity`、`gemini-cli`）、本地推理服务（`ollama`、`vllm`、`sglang`、`trtllm`、`tokenspeed`、`comfyui`）与托管 API（`openai`、`anthropic` 等）。
+- 本机 CLI 不填地址和 Key；`claude` 与 `codex` 可填账户目录（绝对路径或 `~/` 开头），用法同「同一 CLI 的多个账户」。本地推理服务必须填地址，可用 http、本机或内网地址，但不能是链路本地地址（如云厂商元数据服务 `169.254.169.254`）；Key 可选。
+- 配置了 `allowed_runtimes` 时，页面下发的 ID 同样要列入才会被调度。
+
+完整的安全模型见 [控制面远程下发](../../common/runtime/hosted/README.md#控制面远程下发)。
+
 ## 网络直连兜底
 
 节点上装了接管默认路由的代理或 VPN（例如 Clash 的 TUN 模式）时，Agent 到 Gateway 的隧道也会经过它；代理出口不通，节点就会离线。开启后，默认路径不通时 Agent 绑定物理网卡直连，不需要改代理的配置：
@@ -94,7 +105,7 @@ Agent 默认每 10～11 秒重新执行身份探测和模型发现，两项都�
 
 ## 接入本机 AI CLI
 
-CLI 后端都使用运行 Agent 的同一系统账户的登录状态，凭据留在本机；YAML 不填 `base_url`、API Key 或认证文件，ID 只能在本地声明，Gateway 下发的配置不能新增 CLI ID。设置了 `gateway.allowed_runtimes` 时，把新 ID 一并加入并重启 Agent。
+CLI 后端都使用运行 Agent 的同一系统账户的登录状态，凭据留在本机；YAML 不填 `base_url`、API Key 或认证文件。Gateway 下发的运行时配置不能新增 CLI ID；Console 的「运行时配置」面板可以（见「在 Console 配置运行时」）。设置了 `gateway.allowed_runtimes` 时，把新 ID 一并加入并重启 Agent。
 
 ### Claude Code
 

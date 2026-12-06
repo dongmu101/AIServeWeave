@@ -1,12 +1,13 @@
 "use client";
 
+import * as React from "react";
 import Link from "next/link";
-import { EllipsisIcon } from "lucide-react";
+import { ChevronDownIcon, EllipsisIcon } from "lucide-react";
 import { cn } from "cn";
 
 import { NODE_QUERY_PARAM as ACCESS_NODE_PARAM } from "@/app/operator/(protected)/node-access/node-access-view";
-import { NODE_QUERY_PARAM } from "@/app/operator/(protected)/node-providers/node-providers-view";
 import { CliQuota } from "@/components/console/cli-quota";
+import { NodeProvidersPanel } from "@/components/console/node-providers-panel";
 import { Message } from "@/components/i18n/message";
 import { useI18n } from "@/components/i18n/provider";
 import { Badge } from "@/components/ui/badge";
@@ -60,6 +61,10 @@ export function FleetNodeCard({
   const addressable = nodePathSegment(node.nodeId);
   const owner = tenantNodeOwner(node.nodeId);
   const labels = nodeActionLabels(locale);
+  // The panel mounts only once opened, so a long fleet does not fetch every node's runtimes.
+  // 面板只在展开后才挂载，长机群不会为每台节点都请求一次运行时配置。
+  const [runtimesOpen, setRuntimesOpen] = React.useState(false);
+  const runtimesPanel = `fleet-runtimes-${addressable ? node.nodeId : "none"}`;
   return (
     <Card className="gap-0 py-0">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 p-4">
@@ -98,9 +103,10 @@ export function FleetNodeCard({
               </Button>
             ) : null}
             {owner === null && addressable ? (
-              <Link className={buttonVariants({ size: "sm", variant: "outline" })} href={`/operator/node-providers?${new URLSearchParams({ [NODE_QUERY_PARAM]: node.nodeId })}`}>
+              <Button size="sm" variant="outline" aria-expanded={runtimesOpen} aria-controls={runtimesPanel} onClick={() => setRuntimesOpen((open) => !open)}>
                 <Message id="operator.nodeProvidersManage" />
-              </Link>
+                <ChevronDownIcon aria-hidden className={cn("size-4 transition-transform", runtimesOpen && "rotate-180")} />
+              </Button>
             ) : null}
             <DropdownMenu>
               <DropdownMenuTrigger
@@ -132,6 +138,12 @@ export function FleetNodeCard({
         <ObservedBody node={observed} />
       ) : node.liveness === "unobserved" ? (
         <p className="border-t px-4 py-3 text-sm text-muted-foreground"><Message id="operator.notObservedHint" /></p>
+      ) : null}
+
+      {runtimesOpen && owner === null && addressable ? (
+        <div id={runtimesPanel} className="border-t p-4">
+          <NodeProvidersPanel surface="operator" nodeId={node.nodeId} canManage />
+        </div>
       ) : null}
 
       {desired || observed ? (

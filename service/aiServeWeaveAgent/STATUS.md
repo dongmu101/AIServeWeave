@@ -113,7 +113,9 @@
 
 本地 YAML 可声明 `kind: openai` / `gemini` / `deepseek` / `kimi` / `qwen` / `zhipu` / `minimax` / `openai_compatible` / `anthropic` / `anthropic_compatible`，设置页面可填写 Key 并保存为 0600 文件（2026-11-02），见 [README「托管供应商 Key」](README.md#托管供应商-key)。这些 ID 只能本地声明；Gateway 下发同 ID 配置时 `base_url` 必须与本地一致，端点、Key、Headers、TLS 始终取本地值。实现见 [托管供应商说明](../../common/runtime/hosted/README.md) 与 [Anthropic 说明](../../common/runtime/anthropic/README.md)。未用真实 Key 验收。
 
-**控制面远程下发（2026-11-02，未验收）**：`remoteproviders/` 接收 `GatewayControl.remote_providers` 密文，用节点私钥（`-key-file`）解封，校验 node_id 与版本后保存为 `remote-providers.json`（0600），在最近一次本地声明之上调和；与本地同 ID 的远程项跳过并回报 `conflict`。结果经 `AgentControl.remote_providers` 回报，不含错误原文。没有本地开关（旧的 `gateway.remote_providers` 已移除，YAML 残留被忽略）。见 [控制面远程下发](../../common/runtime/hosted/README.md#控制面远程下发)。
+**控制面远程下发（2026-11-02，未验收）**：`remoteproviders/` 接收 `GatewayControl.remote_providers` 密文，用节点私钥（`-key-file`）解封，校验 node_id 与版本后保存为 `remote-providers.json`（0600），在最近一次本地声明之上调和；与本地同 ID 的远程项跳过并回报 `conflict`。结果经 `AgentControl.remote_providers` 回报，不含错误原文。托管 API 没有本地开关（旧的 `gateway.remote_providers` 已移除，YAML 残留被忽略）。见 [控制面远程下发](../../common/runtime/hosted/README.md#控制面远程下发)。
+
+**下发本机 CLI 与本地推理服务（2026-12-06，代码已交付，默认测试通过，未验收）**：打包可携带本机 CLI（可带 `account_dir`，`~/` 在 Agent 侧展开）与本地推理服务，收到即注册，不需要本地开关。旧版 Agent 会把含这两类的整份打包判为 `invalid`。见 [README「在 Console 配置运行时」](README.md#在-console-配置运行时)。
 
 ## 独立主机部署（2026-10-30）
 

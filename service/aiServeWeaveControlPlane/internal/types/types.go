@@ -1496,32 +1496,39 @@ type ResponseTurnResponse struct {
 
 // NodeProviderRequest is the body of PUT .../nodes/:node_id/providers/:runtime_id.
 // APIKey is write-only: omit it to keep the saved key, which is allowed only
-// while kind and base_url are unchanged.
+// while kind and base_url are unchanged; a local CLI or local inference
+// server may otherwise omit it to have no key. AccountDir applies to codex
+// and claude only.
 //
 // NodeProviderRequest 是 PUT .../nodes/:node_id/providers/:runtime_id 的请求体。APIKey
-// 只写不读：省略表示保留已保存的 Key，仅在 kind 与 base_url 都不变时允许。
+// 只写不读：省略表示保留已保存的 Key，仅在 kind 与 base_url 都不变时允许；除此之外，本机
+// CLI 或本地推理服务可以省略它，表示没有 Key。AccountDir 只适用于 codex 与 claude。
 type NodeProviderRequest struct {
-	Kind    string   `json:"kind"`
-	BaseURL string   `json:"base_url"`
-	APIKey  *string  `json:"api_key,omitempty"`
-	Models  []string `json:"models"`
+	Kind       string   `json:"kind"`
+	BaseURL    string   `json:"base_url"`
+	APIKey     *string  `json:"api_key,omitempty"`
+	Models     []string `json:"models"`
+	AccountDir string   `json:"account_dir,omitempty"`
 }
 
-// NodeProvider is one provisioned hosted provider without its key. State is
-// the Agent's last report for it ("active", "conflict", "failed"), empty
-// until the node has applied a version that includes it.
+// NodeProvider is one provisioned runtime without its key. State is the
+// Agent's last report for it ("active", "conflict", "failed"), empty until the node has applied a version that includes
+// it. HasKey is false for a runtime saved without a key.
 //
-// NodeProvider 是一个不含 Key 的下发托管供应商。State 是 Agent 对它的最后回报
+// NodeProvider 是一个不含 Key 的下发运行时。State 是 Agent 对它的最后回报
 // （"active"、"conflict"、"failed"），节点应用包含它的版本之前为空。
+// HasKey 对保存时没有 Key 的运行时为 false。
 type NodeProvider struct {
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	BaseURL   string    `json:"base_url"`
-	Models    []string  `json:"models"`
-	KeyLast4  string    `json:"key_last4"`
-	UpdatedBy string    `json:"updated_by"`
-	UpdatedAt time.Time `json:"updated_at"`
-	State     string    `json:"state"`
+	ID         string    `json:"id"`
+	Kind       string    `json:"kind"`
+	BaseURL    string    `json:"base_url"`
+	Models     []string  `json:"models"`
+	AccountDir string    `json:"account_dir"`
+	HasKey     bool      `json:"has_key"`
+	KeyLast4   string    `json:"key_last4"`
+	UpdatedBy  string    `json:"updated_by"`
+	UpdatedAt  time.Time `json:"updated_at"`
+	State      string    `json:"state"`
 }
 
 // NodeProviderReport is the Agent's last remote provider report. Outcome is

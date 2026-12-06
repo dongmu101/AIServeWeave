@@ -1,7 +1,8 @@
-// Package remoteproviders keeps the hosted provider runtimes the control plane
-// provisions on this node: it opens each sealed bundle with the node key,
-// persists the newest one next to the node's other private state and hands
-// its runtimes to the Agent's reloader.
+// Package remoteproviders keeps the runtimes the control plane provisions on
+// this node: it opens each sealed bundle with the node key, persists the
+// newest one next to the node's other private state and hands its runtimes to
+// the Agent's reloader. Hosted providers, local CLIs and local inference
+// servers are all handed on.
 //
 // A bundle is the node's whole provisioned list at one version, so applying
 // one replaces the previous list, a lower version is refused and a copy of
@@ -9,9 +10,9 @@
 // node key is read again for every bundle, because certificate renewal
 // replaces it.
 //
-// remoteproviders 包保存控制面下发到本节点的托管供应商运行时：用节点密钥打开每份已
-// 封装的打包，把最新一份与节点其他私有状态放在一起持久化，并把其中的运行时交给 Agent
-// 的重新加载器。
+// remoteproviders 包保存控制面下发到本节点的运行时：用节点密钥打开每份已封装的打包，
+// 把最新一份与节点其他私有状态放在一起持久化，并把其中的运行时交给 Agent 的重新加载器。
+// 托管供应商、本机 CLI 与本地推理服务都会交出。
 //
 // 一份打包是节点在某个版本下的全部下发列表，因此应用它会替换之前的列表；版本更低的被
 // 拒绝，同一版本的副本（每个 Gateway 副本都会转发一份）不改变任何东西。每份打包都重新
@@ -26,7 +27,9 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"AIServeWeave/common/remoteprovider"
@@ -304,9 +307,12 @@ func (s *Store) Observe(failed, conflicts []string) {
 	}
 }
 
-// Runtimes returns the applied bundle as runtime declarations.
+// Runtimes returns the applied bundle as runtime declarations, with a
+// leading "~/" in an account directory expanded to the Agent user's home
+// directory.
 //
-// Runtimes 把已应用的打包转换成运行时声明返回。
+// Runtimes 把已应用的打包转换成运行时声明返回；账户目录开头的 "~/" 展开为
+// Agent 用户的主目录。
 func (s *Store) Runtimes() []runtime.Config {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -317,10 +323,28 @@ func (s *Store) Runtimes() []runtime.Config {
 	for _, p := range s.bundle.Providers {
 		out = append(out, runtime.Config{
 			ID: p.ID, Kind: runtime.Kind(p.Kind), BaseURL: p.BaseURL, APIKey: p.APIKey,
-			Models: slices.Clone(p.Models),
+			Models: slices.Clone(p.Models), AccountDir: expandHome(p.AccountDir),
 		})
 	}
 	return out
+}
+
+// expandHome replaces a leading "~/" with the Agent user's home directory,
+// leaving the path unchanged when there is none; runtime.Config.Validate then
+// refuses a path that is still not absolute.
+//
+// expandHome 把开头的 "~/" 替换为 Agent 用户的主目录；没有主目录时保持原样，之后由
+// runtime.Config.Validate 拒绝仍不是绝对路径的值。
+func expandHome(dir string) string {
+	rest, ok := strings.CutPrefix(dir, "~/")
+	if !ok {
+		return dir
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return dir
+	}
+	return filepath.Join(home, rest)
 }
 
 // Snapshot returns a copy of the current report.

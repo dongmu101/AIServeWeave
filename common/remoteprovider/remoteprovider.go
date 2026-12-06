@@ -1,8 +1,12 @@
-// Package remoteprovider is the contract for hosted provider runtimes the
-// control plane provisions on a node from the Console: the bundle shape, the
-// rules both sides validate it against, and the HPKE sealing that lets the
-// bundle — API keys included — cross a Gateway and the tunnel without the
-// Gateway being able to read or alter it.
+// Package remoteprovider is the contract for runtimes the control plane
+// provisions on a node from the Console: the bundle shape, the rules both
+// sides validate it against, and the HPKE sealing that lets the bundle — API
+// keys included — cross a Gateway and the tunnel without the Gateway being
+// able to read or alter it.
+//
+// Three classes of kind can be provisioned, every one the Agent can run:
+// hosted providers, local CLIs and local inference servers. Which nodes a
+// Console user may provision is decided by the control plane per node id.
 //
 // The control plane seals one Bundle per node to the public key of that node's
 // current certificate, after checking the key against the fingerprint the
@@ -10,9 +14,12 @@
 // The HPKE info string binds the ciphertext to the node id and version, so a
 // bundle cannot be replayed to another node or rolled back on the same one.
 //
-// remoteprovider 包是控制面经 Console 在节点上配置的托管供应商运行时的契约：打包形状、
-// 两侧共同遵守的校验规则，以及让这份打包（含 API Key）穿过 Gateway 与隧道、而 Gateway
-// 既读不到也改不了的 HPKE 封装。
+// remoteprovider 包是控制面经 Console 在节点上配置的运行时的契约：打包形状、两侧共同
+// 遵守的校验规则，以及让这份打包（含 API Key）穿过 Gateway 与隧道、而 Gateway 既读不到
+// 也改不了的 HPKE 封装。
+//
+// 可下发的种类分三类，即 Agent 能运行的全部种类：托管供应商、本机 CLI 与本地推理服务。
+// Console 用户能下发到哪些节点由控制面按节点 id 决定。
 //
 // 控制面为每个节点把一份 Bundle 封装给该节点当前证书的公钥，封装前先用 Registry 记录的
 // 节点指纹核对这把公钥。Agent 用自己的私钥打开。HPKE 的 info 把密文绑定到节点 id 与
@@ -34,6 +41,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 
@@ -67,6 +75,9 @@ const (
 	// MaxModelBytes bounds one model id.
 	// MaxModelBytes 是单个模型 id 的长度上限。
 	MaxModelBytes = 256
+	// MaxAccountDirBytes bounds one account directory path.
+	// MaxAccountDirBytes 是单个账户目录路径的长度上限。
+	MaxAccountDirBytes = 1024
 	// MaxBundleBytes bounds the encoded plaintext of one bundle.
 	// MaxBundleBytes 是一份打包编码后明文的大小上限。
 	MaxBundleBytes = 256 << 10
@@ -82,17 +93,28 @@ const infoLabel = "aisw-remote-providers/v1"
 // ErrOpen 在密文不是封装给这把密钥、这个节点与版本，或在途中被改动时由 Open 返回。
 var ErrOpen = errors.New("remoteprovider: bundle cannot be opened with this node key")
 
-// Provider is one hosted provider runtime to register on the node. APIKey is
-// the credential itself and must never be logged or returned to a browser.
+// Provider is one runtime to register on the node. APIKey is the credential
+// itself and must never be logged or returned to a browser; it is empty for a
+// local CLI and optional for a local inference server. AccountDir is the
+// codex or claude login directory (runtime.Config.AccountDir), absolute or
+// starting with "~/"; empty uses the Agent's own login.
 //
-// Provider 是要在节点上注册的一个托管供应商运行时。APIKey 就是凭据本身，绝不能写日志或
-// 返回给浏览器。
+// Provider 是要在节点上注册的一个运行时。APIKey 就是凭据本身，绝不能写日志或返回给
+// 浏览器；本机 CLI 为空，本地推理服务可选。AccountDir 是 codex 或 claude 的登录目录
+// （runtime.Config.AccountDir），为绝对路径或以 "~/" 开头；为空使用 Agent 自己的登录。
 type Provider struct {
-	ID      string   `json:"id"`
-	Kind    string   `json:"kind"`
-	BaseURL string   `json:"base_url,omitempty"`
-	APIKey  string   `json:"api_key"`
-	Models  []string `json:"models,omitempty"`
+	ID         string   `json:"id"`
+	Kind       string   `json:"kind"`
+	BaseURL    string   `json:"base_url,omitempty"`
+	APIKey     string   `json:"api_key"`
+	Models     []string `json:"models,omitempty"`
+	AccountDir string   `json:"account_dir,omitempty"`
+}
+
+// TakesAccountDir reports whether kind accepts AccountDir: codex and claude.
+// TakesAccountDir 报告 kind 是否接受 AccountDir：codex 与 claude。
+func TakesAccountDir(kind runtime.Kind) bool {
+	return kind == runtime.KindCodex || kind == runtime.KindClaude
 }
 
 // Bundle is the whole provisioned set for one node at one version. An empty
@@ -106,30 +128,71 @@ type Bundle struct {
 }
 
 // ValidateProvider checks one provider against the rules both the control
-// plane (on input) and the Agent (on receipt) enforce: an id with IDPrefix, a
-// hosted kind, an https endpoint on a host that is not loopback, private or
-// link-local, a one-line non-empty key and a bounded model list. A host name
-// that resolves to a private address is not caught here.
+// plane (on input) and the Agent (on receipt) enforce. Every provider needs an
+// id with IDPrefix. Then, by kind:
 //
-// ValidateProvider 按控制面（输入时）与 Agent（接收时）共同执行的规则检查一个 provider：
-// id 带 IDPrefix、种类为托管种类、端点为 https 且主机不是回环、私网或链路本地地址、Key
-// 为单行非空、模型列表有界。解析到私网地址的主机名在这里查不出来。
+//   - hosted: an https endpoint (or the kind's default) on a host that is not
+//     loopback, private or link-local, a one-line non-empty key and a bounded
+//     model list. A host name that resolves to a private address is not
+//     caught here.
+//   - local CLI: no endpoint, key or models; codex and claude may name an
+//     account directory.
+//   - local inference server: an http or https endpoint, which may be
+//     loopback or private but not link-local, multicast or unspecified, and
+//     an optional one-line key; no models.
+//
+// ValidateProvider 按控制面（输入时）与 Agent（接收时）共同执行的规则检查一个 provider。
+// 每个 provider 都要求 id 带 IDPrefix。之后按种类：
+//
+//   - 托管：端点为 https（或该种类默认端点）且主机不是回环、私网或链路本地地址，Key 为
+//     单行非空，模型列表有界。解析到私网地址的主机名在这里查不出来。
+//   - 本机 CLI：不带端点、Key 与模型；codex 与 claude 可指定账户目录。
+//   - 本地推理服务：端点为 http 或 https，可以是回环或私网地址，但不能是链路本地、组播或
+//     未指定地址；Key 可选且须为单行；不带模型。
 func ValidateProvider(p Provider) error {
 	if !ValidID(p.ID) {
 		return fmt.Errorf("remoteprovider: id must be %q followed by 1-%d letters, digits, '.', '_' or '-'", IDPrefix, MaxIDBytes-len(IDPrefix))
 	}
 	kind := runtime.Kind(p.Kind)
-	if !kind.IsHosted() {
-		return fmt.Errorf("remoteprovider: kind %q is not a hosted provider", p.Kind)
+	if p.AccountDir != "" {
+		if !TakesAccountDir(kind) {
+			return fmt.Errorf("remoteprovider: account_dir does not apply to kind %q", p.Kind)
+		}
+		if err := validateAccountDir(p.AccountDir); err != nil {
+			return err
+		}
 	}
-	if p.BaseURL == "" {
-		if runtime.DefaultBaseURL(kind) == "" {
+	switch {
+	case kind.IsHosted():
+		if p.BaseURL == "" {
+			if runtime.DefaultBaseURL(kind) == "" {
+				return fmt.Errorf("remoteprovider: kind %q needs a base_url", p.Kind)
+			}
+		} else if err := validateBaseURL(p.BaseURL, false); err != nil {
+			return err
+		}
+		if p.APIKey == "" {
+			return errors.New("remoteprovider: api_key must be one non-empty line without surrounding spaces")
+		}
+	case kind.IsLocalCLI():
+		if p.BaseURL != "" || p.APIKey != "" || len(p.Models) > 0 {
+			return fmt.Errorf("remoteprovider: kind %q uses the node's own login; base_url, api_key and models must be empty", p.Kind)
+		}
+		return nil
+	case kind.IsLocalServer():
+		if p.BaseURL == "" {
 			return fmt.Errorf("remoteprovider: kind %q needs a base_url", p.Kind)
 		}
-	} else if err := validateBaseURL(p.BaseURL); err != nil {
-		return err
+		if err := validateBaseURL(p.BaseURL, true); err != nil {
+			return err
+		}
+		if len(p.Models) > 0 {
+			return fmt.Errorf("remoteprovider: kind %q lists its own models; models must be empty", p.Kind)
+		}
+	default:
+		return fmt.Errorf("remoteprovider: kind %q cannot be provisioned", p.Kind)
 	}
-	if strings.TrimSpace(p.APIKey) == "" || strings.ContainsAny(p.APIKey, "\r\n") || p.APIKey != strings.TrimSpace(p.APIKey) {
+	if p.APIKey != "" && (strings.ContainsAny(p.APIKey, "\r\n") || p.APIKey != strings.TrimSpace(p.APIKey)) {
 		return errors.New("remoteprovider: api_key must be one non-empty line without surrounding spaces")
 	}
 	if len(p.APIKey) > MaxKeyBytes {
@@ -192,28 +255,61 @@ func ValidID(id string) bool {
 	return true
 }
 
-// validateBaseURL requires https, a host, no userinfo, query or fragment, and
-// a host that is neither localhost nor a loopback, private, link-local or
-// unspecified address literal.
+// validateBaseURL requires a host and no userinfo, query or fragment. For a
+// hosted provider (local false) it also requires https and a host that is
+// neither localhost nor a loopback, private, link-local or unspecified address
+// literal. A local inference server (local true) may use http and a loopback
+// or private address, but never a link-local, multicast or unspecified one:
+// no inference server lives there, while cloud metadata services do.
 //
-// validateBaseURL 要求 https、有主机、不带 userinfo、query 或 fragment，且主机既不是
-// localhost，也不是回环、私网、链路本地或未指定的地址字面量。
-func validateBaseURL(raw string) error {
+// validateBaseURL 要求有主机、不带 userinfo、query 或 fragment。托管供应商（local 为
+// false）还要求 https，且主机既不是 localhost，也不是回环、私网、链路本地或未指定的地址
+// 字面量。本地推理服务（local 为 true）可以用 http 与回环或私网地址，但绝不能是链路本地、
+// 组播或未指定地址：那里没有推理服务，却有云厂商的元数据服务。
+func validateBaseURL(raw string, local bool) error {
 	if len(raw) > MaxURLBytes {
 		return fmt.Errorf("remoteprovider: base_url exceeds %d bytes", MaxURLBytes)
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
+	if err != nil || !(u.Scheme == "https" || (local && u.Scheme == "http")) || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
+		if local {
+			return errors.New("remoteprovider: base_url must be an http or https URL with a host and no credentials, query or fragment")
+		}
 		return errors.New("remoteprovider: base_url must be an https URL with a host and no credentials, query or fragment")
 	}
 	host := strings.ToLower(u.Hostname())
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+	if !local && (host == "localhost" || strings.HasSuffix(host, ".localhost")) {
 		return errors.New("remoteprovider: base_url must not point at this machine")
 	}
 	if ip := net.ParseIP(host); ip != nil {
-		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
-			return errors.New("remoteprovider: base_url must not point at a loopback, private or link-local address")
+		if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+			return errors.New("remoteprovider: base_url must not point at a link-local, multicast or unspecified address")
 		}
+		if !local && (ip.IsLoopback() || ip.IsPrivate()) {
+			return errors.New("remoteprovider: base_url must not point at a loopback or private address")
+		}
+	}
+	return nil
+}
+
+// validateAccountDir requires an absolute path, or one starting with "~/",
+// that is clean, bounded and free of control characters. The Agent expands
+// "~/" and runtime.Config.Validate checks the result again.
+//
+// validateAccountDir 要求路径为绝对路径或以 "~/" 开头，且已规范化、长度有界、不含控制
+// 字符。Agent 展开 "~/" 后，runtime.Config.Validate 会再检查一次。
+func validateAccountDir(dir string) error {
+	if len(dir) > MaxAccountDirBytes || strings.ContainsFunc(dir, func(r rune) bool { return r < ' ' || r == 0x7f }) {
+		return errors.New("remoteprovider: account_dir must be a short path without control characters")
+	}
+	if rest, home := strings.CutPrefix(dir, "~/"); home {
+		if rest == "" || path.IsAbs(rest) || path.Clean(rest) != rest || rest == ".." || strings.HasPrefix(rest, "../") {
+			return errors.New("remoteprovider: account_dir must be a clean absolute path or start with ~/")
+		}
+		return nil
+	}
+	if !path.IsAbs(dir) || path.Clean(dir) != dir {
+		return errors.New("remoteprovider: account_dir must be a clean absolute path or start with ~/")
 	}
 	return nil
 }

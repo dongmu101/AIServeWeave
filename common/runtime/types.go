@@ -110,6 +110,21 @@ func (k Kind) IsLocalCLI() bool {
 	return false
 }
 
+// IsLocalServer reports whether k is an inference server the operator runs
+// on or near the node and reaches over HTTP: vllm, sglang, ollama, comfyui,
+// trtllm or tokenspeed. Its base_url is usually a loopback or private
+// address.
+//
+// IsLocalServer 报告 k 是否为运维在节点本机或附近运行、经 HTTP 访问的推理服务：vllm、
+// sglang、ollama、comfyui、trtllm 或 tokenspeed。它的 base_url 通常是回环或私网地址。
+func (k Kind) IsLocalServer() bool {
+	switch k {
+	case KindVLLM, KindSGLang, KindOllama, KindComfyUI, KindTRTLLM, KindTokenSpeed:
+		return true
+	}
+	return false
+}
+
 // IsHosted reports whether k is a hosted API provider reached over the
 // internet with an operator-held API key. Such runtimes must be declared
 // locally, because their credential must never be pointed at an address a

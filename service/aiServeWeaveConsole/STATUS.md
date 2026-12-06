@@ -1,3 +1,11 @@
+## 节点运行时配置：本机 CLI 与本地推理服务（2026-12-06）
+
+代码、lint、typecheck、491 项单元测试与生产构建已通过，**未在浏览器里检查，也未与真实控制面和 Agent 联调**。
+
+- 原「托管 AI 接口」面板（`components/console/node-providers-panel.tsx`）改名「运行时配置」，种类下拉框按「本机 CLI / 本地推理服务 / 托管 API」分组，表单只显示该种类需要的字段：CLI 不填地址与 Key，`claude`、`codex` 可填账户目录；本地推理服务必须填 http(s) 地址（允许本机与内网，拒绝链路本地），Key 可选；托管 API 规则不变。代码支持的种类都列在下拉框里，节点上不需要额外配置。
+- `/operator/fleet` 平台节点卡片的「运行时配置」按钮改为在卡片内展开同一面板（展开后才请求），不再跳转 `/operator/node-providers`；该页面保留。
+- 契约在 `lib/console/node-providers.ts`：新增 `LOCAL_CLI_KINDS`、`LOCAL_SERVER_KINDS`、`kindClass`，响应新增 `account_dir`、`has_key`（旧控制面缺席时分别按空串与 `true` 处理），请求体只发送该种类接受的字段。8 种语言文案已补齐。
+
 ## 火山方舟 Key 与视频任务（2026-11-28）
 
 代码、lint、typecheck、486 项单元测试与生产构建已通过，**未与真实控制面和火山方舟联调，也未在浏览器里走通**。

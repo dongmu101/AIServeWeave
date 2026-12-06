@@ -658,17 +658,25 @@ func (AgentInstallCode) TableName() string { return "agent_install_codes" }
 // 其他节点为 PlatformScope。Key 只以 KeyCiphertext 保存：在控制面主密钥下做 AES-256-GCM
 // 加密，节点与运行时 id 作为附加数据；列表显示的是 KeyLast4。
 type NodeProvider struct {
-	NodeID        string    `gorm:"primaryKey;size:128"`
-	RuntimeID     string    `gorm:"primaryKey;size:64"`
-	Scope         string    `gorm:"size:32;not null"`
-	Kind          string    `gorm:"size:32;not null"`
-	BaseURL       string    `gorm:"size:2048;not null"`
-	ModelsJSON    string    `gorm:"type:text;not null"`
-	KeyCiphertext string    `gorm:"type:text;not null"`
-	KeyLast4      string    `gorm:"size:8;not null"`
-	UpdatedBy     string    `gorm:"size:40;not null"`
-	CreatedAt     time.Time `gorm:"not null"`
-	UpdatedAt     time.Time `gorm:"not null"`
+	NodeID     string `gorm:"primaryKey;size:128"`
+	RuntimeID  string `gorm:"primaryKey;size:64"`
+	Scope      string `gorm:"size:32;not null"`
+	Kind       string `gorm:"size:32;not null"`
+	BaseURL    string `gorm:"size:2048;not null"`
+	ModelsJSON string `gorm:"type:text;not null"`
+	// KeyCiphertext is empty for a runtime without a key: a local CLI, or a
+	// local inference server that needs none.
+	// KeyCiphertext 对没有 Key 的运行时为空：本机 CLI，或不需要 Key 的本地推理服务。
+	KeyCiphertext string `gorm:"type:text;not null"`
+	KeyLast4      string `gorm:"size:8;not null"`
+	// AccountDir is remoteprovider.Provider.AccountDir: a codex or claude
+	// login directory on the node, empty for the Agent's own login.
+	// AccountDir 即 remoteprovider.Provider.AccountDir：节点上 codex 或 claude 的登录
+	// 目录，为空表示使用 Agent 自己的登录。
+	AccountDir string    `gorm:"size:1024;not null;default:''"`
+	UpdatedBy  string    `gorm:"size:40;not null"`
+	CreatedAt  time.Time `gorm:"not null"`
+	UpdatedAt  time.Time `gorm:"not null"`
 }
 
 // TableName pins the table name, as Tenant.TableName does.

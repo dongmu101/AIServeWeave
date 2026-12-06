@@ -4,6 +4,7 @@ import test from "node:test";
 import { ApiError } from "./errors.ts";
 import {
   checkProviderDraft,
+  kindClass,
   deleteNodeProviderRequest,
   isRemoteId,
   parseNodeProviderWrite,
@@ -61,15 +62,15 @@ test("isRemoteId mirrors remoteprovider.ValidID", () => {
 });
 
 const saved: NodeProvider = {
-  id: "remote-openai", kind: "openai", baseUrl: "", models: [], keyLast4: "abcd", updatedBy: "u", updatedAt: "2026-11-02T00:00:00Z", state: "active",
+  id: "remote-openai", kind: "openai", baseUrl: "", models: [], accountDir: "", hasKey: true, keyLast4: "abcd", updatedBy: "u", updatedAt: "2026-11-02T00:00:00Z", state: "active",
 };
-const draft = (patch: Partial<ProviderDraft>): ProviderDraft => ({ id: "remote-openai", kind: "openai", baseUrl: "", apiKey: "sk-test", models: "", ...patch });
+const draft = (patch: Partial<ProviderDraft>): ProviderDraft => ({ id: "remote-openai", kind: "openai", baseUrl: "", apiKey: "sk-test", models: "", accountDir: "", ...patch });
 
 test("checkProviderDraft mirrors the control plane's input rules", () => {
   for (const [name, d, s, want] of [
     ["valid new", draft({}), null, null],
     ["bad id", draft({ id: "openai" }), null, "id"],
-    ["local kind", draft({ kind: "ollama" }), null, "kind"],
+    ["unknown kind", draft({ kind: "nope" }), null, "kind"],
     ["compatible needs url", draft({ kind: "openai_compatible" }), null, "base_url"],
     ["http refused", draft({ baseUrl: "http://api.example.com/v1" }), null, "base_url"],
     ["loopback refused", draft({ baseUrl: "https://127.0.0.1/v1" }), null, "base_url"],
@@ -101,4 +102,54 @@ test("request builders target the chosen surface and omit an empty key", () => {
   assert.equal(withKey.path, "/operator/v1/nodes/gpu%201/providers/remote-openai");
   assert.equal((withKey.body as Record<string, unknown>).api_key, "sk-test");
   assert.equal(deleteNodeProviderRequest("operator", "n1", "remote-x").method, "DELETE");
+});
+
+test("parseNodeProviders reads local runtime fields and defaults them for older control planes", () => {
+  const parsed = parseNodeProviders({
+    version: 1, connected: true,
+    items: [{ ...provider, id: "remote-claude", kind: "claude", models: [], key_last4: "", account_dir: "~/.claude-b", has_key: false, state: "" }, provider],
+  });
+  assert.equal(parsed.items[0].accountDir, "~/.claude-b");
+  assert.equal(parsed.items[0].hasKey, false);
+  assert.equal(parsed.items[1].accountDir, "");
+  assert.equal(parsed.items[1].hasKey, true);
+  assert.throws(() => parseNodeProviders({ version: 1, connected: true, items: [{ ...provider, has_key: "yes" }] }), ApiError);
+});
+
+test("kindClass groups every provisionable kind", () => {
+  assert.equal(kindClass("openai"), "hosted");
+  assert.equal(kindClass("claude"), "cli");
+  assert.equal(kindClass("gemini-cli"), "cli");
+  assert.equal(kindClass("ollama"), "server");
+  assert.equal(kindClass("nope"), null);
+});
+
+test("checkProviderDraft applies the local CLI and local server rules", () => {
+  const keyless: NodeProvider = { ...saved, hasKey: false };
+  for (const [name, d, s, want] of [
+    ["cli needs nothing", draft({ id: "remote-claude", kind: "claude", apiKey: "", baseUrl: "ignored" }), null, null],
+    ["cli home account dir", draft({ id: "remote-codex", kind: "codex", apiKey: "", accountDir: "~/.codex-b" }), null, null],
+    ["cli absolute account dir", draft({ id: "remote-codex", kind: "codex", apiKey: "", accountDir: "/home/ai/.codex-b" }), null, null],
+    ["cli relative account dir", draft({ id: "remote-codex", kind: "codex", apiKey: "", accountDir: ".codex-b" }), null, "account_dir"],
+    ["cli dotdot account dir", draft({ id: "remote-codex", kind: "codex", apiKey: "", accountDir: "~/../root" }), null, "account_dir"],
+    ["cli bare home", draft({ id: "remote-codex", kind: "codex", apiKey: "", accountDir: "~/" }), null, "account_dir"],
+    ["account dir ignored for grok", draft({ id: "remote-grok", kind: "grok", apiKey: "", accountDir: "relative" }), null, null],
+    ["server loopback http", draft({ id: "remote-ollama", kind: "ollama", apiKey: "", baseUrl: "http://127.0.0.1:11434" }), null, null],
+    ["server localhost", draft({ id: "remote-ollama", kind: "ollama", apiKey: "", baseUrl: "http://localhost:11434" }), null, null],
+    ["server private with key", draft({ id: "remote-vllm", kind: "vllm", baseUrl: "http://10.0.0.5:8000/v1" }), null, null],
+    ["server needs url", draft({ id: "remote-vllm", kind: "vllm", apiKey: "" }), null, "base_url"],
+    ["server link-local refused", draft({ id: "remote-vllm", kind: "vllm", apiKey: "", baseUrl: "http://169.254.169.254" }), null, "base_url"],
+    ["server unspecified refused", draft({ id: "remote-vllm", kind: "vllm", apiKey: "", baseUrl: "http://0.0.0.0:8000" }), null, "base_url"],
+    ["server bad key", draft({ id: "remote-vllm", kind: "vllm", apiKey: " k", baseUrl: "http://10.0.0.5:8000" }), null, "key"],
+    ["hosted saved without a key needs one", draft({ apiKey: "" }), keyless, "key_required"],
+  ] as const) {
+    assert.equal(checkProviderDraft(d, s), want, name);
+  }
+});
+
+test("putNodeProviderRequest sends only the fields the kind takes", () => {
+  const cli = putNodeProviderRequest("operator", "n1", draft({ id: "remote-claude", kind: "claude", baseUrl: "x", apiKey: "k", models: "m", accountDir: " ~/.claude-b " }));
+  assert.deepEqual(cli.body, { kind: "claude", base_url: "", models: [], account_dir: "~/.claude-b" });
+  const server = putNodeProviderRequest("operator", "n1", draft({ id: "remote-vllm", kind: "vllm", baseUrl: "http://10.0.0.5:8000", apiKey: "", models: "m", accountDir: "/x" }));
+  assert.deepEqual(server.body, { kind: "vllm", base_url: "http://10.0.0.5:8000", models: [] });
 });

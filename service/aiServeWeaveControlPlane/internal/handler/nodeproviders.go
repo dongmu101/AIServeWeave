@@ -75,7 +75,7 @@ func putNodeProvider(ctx *svc.ServiceContext, nodeParam string) http.HandlerFunc
 		}
 		vars := pathvar.Vars(r)
 		result, err := ctx.Logic.PutNodeProvider(r.Context(), actor, vars[nodeParam], vars["runtime_id"], logic.NodeProviderInput{
-			Kind: req.Kind, BaseURL: req.BaseURL, APIKey: req.APIKey, Models: req.Models,
+			Kind: req.Kind, BaseURL: req.BaseURL, APIKey: req.APIKey, Models: req.Models, AccountDir: req.AccountDir,
 		})
 		if err != nil {
 			respondErr(w, err)
@@ -108,7 +108,7 @@ func deleteNodeProvider(ctx *svc.ServiceContext, nodeParam string) http.HandlerF
 
 func renderNodeProvider(p logic.NodeProviderView) types.NodeProvider {
 	return types.NodeProvider{
-		ID: p.RuntimeID, Kind: p.Kind, BaseURL: p.BaseURL, Models: p.Models,
-		KeyLast4: p.KeyLast4, UpdatedBy: p.UpdatedBy, UpdatedAt: p.UpdatedAt,
+		ID: p.RuntimeID, Kind: p.Kind, BaseURL: p.BaseURL, Models: p.Models, AccountDir: p.AccountDir,
+		HasKey: p.HasKey, KeyLast4: p.KeyLast4, UpdatedBy: p.UpdatedBy, UpdatedAt: p.UpdatedAt,
 	}
 }
