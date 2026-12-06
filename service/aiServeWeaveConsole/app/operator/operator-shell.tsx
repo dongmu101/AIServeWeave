@@ -30,6 +30,7 @@ import {
   UsersIcon,
 } from "lucide-react";
 import { toast } from "sonner";
+import { cn } from "cn";
 
 import { ErrorMessage } from "@/components/i18n/error-message";
 import { LanguageSwitcher } from "@/components/i18n/language-switcher";
@@ -111,6 +112,7 @@ export function OperatorShell({ operator, children }: { operator: OperatorIdenti
   const { t } = useI18n();
   const router = useRouter();
   const pathname = usePathname();
+  const fullWidth = pathname === "/operator/fleet";
   const [leaving, setLeaving] = React.useState(false);
   const displayName = operator.name || operator.email;
   const initial = Array.from(displayName.trim())[0]?.toUpperCase() || "O";
@@ -131,7 +133,7 @@ export function OperatorShell({ operator, children }: { operator: OperatorIdenti
   return (
     <div className="flex h-dvh shrink-0 flex-col overflow-hidden">
       <header className="h-14 shrink-0 border-b bg-muted/40">
-        <div className="mx-auto flex h-full w-full max-w-[96rem] items-center gap-3 px-4">
+        <div className={cn("mx-auto flex h-full w-full items-center gap-3 px-4", !fullWidth && "max-w-[96rem]")}>
           <Link href="/operator/fleet" className="flex shrink-0 items-center gap-2 whitespace-nowrap font-heading text-sm font-semibold">
             <BrandMark />
             <span className="sr-only sm:not-sr-only">
@@ -173,7 +175,7 @@ export function OperatorShell({ operator, children }: { operator: OperatorIdenti
       </header>
       {/* Only the content scrolls beneath the fixed-height header. / 仅正文在固定高度的页首下方滚动。 */}
       <main className="relative min-h-0 min-w-0 flex-1 overflow-y-auto bg-muted/40">
-        <div className="mx-auto w-full min-w-0 max-w-6xl wrap-anywhere px-4 py-6">{children}</div>
+        <div className={cn("mx-auto w-full min-w-0 wrap-anywhere px-4 py-6", !fullWidth && "max-w-6xl")}>{children}</div>
       </main>
     </div>
   );

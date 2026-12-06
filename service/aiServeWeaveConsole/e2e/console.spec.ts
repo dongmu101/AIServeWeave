@@ -67,6 +67,18 @@ for (const width of [1440, 390, 320]) {
   }
 }
 
+test("1920px /operator/fleet: node cards use the full available width", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 900 });
+  await page.goto("/operator/fleet");
+
+  const main = page.getByRole("main");
+  const card = main.locator('[data-slot="card"]').first();
+  await expect(card).toBeVisible();
+  const contentWidth = await main.evaluate(element => element.clientWidth);
+  const cardWidth = await card.evaluate(element => element.getBoundingClientRect().width);
+  expect(cardWidth).toBeCloseTo(contentWidth - 32, 0);
+});
+
 for (const path of ["/login", "/operator/login"]) {
   test(`${path}: narrow login form supports keyboard and readable authentication failure`, async ({ page }) => {
     await page.context().clearCookies();

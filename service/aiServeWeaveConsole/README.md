@@ -228,6 +228,8 @@ Playwright 结果、失败截图与 trace 位于 `test-results/`，指定窄屏�
 
 ## 平台运维（P01 / C22）
 
+机群页面 `/operator/fleet` 的导航与内容区随视口展开，两侧保留页面边距。
+
 访问 `/operator/login`，使用部署管理员通过控制面的 `POST /admin/v1/platform/operators` 引导创建的平台账户；租户 owner/admin 不自动获得平台权限。旧 `AISW_CONSOLE_OPERATOR_TOKEN` / `AISW_CONSOLE_OPERATOR_EMAILS` 已移除，不再读取。
 
 平台 Cookie `aisw_operator_session` 与租户 `aisw_console_session` 可同时存在，均为 HttpOnly、SameSite=Lax，并使用不同加密用途。退出运维先撤销上游 Redis 会话，只清理平台 Cookie，不退出租户会话。
