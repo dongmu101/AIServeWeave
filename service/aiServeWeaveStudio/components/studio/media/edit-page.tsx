@@ -1,9 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { DownloadIcon, FolderOpenIcon, LoaderCircleIcon, MonitorIcon } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowLeftIcon, DownloadIcon, FolderOpenIcon, LoaderCircleIcon, MaximizeIcon, MinimizeIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { BrandMark } from "@/components/studio/brand";
 import { Button } from "@/components/ui/button";
 import { artifactURL } from "@/lib/studio/artifacts";
 import { PHOTOCRAFT_URL, PhotocraftBridge, PhotocraftBridgeError, type ExportFormat } from "@/lib/studio/photocraft-bridge";
@@ -14,12 +16,14 @@ const START_TIMEOUT_MS = 90_000;
 type Phase = { kind: "loading" } | { kind: "ready"; version: string } | { kind: "missing" } | { kind: "stalled" };
 
 /**
- * EditPage hosts the PhotoCraft editor in a same-origin iframe and drives it
- * through the host bridge: open an image (a local file, or the run artifact
- * named in the URL), export the result.
+ * EditPage hosts the PhotoCraft editor in a same-origin iframe that fills the
+ * window under a slim bar, and drives it through the host bridge: open an
+ * image (a local file, or the run artifact named in the URL), export the
+ * result. The bar is dark in every theme, as the editor is.
  *
- * EditPage 在同源 iframe 中承载 PhotoCraft 编辑器，经宿主桥驱动它：打开图片（本地文件，
- * 或 URL 指定的运行产物），导出结果。
+ * EditPage 在同源 iframe 中承载 PhotoCraft 编辑器，铺满窗口，上方只有一条细栏；经宿主桥
+ * 驱动它：打开图片（本地文件，或 URL 指定的运行产物），导出结果。细栏在任何主题下都是暗色，
+ * 与编辑器一致。
  */
 export function EditPage({ runId, artifactId, filename }: { runId: string; artifactId: string; filename: string }) {
   const frame = React.useRef<HTMLIFrameElement>(null);
@@ -27,6 +31,15 @@ export function EditPage({ runId, artifactId, filename }: { runId: string; artif
   const [phase, setPhase] = React.useState<Phase>({ kind: "loading" });
   const [busy, setBusy] = React.useState("");
   const fileInput = React.useRef<HTMLInputElement>(null);
+  const root = React.useRef<HTMLDivElement>(null);
+  const [fullscreen, setFullscreen] = React.useState(false);
+  const router = useRouter();
+
+  React.useEffect(() => {
+    const sync = () => setFullscreen(document.fullscreenElement !== null);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
 
   const run = React.useCallback(async (label: string, task: () => Promise<void>) => {
     setBusy(label);
@@ -103,54 +116,70 @@ export function EditPage({ runId, artifactId, filename }: { runId: string; artif
     });
   };
 
+  // Leaving through the app never unloads the frame, so the editor's own
+  // "Leave site?" prompt cannot fire: ask here while a document is unsaved.
+  // 站内离开不会卸载 iframe，编辑器自己的离开提示不会出现：有未保存的文档时在这里确认。
+  const leave = async () => {
+    const unsaved = bridge ? (await bridge.state().catch(() => null))?.documents.some((d) => d.dirty) : false;
+    if (unsaved && !window.confirm("有未导出的修改，离开后会丢失。仍要离开吗？")) return;
+    if (window.history.length > 1) router.back();
+    else router.push("/");
+  };
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void root.current?.requestFullscreen().catch(() => toast.error("浏览器不允许全屏"));
+  };
+
   const ready = phase.kind === "ready" && bridge !== null;
+  const idle = ready && busy === "";
+  const barButton = "h-7 px-2 text-xs";
   return (
-    <div className="flex min-h-0 flex-1 flex-col p-3 sm:p-4">
+    <div ref={root} className="dark fixed inset-0 flex flex-col bg-[#262626] text-foreground">
       <h1 className="sr-only">图片编辑</h1>
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-background">
-        <div className="flex min-h-14 flex-wrap items-center gap-2 border-b bg-muted/40 px-4 py-2">
-          <div className="min-w-0 flex-1">
-            <p className="font-medium">图片编辑</p>
-            <p className="truncate text-xs text-muted-foreground">
-              {phase.kind === "ready" ? `PhotoCraft ${phase.version}，在浏览器本地编辑；关闭页面前请先导出` : "PhotoCraft 网页版，首次加载约 30 MB"}
-            </p>
-          </div>
-          {busy ? <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><LoaderCircleIcon className="size-3.5 animate-spin" />{busy}…</span> : null}
-          <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif,.psd" className="hidden"
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) openFile(f); e.target.value = ""; }} />
-          <Button variant="outline" size="sm" disabled={!ready || busy !== ""} onClick={() => fileInput.current?.click()}>
-            <FolderOpenIcon />打开图片
-          </Button>
-          <Button variant="outline" size="sm" disabled={!ready || busy !== ""} onClick={() => exportAs("jpeg")}>
-            <DownloadIcon />导出 JPEG
-          </Button>
-          <Button size="sm" disabled={!ready || busy !== ""} onClick={() => exportAs("png")}>
-            <DownloadIcon />导出 PNG
-          </Button>
-        </div>
-        <p className="flex items-center gap-2 border-b px-4 py-2 text-xs text-muted-foreground md:hidden">
-          <MonitorIcon className="size-3.5 shrink-0" />编辑器为桌面布局，建议在电脑上使用。
+      <header className="flex h-10 shrink-0 items-center gap-1 border-b border-white/10 bg-[#1e1e1e] px-2">
+        <Button variant="ghost" size="sm" className={barButton} onClick={() => void leave()} aria-label="返回 Studio">
+          <ArrowLeftIcon /><BrandMark className="size-4" />
+        </Button>
+        <p className="min-w-0 flex-1 truncate px-1 text-xs text-muted-foreground" title="在浏览器本地编辑；离开前请先导出">
+          <span className="text-foreground">图片编辑</span>
+          <span className="hidden sm:inline">{phase.kind === "ready" ? ` · PhotoCraft ${phase.version} · 在浏览器本地编辑，离开前请先导出` : " · PhotoCraft 加载中，首次约 30 MB"}</span>
         </p>
-        <div className="relative min-h-[28rem] flex-1">
-          <iframe ref={frame} src={PHOTOCRAFT_URL} title="PhotoCraft 图片编辑器" className="absolute inset-0 size-full border-0" />
-          {phase.kind === "missing" || phase.kind === "stalled" ? (
-            <div role="alert" className="absolute inset-0 flex items-center justify-center bg-background/95 p-6 text-center text-sm">
-              <div className="max-w-md space-y-2">
-                {phase.kind === "missing" ? (
-                  <>
-                    <p className="font-medium">编辑器尚未部署</p>
-                    <p className="text-muted-foreground">在仓库根目录运行 scripts/build-photocraft.sh 构建 PhotoCraft 网页版，再重新构建 Studio。</p>
-                  </>
-                ) : (
-                  <>
-                    <p className="font-medium">编辑器启动时间过长</p>
-                    <p className="text-muted-foreground">需要支持 WebGPU 或 WebGL2 的浏览器。请刷新重试；若仍不行，换用最新版 Chrome、Edge 或 Safari。</p>
-                  </>
-                )}
-              </div>
+        {busy ? <span className="inline-flex items-center gap-1 px-1 text-xs text-muted-foreground"><LoaderCircleIcon className="size-3.5 animate-spin" />{busy}…</span> : null}
+        <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif,.psd" className="hidden"
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) openFile(f); e.target.value = ""; }} />
+        <Button variant="ghost" size="sm" className={barButton} disabled={!idle} onClick={() => fileInput.current?.click()}>
+          <FolderOpenIcon /><span className="hidden sm:inline">打开图片</span>
+        </Button>
+        <Button variant="ghost" size="sm" className={barButton} disabled={!idle} onClick={() => exportAs("jpeg")}>
+          <DownloadIcon /><span className="hidden sm:inline">导出 JPEG</span>
+        </Button>
+        <Button size="sm" className={barButton} disabled={!idle} onClick={() => exportAs("png")}>
+          <DownloadIcon />导出 PNG
+        </Button>
+        <Button variant="ghost" size="sm" className={barButton} onClick={toggleFullscreen} aria-label={fullscreen ? "退出全屏" : "全屏"} title={fullscreen ? "退出全屏" : "全屏"}>
+          {fullscreen ? <MinimizeIcon /> : <MaximizeIcon />}
+        </Button>
+      </header>
+      <div className="relative min-h-0 flex-1">
+        <iframe ref={frame} src={PHOTOCRAFT_URL} title="PhotoCraft 图片编辑器" allow="fullscreen; clipboard-read; clipboard-write" className="absolute inset-0 size-full border-0" />
+        {phase.kind === "missing" || phase.kind === "stalled" ? (
+          <div role="alert" className="absolute inset-0 flex items-center justify-center bg-background/95 p-6 text-center text-sm">
+            <div className="max-w-md space-y-2">
+              {phase.kind === "missing" ? (
+                <>
+                  <p className="font-medium">编辑器尚未部署</p>
+                  <p className="text-muted-foreground">在仓库根目录运行 scripts/build-photocraft.sh 构建 PhotoCraft 网页版，再重新构建 Studio。</p>
+                </>
+              ) : (
+                <>
+                  <p className="font-medium">编辑器启动时间过长</p>
+                  <p className="text-muted-foreground">需要支持 WebGPU 或 WebGL2 的浏览器。请刷新重试；若仍不行，换用最新版 Chrome、Edge 或 Safari。</p>
+                </>
+              )}
             </div>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
       </div>
     </div>
   );
