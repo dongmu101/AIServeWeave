@@ -33,7 +33,7 @@ type Account = cliusagestatus.Account
 // Provider 查询一个本地声明的 CLI，不提交推理回合。
 type Provider struct {
 	RuntimeID string                                 // the declared runtime whose login this reads / 所读取登录归属的已声明运行时
-	Kind      runtime.Kind                           // identifies Codex or Claude Code / 标识 Codex 或 Claude Code
+	Kind      runtime.Kind                           // Codex, Claude Code or Antigravity (cliusagestatus.Supported) / Codex、Claude Code 或 Antigravity
 	Read      func(context.Context) (Account, error) // must honor cancellation / 必须响应取消
 	// Source names where Read reads from, such as the runtime's account
 	// directory. Replace keeps a cached account only while it is unchanged,
@@ -140,7 +140,7 @@ func selectProviders(providers, previous []Provider, accounts []Account) ([]Prov
 	var selected []Account
 	seen := make(map[string]bool)
 	for _, p := range providers {
-		if (p.Kind != runtime.KindCodex && p.Kind != runtime.KindClaude) || p.Read == nil || seen[p.key()] {
+		if !cliusagestatus.Supported(p.Kind) || p.Read == nil || seen[p.key()] {
 			continue
 		}
 		seen[p.key()] = true

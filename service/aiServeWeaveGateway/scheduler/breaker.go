@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"AIServeWeave/common/cliusagestatus"
 	"AIServeWeave/common/runtime"
 )
 
@@ -210,7 +211,7 @@ func (r *breakerRegistry) limitWindow(retryAfter time.Duration, streak int) time
 //
 // subscriptionKind 报告 kind 是否为 CLI 订阅账户，limitWindow 会对其额度拒绝逐次退避。
 func subscriptionKind(kind runtime.Kind) bool {
-	return kind == runtime.KindClaude || kind == runtime.KindCodex
+	return cliusagestatus.Supported(kind)
 }
 
 // eligible reports whether c may be tried right now. A candidate with no

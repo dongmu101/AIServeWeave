@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Antigravity 账户额度（2026-12-06）
+
+Agent 用 `agy usage --json` 查询 Antigravity 账户的 5 小时与周额度，显示在本地配置页，随心跳上报 Gateway，Console 节点视图展示，Gateway 据此参与排序；窗口按模型分组只作用于该组的模型。默认测试通过，解析依据 agy 1.5.25 的真实输出；**有额度的真实账户经 Agent → Gateway → Console 的链路尚未验收**。额度用完时 Agent 不会像 Codex、Claude Code 那样在本地拒绝请求。先升级 Gateway（旧 Gateway 会丢弃 Antigravity 的额度条目），再升级 Agent。详见 [Agent STATUS](service/aiServeWeaveAgent/STATUS.md) 与 [Agent README「本地 CLI 账户额度」](service/aiServeWeaveAgent/README.md#本地-cli-账户额度)。
+
 ## Gemini 原生 API（2026-12-06）
 
 Gateway 新增 Gemini 原生前门（genai 协议）：`POST /v1beta/models/{model}:generateContent`、`:streamGenerateContent`（SSE 或 JSON 数组）、`:embedContent`、`:batchEmbedContents`，以及 `GET /v1beta/models`。Gemini CLI、genai SDK 与 CC Switch「Gemini 原生（genai）」可把基础地址指向 Gateway，用 `x-goog-api-key` 或 `?key=` 传 API Key。文本、图片/音频/文件、函数调用与思考均在边界转换；内置工具（googleSearch 等）、`cachedContent`、多候选、非文本输出按名字拒绝，`countTokens` 答 501。默认测试通过；**真实客户端未验收**，只发布 Messages 能力的 Claude CLI 模型不能经此前门使用，Console 租户 API 参考尚未收录。只需升级 Gateway。详见 [Gateway「Gemini 原生 API」](service/aiServeWeaveGateway/STATUS.md#gemini-原生-api)。

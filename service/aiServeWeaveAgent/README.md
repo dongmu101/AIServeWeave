@@ -225,10 +225,11 @@ runtimes:
 
 ## 本地 CLI 账户额度
 
-正常运行的 Agent 在本地配置页面（`-config-ui-addr`）的「推理后端」中显示「CLI 账户额度」。只查询本地声明的 `kind: codex` / `kind: claude`（配置文件声明的，以及 Agent 自动发现并注册的 `codex-local`；后者不会因热重载而被移出），每个运行时一行（名称后附运行时 ID）；声明了不同 `account_dir` 的运行时各自查询自己的账户（见[同一 CLI 的多个账户](#同一-cli-的多个账户)）。仅配置模式尚未启动运行时，不执行账户查询。
+正常运行的 Agent 在本地配置页面（`-config-ui-addr`）的「推理后端」中显示「CLI 账户额度」。只查询本地声明的 `kind: codex` / `kind: claude` / `kind: antigravity`（配置文件声明的，以及 Agent 自动发现并注册的 `codex-local`；后者不会因热重载而被移出），每个运行时一行（名称后附运行时 ID）；声明了不同 `account_dir` 的运行时各自查询自己的账户（见[同一 CLI 的多个账户](#同一-cli-的多个账户)）。仅配置模式尚未启动运行时，不执行账户查询。
 
 - Codex 使用原生 app-server 的 `account/rateLimits/read`，读取计量桶的主/次窗口、已用比例、窗口时长与重置时间；多桶响应优先于兼容单桶响应。上游未报告重置时间的窗口无法判断何时过期，不显示，其余窗口照常展示。
 - Claude Code 使用原生 stream-json 控制请求 `get_usage`（`skip_behaviors: true`），读取 5 小时、7 天及可用的 Sonnet/Opus 周窗口。该接口是 CLI 的实验能力，旧版本或账户权限可能不提供；可缺失窗口不显示，所有窗口都缺失时显示暂不可用，不推算额度。
+- Antigravity 使用 `agy usage --json`（2026-12-06 起，格式取自 agy 1.5.25 的真实输出），读取 `command.data.groups[].buckets[]`：`window` 为 `5h` 的桶显示为 5 小时窗口，`weekly` 的桶显示为 7 天窗口，已用比例为 `100 × (1 − remaining_fraction)`，模型分组名（如 `Gemini Models`）作为窗口的桶名显示。agy 在剩余为零时省略 `remaining_fraction`，按已用完处理；其他 `window` 取值无法判断时长与适用模型，不显示。agy 对没有额度摘要的账户（stderr 为 `no quota summary is available for this account`，退出码 1）显示暂不可用。agy 每个 `HOME` 一份登录、不接受 `account_dir`，同一 Agent 上的多个 Antigravity 运行时读到同一账户。
 - 剩余比例为 `max(0, 100 - 已用比例)`，不是可用 token 数或余额金额；平台租户配额、每次推理 token 与 CLI 共享账户的订阅窗口相互独立。
 - 页面渲染只读缓存，异步查询每分钟最多一批、各运行时并发执行，共享 15 秒超时。查询不随发起它的页面请求取消，刷新或关闭页面不会把本轮记为失败。点击刷新也遵守一分钟缓存。查询时间和重置时间以 UTC 显示；超过两分钟标记旧数据，窗口到重置时刻后隐藏比例，等待重新查询。
 - 未登录、未提供额度、查询失败分别显示提示。未登录与未提供额度会清除上一轮额度；暂时性的查询失败（超时、CLI 异常）保留上一轮成功读到的额度及其查询时间，超过两分钟按旧数据标记（2026-11-26 起；此前会清空）。原因是没有额度数据的账户在 Gateway 调度时按额度充足处理，一次超时不应把快用完的账户变成那样；Gateway 对超过 15 分钟的快照不再使用，旧数据会自然失效。查询不提交提示词、不执行模型推理，不读取或导出 token、钥匙串秘密；仍由 CLI 自行管理登录，原始输出和错误不进入页面或日志。
@@ -239,7 +240,7 @@ Codex 与 Claude Code 运行时在模型发现时另执行一次 `codex --versio
 Agent 必须与 `codex login` / `claude auth login` 使用相同系统账户和账户目录（声明了 `account_dir` 时即该目录）；页面只监听回环地址。隧道上报的额度带运行时 ID，控制面租户模型页按运行时 ID 精确匹配；来自旧版 Agent、不带运行时 ID 的条目按 kind 匹配。离线验证：
 
 ```bash
-go test ./service/aiServeWeaveAgent/cliusage ./service/aiServeWeaveAgent/codexcli ./service/aiServeWeaveAgent/claudecode ./service/aiServeWeaveAgent/configui
+go test ./service/aiServeWeaveAgent/cliusage ./service/aiServeWeaveAgent/codexcli ./service/aiServeWeaveAgent/claudecode ./service/aiServeWeaveAgent/cliagent ./service/aiServeWeaveAgent/configui
 ```
 
 上游参考：[Codex app-server 账户额度](https://learn.chatgpt.com/docs/app-server#6-rate-limits-chatgpt)、[Claude Code 订阅窗口说明](https://code.claude.com/docs/en/statusline#rate-limit-usage)。真实账户查询与离线解析测试应分别验收，离线通过不代表本机已登录或已获取额度。

@@ -251,7 +251,7 @@ func accountQuota(accounts []cliusagestatus.Account, receivedAt time.Time, runti
 // freshQuotaAccount 在快照已就绪且足够新、可以据以行动时，返回 runtimeID 背后的账户，
 // 以及该快照视作获取的时刻：Agent 的 CheckedAt 与 receivedAt 中较早者（见 accountQuota）。
 func freshQuotaAccount(accounts []cliusagestatus.Account, receivedAt time.Time, runtimeID string, kind runtime.Kind, now time.Time) (*cliusagestatus.Account, time.Time, bool) {
-	if kind != runtime.KindClaude && kind != runtime.KindCodex {
+	if !cliusagestatus.Supported(kind) {
 		return nil, time.Time{}, false
 	}
 	account, ok := findQuotaAccount(accounts, runtimeID, kind)

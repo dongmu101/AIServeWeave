@@ -6,6 +6,7 @@ import (
 
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveAgent/claudecode"
+	"AIServeWeave/service/aiServeWeaveAgent/cliagent"
 	"AIServeWeave/service/aiServeWeaveAgent/cliusage"
 	"AIServeWeave/service/aiServeWeaveAgent/codexcli"
 	"AIServeWeave/service/aiServeWeaveAgent/tunnel"
@@ -24,11 +25,11 @@ const cliUsageRefreshInterval = 5 * time.Minute
 // cliUsageSource hands the monitor to the tunnel, or nil when there is none.
 // A monitor with no account is still handed over, because a runtime reload
 // may declare a CLI later; the tunnel itself never sends an empty report, so a
-// node without Codex / Claude Code still reports no quota.
+// node without Codex, Claude Code or Antigravity still reports no quota.
 //
 // cliUsageSource 把 monitor 交给隧道，没有时返回 nil。没有任何账户的 monitor 也照样交出，
-// 因为之后的运行时重新加载可能会声明 CLI；隧道自己从不发送空的报告，因此没有 Codex /
-// Claude Code 的节点仍然不会上报额度。
+// 因为之后的运行时重新加载可能会声明 CLI；隧道自己从不发送空的报告，因此没有 Codex、
+// Claude Code 或 Antigravity 的节点仍然不会上报额度。
 func cliUsageSource(monitor *cliusage.Monitor) tunnel.CLIUsageSource {
 	if monitor == nil {
 		return nil
@@ -50,6 +51,10 @@ func cliUsageProviders(configs []runtime.Config) []cliusage.Provider {
 			providers = append(providers, cliusage.Provider{RuntimeID: cfg.ID, Kind: cfg.Kind, Read: codexcli.AccountUsageReader(cfg.AccountDir), Source: cfg.AccountDir})
 		case runtime.KindClaude:
 			providers = append(providers, cliusage.Provider{RuntimeID: cfg.ID, Kind: cfg.Kind, Read: claudecode.AccountUsageReader(cfg.AccountDir), Source: cfg.AccountDir})
+		case runtime.KindAntigravity:
+			// agy keeps one login per HOME and takes no account directory.
+			// agy 每个 HOME 一份登录，不接受账户目录。
+			providers = append(providers, cliusage.Provider{RuntimeID: cfg.ID, Kind: cfg.Kind, Read: cliagent.AntigravityUsageReader("")})
 		}
 	}
 	return providers

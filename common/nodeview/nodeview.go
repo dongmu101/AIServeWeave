@@ -392,12 +392,12 @@ type CLIUsageWindow struct {
 }
 
 // CLIUsageFromAccounts renders the Agent-reported quota through the allowlist:
-// only the two supported kinds and the known statuses survive, counts and label
+// only the supported kinds (cliusagestatus.Supported) and the known statuses survive, counts and label
 // lengths are capped, an account with an oversized or invalid runtime ID is
 // dropped, and a percentage outside 0–100 (or not a number) is
 // clamped. The result is sorted by kind, then runtime ID.
 //
-// CLIUsageFromAccounts 经由允许列表渲染 Agent 上报的额度：只有两种受支持的 kind 与已知
+// CLIUsageFromAccounts 经由允许列表渲染 Agent 上报的额度：只有受支持的 kind（cliusagestatus.Supported）与已知
 // 状态能保留，数量与标签长度有上限，运行时 ID 过长或非法的账户被丢弃，超出 0–100（或不是数字）的百分比会被夹住。结果按
 // kind、再按运行时 ID 排序。
 func CLIUsageFromAccounts(accounts []cliusagestatus.Account) []CLIUsage {
@@ -406,7 +406,7 @@ func CLIUsageFromAccounts(accounts []cliusagestatus.Account) []CLIUsage {
 		if len(out) == maxCLIUsageAccounts {
 			break
 		}
-		if (account.Kind != runtime.KindCodex && account.Kind != runtime.KindClaude) ||
+		if !cliusagestatus.Supported(account.Kind) ||
 			len(account.RuntimeID) > maxCLIUsageRuntimeID || !utf8.ValidString(account.RuntimeID) {
 			continue
 		}

@@ -166,3 +166,20 @@ func TestMonitorRunReturnsWithoutProviders(t *testing.T) {
 	m := NewMonitor(&usageClock{now: time.Unix(1800000000, 0)}, nil)
 	m.Run(t.Context(), time.Minute)
 }
+
+// TestMonitorKeepsSupportedKinds checks which CLI kinds get a quota account:
+// Codex, Claude Code and Antigravity, and no other.
+// TestMonitorKeepsSupportedKinds 检查哪些 CLI 种类会得到额度账户：Codex、Claude Code 与
+// Antigravity，其他都不会。
+func TestMonitorKeepsSupportedKinds(t *testing.T) {
+	read := func(context.Context) (Account, error) { return Account{}, ErrUnavailable }
+	m := NewMonitor(&usageClock{now: time.Unix(1800000000, 0)}, []Provider{
+		{RuntimeID: "a", Kind: runtime.KindAntigravity, Read: read},
+		{RuntimeID: "g", Kind: runtime.KindGrok, Read: read},
+		{RuntimeID: "c", Kind: runtime.KindClaude, Read: read},
+	})
+	got := m.Snapshot()
+	if len(got) != 2 || got[0].Kind != runtime.KindAntigravity || got[1].Kind != runtime.KindClaude {
+		t.Fatalf("snapshot = %+v, want the Antigravity and Claude accounts only", got)
+	}
+}

@@ -75,7 +75,7 @@ func (s *Scheduler) record(c Candidate, err error) {
 // afterRateLimited 按快照此刻给该候选的额度档位统计一次 CLI 账户的拒绝，并搁置拒绝它的
 // 窗口所覆盖的账户其他模型。
 func (s *Scheduler) afterRateLimited(c Candidate, retryAfter time.Duration, now time.Time) {
-	if c.Kind != runtime.KindClaude && c.Kind != runtime.KindCodex {
+	if !cliusagestatus.Supported(c.Kind) {
 		return
 	}
 	node, ok := s.server.SchedNode(c.NodeID)

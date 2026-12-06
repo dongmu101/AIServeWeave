@@ -37,8 +37,11 @@ func currentCLIUsage(monitor *cliusage.Monitor, locale browserlang.Locale) cliUs
 	}
 	for _, account := range monitor.Snapshot() {
 		entry := cliAccountView{Name: "Codex CLI", StatusKey: "u.pending", Stale: account.Stale}
-		if account.Kind == runtime.KindClaude {
+		switch account.Kind {
+		case runtime.KindClaude:
 			entry.Name = "Claude Code"
+		case runtime.KindAntigravity:
+			entry.Name = "Antigravity"
 		}
 		if account.RuntimeID != "" {
 			entry.Name += " · " + account.RuntimeID

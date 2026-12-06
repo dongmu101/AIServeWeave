@@ -103,6 +103,8 @@
 
 **Antigravity（2026-12-06）**：`kind: antigravity` 调用 Google Antigravity CLI（`agy`）。命令行参数、stdin 消息格式、事件格式、用量字段和未登录提示都在 agy 1.5.25 上实测确认。提示词作为 stream-json user 消息经 stdin 传入。权限用仅对本次运行生效的 `--settings` 设为 strict，并拒绝全部动作命名空间。agy 仍会向模型提供工具，所以出现工具步骤即中止回合。agy 把每个回合保存到运维账户 `HOME` 下，回合结束后由 Agent 按会话 ID 删除（`agy conversations clean` 加 `brain/<id>/`）。默认测试使用假 CLI；还没有经 Agent 和 Gateway 的端到端验收。
 
+**Antigravity 账户额度（2026-12-06）**：Agent 用 `agy usage --json` 读取额度，显示在本地配置页「CLI 账户额度」，并随 `cli_usage` 上报 Gateway 参与调度排序。解析按 agy 1.5.25 的真实输出编写：`5h`、`weekly` 两类桶分别映射为 `five_hour`、`seven_day` 窗口，桶名为模型分组。Gateway 把一个分组的窗口只用于 ID 含分组名第一个词的模型（`Gemini Models` 只覆盖 ID 含 `gemini` 的模型），因此 Claude 等其他分组的模型不受 Gemini 额度影响。与 Codex、Claude Code 不同，Antigravity 运行时不读取这份额度：额度用完时 Agent 不会在本地答复 `rate_limited`，回合仍会启动 agy，由 agy 自己拒绝；CLI 的额度警告也不会触发立即刷新。默认测试通过；本机 agy 1.5.25 的账户没有额度摘要，已确认走「暂不可用」路径；**有额度的真实账户经 Agent → Gateway → Console 的展示与排序尚未验收。**
+
 ## Gemini CLI 图片生成
 
 `geminicli/` 注册本地 `kind: gemini-cli`，经官方 Nano Banana 扩展发布 `gemini-image`，复用 Gateway `/v1/images/generations`；只支持单张文生图，尺寸只作为提示词提示，不发布 `image_edit`、拒绝参考图；凭据只读本机环境，与 `kind: gemini` 互不影响。
