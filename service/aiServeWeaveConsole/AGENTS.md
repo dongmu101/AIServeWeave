@@ -51,12 +51,12 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 pnpm test         # node --test "lib/**/*.test.ts"
 ```
 
-Node 26 直接执行 `.ts`（类型擦除）并自带 `node:test` 与 `node:assert/strict`，因此单元测试**没有引入任何依赖**——这正是根仓库「标准库能解决的不引入依赖」那条约定在前端的落法。约束有两条，都不影响现有代码：
+Node 26 直接执行 `.ts`（类型擦除）并自带 `node:test` 与 `node:assert/strict`，因此单元测试**没有引入任何依赖**（依赖原则见 [依赖边界](../../docs/agents/dependencies.md)）。约束有两条，都不影响现有代码：
 
 - 被测模块及其依赖里的相对 import **必须写扩展名**（`./errors.ts`），因为 Node 的 ESM 解析不做扩展名补全。为此 `tsconfig.json` 开了 `allowImportingTsExtensions`，Turbopack 与 `next build` 都能正常解析。`@/` 别名 Node 解析不了，所以 `lib/console/` 内部一律用带扩展名的相对路径；`app/` 与 `components/` 不被 Node 直接执行，继续用别名。
 - 类型擦除不支持 `enum`、`namespace` 与构造函数参数属性，写测试涉及的模块时避开这三样。
 
-默认 runner 测纯逻辑：契约解析、会话密封、转发白名单、来源校验、请求层的重试与错误分类。P10/Q03 另有独立 `pnpm test:e2e`，使用开发依赖 Playwright 在生产构建与隔离回环服务上验证真实浏览器的布局、键盘、焦点和堆内存；不接真实控制面，不属于默认 `pnpm test`。浏览器驱动无法由 Node 内置测试 runner 提供，因此引入这一个专用开发依赖。复现与覆盖边界见 [P10 验收手册](../../deploy/p10-acceptance.md)。
+默认 runner 测纯逻辑：契约解析、会话密封、转发白名单、来源校验、请求层的重试与错误分类。另有独立的 `pnpm test:e2e`，使用开发依赖 Playwright 在生产构建与隔离回环服务上验证真实浏览器的布局、键盘、焦点和堆内存；不接真实控制面，不属于默认 `pnpm test`。浏览器驱动无法由 Node 内置测试 runner 提供，因此引入这一个专用开发依赖。复现与覆盖边界见 [P10 验收手册](../../deploy/p10-acceptance.md)。
 
 测试不依赖真实控制面、网络或时钟：`api-client` 的 `fetch` 与 `sleep` 通过参数注入，会话过期用注入的时间判断。
 
@@ -73,7 +73,7 @@ pnpm build        # Next.js 构建，内部 TS 6
 
 ## 与后端的边界
 
-Console 只调用控制面的 Admin API，不直连 Gateway 数据面、不直连 Agent。根仓库 [AGENTS.md](../../AGENTS.md) 的安全红线同样适用：API Key 明文、完整 Prompt、工作流 JSON 不得进日志或错误提示，前端展示 API Key 一律用后端返回的展示形式（`common/apikey` 定义），不要自己拼。
+Console 只调用控制面的 Admin API，不直连 Gateway 数据面、不直连 Agent。API Key 明文、完整 Prompt、工作流 JSON 不得进日志或错误提示，前端展示 API Key 一律用后端返回的展示形式（`common/apikey` 定义），不要自己拼。
 
 **唯一的例外：实时 Job 与历史详情页面的取消与产物访问，Console 服务端直连 Gateway 数据面。** 取消（`POST /v1/jobs/{id}/cancel`）与产物下载（`GET /v1/jobs/{id}/artifacts`、`GET /v1/artifacts/{id}`）在 Gateway 数据面认的是租户自己的 API Key，控制面从不持有、也不该持有它，因此这两个操作没有办法走"经控制面转发"这条唯一路径——详细取舍见 [ControlPlane STATUS「Job 持久化契约」](../aiServeWeaveControlPlane/STATUS.md#已实现的持久化历史查询与-console-接入j07)。做法是：owner/admin 用已有的"创建 API Key"功能生成一把该租户的 Key，粘贴进 Console 一个专门的设置页，由 Console 服务端加密存储，仅用于代表已登录会话调用上述取消、产物列举与下载端点；这把 Key **不做 scope 收紧**，与用户自己创建的 Key 权限完全相同，被拿到后不只能取消/读产物，也能拿去跑推理烧配额——这是当前没有真实租户在生产环境运行阶段的刻意权衡，不是遗漏，真有生产租户后应重新评估是否收紧。除这些端点外，其余一切仍然只走控制面；这把 Key **不向浏览器 JavaScript 返回明文**；设置时由用户输入，随后只以密封的 HttpOnly 会话 Cookie 保存，服务端解密使用。
 
@@ -108,8 +108,8 @@ Console 只调用控制面的 Admin API，不直连 Gateway 数据面、不直�
 - 读请求可重试（上限 3 次），**写请求绝不自动重试**：重发一次创建 Key 会铸出第二个凭据。
 - 服务端读取请求体一律走 `lib/server/responses.ts` 的 `readBoundedText`，它**在读取过程中**计数并在超限时取消流。不要改用 `request.text()` 再判断长度：那样上限只是一份读完之后的报告，不带 `Content-Length` 的分块请求可以先把任意大小塞进内存。
 - 工作流菜单与运行是**租户**页面（`/api/admin/*`），机群与发布状态是**运维**页面。租户菜单在 `/console/workflows`，副本发布状态在独立的 `/operator/workflows`；租户页面不发起平台请求。
-- 运维页面位于 `/operator/*`，由独立平台会话守卫，入口 `/api/operator/*` 仅读取 `aisw_operator_session` Cookie，使用平台 JWT 转发。白名单仍在 `OPERATOR_ROUTES`，客户端必须指定 `surface: "operator"`；不再使用共享运维 token 或邮箱名单。平台与租户 Cookie 的名称、载荷和加密用途隔离，任一退出/401 只清除对应 Cookie。新增节点写操作须同源校验、有界请求体，禁止自动重试。
-- P05 后退出必须先调用对应 ControlPlane 会话撤销端点，收到 `204` 或 `401` 才清除本地 Cookie；`503`/超时/断网时保留 Cookie 供重试。租户用户生命周期只走 Admin 白名单，平台运维账户生命周期只走 Operator 白名单，不能交叉复用。
+- 运维页面位于 `/operator/*`，由独立平台会话守卫，入口 `/api/operator/*` 仅读取 `aisw_operator_session` Cookie，使用平台 JWT 转发。白名单仍在 `OPERATOR_ROUTES`，客户端必须指定 `surface: "operator"`。平台与租户 Cookie 的名称、载荷和加密用途隔离，任一退出/401 只清除对应 Cookie。新增节点写操作须同源校验、有界请求体，禁止自动重试。
+- 退出必须先调用对应 ControlPlane 会话撤销端点，收到 `204` 或 `401` 才清除本地 Cookie；`503`/超时/断网时保留 Cookie 供重试。租户用户生命周期只走 Admin 白名单，平台运维账户生命周期只走 Operator 白名单，不能交叉复用。
 - 三个列表端点返回 `{items, next_cursor}` 信封，分页是 keyset 游标，接口**没有总数**。游标只放组件状态，URL 里只同步筛选条件（`components/console/use-url-filters.ts`），且不放能标识个人的输入。翻页历史有上界（`lib/console/paging.ts`），一页替换上一页而不是追加。
 
 平台会话实现位于 `lib/console/operator-session.ts` 与 `lib/server/operator-session.ts`，AES-256-GCM 使用独立 HKDF 用途与认证版本。平台审计 `/operator/v1/audit` 与租户审计使用不同会话范围。首个平台账户由部署管理员经 BootstrapToken 引导创建；登录后的平台运维可在 `/operator/operators` 创建和管理其他运维，Console 始终不持有 BootstrapToken。
@@ -126,4 +126,4 @@ Agent 一行命令安装：运维 `/operator/agent-enrollment` 与商户 `/conso
 
 租户对象存储位于 `/console/settings`（`components/console/tenant-storage-panel.tsx`，`GET/PUT/DELETE /admin/v1/storage`，仅 owner/admin）。密钥只写不读、每次尝试后清空，省略表示保留；位置变化（类型、S3 的 endpoint/region/bucket、WebDAV 的 URL）必须重填，规则镜像控制面，见 `lib/console/tenant-storage.ts`。这是唯一把上游 400 的 `code`/`reason` 转交给浏览器的路径：`app/api/admin/[...path]/route.ts` 只放行文档内的取值，上游 `error` 文本仍然丢弃；该 `PUT` 先探测存储，服务端超时放宽到 30 秒，仍只发送一次。
 
-路由管理（P02）位于 `/operator/routes`，草稿只在页面保留。平台发布/回滚须携带 expected_revision，不自动重试；读请求须防止过期响应覆盖新的草稿或生效状态。仅匹配路由验证/发布的请求体允许 1 MiB + 64 KiB，不能全局放宽普通管理端点。后端公共校验源是 `common/modelroute`，前端镜像需同步测试。
+路由管理位于 `/operator/routes`，草稿只在页面保留。平台发布/回滚须携带 expected_revision，不自动重试；读请求须防止过期响应覆盖新的草稿或生效状态。仅匹配路由验证/发布的请求体允许 1 MiB + 64 KiB，不能全局放宽普通管理端点。后端公共校验源是 `common/modelroute`，前端镜像需同步测试。
