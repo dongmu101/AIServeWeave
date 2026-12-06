@@ -1,10 +1,10 @@
 # 编程智能体 CLI 运行时
 
-Agent 本地 `kind: grok` / `opencode` / `cursor` / `codebuddy` / `qoder` / `pi`。标准库实现，没有新增第三方依赖。
+Agent 本地 `kind: grok` / `opencode` / `cursor` / `codebuddy` / `qoder` / `pi` / `antigravity`。标准库实现，没有新增第三方依赖。
 
 这些后端复用本机对应 CLI 自己的登录，认证由 CLI 管理；Agent 不读取、导出或转发 token。它们发布 `chat` / `chat_stream` 能力，通过 Gateway 现有的 `/v1/chat/completions`（以及转换到 Chat 的 `/v1/responses`）对外服务，只支持纯文本对话。
 
-命令行参数、输出事件和模型发现方式参考 [dbx](https://github.com/t8y2/dbx) 的各个 CLI 适配器，但去掉了 dbx 的 MCP 工具面：本包不给模型任何工具。
+命令行参数、输出事件和模型发现方式参考 [dbx](https://github.com/t8y2/dbx) 的各个 CLI 适配器，但去掉了 dbx 的 MCP 工具面：本包不给模型任何工具。Antigravity 不在 dbx 中，它的参数和事件格式以 [官方 CLI 参考](https://antigravity.google/docs/cli/reference/) 和 agy 1.5.25 实测为准。
 
 ## 结构
 
@@ -24,13 +24,14 @@ Agent 本地 `kind: grok` / `opencode` / `cursor` / `codebuddy` / `qoder` / `pi`
 - 未登录措辞；
 - 模型发现；
 - 回合命令行；
-- 输出方言的解析器。
+- 输出方言的解析器；
+- 可选的回合后清理（`AfterTurn`，目前只有 Antigravity 使用）。
 
 CodeBuddy 与 Qoder 共用 Claude Code 风格的 `stream-json` 解析器，见 `claudestyle.go`。
 
 ## 启用
 
-1. 以运行 Agent 的同一系统账户登录对应 CLI（例如 `grok login`、`opencode auth login`、`cursor-agent login`）。
+1. 以运行 Agent 的同一系统账户登录对应 CLI（例如 `grok login`、`opencode auth login`、`cursor-agent login`；Antigravity 不带参数运行 `agy`，在交互界面中登录）。
 2. 确认可执行文件在 Agent 的 PATH 中，或位于下表的 `$HOME` 安装目录。候选名按表中顺序逐个查找，每个名字先查 PATH、再查安装目录。
 3. 在本地配置中添加运行时，然后重启 Agent：
 
@@ -56,6 +57,7 @@ Gateway 下发的配置不能创建未在本地声明的 ID，也不能把已声
 | `codebuddy` | `codebuddy`，其次 `cbc` | — | `CODEBUDDY_*` |
 | `qoder` | `qodercli` | — | `QODER_*` |
 | `pi` | `pi` | — | `PI_CODING_AGENT_DIR`、所有 `*_API_KEY` |
+| `antigravity` | `agy` | `.local/bin` | `GEMINI_API_KEY` |
 
 ## 隔离
 
@@ -79,7 +81,7 @@ OpenCode 与 Pi 透传所有 `*_API_KEY`，这同样包括托管供应商用的�
 临时目录只隔离项目级配置。除 Grok 之外，CLI 仍以运维账户的 `HOME` 运行，所以该账户的用户级设置、hooks、记忆文件等仍可能被加载：
 
 - CodeBuddy、Qoder 显式使用 `--setting-sources user`；
-- Cursor、OpenCode、Pi 读取各自的用户配置目录。
+- Cursor、OpenCode、Pi、Antigravity 读取各自的用户配置目录（Antigravity 的用户级权限设置被 `--settings` 覆盖，见下文）。
 
 建议用一个专用系统账户运行 Agent，该账户下只做 CLI 登录，不放个人配置。
 
@@ -119,13 +121,23 @@ OpenCode 与 Pi 透传所有 `*_API_KEY`，这同样包括托管供应商用的�
 
 参数为 `--mode rpc --no-session --no-extensions --no-skills --no-prompt-templates --no-context-files --no-builtin-tools --no-approve`。
 
+**Antigravity**
+
+- 参数为 `--input-format stream-json --output-format stream-json --disable-slash-commands --settings <JSON> --model <id>`。
+- `--settings` 只对本次运行生效，不会写回 `settings.json`。它把 `toolPermission` 设为 `strict`，`allowNonWorkspaceAccess` 设为 `false`，并在 `permissions.deny` 中拒绝官方文档列出的全部动作命名空间：`command(*)`、`unsandboxed(*)`、`read_file(*)`、`write_file(*)`、`read_url(*)`、`execute_url(*)`、`mcp(*)`。
+- agy 没有关闭工具的参数。上述设置下它仍会把内建工具（浏览器、子代理、生图等）提供给模型，只是调用会被权限拒绝。所以真正的保障是下一节的「出现工具事件即中止」。实测中，被拒的 `read_file` 先以 `step_type: tool`、`state: ACTIVE` 出现，本包看到这个事件就中止回合。
+- 用户级的插件、技能和 `~/.gemini/GEMINI.md` 仍可能被加载，建议使用专用系统账户。
+- agy 把每个回合都保存到 `~/.gemini/antigravity-cli/` 下，没有关闭持久化的参数。进程退出后（无论回合成功与否），Agent 按 `init` 事件中的 `conversation_id` 依次执行 `agy conversations clean --yes <id>`，并删除 `brain/<id>/`；前者不会删除 `brain/<id>/` 下的转录。会话 ID 只接受 UUID 格式。清理是尽力而为的，限时 10 秒，失败时文件留在原处。未见于本包实测的其他落盘位置（例如 `conversation_summaries.db`）不在清理范围内。
+- 隔离 `HOME` 的办法对 agy 不可行：在临时 `HOME` 下 agy 报告未登录，而本包不复制凭据。
+
 ### 出现工具事件即中止
 
 解析器一旦看到任何工具事件，立即终止整个进程组，回合按协议错误失败。工具事件包括：
 
 - `tool_call` / `tool_use` / `tool_result`；
 - 流式 `tool_use` 块；
-- Pi 的 `tool_execution_*` 与 `toolcall_*`。
+- Pi 的 `tool_execution_*` 与 `toolcall_*`；
+- Antigravity 中 `step_type: tool` 或带 `tool_name` / `tool_info` 的 `step_update`。
 
 ### 提示词的传递
 
@@ -133,6 +145,7 @@ OpenCode 与 Pi 透传所有 `*_API_KEY`，这同样包括托管供应商用的�
 | --- | --- |
 | Grok | 写入临时目录中的 `prompt.txt`（`0600`），以 `--prompt-file` 传入，随目录一起删除 |
 | Pi | 作为一条 RPC `prompt` 命令发送 |
+| Antigravity | 作为一条 stream-json 消息 `{"event":"user","message":{"role":"user","content":[{"type":"text","text":…}]}}` 写入 stdin 后关闭管道（`--print` 只接受 argv 中的提示词） |
 | 其余 CLI | 写入 stdin 后关闭管道 |
 
 提示词从不出现在 argv 或进程列表里，只有 Grok 会把它写到磁盘。stdin 在独立协程中写入，大提示词不会与未读的 stdout 互相等待。
@@ -149,6 +162,7 @@ OpenCode 与 Pi 透传所有 `*_API_KEY`，这同样包括托管供应商用的�
 | CodeBuddy | stream-json `control_request` `initialize` 的 `control_response.models`；`account: null` 不视为未登录 |
 | Qoder | `--list-models`，JSON（`models` / `data` / `items`）或表格的第一列 |
 | Pi | RPC `get_available_models`，发布为 `provider/id` |
+| Antigravity | `agy models` 中 `<id>\t<名称>` 形式的行；不含制表符的提示行跳过。未登录时 agy 打印 `Please sign in…` 且仍以零状态退出，按未登录处理 |
 
 发布规则：
 
@@ -175,6 +189,7 @@ OpenCode 与 Pi 透传所有 `*_API_KEY`，这同样包括托管供应商用的�
 | Grok | 进程以零状态退出 |
 | OpenCode | 进程以零状态退出，且输出了非空文本（没有结束事件） |
 | Cursor、CodeBuddy、Qoder | 出现 `subtype: success`、`is_error` 不为真的 `result` 事件；之后立即结束进程，不等它自行退出 |
+| Antigravity | 出现 `status: SUCCESS` 的 `result` 事件，且进程以零状态退出。与 Cursor 等不同，不在 `result` 后立即结束进程，而是等它自行退出，保证会话写完后再删除 |
 | Pi | 出现 `agent_settled`（`agent_end` 不算）。任何一次尝试失败（`error` 事件或 `stopReason: error`）都立即中止回合，不等待 Pi 的自动重试，因为重试会重复已经转发的文本 |
 
 各 CLI 的用量来源：
@@ -182,7 +197,8 @@ OpenCode 与 Pi 透传所有 `*_API_KEY`，这同样包括托管供应商用的�
 - Grok：`end` 事件；
 - OpenCode：`step_finish`，按步骤累加；
 - Cursor / CodeBuddy / Qoder：`result.usage`；
-- Pi：assistant 的 `message_end`，按消息累加。
+- Pi：assistant 的 `message_end`，按消息累加；
+- Antigravity：`result.usage`。`input_tokens` 不含 `cache_read_tokens`，两者相加计为输入，缓存读取另记明细。实测 `output_tokens` 已包含 `thinking_tokens`，不重复相加。
 
 输入用量包含缓存读取与缓存写入的 token，输出用量包含推理 token（CLI 给出时）。只统计未缓存部分会少算用量，租户配额就能被绕过。
 
@@ -203,13 +219,14 @@ OpenCode 与 Pi 透传所有 `*_API_KEY`，这同样包括托管供应商用的�
 | Cursor | `{"type":"thinking","subtype":"delta","text":"…"}`；`subtype: completed` 不含文本 |
 | CodeBuddy、Qoder | `stream_event` 的 `thinking_delta`，以及完整 assistant 消息里的 `thinking` 块（与已流出的增量按前缀去重，规则同文本）；`redacted_thinking` 没有可读文本，跳过 |
 | Pi | assistant `message_update` 的 `thinking_delta`；`thinking_start` / `thinking_end` 不含文本 |
+| Antigravity | 无。stream-json 只给出 `thinking_tokens` 计数，不输出思考文本 |
 
 思考不算回复：OpenCode 只有思考没有文本时仍按失败处理；Cursor / CodeBuddy / Qoder 只有思考时仍会取 `result` 中的文本作为回复。事件形状参照 dbx 与各 CLI 的公开协议，与其余参数一样尚未用真实 CLI 实机验收。
 
 请求中的 `reasoning`（`ChatRequest.Reasoning`）是提示：
 
 - Pi 映射为 `--thinking`：关闭思考为 `off`，否则为请求的档位（`minimal`–`xhigh`；`max`、`ultra` 记为 `xhigh`），要求思考却没给档位时为 `medium`。Pi 自己按所选模型收敛档位。
-- 其余 CLI 没有可用的思考开关（Cursor 由模型名决定是否思考，OpenCode 的 variant 是各供应商自己的名字），提示被丢弃，请求照常执行，不会因此被拒绝。
+- 其余 CLI 没有可用的思考开关（Cursor 由模型名决定是否思考，OpenCode 的 variant 是各供应商自己的名字，Antigravity 的模型 ID 已带档位后缀，例如 `-low` / `-high`），提示被丢弃，请求照常执行，不会因此被拒绝。
 
 非零退出即使已经输出了部分文本，也按失败处理。进程以零状态退出、却没有给出成功条件时，如果输出中出现了未登录措辞，按 `unauthorized` 处理，否则按协议错误处理。
 
@@ -270,7 +287,7 @@ OpenCode 与 Pi 透传所有 `*_API_KEY`，这同样包括托管供应商用的�
 
 ## 验证
 
-命令行参数与事件格式以 dbx 的适配器为准，本仓库尚未用任何真实 CLI 实机验收。
+命令行参数与事件格式以 dbx 的适配器为准，本仓库尚未用任何真实 CLI 实机验收。Antigravity 例外：参数、stdin 消息、事件格式与清理命令已在 agy 1.5.25 上手动实测，但还没有经 Agent 和 Gateway 的端到端验收。
 
 其中 CodeBuddy 与 Qoder 的 `--tools ""` 和 CodeBuddy 的 `--strict-mcp-config` 是本包在 dbx 参数之外加的收紧项，尚未验证这些 CLI 版本都接受。如果升级后回合一律失败，先用 `--help` 核对这两个参数。
 

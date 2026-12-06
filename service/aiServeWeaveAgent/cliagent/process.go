@@ -120,6 +120,14 @@ type cliSpec struct {
 	// Parser returns a fresh parser for one turn's JSON output lines.
 	// Parser 为一次回合的 JSON 输出行返回一个新的解析器。
 	Parser func() parser
+	// AfterTurn, when set, runs once the turn's process has exited, whether
+	// the turn succeeded or not, with the parser that read it; for CLIs that
+	// persist every turn under the operator's HOME and must be told to
+	// forget it. c.ctx may already be cancelled.
+	// AfterTurn 若设置，在回合进程退出后运行一次（无论回合成功与否），并拿到读取
+	// 该回合的解析器；用于那些会把每个回合持久化到运维账户 HOME 下、需要显式删除的
+	// CLI。此时 c.ctx 可能已被取消。
+	AfterTurn func(c *call, p parser)
 }
 
 // sink is where a parser forwards one turn's output as it arrives. text is
@@ -569,6 +577,9 @@ func runTurn(c *call, model, prompt string, reasoning *runtime.ReasoningConfig, 
 		}
 		return done, err
 	})
+	if c.spec.AfterTurn != nil {
+		c.spec.AfterTurn(c, p)
+	}
 	signedOut := func() bool { return c.signedOut(diag) || c.signedOut(noise.buffer.Bytes()) }
 	if errors.Is(err, errExit) {
 		if signedOut() {

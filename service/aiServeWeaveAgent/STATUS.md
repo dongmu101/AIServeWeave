@@ -17,7 +17,7 @@
 - `tunnel/`：身份注册/续期、多副本连接、槽池、心跳、运行时配置应用和流式请求/产物转发。执行的 runtime 必须命中本地白名单。
 - 后端适配：[registry.go](registry.go) 注册以下种类（常量见 `common/runtime/types.go`）。
   - 本地推理服务（Gateway 可下发同 ID 配置）：`ollama`、`vllm`、`sglang`、`trtllm`、`tokenspeed`、`comfyui`。TensorRT-LLM、TokenSpeed、ComfyUI 未接真实后端验收。
-  - 本机 CLI（只能本地声明）：`claude`（`claudecode/`）、`codex`（`codexcli/`）、`gemini-cli`（`geminicli/`，仅生图）、`grok`/`opencode`/`cursor`/`codebuddy`/`qoder`/`pi`（`cliagent/`）。
+  - 本机 CLI（只能本地声明）：`claude`（`claudecode/`）、`codex`（`codexcli/`）、`gemini-cli`（`geminicli/`，仅生图）、`grok`/`opencode`/`cursor`/`codebuddy`/`qoder`/`pi`/`antigravity`（`cliagent/`）。
   - 托管供应商（只能本地声明，端点与 Key 取本地值）：`openai`、`gemini`、`deepseek`、`kimi`、`qwen`、`zhipu`、`minimax`、`openai_compatible`、`anthropic`、`anthropic_compatible`。
   - 同一 CLI 可经 `account_dir` 以多个订阅账户服务，见 [README](README.md#同一-cli-的多个账户)。
 - ComfyUI 适配器提供 `comfyui_queue_running`/`comfyui_queue_pending`（`runtime_id` 标签）队列深度量表，复用 `Status`/`Cancel` 已有的 `GET /queue`，不增加请求；未配置 `-metrics-addr` 时丢弃。失败历史按是否显存/内存耗尽分类（`runtime.WorkflowStatus.OutOfMemory`），供 Gateway 统计。
@@ -95,11 +95,13 @@
 
 接入步骤见 [README「Codex」](README.md#codex)，上限与验收见 [Codex 包说明](codexcli/README.md) 与 [Gateway 工具循环](../aiServeWeaveGateway/STATUS.md#工具循环与-codex-cli-接入)。[实验命令](../../experiments/codex-cli-bridge/README.md) 保留为独立合成验证器。
 
-## 编程智能体 CLI 接入（Grok / OpenCode / Cursor / CodeBuddy / Qoder / Pi）
+## 编程智能体 CLI 接入（Grok / OpenCode / Cursor / CodeBuddy / Qoder / Pi / Antigravity）
 
-`cliagent/` 注册本地 `kind: grok`、`opencode`、`cursor`、`codebuddy`、`qoder`、`pi`，以本机已登录的 CLI 为纯文本推理后端，服务 Gateway `/v1/chat/completions`。进程生命周期、期限、背压、提示词渲染与错误类别共用一套实现，每种 CLI 只提供命令行、环境、输出方言与模型发现。每个请求在新临时目录启动一次 headless 进程，内建工具与 MCP 按能力关闭，出现工具事件即终止；多轮历史以带角色的 JSON 文本传入。模型目录只发布 CLI 列出的真实 ID；思考提示只有 Pi 映射为 `--thinking`。不支持工具、图片、采样参数与结构化输出。
+`cliagent/` 注册本地 `kind: grok`、`opencode`、`cursor`、`codebuddy`、`qoder`、`pi`、`antigravity`，以本机已登录的 CLI 为纯文本推理后端，服务 Gateway `/v1/chat/completions`。进程生命周期、期限、背压、提示词渲染与错误类别共用一套实现，每种 CLI 只提供命令行、环境、输出方言与模型发现。每个请求在新临时目录启动一次 headless 进程，内建工具与 MCP 按能力关闭，出现工具事件即终止；多轮历史以带角色的 JSON 文本传入。模型目录只发布 CLI 列出的真实 ID；思考提示只有 Pi 映射为 `--thinking`。不支持工具、图片、采样参数与结构化输出。
 
 未用真实 CLI 实机验收，见 [CLI 包说明](cliagent/README.md)。
+
+**Antigravity（2026-12-06）**：`kind: antigravity` 调用 Google Antigravity CLI（`agy`）。命令行参数、stdin 消息格式、事件格式、用量字段和未登录提示都在 agy 1.5.25 上实测确认。提示词作为 stream-json user 消息经 stdin 传入。权限用仅对本次运行生效的 `--settings` 设为 strict，并拒绝全部动作命名空间。agy 仍会向模型提供工具，所以出现工具步骤即中止回合。agy 把每个回合保存到运维账户 `HOME` 下，回合结束后由 Agent 按会话 ID 删除（`agy conversations clean` 加 `brain/<id>/`）。默认测试使用假 CLI；还没有经 Agent 和 Gateway 的端到端验收。
 
 ## Gemini CLI 图片生成
 

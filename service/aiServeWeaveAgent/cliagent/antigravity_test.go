@@ -1,0 +1,215 @@
+package cliagent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"AIServeWeave/common/pricing"
+	"AIServeWeave/common/runtime"
+)
+
+const fakeConversation = "6aab0f1c-90af-42e4-a0d4-3b0139b54445"
+
+// fakeAgy stands in for agy: `models` prints a listing (or the signed-out
+// message when $HOME/signedout exists), `conversations` succeeds, and any
+// other invocation saves stdin and replays $HOME/turn.jsonl. Every argv is
+// appended to $HOME/args.log.
+//
+// fakeAgy 替代 agy：`models` 输出模型列表（$HOME/signedout 存在时输出未登录提示），
+// `conversations` 直接成功，其余调用保存 stdin 并回放 $HOME/turn.jsonl。每次的
+// argv 都追加到 $HOME/args.log。
+const fakeAgy = `#!/bin/sh
+echo "$*" >> "$HOME/args.log"
+case "$1" in
+models)
+  if [ -f "$HOME/signedout" ]; then echo "Error: Please sign in to view available models. Launch the CLI without arguments to sign in."; exit 0; fi
+  echo "Fetching available models..."
+  printf 'gem-low\tGem (Low)\n'
+  printf 'gem-high\tGem (High)\n'
+  exit 0;;
+conversations) exit 0;;
+esac
+cat > "$HOME/stdin.json"
+cat "$HOME/turn.jsonl"
+`
+
+// Event lines captured from agy 1.5.25, conversation IDs aside.
+// 采集自 agy 1.5.25 的事件行，会话 ID 除外。
+var (
+	agyInit   = `{"event":"init","conversation_id":"` + fakeConversation + `","init":{"model":"gem-low","tools":["run_command"],"permission_mode":"strict"}}`
+	agyUser   = `{"event":"step_update","step_update":{"conversation_id":"` + fakeConversation + `","step_index":0,"state":"DONE","step_type":"user_input"}}`
+	agyDelta  = `{"event":"step_update","step_update":{"conversation_id":"` + fakeConversation + `","step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"pong"}}`
+	agyDone   = `{"event":"step_update","step_update":{"conversation_id":"` + fakeConversation + `","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"\n","usage":{"input_tokens":2321,"output_tokens":276,"thinking_tokens":142,"cache_read_tokens":8517,"total_tokens":2597}}}`
+	agyResult = `{"event":"result","result":{"conversation_id":"` + fakeConversation + `","status":"SUCCESS","response":"pong\n","num_turns":1,"usage":{"input_tokens":2321,"output_tokens":276,"thinking_tokens":142,"cache_read_tokens":8517,"total_tokens":2597}}}`
+	agyTool   = `{"event":"step_update","step_update":{"conversation_id":"` + fakeConversation + `","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"read_file","tool_info":{"name":"read_file","parameters":{"Path":"/x"}}}}`
+)
+
+// newFakeAntigravity installs fakeAgy, points HOME at a fresh directory with
+// a saved transcript for fakeConversation, and returns a discovered runtime.
+// newFakeAntigravity 安装 fakeAgy，把 HOME 指向一个新目录（其中有 fakeConversation
+// 的已保存转录），并返回已完成模型发现的运行时。
+func newFakeAntigravity(t *testing.T, turn ...string) (*Runtime, string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	exe := filepath.Join(t.TempDir(), "agy")
+	if err := os.WriteFile(exe, []byte(fakeAgy), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "turn.jsonl"), []byte(strings.Join(turn, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	brain := filepath.Join(home, ".gemini", "antigravity-cli", "brain", fakeConversation)
+	if err := os.MkdirAll(brain, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(brain, "transcript.jsonl"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rt, err := NewFactory(exe)(runtime.Config{ID: "agy-local", Kind: runtime.KindAntigravity}, runtime.Dependencies{Clock: runtime.NewSystemClock()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := rt.(*Runtime)
+	t.Cleanup(func() { _ = r.Close() })
+	return r, home
+}
+
+func chatRequest(model, text string) runtime.ChatRequest {
+	return runtime.ChatRequest{Model: model, Messages: []runtime.ChatMessage{{Role: "user", Content: text}}}
+}
+
+// assertForgotten checks the turn's conversation was cleaned and its
+// transcript directory removed.
+// assertForgotten 检查回合的会话已被清理、转录目录已被删除。
+func assertForgotten(t *testing.T, home string) {
+	t.Helper()
+	args, _ := os.ReadFile(filepath.Join(home, "args.log"))
+	if !strings.Contains(string(args), "conversations clean --yes "+fakeConversation) {
+		t.Errorf("conversation not cleaned; argv log:\n%s", args)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".gemini", "antigravity-cli", "brain", fakeConversation)); !os.IsNotExist(err) {
+		t.Errorf("transcript directory still present: %v", err)
+	}
+}
+
+func TestAntigravityDiscoverReadsTabSeparatedModels(t *testing.T) {
+	r, _ := newFakeAntigravity(t)
+	models, err := r.ListModels(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, m := range models {
+		ids = append(ids, m.ID)
+	}
+	if strings.Join(ids, ",") != "gem-low,gem-high" {
+		t.Fatalf("models = %v, want [gem-low gem-high] without the banner", ids)
+	}
+}
+
+func TestAntigravityDiscoverSignedOut(t *testing.T) {
+	r, home := newFakeAntigravity(t)
+	if err := os.WriteFile(filepath.Join(home, "signedout"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := r.ListModels(context.Background())
+	var re *runtime.RuntimeError
+	if !errors.As(err, &re) || re.Code != runtime.ErrorUnauthorized {
+		t.Fatalf("err = %v, want unauthorized", err)
+	}
+}
+
+func TestAntigravityChatStreamsReplyAndForgetsConversation(t *testing.T) {
+	r, home := newFakeAntigravity(t, agyInit, agyUser, agyDelta, agyDone, agyResult)
+	if _, err := r.ListModels(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	const secret = "say pong, secret-prompt-text"
+	resp, err := r.Chat(context.Background(), chatRequest("gem-low", secret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Message.Content != "pong\n" || resp.Message.ReasoningContent != "" {
+		t.Fatalf("message = %+v, want reply \"pong\\n\" and no reasoning", resp.Message)
+	}
+	// Cache reads count toward the prompt; output already includes thinking.
+	// 缓存读取计入 prompt；output 已包含思考。
+	if resp.Usage.PromptTokens != 2321+8517 || resp.Usage.CompletionTokens != 276 || resp.Usage.Details[pricing.MeterCacheRead] != 8517 {
+		t.Fatalf("usage = %+v", resp.Usage)
+	}
+
+	args, _ := os.ReadFile(filepath.Join(home, "args.log"))
+	if strings.Contains(string(args), "secret-prompt-text") {
+		t.Fatal("the prompt must not appear in argv")
+	}
+	for _, want := range []string{"--input-format stream-json", "--output-format stream-json", "--disable-slash-commands", "--model gem-low", `"toolPermission":"strict"`} {
+		if !strings.Contains(string(args), want) {
+			t.Errorf("argv lacks %q:\n%s", want, args)
+		}
+	}
+	var input struct {
+		Event   string `json:"event"`
+		Message struct {
+			Role    string `json:"role"`
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"message"`
+	}
+	raw, _ := os.ReadFile(filepath.Join(home, "stdin.json"))
+	if err := json.Unmarshal(raw, &input); err != nil {
+		t.Fatalf("stdin = %q: %v", raw, err)
+	}
+	if input.Event != "user" || input.Message.Role != "user" || len(input.Message.Content) != 1 ||
+		input.Message.Content[0].Type != "text" || !strings.Contains(input.Message.Content[0].Text, secret) {
+		t.Fatalf("stdin message = %+v", input)
+	}
+	assertForgotten(t, home)
+}
+
+func TestAntigravityToolStepAbortsAndStillForgets(t *testing.T) {
+	r, home := newFakeAntigravity(t, agyInit, agyUser, agyTool, agyDelta, agyResult)
+	if _, err := r.ListModels(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	_, err := r.Chat(context.Background(), chatRequest("gem-low", "read a file"))
+	var re *runtime.RuntimeError
+	if !errors.As(err, &re) || re.Code != runtime.ErrorProtocol || !errors.Is(err, ErrUnexpectedTool) {
+		t.Fatalf("err = %v, want a protocol error for the tool step", err)
+	}
+	assertForgotten(t, home)
+}
+
+func TestAntigravityFailedResultIsTurnError(t *testing.T) {
+	failed := `{"event":"result","result":{"conversation_id":"` + fakeConversation + `","status":"ERROR","response":"","error":"boom"}}`
+	r, home := newFakeAntigravity(t, agyInit, failed)
+	if _, err := r.ListModels(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	_, err := r.Chat(context.Background(), chatRequest("gem-low", "hi"))
+	var re *runtime.RuntimeError
+	if !errors.As(err, &re) || re.Code != runtime.ErrorUpstream {
+		t.Fatalf("err = %v, want upstream", err)
+	}
+	assertForgotten(t, home)
+}
+
+func TestAntigravityParserRejectsUnsafeConversationID(t *testing.T) {
+	p := &antigravityParser{}
+	out := sink{text: func(string) error { return nil }, reasoning: func(string) error { return nil }}
+	for _, id := range []string{"--yes", "../../etc", "6aab0f1c-90af-42e4-a0d4-3b0139b54445/x"} {
+		if _, err := p.line([]byte(`{"event":"init","conversation_id":"`+id+`","init":{}}`), out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p.conversation != "" {
+		t.Fatalf("conversation = %q, want none remembered", p.conversation)
+	}
+}

@@ -250,6 +250,7 @@ const (
 	KindCodeBuddy Kind = "codebuddy"
 	KindQoder     Kind = "qoder"
 	KindPi        Kind = "pi"
+	KindAntigravity Kind = "antigravity"
 
 	// 托管供应商（hosted 与 anthropic 包）
 	KindOpenAI              Kind = "openai"
@@ -538,7 +539,7 @@ runtimes:
 校验要求：
 
 - `id` 非空且在单个 Agent 内唯一。
-- `kind` 只能是已注册值之一：本地服务（vllm、sglang、trtllm、tokenspeed、ollama、comfyui）、本地 CLI（codex、claude、grok、opencode、cursor、codebuddy、qoder、pi、gemini-cli）或托管供应商（openai、gemini、deepseek、kimi、qwen、zhipu、minimax、openai_compatible、anthropic、anthropic_compatible）。
+- `kind` 只能是已注册值之一：本地服务（vllm、sglang、trtllm、tokenspeed、ollama、comfyui）、本地 CLI（codex、claude、grok、opencode、cursor、codebuddy、qoder、pi、antigravity、gemini-cli）或托管供应商（openai、gemini、deepseek、kimi、qwen、zhipu、minimax、openai_compatible、anthropic、anthropic_compatible）。
 - HTTP 后端的 `base_url` 只允许 `http` 或 `https`，拒绝 URL userinfo、query 和 fragment。本地 CLI 种类（`Kind.IsLocalCLI`）的 `base_url`、API Key、Headers 和 TLS 均必须为空，默认探测期限为 60 秒；实现分别位于 `service/aiServeWeaveAgent/codexcli`、`service/aiServeWeaveAgent/claudecode`、`service/aiServeWeaveAgent/cliagent` 和 `service/aiServeWeaveAgent/geminicli`，不会链入 Gateway。托管供应商（`Kind.IsHosted`）的 `base_url` 留空时取 `DefaultBaseURL`（两种 compatible 必填），默认探测期限为 10 秒；实现位于 `runtime/hosted` 与 `runtime/anthropic`，只由 Agent 注册，且 ID 必须在 Agent 本地声明、下发配置的 `base_url` 必须与本地声明一致（Agent 始终使用本地的端点、Key、Headers 与 TLS），否则拒绝创建。
 - `models` 是可选的本地模型目录声明：每项非空、不超过 256 字节且不重复；设置后以它为准，端点没有模型列表路由（404/405）时也能发布。
 - 路径前缀允许存在，但 URL 拼接必须保留前缀，不能用字符串直接相加。

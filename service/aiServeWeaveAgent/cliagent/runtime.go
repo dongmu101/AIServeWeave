@@ -1,5 +1,5 @@
 // Package cliagent serves text inference through locally signed-in coding
-// agent CLIs (Grok, OpenCode, Cursor, CodeBuddy, Qoder, Pi), running one
+// agent CLIs (Grok, OpenCode, Cursor, CodeBuddy, Qoder, Pi, Antigravity), running one
 // isolated headless process per request. Everything that is the same for
 // every CLI — process lifecycle, deadlines, backpressure, bounds, prompt
 // rendering and error categories — lives here once; each CLI contributes a
@@ -7,7 +7,7 @@
 // discovery.
 //
 // Package cliagent 通过本机已登录的编程智能体 CLI（Grok、OpenCode、Cursor、
-// CodeBuddy、Qoder、Pi）提供文本推理，每个请求运行一个隔离的 headless 进程。
+// CodeBuddy、Qoder、Pi、Antigravity）提供文本推理，每个请求运行一个隔离的 headless 进程。
 // 所有 CLI 都相同的部分——进程生命周期、期限、背压、上限、提示词渲染与错误
 // 类别——在这里只实现一次；每个 CLI 提供一份 cliSpec，描述它的命令行、环境变量、
 // 输出方言与模型发现。

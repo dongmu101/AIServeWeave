@@ -150,7 +150,7 @@ runtimes:
 
 Gateway `/v1/models` 合并所有就绪运行时的模型；一个 CLI 未就绪只隐藏它自己的模型。若 Codex 没有模型，先在启动 Agent 的同一终端执行 `codex --version` 确认可执行依赖完整，再检查登录和运行时状态；重新构建 Gateway 不会修复损坏的本机 CLI 安装。
 
-其他编程智能体 CLI（`grok`/`opencode`/`cursor`/`codebuddy`/`qoder`/`pi`）见 [CLI 包说明](cliagent/README.md)。
+其他编程智能体 CLI（`grok`/`opencode`/`cursor`/`codebuddy`/`qoder`/`pi`/`antigravity`）见 [CLI 包说明](cliagent/README.md)。
 
 ## 托管供应商 Key
 
