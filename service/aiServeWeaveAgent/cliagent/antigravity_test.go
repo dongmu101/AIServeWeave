@@ -109,8 +109,8 @@ func TestAntigravityDiscoverReadsTabSeparatedModels(t *testing.T) {
 	for _, m := range models {
 		ids = append(ids, m.ID)
 	}
-	if strings.Join(ids, ",") != "gem-low,gem-high" {
-		t.Fatalf("models = %v, want [gem-low gem-high] without the banner", ids)
+	if strings.Join(ids, ",") != "gem,gem-low,gem-high" {
+		t.Fatalf("models = %v, want [gem gem-low gem-high]: the banner dropped, the level-free base offered", ids)
 	}
 }
 
@@ -216,5 +216,62 @@ func TestAntigravityParserRejectsUnsafeConversationID(t *testing.T) {
 	}
 	if p.conversation != "" {
 		t.Fatalf("conversation = %q, want none remembered", p.conversation)
+	}
+}
+
+// The Antigravity app strips the level suffix and sends the level as a
+// thinking setting; the base name must run the variant that level names.
+// Antigravity 应用会去掉档位后缀、把档位作为思考设置发送；基础名必须运行该档位对应的变体。
+func TestAntigravityBaseModelRunsRequestedVariant(t *testing.T) {
+	r, home := newFakeAntigravity(t, agyInit, agyUser, agyDelta, agyDone, agyResult)
+	if _, err := r.ListModels(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	req := chatRequest("gem", "hi")
+	req.Reasoning = &runtime.ReasoningConfig{Enabled: true, Effort: runtime.ReasoningEffortHigh}
+	resp, err := r.Chat(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Model != "gem" {
+		t.Fatalf("response model = %q, want the requested base name", resp.Model)
+	}
+	args, _ := os.ReadFile(filepath.Join(home, "args.log"))
+	if !strings.Contains(string(args), "--model gem-high") {
+		t.Fatalf("argv lacks --model gem-high:\n%s", args)
+	}
+}
+
+func TestEffortVariants(t *testing.T) {
+	ids, variants := effortVariants([]string{"a-low", "a-high", "plain", "b", "b-low", "c-turbo"})
+	if got := strings.Join(ids, ","); got != "a,a-low,a-high,plain,b,b-low,c-turbo" {
+		t.Fatalf("ids = %s", got)
+	}
+	if len(variants) != 1 || variants["a"]["low"] != "a-low" || variants["a"]["high"] != "a-high" {
+		t.Fatalf("variants = %v, want only a: a real ID (b) and a non-level suffix (c-turbo) gain no base", variants)
+	}
+	if ids, variants := effortVariants([]string{"x", "y"}); len(ids) != 2 || variants != nil {
+		t.Fatalf("catalogue without variants changed: %v %v", ids, variants)
+	}
+}
+
+func TestPickVariant(t *testing.T) {
+	levels := map[string]string{"low": "m-low", "high": "m-high", "xhigh": "m-xhigh"}
+	cases := []struct {
+		name      string
+		reasoning *runtime.ReasoningConfig
+		want      string
+	}{
+		{"no hint: medium, tie goes higher", nil, "m-high"},
+		{"exact level", &runtime.ReasoningConfig{Enabled: true, Effort: "low"}, "m-low"},
+		{"above the top", &runtime.ReasoningConfig{Enabled: true, Effort: "ultra"}, "m-xhigh"},
+		{"thinking off: lowest", &runtime.ReasoningConfig{}, "m-low"},
+		{"budget maps to a level", &runtime.ReasoningConfig{Enabled: true, BudgetTokens: 2000}, "m-low"},
+		{"enabled without level: medium", &runtime.ReasoningConfig{Enabled: true}, "m-high"},
+	}
+	for _, c := range cases {
+		if got := pickVariant(levels, c.reasoning); got != c.want {
+			t.Errorf("%s: got %s, want %s", c.name, got, c.want)
+		}
 	}
 }

@@ -163,11 +163,11 @@ OpenCode 与 Pi 透传所有 `*_API_KEY`，这同样包括托管供应商用的�
 | CodeBuddy | stream-json `control_request` `initialize` 的 `control_response.models`；`account: null` 不视为未登录 |
 | Qoder | `--list-models`，JSON（`models` / `data` / `items`）或表格的第一列 |
 | Pi | RPC `get_available_models`，发布为 `provider/id` |
-| Antigravity | `agy models` 中 `<id>\t<名称>` 形式的行；不含制表符的提示行跳过。未登录时 agy 打印 `Please sign in…` 且仍以零状态退出，按未登录处理 |
+| Antigravity | `agy models` 中 `<id>\t<名称>` 形式的行；不含制表符的提示行跳过。未登录时 agy 打印 `Please sign in…` 且仍以零状态退出，按未登录处理。另为带档位后缀的一组 ID 发布基础名，见下文「思考档位」 |
 
 发布规则：
 
-- 只发布 CLI 实际返回的 ID，按 CLI 顺序去重。
+- 只发布 CLI 实际返回的 ID（Antigravity 额外发布的基础名除外），按 CLI 顺序去重。
 - 不发布 `default`；CodeBuddy 的 `default-model` 也不发布。
 - 不使用静态候选列表兜底。
 - 以 `-` 开头、或含空白与控制字符的 ID 不发布，避免被 CLI 当作参数。
@@ -227,7 +227,8 @@ OpenCode 与 Pi 透传所有 `*_API_KEY`，这同样包括托管供应商用的�
 请求中的 `reasoning`（`ChatRequest.Reasoning`）是提示：
 
 - Pi 映射为 `--thinking`：关闭思考为 `off`，否则为请求的档位（`minimal`–`xhigh`；`max`、`ultra` 记为 `xhigh`），要求思考却没给档位时为 `medium`。Pi 自己按所选模型收敛档位。
-- 其余 CLI 没有可用的思考开关（Cursor 由模型名决定是否思考，OpenCode 的 variant 是各供应商自己的名字，Antigravity 的模型 ID 已带档位后缀，例如 `-low` / `-high`），提示被丢弃，请求照常执行，不会因此被拒绝。
+- 其余 CLI 没有可用的思考开关（Cursor 由模型名决定是否思考，OpenCode 的 variant 是各供应商自己的名字，Antigravity 见下一条），提示被丢弃，请求照常执行，不会因此被拒绝。
+- Antigravity 的模型 ID 已带档位后缀（例如 `gemini-4-hydrogen-low` / `-high`）。对形如 `<基础名>-<档位>` 的一组 ID（档位为 `minimal`–`ultra` 之一），Agent 在该组前面额外发布基础名（如 `gemini-4-hydrogen`）；基础名本身已在 `agy models` 中时不做处理，目录超过上限时不添加。请求基础名时按提示选择变体传给 `--model`：请求的档位，没有该档时取最接近的（距离相同取较高档）；显式关闭思考时取最低档；没有提示或提示不含档位时取 `medium` 或最接近它的档位。思考预算先按 `EffortLevel` 换算为档位。响应中的模型名仍是请求的基础名。原因是 Antigravity 应用接入 Gateway 时会自己去掉档位后缀、只请求基础名。直接请求带后缀的 ID 时行为不变。
 
 非零退出即使已经输出了部分文本，也按失败处理。进程以零状态退出、却没有给出成功条件时，如果输出中出现了未登录措辞，按 `unauthorized` 处理，否则按协议错误处理。
 

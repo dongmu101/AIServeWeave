@@ -50,6 +50,11 @@ func init() {
 			return setEnv(env, "AGY_CLI_DISABLE_AUTO_UPDATE", "1"), nil
 		},
 		Discover: antigravityDiscover,
+		// agy model IDs carry the thinking level ("-low", "-high"); the
+		// Antigravity app asks for the bare name with the level in the body.
+		// agy 的模型 ID 带思考档位（"-low"、"-high"）；Antigravity 应用请求的是
+		// 不带后缀的名字，档位放在请求体中。
+		EffortVariants: true,
 		// The prompt goes in as one stream-json user message on stdin: --print
 		// only takes it from argv. --disable-slash-commands keeps a prompt that
 		// starts with "/" from expanding into a command or skill.

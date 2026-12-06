@@ -112,6 +112,17 @@ type cliSpec struct {
 	// 为 nil 表示该 CLI 没有思考开关，此时丢弃这个提示而不是拒绝请求；返回 nil 表示
 	// 不追加任何参数。
 	ReasoningArgs func(reasoning runtime.ReasoningConfig) []string
+	// EffortVariants means the CLI names a thinking level as a "-<level>"
+	// suffix on its model IDs (Antigravity's "gemini-4-hydrogen-high"). The
+	// catalogue then also offers each such group's bare base name, and a
+	// request for it runs the variant its reasoning hint asks for — clients
+	// such as the Antigravity app strip the suffix themselves and send the
+	// level as a thinking setting. See effortVariants.
+	// EffortVariants 表示该 CLI 用模型 ID 的 "-<档位>" 后缀表达思考档位（Antigravity 的
+	// "gemini-4-hydrogen-high"）。此时目录还会为每组这样的 ID 提供去掉后缀的基础名，请求
+	// 基础名时按其思考提示运行对应变体——Antigravity 应用等客户端会自己去掉后缀、把档位
+	// 作为思考设置发送。见 effortVariants。
+	EffortVariants bool
 	// TurnRPC keeps a turn's stdin open until the parser reports done, for
 	// dialects that read commands rather than one prompt ending at EOF.
 	// TurnRPC 让回合的 stdin 一直打开到解析器报告 done，用于按命令读取、而非

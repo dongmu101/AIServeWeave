@@ -18,6 +18,8 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -49,7 +51,10 @@ type Runtime struct {
 	mu     sync.Mutex
 	closed bool
 	models map[string]bool // last successfully discovered catalogue / 最近一次成功发现的模型目录
-	wg     sync.WaitGroup
+	// variants maps a base name to its level variants, see cliSpec.EffortVariants.
+	// variants 把基础名映射到其各档位变体，见 cliSpec.EffortVariants。
+	variants map[string]map[string]string
+	wg       sync.WaitGroup
 }
 
 var _ runtime.InferenceRuntime = (*Runtime)(nil)
@@ -232,6 +237,10 @@ func (r *Runtime) inspect(ctx context.Context) ([]runtime.Model, error) {
 	if err != nil {
 		return nil, r.wrap("discover", err)
 	}
+	var variants map[string]map[string]string
+	if r.spec.EffortVariants {
+		ids, variants = effortVariants(ids)
+	}
 	models := make([]runtime.Model, 0, len(ids))
 	known := make(map[string]bool, len(ids))
 	for _, id := range ids {
@@ -239,7 +248,7 @@ func (r *Runtime) inspect(ctx context.Context) ([]runtime.Model, error) {
 		known[id] = true
 	}
 	r.mu.Lock()
-	r.models = known
+	r.models, r.variants = known, variants
 	r.mu.Unlock()
 	return models, nil
 }
@@ -248,6 +257,120 @@ func (r *Runtime) knownModel(id string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.models[id]
+}
+
+// cliModel returns the model ID to pass to the CLI for a request: the
+// variant reasoning picks when model is a base name (see effortVariants),
+// otherwise model itself.
+// cliModel 返回某个请求要传给 CLI 的模型 ID：model 是基础名时为 reasoning 选中的
+// 变体（见 effortVariants），否则就是 model 本身。
+func (r *Runtime) cliModel(model string, reasoning *runtime.ReasoningConfig) string {
+	r.mu.Lock()
+	levels := r.variants[model]
+	r.mu.Unlock()
+	if len(levels) == 0 {
+		return model
+	}
+	return pickVariant(levels, reasoning)
+}
+
+// effortLevels are the runtime's effort levels, lowest first.
+// effortLevels 是运行时的思考档位，由低到高。
+var effortLevels = []string{
+	runtime.ReasoningEffortMinimal, runtime.ReasoningEffortLow, runtime.ReasoningEffortMedium, runtime.ReasoningEffortHigh,
+	runtime.ReasoningEffortXHigh, runtime.ReasoningEffortMax, runtime.ReasoningEffortUltra,
+}
+
+func effortRank(level string) int { return slices.Index(effortLevels, level) }
+
+// effortVariants groups IDs of the form "<base>-<level>", where level is a
+// runtime effort level, and inserts each base name just before its group's
+// first ID, so the catalogue offers it alongside its variants. A base that is
+// already a real catalogue ID keeps its meaning and gains nothing; bases are
+// added only while the catalogue stays within maxModels. It returns the
+// catalogue and, for each added base, its variants by level.
+//
+// effortVariants 把形如 "<base>-<level>"（level 为运行时思考档位）的 ID 分组，并把每个
+// 基础名插在该组第一个 ID 之前，使目录在各变体旁同时提供它。已是真实目录 ID 的基础名保持
+// 原义，不做处理；只在目录不超过 maxModels 时添加基础名。返回目录以及每个新增基础名按档位
+// 对应的变体。
+func effortVariants(ids []string) ([]string, map[string]map[string]string) {
+	listed := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		listed[id] = true
+	}
+	variants := map[string]map[string]string{}
+	var order []string
+	for _, id := range ids {
+		i := strings.LastIndexByte(id, '-')
+		if i <= 0 {
+			continue
+		}
+		base, level := id[:i], id[i+1:]
+		if !runtime.ValidReasoningEffort(level) || listed[base] {
+			continue
+		}
+		if variants[base] == nil {
+			variants[base] = map[string]string{}
+			order = append(order, base)
+		}
+		variants[base][level] = id
+	}
+	for len(ids)+len(order) > maxModels && len(order) > 0 {
+		delete(variants, order[len(order)-1])
+		order = order[:len(order)-1]
+	}
+	if len(variants) == 0 {
+		return ids, nil
+	}
+	out := make([]string, 0, len(ids)+len(variants))
+	added := map[string]bool{}
+	for _, id := range ids {
+		if i := strings.LastIndexByte(id, '-'); i > 0 {
+			if base := id[:i]; variants[base] != nil && !added[base] {
+				out = append(out, base)
+				added[base] = true
+			}
+		}
+		out = append(out, id)
+	}
+	return out, variants
+}
+
+// pickVariant chooses the variant for a reasoning hint: the requested level,
+// or the nearest one offered (ties go to the higher level); the lowest level
+// when thinking is turned off; medium, or the nearest to it, when the hint is
+// absent or names no level.
+//
+// pickVariant 按思考提示选择变体：所请求的档位，或提供的档位中最接近的一个（距离相同取
+// 较高者）；显式关闭思考时取最低档；没有提示或提示不含档位时取 medium 或最接近它的档位。
+func pickVariant(levels map[string]string, reasoning *runtime.ReasoningConfig) string {
+	want := runtime.ReasoningEffortMedium
+	if reasoning != nil {
+		if !reasoning.Enabled {
+			want = runtime.ReasoningEffortMinimal
+		} else if level := reasoning.EffortLevel(); level != "" {
+			want = level
+		}
+	}
+	target := effortRank(want)
+	best, bestDistance := "", -1
+	for _, level := range effortLevels {
+		id, ok := levels[level]
+		if !ok {
+			continue
+		}
+		distance := effortRank(level) - target
+		if distance < 0 {
+			distance = -distance
+		}
+		// Levels ascend, so "<=" lets a higher level win a tie.
+		// 档位升序遍历，"<=" 使较高档位在距离相同时胜出。
+		if bestDistance < 0 || distance <= bestDistance {
+			best, bestDistance = id, distance
+		}
+	}
+	return best
 }
 
 // capabilities is every CLI model's set: text chat only. Features a headless
@@ -371,7 +494,7 @@ func (r *Runtime) ChatStream(parent context.Context, req runtime.ChatRequest) (r
 		}
 		err := withHome(r.spec, r.executable, r.env, func(c *call) error {
 			c.ctx, c.touch = ctx, touch
-			return runTurn(c, req.Model, prompt, req.Reasoning, emit)
+			return runTurn(c, r.cliModel(req.Model, req.Reasoning), prompt, req.Reasoning, emit)
 		})
 		if cause := context.Cause(ctx); err != nil && cause != nil && !errors.Is(cause, errFinished) {
 			err = cause

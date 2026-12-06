@@ -130,6 +130,7 @@
 
 - **共性契约**：共享生命周期、期限、背压、提示词渲染与错误分类；每请求在新临时目录启动 headless 进程，按能力关闭内建工具与 MCP，出现工具事件即终止；多轮历史以带角色 JSON 文本传入；仅发布 CLI 列出的真实模型 ID；仅 Pi 映射思考提示（`--thinking`）；**不支持**工具、图片、采样参数与结构化输出。
 - **Antigravity 特例（2026-12-06）**：调用 `agy`（参数、stdin 格式、事件、用量与未登录提示已在 `agy 1.5.25` 实测确认）。提示词作 stream-json user 消息经 stdin 传入；本次运行的 `--settings` 设 strict 并拒全动作命名空间（因 `agy` 仍向模型提供工具，出现工具步骤即中止）；回合结束后按 ID 清理运维账户 `HOME` 下的记录（`agy conversations clean` + `brain/<id>/`）。端到端经 Agent+Gateway 未验收。
+- **Antigravity 基础模型名（2026-12-06）**：Antigravity 应用经 Gateway 的 Gemini 前门请求时会去掉档位后缀（只请求 `gemini-4-hydrogen`，档位放在 `thinkingConfig`），而 `agy models` 只给出带后缀的 ID，因此 Gateway 回 404 `model_not_found`。Agent 现为每组 `<基础名>-<档位>` 额外发布基础名，按请求的思考档位选择变体（规则见 [CLI 包说明](cliagent/README.md)）。默认测试通过；**Antigravity 应用 → Gateway → Agent 的真实链路未验收**，应用在请求体里如何表达 `xhigh` 尚未抓包确认（Gateway 的 Gemini 前门 `thinkingLevel` 只接受 MINIMAL–HIGH）。只需升级 Agent。
 - **Antigravity 账户额度（2026-12-06）**：`agy usage --json`（按 `agy 1.5.25` 输出解析）将 `5h`/`weekly` 桶映射为 `five_hour`/`seven_day` 窗口，展示并随 `cli_usage` 上报 Gateway 参与排序；Gateway 按分组名首词匹配模型 ID（如 `Gemini Models` 仅作用于含 `gemini` 的模型）。**与 Codex/Claude Code 关键差异**：Antigravity 运行时不读该额度——用尽时 Agent 不在本地拒答 `rate_limited`，仍启动 `agy` 由其自行拒绝，且额度警告不触发立即刷新。本机无额度账号已验证「暂不可用」路径；**有额度真实账号的 Agent → Gateway → Console 展示与排序未验收**。
 
 ---

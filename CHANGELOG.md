@@ -19,6 +19,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Added
 
+- Agent 的 Antigravity 运行时为带档位后缀的模型 ID（`gemini-4-hydrogen-low`、`-high` 等）额外发布基础名（`gemini-4-hydrogen`），请求基础名时按请求的思考档位选择变体。修复 Antigravity 应用接入 Gateway 时因请求不带后缀的模型名而收到 404 `the requested model is not available on any connected node`。只需升级 Agent。见 [CLI 包说明](service/aiServeWeaveAgent/cliagent/README.md)。
+
 - Gemini 原生前门支持 Claude CLI 模型：只发布 Messages 能力的模型经原生 Messages 兼容桥接服务 `generateContent`/`streamGenerateContent`，与 Chat、Responses 共用 CLI 会话与续接校验。CLI 无法兑现的 `topP`（1 除外）、`seed`、`stopSequences`、`responseMimeType`/`responseSchema`、强制函数调用与非文本片段返回 400。函数调用 id 为 `toolu_aisw_*`，客户端需在 `functionResponse.id` 上带回。只需升级 Gateway。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#gemini-原生-api)。
 
 - Antigravity 账户额度：Agent 用 `agy usage --json` 读取 5 小时与周额度窗口（映射为 `five_hour`、`seven_day`，桶名为模型分组），显示在本地配置页并随 `cli_usage` 上报；Gateway 节点视图与调度排序接受 `kind: antigravity` 的额度，分组窗口只作用于 ID 含分组名第一个词的模型。隧道协议不变。先升级 Gateway，再升级 Agent。见 [Agent README](service/aiServeWeaveAgent/README.md#本地-cli-账户额度)。
