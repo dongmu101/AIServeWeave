@@ -1,0 +1,108 @@
+<!doctype html>
+<!--
+  The end-to-end host for the PhotoCraft fork's host bridge (scripts/test-photocraft.sh):
+  embeds /photocraft/index.html?embed=1 same-origin, runs every bridge method and records
+  each check in window.__result, which drive.mjs reads.
+  PhotoCraft fork 宿主桥的端到端测试宿主页：同源嵌入编辑器，逐个调用桥方法，把每项检查
+  记录在 window.__result，由 drive.mjs 读取。
+-->
+<html><head><meta charset="utf-8"><title>photocraft e2e host</title></head>
+<body style="margin:0">
+<iframe id="f" src="/photocraft/index.html?embed=1" style="width:1280px;height:800px;border:0"></iframe>
+<script>
+const frame = document.getElementById("f");
+const result = { checks: [], commands: [], done: false };
+window.__result = result;
+let nextId = 1;
+const waiting = new Map();
+let readyEvent = "";
+addEventListener("message", (e) => {
+  if (e.origin !== location.origin || e.source !== frame.contentWindow) return;
+  const d = e.data;
+  if (!d || d.pc !== 1) return;
+  if (d.event === "ready") { readyEvent = d.version; return; }
+  const w = waiting.get(d.id);
+  if (w) { waiting.delete(d.id); w(d); }
+});
+function call(method, params = {}, bytes) {
+  const id = nextId++;
+  const msg = { pc: 1, id, method, params };
+  if (bytes) msg.bytes = bytes;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { waiting.delete(id); reject(new Error(method + " timed out")); }, 60000);
+    waiting.set(id, (d) => { clearTimeout(timer); resolve(d); });
+    frame.contentWindow.postMessage(msg, location.origin, bytes ? [bytes] : []);
+  });
+}
+function check(name, ok, detail) { result.checks.push({ name, ok: !!ok, detail: typeof detail === "string" ? detail : JSON.stringify(detail) }); }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// A 64×32 image: red on the left half, blue on the right. / 64×32：左半红、右半蓝。
+async function testImage() {
+  const c = document.createElement("canvas"); c.width = 64; c.height = 32;
+  const g = c.getContext("2d");
+  g.fillStyle = "rgb(255,0,0)"; g.fillRect(0, 0, 32, 32);
+  g.fillStyle = "rgb(0,0,255)"; g.fillRect(32, 0, 32, 32);
+  return (await new Promise((r) => c.toBlob(r, "image/png"))).arrayBuffer();
+}
+async function pixel(buf, x, y) {
+  const bmp = await createImageBitmap(new Blob([buf], { type: "image/png" }));
+  const c = document.createElement("canvas"); c.width = bmp.width; c.height = bmp.height;
+  const g = c.getContext("2d"); g.drawImage(bmp, 0, 0);
+  return { w: bmp.width, h: bmp.height, rgb: Array.from(g.getImageData(x, y, 1, 1).data.slice(0, 3)) };
+}
+const near = (rgb, want) => rgb.every((v, i) => Math.abs(v - want[i]) <= 2);
+
+(async () => {
+  try {
+    // hello is answered as soon as the app runs; the ready event may come before or after.
+    let hello;
+    for (let i = 0; i < 600 && !hello; i++) {
+      try { hello = await Promise.race([call("hello"), sleep(500).then(() => null)]); } catch { /* still loading */ }
+    }
+    check("hello answers with a version", hello && hello.ok && hello.result.version, hello);
+    await sleep(200);
+    check("ready event carries the same version", readyEvent && hello && readyEvent === hello.result.version, readyEvent);
+
+    let r = await call("open", { name: "e2e.png" }, await testImage());
+    check("open succeeds", r.ok, r);
+    let state;
+    for (let i = 0; i < 50; i++) { state = (await call("state")).result; if (state.documents.length) break; await sleep(200); }
+    const doc = state.documents[0];
+    check("the opened document is active with the image's size", doc && doc.active && doc.width === 64 && doc.height === 32, state);
+
+    r = await call("commands");
+    result.commands = r.ok ? r.result.map((c) => c.id).sort() : [];
+    check("commands lists engine commands", r.ok && result.commands.includes("image.adjustments.invert"), r.ok ? result.commands.length + " commands" : r);
+
+    r = await call("dispatch", { command: "image.adjustments.invert" });
+    check("dispatch runs a command", r.ok, r);
+    state = (await call("state")).result;
+    check("the edit leaves the document unsaved", state.documents[0] && state.documents[0].dirty === true, state);
+    r = await call("dispatch", { command: "no.such.command" });
+    check("an unknown command is refused", !r.ok && r.error.code === "command_failed", r);
+    r = await call("frobnicate");
+    check("an unknown method is refused", !r.ok && r.error.code === "unknown_method", r);
+    r = await call("export", { format: "nope" });
+    check("a bad export format is refused", !r.ok && r.error.code === "bad_request", r);
+
+    r = await call("export", { format: "png" });
+    check("export returns PNG bytes", r.ok && r.result.mime === "image/png" && r.bytes instanceof ArrayBuffer && r.bytes.byteLength > 0, r.result);
+    if (r.bytes) {
+      const left = await pixel(r.bytes, 5, 5), right = await pixel(r.bytes, 50, 5);
+      check("the export keeps the size", left.w === 64 && left.h === 32, left);
+      check("invert turned red into cyan and blue into yellow", near(left.rgb, [0, 255, 255]) && near(right.rgb, [255, 255, 0]), { left: left.rgb, right: right.rgb });
+    }
+    r = await call("export", { format: "jpeg", quality: 80 });
+    check("export JPEG", r.ok && r.result.mime === "image/jpeg" && r.bytes && r.bytes.byteLength > 0, r.result);
+
+    r = await call("markSaved");
+    state = (await call("state")).result;
+    check("markSaved leaves the document clean", r.ok && state.documents[0] && state.documents[0].dirty === false, state);
+  } catch (e) {
+    check("no exception", false, String(e && e.stack || e));
+  }
+  result.done = true;
+})();
+</script>
+</body></html>

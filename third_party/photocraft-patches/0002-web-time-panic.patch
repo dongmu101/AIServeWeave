@@ -1,0 +1,60 @@
+diff -ruN a/crates/ui-egui/src/app/frame.rs b/crates/ui-egui/src/app/frame.rs
+--- a/crates/ui-egui/src/app/frame.rs
++++ b/crates/ui-egui/src/app/frame.rs
+@@ -89,7 +89,8 @@
+         // So does selecting another layer or document by any route (#6483).
+         type_tool::end_if_left(self);
+         transform_tool::end_if_left(self);
+-        prefs_ui::tick(self, ctx, std::time::Instant::now());
++        // AIServeWeave fork: web_time, as std::time::Instant::now() traps in the browser (upstream #21023).
++        prefs_ui::tick(self, ctx, web_time::Instant::now());
+         updates_ui::tick(self);
+         #[cfg(not(target_arch = "wasm32"))]
+         crate::text::installed_fonts::tick(self, ctx);
+diff -ruN a/crates/ui-egui/src/prefs/prefs_ui/save.rs b/crates/ui-egui/src/prefs/prefs_ui/save.rs
+--- a/crates/ui-egui/src/prefs/prefs_ui/save.rs
++++ b/crates/ui-egui/src/prefs/prefs_ui/save.rs
+@@ -1,7 +1,9 @@
+ use photocraft_engine::link_watch::LinkWatchExt;
+ use photocraft_engine::prefs::SavedPrefsExt;
+-use std::time::Instant;
++// AIServeWeave fork: web_time, as std::time::Instant::now() traps in the browser (upstream #21023).
++use web_time::Instant;
+ 
++#[cfg(not(target_arch = "wasm32"))]
+ use craft::platform::autosave::{AutosaveDoc, interval_for_minutes};
+ 
+ use super::appearance::{canvas_style, sync_appearance, sync_display_scale, sync_tooltips};
+@@ -40,8 +42,15 @@
+         gpu.set_style(style);
+         app.prefs_rt.gpu_style = Some(style);
+     }
++    // AIServeWeave fork: the web build has no autosave (craft-platform's timer runs on
++    // std::time::Instant, which traps in the browser), so only the store's deadline counts there.
++    #[cfg(not(target_arch = "wasm32"))]
+     autosave(app, now);
+-    if let Some(at) = [save_at, app.autosave.deadline()].into_iter().flatten().min() {
++    #[cfg(not(target_arch = "wasm32"))]
++    let deadlines = [save_at, app.autosave.deadline()];
++    #[cfg(target_arch = "wasm32")]
++    let deadlines = [save_at];
++    if let Some(at) = deadlines.into_iter().flatten().min() {
+         ctx.request_repaint_after(at.saturating_duration_since(now));
+     }
+     #[cfg(not(target_arch = "wasm32"))]
+@@ -216,6 +225,7 @@
+ ///
+ /// A saved or closed document needs no `Autosave::forget` here: the timer's next `due` finds it
+ /// clean or gone and lists it in `discard` (craft-platform autosave/timer.rs:124-132).
++#[cfg(not(target_arch = "wasm32"))]
+ fn autosave(app: &mut PhotocraftApp, now: Instant) {
+     if app.services.autosave.is_none() {
+         return;
+@@ -265,6 +275,7 @@
+ }
+ 
+ /// The status line of a failed autosave (`Autosave::finished`'s text); the next interval retries.
++#[cfg(not(target_arch = "wasm32"))]
+ fn autosave_failed(app: &mut PhotocraftApp, text: String) {
+     app.ui.status = text;
+     app.ui.status_error = true;

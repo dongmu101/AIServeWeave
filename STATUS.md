@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Studio 图片编辑（PhotoCraft，2026-12-06）
+
+Studio 新增「图片编辑」页 `/media/edit`：同源 iframe 承载 PhotoCraft 网页版（源码快照在 `third_party/photocraft/`，加了 postMessage 宿主桥，并修复了上游网页版启动即 panic 的缺陷）。目前能打开本地图片或运行产物、编辑、导出下载。编辑器需先用 `scripts/build-photocraft.sh` 构建进 Studio 的 `public/photocraft/`（Rust + trunk）。最小原型，默认测试与无头浏览器验证通过；**生产构建与真实部署未验收**。存回 Studio、结果页入口、AI 操作编辑器与 AI 生成回填尚未做。详见 [Studio](service/aiServeWeaveStudio/STATUS.md) 与 [规格](.scratch/photocraft-editor/spec.md)。
+
 ## Antigravity 账户额度（2026-12-06）
 
 Agent 用 `agy usage --json` 查询 Antigravity 账户的 5 小时与周额度，显示在本地配置页，随心跳上报 Gateway，Console 节点视图展示，Gateway 据此参与排序；窗口按模型分组只作用于该组的模型。默认测试通过，解析依据 agy 1.5.25 的真实输出；**有额度的真实账户经 Agent → Gateway → Console 的链路尚未验收**。额度用完时 Agent 不会像 Codex、Claude Code 那样在本地拒绝请求。先升级 Gateway（旧 Gateway 会丢弃 Antigravity 的额度条目），再升级 Agent。详见 [Agent STATUS](service/aiServeWeaveAgent/STATUS.md) 与 [Agent README「本地 CLI 账户额度」](service/aiServeWeaveAgent/README.md#本地-cli-账户额度)。

@@ -43,3 +43,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# scripts/build-photocraft.sh output (the PhotoCraft web editor)
+/public/photocraft/

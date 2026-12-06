@@ -1,0 +1,12 @@
+# Which patch holds each changed file: "<path regex> <patch file>".
+# The first matching row takes the file, so the catch-all row stays last.
+# Patches apply in this order; they touch disjoint files.
+# 每个改动文件归入哪个补丁："<路径正则> <补丁文件>"。匹配的第一行取走该文件，兜底行放最后。
+# 补丁按此顺序应用，彼此不触及同一文件。
+
+# Upstream #21023 (the web build traps on std::time::Instant::now()). Drop this
+# patch once upstream fixes it. / 上游修复后删除此补丁。
+^crates/ui-egui/src/(app/frame\.rs|prefs/prefs_ui/save\.rs)$ 0002-web-time-panic.patch
+
+# The host bridge for the Studio's embedding page. / 供 Studio 嵌入页使用的宿主桥。
+.* 0001-host-bridge.patch

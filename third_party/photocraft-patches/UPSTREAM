@@ -1,0 +1,5 @@
+# The upstream release the fork in third_party/photocraft is based on.
+# Written by scripts/update-photocraft.sh; read by the other photocraft scripts.
+# third_party/photocraft 所基于的上游版本，由 scripts/update-photocraft.sh 写入。
+tag=v0.24.1
+commit=0cae043362c0c54a9d99f7d8e89ed1a6b84da5d9
