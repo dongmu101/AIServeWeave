@@ -468,7 +468,8 @@ type Config struct {
 // POST /v1/images/edits (images_edits.go, image models with image_edit only),
 // POST /v1/messages (Anthropic Messages v1, text-only — see anthropic.go),
 // POST /api/chat, POST /api/generate, POST /api/embeddings (Ollama native
-// API, pure inference only — see ollama.go) plus a clear "not supported"
+// API, pure inference only — see ollama.go), the Gemini native API under
+// /v1beta/models (see gemini.go) plus a clear "not supported"
 // answer on Ollama's model-management endpoints,
 // POST /v1/audio/transcriptions and POST /v1/audio/translations (audio.go,
 // STATUS.md's P2 — a single candidate, no cross-node retry, see
@@ -719,6 +720,9 @@ func New(sched *scheduler.Scheduler, cfg Config) *Server {
 	mux.HandleFunc("POST /api/show", ollamaUnsupported)
 	mux.HandleFunc("GET /api/tags", ollamaUnsupported)
 	mux.HandleFunc("GET /api/ps", ollamaUnsupported)
+	mux.HandleFunc("GET /v1beta/models", h.geminiModels)
+	mux.HandleFunc("GET /v1beta/models/{name...}", h.geminiModel)
+	mux.HandleFunc("POST /v1beta/models/{target...}", h.geminiModelAction)
 	mux.HandleFunc("POST /v1/workflows/{workflow_id}/runs", h.submitRun)
 	mux.HandleFunc("GET /v1/jobs/{job_id}", h.jobStatus)
 	mux.HandleFunc("GET /v1/jobs/{job_id}/events", h.jobEvents)

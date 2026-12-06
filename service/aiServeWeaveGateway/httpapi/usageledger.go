@@ -43,6 +43,13 @@ const (
 	UsageEndpointOllamaChat        = "ollama_chat"
 	UsageEndpointOllamaGenerate    = "ollama_generate"
 	UsageEndpointOllamaEmbeddings  = "ollama_embeddings"
+	// UsageEndpointGeminiGenerate and UsageEndpointGeminiEmbed are the Gemini
+	// native front door (gemini.go): generateContent/streamGenerateContent and
+	// embedContent/batchEmbedContents.
+	// UsageEndpointGeminiGenerate 与 UsageEndpointGeminiEmbed 是 Gemini 原生前门
+	// （gemini.go）：generateContent/streamGenerateContent 与 embedContent/batchEmbedContents。
+	UsageEndpointGeminiGenerate = "gemini_generate"
+	UsageEndpointGeminiEmbed    = "gemini_embed"
 	// UsageEndpointVideoGeneration is a Studio video node's task on
 	// Volcengine Ark, billed by its completion tokens.
 	// UsageEndpointVideoGeneration 是 Studio 视频节点在火山方舟上的任务，按其 completion

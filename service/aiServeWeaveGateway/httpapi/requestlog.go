@@ -75,6 +75,8 @@ const (
 	requestLogEndpointOllamaChat     = "ollama_chat"
 	requestLogEndpointOllamaGenerate = "ollama_generate"
 	requestLogEndpointOllamaEmbed    = "ollama_embed"
+	requestLogEndpointGeminiGenerate = "gemini_generate"
+	requestLogEndpointGeminiEmbed    = "gemini_embed"
 	// requestLogEndpointStudioChat and requestLogEndpointStudioFlow are the
 	// model calls Studio makes in process for a conversation reply and for a
 	// flow's nodes; they never come in over the front door's paths.
@@ -152,9 +154,21 @@ func requestLogEndpoint(path string) (string, bool) {
 		return requestLogEndpointOllamaGenerate, true
 	case "/api/embeddings":
 		return requestLogEndpointOllamaEmbed, true
-	default:
-		return "", false
 	}
+	// Gemini paths carry the model, so they are matched by shape; countTokens
+	// never dispatches and is not recorded.
+	// Gemini 路径里带模型名，因此按形状匹配；countTokens 从不派发，不记录。
+	if action, ok := geminiPathAction(path); ok {
+		switch action {
+		case "":
+			return requestLogEndpointModels, true
+		case geminiActionGenerate, geminiActionStream:
+			return requestLogEndpointGeminiGenerate, true
+		case geminiActionEmbed, geminiActionBatchEmbed:
+			return requestLogEndpointGeminiEmbed, true
+		}
+	}
+	return "", false
 }
 
 // RequestLogRecord is one finished, authenticated front-door request,
@@ -295,11 +309,12 @@ func (w *requestLogWriter) Write(b []byte) (int, error) {
 // errorBodyFields reads the code and message out of an error body in any of
 // the shapes this package writes: OpenAI ({"error":{"code","type",
 // "message"}}), Anthropic ({"type":"error","error":{"type","message"}}) and
-// Ollama ({"error":"message"}). Without a code the error type stands in. An
-// unrecognized body yields empty strings.
+// Ollama ({"error":"message"}) and Gemini ({"error":{"code","message",
+// "status"}}). Without a code the error type, or Gemini's status, stands in.
+// An unrecognized body yields empty strings.
 //
 // errorBodyFields 从本包写出的任一形状的错误体中读取错误码与错误信息：OpenAI、
-// Anthropic 与 Ollama。没有错误码时以错误类型代替。无法识别的错误体返回空字符串。
+// Anthropic、Ollama 与 Gemini。没有错误码时以错误类型（或 Gemini 的 status）代替。无法识别的错误体返回空字符串。
 func errorBodyFields(body []byte) (code, message string) {
 	var envelope struct {
 		Error json.RawMessage `json:"error"`
@@ -315,11 +330,15 @@ func errorBodyFields(body []byte) (code, message string) {
 		Code    any    `json:"code"`
 		Type    string `json:"type"`
 		Message string `json:"message"`
+		Status  string `json:"status"`
 	}
 	if json.Unmarshal(envelope.Error, &detail) != nil {
 		return "", ""
 	}
 	code = detail.Type
+	if code == "" {
+		code = detail.Status // Gemini: {"error":{"code":400,"status":"INVALID_ARGUMENT"}}
+	}
 	if c, ok := detail.Code.(string); ok && c != "" {
 		code = c
 	}

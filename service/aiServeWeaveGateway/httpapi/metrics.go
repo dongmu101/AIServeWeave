@@ -280,6 +280,14 @@ const (
 	EndpointOllamaChat        = "ollama_chat"
 	EndpointOllamaGenerate    = "ollama_generate"
 	EndpointOllamaEmbeddings  = "ollama_embeddings"
+	// The Gemini native front door (gemini.go): content generation (streamed
+	// or not), embeddings, the model list, and countTokens, which answers 501.
+	// Gemini 原生前门（gemini.go）：内容生成（流式与否）、嵌入、模型列表，以及答 501 的
+	// countTokens。
+	EndpointGeminiGenerate    = "gemini_generate"
+	EndpointGeminiEmbed       = "gemini_embed"
+	EndpointGeminiModels      = "gemini_models"
+	EndpointGeminiCountTokens = "gemini_count_tokens"
 	// EndpointAudioTranscriptions, EndpointAudioTranslations and
 	// EndpointRerank are separate from each other and from chat because each
 	// is its own backend call with its own latency profile.
@@ -480,6 +488,19 @@ func endpointFor(path string) string {
 		return EndpointRerank
 	case "/api/create", "/api/pull", "/api/push", "/api/delete", "/api/copy", "/api/show", "/api/tags", "/api/ps":
 		return EndpointOllamaUnsupported
+	}
+	if action, ok := geminiPathAction(path); ok {
+		switch action {
+		case "":
+			return EndpointGeminiModels
+		case geminiActionGenerate, geminiActionStream:
+			return EndpointGeminiGenerate
+		case geminiActionEmbed, geminiActionBatchEmbed:
+			return EndpointGeminiEmbed
+		case geminiActionCountTokens:
+			return EndpointGeminiCountTokens
+		}
+		return EndpointOther
 	}
 	// The two routes below carry an identifier in the path, so they are
 	// matched by shape rather than by equality. The shape is still a closed

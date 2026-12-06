@@ -992,7 +992,7 @@ request_logs(
   id           VARCHAR(64) PRIMARY KEY,  -- Gateway 侧 common/reqid 铸造的 request_id，不是代理键
   tenant_id    VARCHAR(40) NOT NULL,     -- request_logs/0005 由 32 加宽
   key_display  VARCHAR(64) NOT NULL,     -- apikey.Display 的展示形式，不是完整 key 或哈希
-  endpoint     VARCHAR(16) NOT NULL,     -- 封闭枚举，Gateway requestLogEndpoint 的短名：models/chat/embeddings/responses/images/messages/transcriptions/translations/rerank/ollama_chat/ollama_generate/ollama_embed
+  endpoint     VARCHAR(16) NOT NULL,     -- 封闭枚举，Gateway requestLogEndpoint 的短名：models/chat/embeddings/responses/images/messages/transcriptions/translations/rerank/ollama_chat/ollama_generate/ollama_embed/gemini_generate/gemini_embed
   status_code  SMALLINT NOT NULL,
   outcome      VARCHAR(24) NOT NULL,     -- 封闭枚举，Gateway 侧从状态码纯推导，不存自由文本错误
   duration_ms  BIGINT NOT NULL,
@@ -1021,7 +1021,7 @@ CREATE INDEX idx_request_logs_tenant_outcome_created ON request_logs (tenant_id,
 
 ## 用量账本（STATUS.md 的 P2）
 
-`usage_records` 保存 Gateway 已派发成功的、按 token 计量的每一次请求（chat/embeddings/responses/anthropic_messages/ollama_chat/ollama_generate/ollama_embeddings 七个前门），供按租户/模型的结算查询使用，取代此前只能靠 `gateway_tokens_total`（副本重启即归零、无模型维度）估算用量的做法。与 `request_logs`/`response_turns` 同一先例，走 PostgreSQL/MySQL 双支持的固定版本 SQL 迁移（`gormstore/usagerecordmigrate.go`）。
+`usage_records` 保存 Gateway 已派发成功的、按 token 计量的每一次请求（chat/embeddings/responses/anthropic_messages/ollama_chat/ollama_generate/ollama_embeddings/gemini_generate/gemini_embed 九个取值），供按租户/模型的结算查询使用，取代此前只能靠 `gateway_tokens_total`（副本重启即归零、无模型维度）估算用量的做法。与 `request_logs`/`response_turns` 同一先例，走 PostgreSQL/MySQL 双支持的固定版本 SQL 迁移（`gormstore/usagerecordmigrate.go`）。
 
 ```sql
 usage_records(

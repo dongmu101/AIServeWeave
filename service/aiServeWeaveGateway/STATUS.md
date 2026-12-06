@@ -1,6 +1,6 @@
 # aiserveweave-gateway
 
-数据面。对外终结 OpenAI 兼容 API（含图像生成）、Anthropic Messages v1（文本、图片、文档与调用方工具）、Ollama 原生推理 API（纯推理端点）、音频转录/翻译、Rerank 与工作流 Job API，对内通过隧道把请求派给节点。
+数据面。对外终结 OpenAI 兼容 API（含图像生成）、Anthropic Messages v1（文本、图片、文档与调用方工具）、Ollama 原生推理 API（纯推理端点）、Gemini 原生 API（genai 协议）、音频转录/翻译、Rerank 与工作流 Job API，对内通过隧道把请求派给节点。
 
 **当前进度：隧道服务端、调度器、各协议前门、工作流 Job 全链路（提交、状态、事件流、取消、产物列举与下载、对象存储）、控制面路由与模板同步、Job 旁路持久化与恢复、Registry 名册订阅、指标导出、只读运维清单，以及模型拉取与 ComfyUI Managed 的触发端点均已落地。** 这个二进制现在能接住 Agent、知道每个节点能服务什么、把 HTTP 请求路由过去，自己的副本身份会同步给 Registry 维护的名册，并在 `-metrics-addr` 上导出 Prometheus 文本格式的指标。
 
@@ -10,7 +10,7 @@
 | `routing/` | 已实现 | 逻辑模型到部署的映射：别名、节点选择器、优先级与权重；共享 `common/modelroute` 契约，调度器按不可变快照热切换 |
 | `routesync/` | 已实现 | 控制面版本的有界拉取、校验、持久化最近有效快照与生效状态（P02） |
 | `scheduler/` | 已实现 | 按模型与能力从节点表选节点，处理背压与重试语义，读 Agent 上报的健康状态并维护每候选的熔断器；工作流按 runtime 层能力选节点，见 `workflow.go` |
-| `httpapi/` | 已实现 | `GET /v1/models`、`POST /v1/chat/completions`（含 SSE）、`POST /v1/embeddings`、`POST /v1/responses`（含 SSE）、`POST /v1/images/generations`（P2，ComfyUI 模板或节点发布的图像模型，见「图像生成」）、`POST /v1/images/edits`（图像模型带参考图生图，见「图像生成」）、`POST /v1/messages`（P2，Anthropic Messages v1，见「Anthropic Messages」）、`POST /api/chat`/`POST /api/generate`/`POST /api/embeddings`（P2，Ollama 原生 API，纯推理端点，见「Ollama 原生 API」）、`POST /v1/audio/transcriptions`/`POST /v1/audio/translations`（P2，见「音频转录与翻译」）、`POST /v1/rerank`（P2，见「Rerank」）、`POST /v1/workflows/{workflow_id}/runs`、`GET /v1/jobs/{job_id}`、`GET /v1/jobs/{job_id}/events`（SSE）、`POST /v1/jobs/{job_id}/cancel`、`GET /v1/jobs/{job_id}/artifacts`、`GET /v1/artifacts/{artifact_id}`；鉴权见下面「API Key 鉴权」，工作流见「工作流 Job」 |
+| `httpapi/` | 已实现 | `GET /v1/models`、`POST /v1/chat/completions`（含 SSE）、`POST /v1/embeddings`、`POST /v1/responses`（含 SSE）、`POST /v1/images/generations`（P2，ComfyUI 模板或节点发布的图像模型，见「图像生成」）、`POST /v1/images/edits`（图像模型带参考图生图，见「图像生成」）、`POST /v1/messages`（P2，Anthropic Messages v1，见「Anthropic Messages」）、`POST /api/chat`/`POST /api/generate`/`POST /api/embeddings`（P2，Ollama 原生 API，纯推理端点，见「Ollama 原生 API」）、`POST /v1beta/models/{model}:generateContent`/`:streamGenerateContent`/`:embedContent`/`:batchEmbedContents`/`:countTokens` 与 `GET /v1beta/models`（Gemini 原生 API，见「Gemini 原生 API」）、`POST /v1/audio/transcriptions`/`POST /v1/audio/translations`（P2，见「音频转录与翻译」）、`POST /v1/rerank`（P2，见「Rerank」）、`POST /v1/workflows/{workflow_id}/runs`、`GET /v1/jobs/{job_id}`、`GET /v1/jobs/{job_id}/events`（SSE）、`POST /v1/jobs/{job_id}/cancel`、`GET /v1/jobs/{job_id}/artifacts`、`GET /v1/artifacts/{artifact_id}`；鉴权见下面「API Key 鉴权」，工作流见「工作流 Job」 |
 | `workflow/` | 已实现 | 管理员注册的 ComfyUI 工作流模板目录：文件或控制面来源（P03）、声明式输入/输出/依赖、绑定与校验；`Handle` 原子持有当前生效目录 |
 | `workflowsync/` | 已实现 | 控制面版本的有界拉取、逐模板校验、持久化最近有效整包与生效状态（P03） |
 | `ratelimit/` | 已实现 | 租户配额执行：连续补充的令牌桶，`Memory`（副本内）与 `Redis`（集群级）两个实现 |
@@ -468,7 +468,7 @@ Gateway 进程的 JSON 日志输出到标准输出。Compose 将容器输出同�
 
 `httpapi/requestlog.go` 与 `httpapi/requestlogpush.go` 是 Gateway 一侧对 STATUS.md P09/C28（请求与错误检索）的实现：把一次已完成、已鉴权的前门请求，采集成可检索的脱敏元数据，异步批量推送给控制面。
 
-1. **中间件插在鉴权之后、限流之前。** 完整链路是 `observe → withLogging → auth.middleware → requestLogMiddleware → rateLimit → mux`。放在 `auth.middleware` 之后，使 `IdentityFrom(ctx)` 已经就绪，不需要跨中间件共享指针；中间件包裹 `rateLimit` 与 `mux`，因此限流拒绝与业务 handler 的最终状态码都能被捕获。只对推理前门生效，`requestLogEndpoint` 把路径映射成封闭短名：`/v1/models`→`models`、`/v1/chat/completions`→`chat`、`/v1/embeddings`→`embeddings`、`/v1/responses`→`responses`、`/v1/images/generations` 与 `/v1/images/edits`→`images`、`/v1/messages`→`messages`、`/v1/audio/transcriptions`→`transcriptions`、`/v1/audio/translations`→`translations`、`/v1/rerank`→`rerank`、`/api/chat`→`ollama_chat`、`/api/generate`→`ollama_generate`、`/api/embeddings`→`ollama_embed`。取值刻意不照搬指标或用量账本的名字：控制面 `request_logs.endpoint` 是 `VARCHAR(16)`，`anthropic_messages` 放不下，用短名就不需要迁移。其余路径（工作流 Job、产物下载、从不派发的 Ollama 模型管理路由等）直接跳过，不占用缓冲区容量。key 的展示形式与鉴权取同一把 key（`requestKey`），因此 `/v1/messages` 与 `GET /v1/models` 经 `x-api-key` 认证的请求同样带展示形式。`h.requestLogs` 为 `nil`（未配置控制面推送）时中间件是纯粹透传。
+1. **中间件插在鉴权之后、限流之前。** 完整链路是 `observe → withLogging → auth.middleware → requestLogMiddleware → rateLimit → mux`。放在 `auth.middleware` 之后，使 `IdentityFrom(ctx)` 已经就绪，不需要跨中间件共享指针；中间件包裹 `rateLimit` 与 `mux`，因此限流拒绝与业务 handler 的最终状态码都能被捕获。只对推理前门生效，`requestLogEndpoint` 把路径映射成封闭短名：`/v1/models`→`models`、`/v1/chat/completions`→`chat`、`/v1/embeddings`→`embeddings`、`/v1/responses`→`responses`、`/v1/images/generations` 与 `/v1/images/edits`→`images`、`/v1/messages`→`messages`、`/v1/audio/transcriptions`→`transcriptions`、`/v1/audio/translations`→`translations`、`/v1/rerank`→`rerank`、`/api/chat`→`ollama_chat`、`/api/generate`→`ollama_generate`、`/api/embeddings`→`ollama_embed`、Gemini 的 `generateContent`/`streamGenerateContent`→`gemini_generate`、`embedContent`/`batchEmbedContents`→`gemini_embed`、`GET /v1beta/models`→`models`（Gemini 路径带模型名，按形状匹配；`countTokens` 不派发，不记录）。取值刻意不照搬指标或用量账本的名字：控制面 `request_logs.endpoint` 是 `VARCHAR(16)`，`anthropic_messages` 放不下，用短名就不需要迁移。其余路径（工作流 Job、产物下载、从不派发的 Ollama 模型管理路由等）直接跳过，不占用缓冲区容量。key 的展示形式与鉴权取同一把 key（`requestKey`），因此 `/v1/messages` 与 `GET /v1/models` 经 `x-api-key` 认证、Gemini 路由经 `x-goog-api-key` 或 `?key=` 认证的请求同样带展示形式。`h.requestLogs` 为 `nil`（未配置控制面推送）时中间件是纯粹透传。
 2. **状态码到 outcome 的封闭映射。** `outcomeForStatus` 是只依赖状态码的纯函数，不读取、不拼接任何业务错误文本，因此 `chat.go`/`responses.go`/`embeddings.go`/`models.go` 都不需要为支持请求检索而改动：
 
    | 状态码 | Outcome |
@@ -487,7 +487,7 @@ Gateway 进程的 JSON 日志输出到标准输出。Compose 将容器输出同�
 4. **上报字段。** 每条记录都有 `request_id`（`common/reqid` 铸造，同时是控制面 `request_logs` 表的主键，天然防重）、`tenant_id`、`apikey.Display(key)` 的展示形式（前缀 + 明文前 8 位，不存完整 key 或哈希）、封闭 `endpoint` 枚举、原始状态码、`Outcome`、耗时毫秒数与创建时间。不记录请求体、响应体、Prompt 片段或鉴权头。
 5. **失败请求另记排错信息（2026-11-13）。** 状态码 ≥ 400 的请求另外记录四个字段，成功请求不记，也不上报：
    - `model`：客户端请求的模型名（≤128 字节）。`prepareRequest`（Messages、Chat、Responses）以及 embeddings、rerank、images、音频、Ollama 各 handler 在解析出模型后调用 `noteRequestModel`，写入中间件放在 context 里的 `requestLogNote`。
-   - `error_code`、`error_message`：答复客户端的错误码与错误信息（≤64、≤512 字节）。中间件用 `requestLogWriter` 保留错误响应的前 4KB，按 OpenAI、Anthropic、Ollama 三种错误体形状解析，因此任何写出错误体的路径都不用改。错误码优先取派发分类给出的码（`model_not_found`、`model_unavailable`、`internal_error`、运行时错误码等）；没有时取错误体里的 `code`，再没有就取 `type`。
+   - `error_code`、`error_message`：答复客户端的错误码与错误信息（≤64、≤512 字节）。中间件用 `requestLogWriter` 保留错误响应的前 4KB，按 OpenAI、Anthropic、Ollama、Gemini 四种错误体形状解析，因此任何写出错误体的路径都不用改。错误码优先取派发分类给出的码（`model_not_found`、`model_unavailable`、`internal_error`、运行时错误码等）；没有时取错误体里的 `code`，再没有就取 `type`。
    - `error_detail`：派发失败背后的服务端错误，也就是 `dispatchErrorDetails` 写进日志的那个 `err.Error()`（≤1024 字节）。客户端只看到 "internal error" 这类泛化信息，排错需要这一项。`handleDispatchError`、`handleAnthropicDispatchError`、`handleOllamaDispatchError`、原生 Messages 的派发错误和上游错误透传都会调用 `noteDispatchError`，以第一次记下的为准。
 
    所有截断都在 rune 边界上进行。已知限制：流式响应在 200 响应头发出之后才出错的（SSE `error` 事件），状态码仍是 200，按成功记录，不带这些字段。原生 Messages 路径（含其 Chat/Responses 兼容层）的这类失败改由 Gateway 的 WARN 日志 `native Messages relay failed` 记录（2026-11-30），携带 `reason`、`last_event`、服务端 `error`、`request_id` 与节点/运行时，字段说明见 [Agent claudecode README](../aiServeWeaveAgent/claudecode/README.md)；Gateway 收到的有效上游 `error` 事件也改为按上游错误文档透传。Gateway 默认测试通过，生产部署待验收。
@@ -500,7 +500,7 @@ Gateway 进程的 JSON 日志输出到标准输出。Compose 将容器输出同�
 
 `httpapi/usageledger.go`、`httpapi/usageledgerpush.go` 与 `httpapi/ratelimit.go` 的 `recordUsage`/`ledgerUsage`，是 Gateway 一侧对 STATUS.md「按租户/模型的持久化用量账本」的实现：取代 `gateway_tokens_total`（每次副本重启即归零、且不带模型维度）成为供结算流程读取的依据。
 
-1. **单一入账点。** 五个协议前门（OpenAI Chat、Embeddings、Responses、Anthropic Messages、Ollama 原生 chat/generate/embeddings）在得知一次请求的 `runtime.Usage` 后，都调用同一个 `h.recordUsage(ctx, usage, elapsed, endpoint, model)`——与它已经承担的「记指标、扣配额」职责相同的那一个函数，新增的 `endpoint`/`model` 只流向账本，从不进入 Prometheus 标签（原因见 `metrics.go` 关于模型基数的说明）。`model` 从不是客户端自由文本：这两个参数只在派发成功路径上被传入，此时调度器早已把请求解析到一个 `modelroute` 别名上。音频转录与 rerank 不按 token 计量，从不调用 `recordUsage`，因此账本里没有它们的 `endpoint` 取值。
+1. **单一入账点。** 各协议前门（OpenAI Chat、Embeddings、Responses、Anthropic Messages、Ollama 原生 chat/generate/embeddings、Gemini 原生 generate/embed，账本取值 `gemini_generate`、`gemini_embed`）在得知一次请求的 `runtime.Usage` 后，都调用同一个 `h.recordUsage(ctx, usage, elapsed, endpoint, model)`——与它已经承担的「记指标、扣配额」职责相同的那一个函数，新增的 `endpoint`/`model` 只流向账本，从不进入 Prometheus 标签（原因见 `metrics.go` 关于模型基数的说明）。`model` 从不是客户端自由文本：这两个参数只在派发成功路径上被传入，此时调度器早已把请求解析到一个 `modelroute` 别名上。音频转录与 rerank 不按 token 计量，从不调用 `recordUsage`，因此账本里没有它们的 `endpoint` 取值。
 2. **两个条件跳过入账，而不是写入一条空记录。** 全零用量（部分后端在中间 chunk 上不上报用量）与没有解析出租户身份的请求（未启用鉴权的部署没有可记账的租户）都直接返回，不占用推送缓冲。
 3. **Redis 持久暂存与补报。** 同时配置控制面与 `-redis-addr` 时，Gateway 最多等待 250 毫秒将完成的用量写入 Redis Stream `aisw:{usage-ledger}:pending`。使用 Redis 6.2+ 并开启持久化，Compose 已配置 AOF `appendfsync always`。任一副本可领走超过一分钟未确认的记录，控制面成功处理后才确认并删除。临时推送失败按退避重试，不因重试次数丢弃已暂存的记录。控制面持续拒绝的单条记录移入 `aisw:{usage-ledger}:rejected`（最多 5000 条），其余记录继续入账。
    - 待推送 Stream 最多保留 10 万条，已入列的记录不淘汰。Redis 写入失败或队列满时退回原有有界内存推送器，并增加 `gateway_usage_outbox_stage_failed_total`。内存最多接收 10,000 条，另有最多同量级等待重试，失败有界重试。无 Redis 配置时直接使用该内存路径。
@@ -728,7 +728,7 @@ Redis 那一半默认不跑（`go test ./...` 保持自足），设 `AISW_REDIS_
 6. **目标内排序策略由 `-scheduler-policy` 选择，只作用于同一个 target 内部**（`scheduler/policy.go`）。优先级与权重仍先生效，策略只决定同等偏好的候选先试哪个；其余候选按最少负载顺序排在后面，作为重试回退。可选值：
    - `least_load`（默认）：即第 1 条的三级排序（外加 RTT 档位作为最后的平局裁决），负载始终优先于距离。
    - `power_of_two`：随机抽两个候选，先试负载较低的那个。单副本下空闲槽是实时数（槽在派发时被占用），`least_load` 已经足够准确，这个策略的价值主要在多副本：各副本只看到自己的槽和滞后的心跳 inflight，空闲槽打平时会一致认定同一个「最空闲」节点。代价是小机群里有时选不到唯一最优的节点。
-   - `prefix_hash`：共享同一段提示前缀的请求发往同一个候选，复用后端的提示/前缀缓存（Ollama 的按槽缓存、vLLM/SGLang 的 prefix caching）。前缀取「直到并包括第一条 user 消息为止的所有消息」，最多 `-scheduler-prefix-bytes`（默认 4096）字节。因此同一段对话的各轮哈希相同；只共享一段短于上限的系统提示的不同对话会分散开；系统提示本身超过上限时，所有对话会集中到同一组节点（对 vLLM 的共享前缀缓存有利，但会形成热点）。工具定义不计入。候选按 rendezvous 哈希排序：节点加入或离开时，只有原本把它排第一的前缀会迁移。没有空闲推理槽的候选排到有空闲槽的之后，所以热门前缀会依次填满它的节点，而不是一直回答背压。哈希用 FNV，各 Gateway 副本得出同一个排序。只有 Chat/ChatStream 路径（OpenAI Chat、Responses、Anthropic 转换路径、Ollama 原生 chat/generate）带前缀；Embeddings、Rerank、图像、转录和原生 Messages 没有前缀，退回 `least_load`。提示文本只在计算哈希的函数里出现，不进日志也不保存。
+   - `prefix_hash`：共享同一段提示前缀的请求发往同一个候选，复用后端的提示/前缀缓存（Ollama 的按槽缓存、vLLM/SGLang 的 prefix caching）。前缀取「直到并包括第一条 user 消息为止的所有消息」，最多 `-scheduler-prefix-bytes`（默认 4096）字节。因此同一段对话的各轮哈希相同；只共享一段短于上限的系统提示的不同对话会分散开；系统提示本身超过上限时，所有对话会集中到同一组节点（对 vLLM 的共享前缀缓存有利，但会形成热点）。工具定义不计入。候选按 rendezvous 哈希排序：节点加入或离开时，只有原本把它排第一的前缀会迁移。没有空闲推理槽的候选排到有空闲槽的之后，所以热门前缀会依次填满它的节点，而不是一直回答背压。哈希用 FNV，各 Gateway 副本得出同一个排序。只有 Chat/ChatStream 路径（OpenAI Chat、Responses、Anthropic 转换路径、Ollama 原生 chat/generate、Gemini 原生 generate）带前缀；Embeddings、Rerank、图像、转录和原生 Messages 没有前缀，退回 `least_load`。提示文本只在计算哈希的函数里出现，不进日志也不保存。
    - **工作流提交始终用 `least_load`**，不受此 flag 影响：ComfyUI 任务会独占唯一的 GPU 很久，背后的机群也小，精确排序比分散更重要；工作流也没有前缀可用。
    - 这是基于内容的亲和，不是基于会话标识的亲和：它不需要客户端提供会话 ID，也不发明会话 ID。代价是对话开头被改写（例如客户端裁剪了历史）时亲和就会失效。目前没有命中率指标；vLLM 自己的 prefix cache 命中率指标可以作为效果依据。
 
@@ -828,7 +828,7 @@ P10 的合成后端长稳与同版逐副本替换不能校准这些值，因此�
 
 ## 会话亲和
 
-`-session-affinity`（默认开启）让同一段对话持续落在同一个节点与运行时上——对本地 CLI 后端就是同一个账户，它的上游提示缓存已被这段对话预热。会话 key 依次取请求头 `X-Session-Id`、`Session_id`（Codex 发送）、`X-Claude-Code-Session-Id`（Claude Code 发送）、`Conversation_id`，再取请求体 `prompt_cache_key`，最后取 Anthropic 的 `metadata.user_id`；超过 512 字节的值忽略。Ollama 原生前门只看请求头。key 按租户限定（租户 ID 拼在前面），只以 FNV 哈希的形式进入调度器，不写日志。
+`-session-affinity`（默认开启）让同一段对话持续落在同一个节点与运行时上——对本地 CLI 后端就是同一个账户，它的上游提示缓存已被这段对话预热。会话 key 依次取请求头 `X-Session-Id`、`Session_id`（Codex 发送）、`X-Claude-Code-Session-Id`（Claude Code 发送）、`Conversation_id`，再取请求体 `prompt_cache_key`，最后取 Anthropic 的 `metadata.user_id`；超过 512 字节的值忽略。Ollama 与 Gemini 原生前门只看请求头。key 按租户限定（租户 ID 拼在前面），只以 FNV 哈希的形式进入调度器，不写日志。
 
 带会话 key 的 Chat/ChatStream 与原生 Messages 请求，无论 `-scheduler-policy` 是什么，目标内都按会话 key 的 rendezvous 哈希排序（与 `prefix_hash` 同一套排序与「无空闲槽者靠后」规则），会话 key 优先于提示前缀。优先级、权重、熔断与限流冷却照常先生效：首选候选被熔断或冷却时，对话换到排名第二的候选。额度紧张或用完的账户（见「按订阅额度主动降级」）同样排到后面，对话会在首选账户用完之前换走；有空闲槽的快到期账户排到哈希首选之前；已有钉选的对话不为它迁走（见下）。
 
@@ -988,6 +988,23 @@ Agent 在心跳中上报实时 CPU、内存与准入判断（`Heartbeat.load`，
 - **`/api/embeddings` 是单条 prompt 的旧版端点**，不是批量输入的新版 `/api/embed`——本 v1 前门不实现后者。
 - **已接入 P09/C28 请求检索**：三个推理端点分别记为 `ollama_chat`、`ollama_generate`、`ollama_embed`；上面的模型管理路由不派发，不记录。
 - 错误体是 Ollama 自己的 `{"error": "..."}` 形状（`writeOllamaError`），调度失败的分类逻辑（`errors.go` 的 `dispatchErrorDetails`）与其余前门共用。
+
+## Gemini 原生 API
+
+`/v1beta/models/...` 是 Gateway 对客户端的 Gemini 原生前门（Google genai SDK、Gemini CLI、CC Switch「Gemini 原生（genai）」使用的协议），实现见 `httpapi/gemini.go`。与 Anthropic、Ollama 前门相同，**在边界处转换成 canonical `runtime.ChatRequest`/`EmbeddingRequest`，不新增调度路径、隧道操作或核心类型**。
+
+- **端点**：`POST /v1beta/models/{model}:generateContent`、`:streamGenerateContent`、`:embedContent`、`:batchEmbedContents`；`GET /v1beta/models` 与 `GET /v1beta/models/{model}` 返回与 `GET /v1/models` 同一份目录（`name` 为 `models/{id}`，一页返回）。模型名按最后一个冒号与动作拆开，`qwen3:8b:generateContent` 可用；带 `/` 的模型名（`Qwen/Qwen3-8B`）同样可用。只服务 `v1beta`：genai SDK 与 Gemini CLI 默认用它，`/v1/models` 已归 OpenAI 前门。`:countTokens` 答 **501**：Gateway 没有所路由模型的分词器，不编造数字。
+- **鉴权**：除 `Authorization: Bearer` 外，Gemini 路由接受 `x-goog-api-key` 头（genai SDK 的方式）或 `?key=` 查询参数，只在 Gemini 路由上读取。请求日志不记录查询串。
+- **字段名**：Gemini REST 同时接受 snake_case 与 camelCase（官方示例就混用 `system_instruction` 与 `generationConfig`），请求先统一改成 camelCase 再解码；函数参数、函数结果与 JSON Schema 内部的键不改名，数字保持原文。
+- **内容**：`text`；`inlineData` 中图片转 `image_url`、音频转 `input_audio`、其他（PDF 等）转 `file`，均为 data URI；`fileData` 按 MIME 转 `image_url` 或 `file`。`role` 为 `model` 的回合是 assistant，其他为 user。请求里的 `thought` 片段（上一轮思考）与只带 `thoughtSignature` 的片段不回放。`executableCode`/`codeExecutionResult` 与没有任何可用数据的片段按名字拒绝（400）。
+- **函数调用**：`functionDeclarations` 转为工具；`parameters`（Gemini 的 OpenAPI 子集）里的大写类型名（`OBJECT`/`STRING`）在 schema 位置改成小写，`parametersJsonSchema` 原样使用。`functionCall` 没有 `id` 时补 `call_gemini_N`；没有 `id` 的 `functionResponse` 配对同名函数中最早未回答的调用，配不上返回 400。`functionResponse.response` 只有一个字符串字段 `output`/`result`/`content` 时（Gemini CLI 的形状）取该字符串作为工具结果，否则取 JSON 文本；`functionResponse.parts` 拒绝。`toolConfig.functionCallingConfig.mode`：`AUTO`/`VALIDATED`→`auto`，`NONE`→`none`，`ANY`→`required`，`ANY` 只允许一个函数时指定该函数，允许多个时工具列表收窄到它们。`googleSearch`、`codeExecution`、`urlContext` 等内置工具运行在 Google 一侧，按名字拒绝。
+- **生成参数**：`temperature`、`topP`、`maxOutputTokens`、`stopSequences`、`seed` 直接映射；`responseMimeType: application/json` 转 `json_object`，带 `responseJsonSchema` 或 `responseSchema`（同样转小写类型名）时转 `json_schema`；`thinkingConfig.thinkingBudget`（`0` 关闭、`-1` 开启由后端默认、正数为预算）或 `thinkingLevel`（`MINIMAL`…`HIGH`）转思考提示，两者同时给出返回 400。模型名思考后缀与 `[1m]` 标记同样适用（`qwen3:8b(high):generateContent`），后缀覆盖 `thinkingConfig`。`candidateCount > 1`、非 `TEXT` 的 `responseModalities`、`speechConfig`、`imageConfig`、`cachedContent` 拒绝；`topK`、`presencePenalty`、`frequencyPenalty`、logprobs、`safetySettings` 在 canonical 请求上没有字段，被接受并忽略。
+- **响应**：`candidates[0].content.parts` 依次为思考（仅当 `thinkingConfig.includeThoughts` 为 true，`thought: true`）、文本、每次工具调用一个 `functionCall`；`finishReason` 为 `STOP`（含工具调用）、`MAX_TOKENS` 或 `SAFETY`；`usageMetadata` 的 `candidatesTokenCount` 不含思考，思考计入 `thoughtsTokenCount`。
+- **流式**：`?alt=sse` 时为 SSE（`data: {...}`），否则是逐元素写出的 JSON 数组，与 Gemini 相同。文本与思考片段随到随发；函数调用在 Gemini 里是整个发送、参数为对象，而后端流出的是参数片段，因此调用留到最后一块，与 `finishReason`、`usageMetadata` 一起发出。中途出错时写一个 Gemini 形状的错误元素。
+- **嵌入**：`embedContent`、`batchEmbedContents` 合成一次 `Embed` 调用；批量请求里的 `model` 必须与路径一致（或省略），`outputDimensionality` 必须相同。`taskType`、`title` 忽略。
+- **错误体**为 Gemini 的 `{"error":{"code","message","status"}}`（`writeGeminiError`），派发失败分类与其他前门共用 `dispatchErrorDetails`；鉴权中间件的 401/402/503 仍是 OpenAI 形状，与其他前门一致。
+- **已知范围**：只走 Chat/ChatStream 转换路径。只发布 Messages 能力的 Claude CLI 模型没有 Chat 候选，经本前门请求返回 404，需要时走 `/v1/messages` 或 `/v1/chat/completions`；模型列表与 `GET /v1/models` 同源，仍会列出它们。指标 `endpoint` 标签新增 `gemini_generate`、`gemini_embed`、`gemini_models`、`gemini_count_tokens`。
+- **验收状态**：默认测试通过（`httpapi/gemini_test.go`）。**真实 Gemini CLI、genai SDK 与 CC Switch 未验收。** 租户 API 参考（Console 文档种子）尚未收录这些端点。
 
 ## 音频转录与翻译
 
