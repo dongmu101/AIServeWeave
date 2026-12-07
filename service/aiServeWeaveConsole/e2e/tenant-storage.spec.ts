@@ -95,17 +95,19 @@ test("a saved configuration keeps its secrets unless the location moves, and can
   await expect(page.getByText("未配置（使用平台存储）").first()).toBeVisible();
 });
 
-test("a deployment without tenant storage says so", async ({ page }) => {
+test("an older control plane without tenant storage shows no form and no notice", async ({ page }) => {
   await page.route(STORAGE, route => route.fulfill({ json: { enabled: false } }));
   await page.goto("/console/settings");
-  await expect(page.getByText("本部署未开启租户自有对象存储。")).toBeVisible();
+  await expect(page.getByText("对象存储", { exact: true })).toBeVisible();
   await expect(page.locator("#storage-kind")).toHaveCount(0);
+  await expect(page.getByText("未开启租户自有对象存储")).toHaveCount(0);
 });
 
-test("a 404 from an older control plane reads as not enabled, and a 403 as an error", async ({ page }) => {
+test("a 404 from an older control plane shows no form, and a 403 shows an error", async ({ page }) => {
   await page.route(STORAGE, route => route.fulfill({ status: 404, json: { error: "not_found" } }));
   await page.goto("/console/settings");
-  await expect(page.getByText("本部署未开启租户自有对象存储。")).toBeVisible();
+  await expect(page.getByText("对象存储", { exact: true })).toBeVisible();
+  await expect(page.locator("#storage-kind")).toHaveCount(0);
   await page.unroute(STORAGE);
   await page.route(STORAGE, route => route.fulfill({ status: 403, json: { error: "forbidden" } }));
   await page.reload();

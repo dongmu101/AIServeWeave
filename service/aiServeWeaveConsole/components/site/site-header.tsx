@@ -1,8 +1,8 @@
 import Link from "next/link";
 
 import { LanguageSwitcher } from "@/components/i18n/language-switcher";
-import { QrContact } from "@/components/site/qr-contact";
-import { SupportLink } from "@/components/site/support-link";
+import { ContactMenu } from "@/components/site/contact-menu";
+import { contactMenuLabels } from "@/components/site/contact-menu-labels";
 import { buttonVariants } from "@/components/ui/button";
 import { loadMessages } from "@/lib/i18n/messages";
 import { createTranslator } from "@/lib/i18n/translate";
@@ -40,7 +40,7 @@ export async function SiteHeader({ signInNext = DEFAULT_LANDING }: { signInNext?
     <header className="border-b">
       <div className={cn(SITE_CONTAINER, "flex flex-wrap items-center gap-x-2 gap-y-3 py-3")}>
         <Link href="/" className="mr-auto font-heading text-base font-semibold tracking-tight">{legalEntity().serviceName}</Link>
-        <div className="flex items-center gap-1 sm:order-2"><SupportLink label={t("common.telegramSupport")} /><QrContact kind="wechat" label={t("common.wechatContact")} hint={t("common.wechatContactHint")} /><QrContact kind="qqGroup" label={t("common.qqGroup")} hint={t("common.qqGroupHint")} /><LanguageSwitcher /></div>
+        <div className="flex items-center gap-1 sm:order-2"><ContactMenu labels={contactMenuLabels(t)} /><LanguageSwitcher /></div>
         <nav className="order-3 flex w-full flex-wrap items-center justify-end gap-2 sm:order-1 sm:w-auto">
           <Link href={PUBLIC_DOCS_ROOT} className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}>{t("tenant.apiDocumentation")}</Link>
           <Link href="/pricing" className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}>{t("site.pricing")}</Link>

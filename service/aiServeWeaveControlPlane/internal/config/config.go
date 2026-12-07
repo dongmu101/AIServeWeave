@@ -125,15 +125,19 @@ type Config struct {
 	RemoteProviders RemoteProvidersConf `json:",optional"`
 
 	// TenantStorage lets tenants configure their own S3 or WebDAV storage
-	// for their files. It is on once a master key is set.
+	// for their files. It is always on; without a master key one is derived
+	// from Auth.AccessSecret.
 	//
-	// TenantStorage 允许租户为自己的文件配置自有的 S3 或 WebDAV 存储。设置主密钥后开启。
+	// TenantStorage 允许租户为自己的文件配置自有的 S3 或 WebDAV 存储。始终开启；未设置
+	// 主密钥时从 Auth.AccessSecret 派生一把。
 	TenantStorage TenantStorageConf `json:",optional"`
 
 	// Ark lets the platform operator and tenants save Volcengine Ark API
-	// keys for the Studio video node. It is on once a master key is set.
+	// keys for the Studio video node. It is always on; without a master key
+	// one is derived from Auth.AccessSecret.
 	//
-	// Ark 允许平台运维与租户为 Studio 视频节点保存火山方舟 API Key。设置主密钥后开启。
+	// Ark 允许平台运维与租户为 Studio 视频节点保存火山方舟 API Key。始终开启；未设置主密钥
+	// 时从 Auth.AccessSecret 派生一把。
 	Ark ArkConf `json:",optional"`
 
 	// Registry configures this service's client to the Registry's TokenAdmin
@@ -1046,10 +1050,13 @@ func (r RemoteProvidersConf) Enabled() bool {
 type TenantStorageConf struct {
 	// MasterKeyFile holds the 32-byte key, as hex or base64, that encrypts
 	// tenants' storage credentials at rest. Losing it makes every saved
-	// credential unreadable; tenants then have to enter theirs again.
+	// credential unreadable; tenants then have to enter theirs again. When
+	// neither it nor MasterKey is set, the key is derived from
+	// Auth.AccessSecret, so changing that secret has the same effect.
 	//
 	// MasterKeyFile 保存静态加密租户存储凭据的 32 字节密钥（十六进制或 base64）。丢失后
-	// 所有已保存的凭据都无法读取，租户需要重新填写。
+	// 所有已保存的凭据都无法读取，租户需要重新填写。它与 MasterKey 都未设置时，密钥从
+	// Auth.AccessSecret 派生，因此更换该密钥会有同样的后果。
 	MasterKeyFile string `json:",optional"`
 	// MasterKey is the same key given inline, usually as
 	// "${AISW_TENANT_STORAGE_MASTER_KEY}". Set at most one of the two.
@@ -1069,21 +1076,19 @@ type TenantStorageConf struct {
 	AllowPrivateEndpoints bool `json:",optional"`
 }
 
-// Enabled reports whether tenants may configure their own storage.
-//
-// Enabled 报告租户能否配置自有存储。
-func (t TenantStorageConf) Enabled() bool { return t.MasterKey != "" || t.MasterKeyFile != "" }
-
 // ArkConf configures saved Volcengine Ark API keys.
 //
 // ArkConf 配置已保存的火山方舟 API Key。
 type ArkConf struct {
 	// MasterKeyFile holds the 32-byte key, as hex or base64, that encrypts
 	// the saved Ark keys at rest. Losing it makes every saved key
-	// unreadable; they then have to be entered again.
+	// unreadable; they then have to be entered again. When neither it nor
+	// MasterKey is set, the key is derived from Auth.AccessSecret, so
+	// changing that secret has the same effect.
 	//
 	// MasterKeyFile 保存静态加密已保存方舟 Key 的 32 字节密钥（十六进制或 base64）。丢失后
-	// 所有已保存的 Key 都无法读取，需要重新填写。
+	// 所有已保存的 Key 都无法读取，需要重新填写。它与 MasterKey 都未设置时，密钥从
+	// Auth.AccessSecret 派生，因此更换该密钥会有同样的后果。
 	MasterKeyFile string `json:",optional"`
 	// MasterKey is the same key given inline, usually as
 	// "${AISW_ARK_MASTER_KEY}". Set at most one of the two.
@@ -1091,11 +1096,6 @@ type ArkConf struct {
 	// MasterKey 是直接给出的同一把密钥，通常写成 "${AISW_ARK_MASTER_KEY}"。两者至多设置一个。
 	MasterKey string `json:",optional"`
 }
-
-// Enabled reports whether Ark keys may be saved.
-//
-// Enabled 报告能否保存方舟 Key。
-func (a ArkConf) Enabled() bool { return a.MasterKey != "" || a.MasterKeyFile != "" }
 
 // ComfyUIManagedConf configures forwarding STATUS.md's P2 ComfyUI Managed
 // Docker deployment subtask two's per-node lifecycle action trigger and
@@ -1412,9 +1412,6 @@ func (c Config) Validate() error {
 	}
 	if c.Ark.MasterKey != "" && c.Ark.MasterKeyFile != "" {
 		return errors.New("config: set at most one of Ark.MasterKey and Ark.MasterKeyFile; generate a key with `openssl rand -base64 32`")
-	}
-	if c.TenantStorage.AllowPrivateEndpoints && !c.TenantStorage.Enabled() {
-		return errors.New("config: TenantStorage.AllowPrivateEndpoints needs TenantStorage.MasterKey or TenantStorage.MasterKeyFile")
 	}
 	if c.RemoteProviders.Enabled() {
 		if len(c.RemoteProviders.Gateways) == 0 {

@@ -28,6 +28,8 @@ const common = {
   "common.copied": "コピーしました",
   "common.unavailable": "利用できません",
   "common.language": "言語",
+  "common.contactUs": "お問い合わせ",
+  "common.contactUsHint": "ご都合のよい方法でお問い合わせください。",
   "common.telegramSupport": "Telegram サポート",
   "common.wechatContact": "WeChat",
   "common.wechatContactHint": "WeChat でスキャンしてサポートを追加します。",

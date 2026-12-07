@@ -41,8 +41,8 @@ import { toast } from "sonner";
 
 import { BrandMark } from "@/components/console/brand-mark";
 import { TopNav, type NavEntry } from "@/components/console/top-nav";
-import { QrContact } from "@/components/site/qr-contact";
-import { SupportLink } from "@/components/site/support-link";
+import { ContactMenu } from "@/components/site/contact-menu";
+import { contactMenuLabels } from "@/components/site/contact-menu-labels";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -175,9 +175,7 @@ export function ConsoleShell({
             <SparklesIcon aria-hidden="true" className="text-brand" />
             <span className="hidden sm:inline">{t("tenant.studio")}</span>
           </a>
-          <SupportLink label={t("common.telegramSupport")} />
-          <QrContact kind="wechat" label={t("common.wechatContact")} hint={t("common.wechatContactHint")} />
-          <QrContact kind="qqGroup" label={t("common.qqGroup")} hint={t("common.qqGroupHint")} />
+          <ContactMenu labels={contactMenuLabels(t)} />
           <LanguageSwitcher />
           <DropdownMenu>
             <DropdownMenuTrigger

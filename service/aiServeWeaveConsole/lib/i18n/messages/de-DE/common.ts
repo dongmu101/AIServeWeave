@@ -28,6 +28,8 @@ const common = {
   "common.copied": "Kopiert",
   "common.unavailable": "Nicht verfügbar",
   "common.language": "Sprache",
+  "common.contactUs": "Kontakt",
+  "common.contactUsHint": "Erreichen Sie uns über den Kanal, der Ihnen passt.",
   "common.telegramSupport": "Telegram-Support",
   "common.wechatContact": "WeChat",
   "common.wechatContactHint": "Mit WeChat scannen, um den Support hinzuzufügen.",

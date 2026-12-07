@@ -28,6 +28,8 @@ const common = {
   "common.copied": "복사됨",
   "common.unavailable": "사용할 수 없음",
   "common.language": "언어",
+  "common.contactUs": "문의하기",
+  "common.contactUsHint": "편한 방법으로 문의해 주세요.",
   "common.telegramSupport": "텔레그램 고객지원",
   "common.wechatContact": "위챗",
   "common.wechatContactHint": "위챗으로 스캔하여 고객지원을 추가하세요.",

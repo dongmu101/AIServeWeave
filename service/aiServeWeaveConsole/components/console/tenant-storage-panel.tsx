@@ -58,11 +58,14 @@ const PROBLEM_LABEL: Record<StorageProblem, MessageKey> = {
  */
 export function TenantStoragePanel() {
   const storage = useResource(storageRequest());
-  if (storage.errorKind === "not_found") return <p className="text-sm text-muted-foreground"><Message id="tenant.storageDisabled" /></p>;
+  // Only a control plane older than tenant storage answers 404 or
+  // enabled:false; there is nothing to configure, so render nothing.
+  // 只有早于租户存储的控制面会回 404 或 enabled:false；没有可配置的内容，因此不渲染。
+  if (storage.errorKind === "not_found") return null;
   if (storage.error) return <ErrorState message={storage.error} onRetry={storage.reload} />;
   const state: StorageState | null = storage.data;
   if (!state) return <LoadingState rows={3} />;
-  if (!state.enabled) return <p className="text-sm text-muted-foreground"><Message id="tenant.storageDisabled" /></p>;
+  if (!state.enabled) return null;
   // Keyed by the saved version so a save or delete re-seeds the form with the
   // stored location and empty secrets.
   // 以已保存的版本为 key，保存或删除之后表单会用存储的位置与空的密钥重新初始化。

@@ -30,10 +30,10 @@ export function VideoTasksView({ role }: { role: string }) {
 
 function OwnKeyTasks() {
   const ark = useResource(arkRequest("admin"));
-  if (ark.errorKind === "not_found") return <p className="text-sm text-muted-foreground"><Message id="tenant.arkDisabled" /></p>;
+  if (ark.errorKind === "not_found") return null;
   if (ark.error) return <ErrorState message={ark.error} onRetry={ark.reload} />;
   if (!ark.data) return <LoadingState rows={4} />;
-  if (!ark.data.enabled) return <p className="text-sm text-muted-foreground"><Message id="tenant.arkDisabled" /></p>;
+  if (!ark.data.enabled) return null;
   if (!ark.data.credential) {
     return <EmptyState
       title={<Message id="tenant.videoTasksNeedOwnKey" />}

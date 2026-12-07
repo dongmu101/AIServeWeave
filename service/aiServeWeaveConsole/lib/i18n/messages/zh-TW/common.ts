@@ -28,6 +28,8 @@ const common = {
   "common.copied": "已複製",
   "common.unavailable": "暫不可用",
   "common.language": "語言",
+  "common.contactUs": "聯絡我們",
+  "common.contactUsHint": "選擇方便的方式聯絡我們",
   "common.telegramSupport": "Telegram 客服",
   "common.wechatContact": "加入微信",
   "common.wechatContactHint": "微信掃碼加入客服",

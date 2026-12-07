@@ -64,11 +64,14 @@ export function arkFailure(failure: unknown): unknown {
  */
 export function ArkCredentialPanel({ surface, children }: { surface: ArkSurface; children?: (state: ArkState) => React.ReactNode }) {
   const ark = useResource(arkRequest(surface));
-  if (ark.errorKind === "not_found") return <p className="text-sm text-muted-foreground"><Message id="tenant.arkDisabled" /></p>;
+  // Only a control plane older than Ark keys answers 404 or enabled:false;
+  // there is nothing to configure, so render nothing.
+  // 只有早于方舟 Key 的控制面会回 404 或 enabled:false；没有可配置的内容，因此不渲染。
+  if (ark.errorKind === "not_found") return null;
   if (ark.error) return <ErrorState message={ark.error} onRetry={ark.reload} />;
   const state = ark.data;
   if (!state) return <LoadingState rows={3} />;
-  if (!state.enabled) return <p className="text-sm text-muted-foreground"><Message id="tenant.arkDisabled" /></p>;
+  if (!state.enabled) return null;
   return <>
     {/* Keyed by the saved version so a save or delete re-seeds the form with an empty key.
         以已保存的版本为 key，保存或删除之后表单以空 Key 重新初始化。 */}

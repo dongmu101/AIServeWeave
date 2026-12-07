@@ -539,35 +539,23 @@ func NewServiceContext(ctx context.Context, cfg config.Config) (*ServiceContext,
 		}))
 	}
 
-	if cfg.TenantStorage.Enabled() {
-		var secrets *logic.ProviderSecrets
-		var err error
-		if cfg.TenantStorage.MasterKey != "" {
-			secrets, err = logic.ParseProviderSecrets(cfg.TenantStorage.MasterKey)
-		} else {
-			secrets, err = logic.LoadProviderSecrets(cfg.TenantStorage.MasterKeyFile)
-		}
-		if err != nil {
-			return nil, errors.Join(errors.New("TenantStorage master key"), err)
-		}
-		logicOpts = append(logicOpts, logic.WithTenantStorage(logic.TenantStorageConfig{
-			Secrets: secrets, AllowPrivateEndpoints: cfg.TenantStorage.AllowPrivateEndpoints, Logger: slog.Default(),
-		}))
+	// Tenant storage and Ark keys are always on. A deployment that sets no
+	// master key gets one derived from Auth.AccessSecret.
+	// 租户存储与方舟 Key 始终开启。未设置主密钥的部署使用从 Auth.AccessSecret 派生的密钥。
+	tenantStorageSecrets, err := featureSecrets(cfg.TenantStorage.MasterKey, cfg.TenantStorage.MasterKeyFile,
+		cfg.Auth.AccessSecret, tenantStorageKeyInfo)
+	if err != nil {
+		return nil, errors.Join(errors.New("TenantStorage master key"), err)
 	}
+	logicOpts = append(logicOpts, logic.WithTenantStorage(logic.TenantStorageConfig{
+		Secrets: tenantStorageSecrets, AllowPrivateEndpoints: cfg.TenantStorage.AllowPrivateEndpoints, Logger: slog.Default(),
+	}))
 
-	if cfg.Ark.Enabled() {
-		var secrets *logic.ProviderSecrets
-		var err error
-		if cfg.Ark.MasterKey != "" {
-			secrets, err = logic.ParseProviderSecrets(cfg.Ark.MasterKey)
-		} else {
-			secrets, err = logic.LoadProviderSecrets(cfg.Ark.MasterKeyFile)
-		}
-		if err != nil {
-			return nil, errors.Join(errors.New("Ark master key"), err)
-		}
-		logicOpts = append(logicOpts, logic.WithArk(logic.ArkConfig{Secrets: secrets, Logger: slog.Default()}))
+	arkSecrets, err := featureSecrets(cfg.Ark.MasterKey, cfg.Ark.MasterKeyFile, cfg.Auth.AccessSecret, arkKeyInfo)
+	if err != nil {
+		return nil, errors.Join(errors.New("Ark master key"), err)
 	}
+	logicOpts = append(logicOpts, logic.WithArk(logic.ArkConfig{Secrets: arkSecrets, Logger: slog.Default()}))
 
 	svcLogic := logic.New(st, clock, logicOpts...)
 	// Compiled-in API reference pages are inserted or refreshed on every
