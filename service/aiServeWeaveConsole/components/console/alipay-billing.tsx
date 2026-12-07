@@ -34,8 +34,9 @@ import {
   parseAlipayRedemptionPage,
   planCreditsMicro,
   planDeals,
-  topUpArrived,
+  redemptionSince,
   PRESALE_INTENT_KEY,
+  RETURN_LOOKBACK_MS,
   TOP_UP_INTENT_KEY,
   type AlipayOverview,
   type AlipayPlan,
@@ -207,7 +208,10 @@ export function AlipayBilling({ canPurchase, returning, onRedeemed }: { canPurch
   const run = useConsoleRequest();
   const overview = useResource({ method: "GET", path: OVERVIEW_PATH, parse: parseAlipayOverview });
   const [polled, setPolled] = React.useState<AlipayOverview | null>(null);
-  const [returnState, setReturnState] = React.useState<"pending" | "done" | null>(returning ? "pending" : null);
+  // "done" ends a presale's wait, "auto" a wait for credits the control plane
+  // has not booked yet.
+  // "done" 结束预售的等待，"auto" 结束对控制面尚未入账的点数的等待。
+  const [returnState, setReturnState] = React.useState<"pending" | "done" | "auto" | null>(returning ? "pending" : null);
   const [historyKey, setHistoryKey] = React.useState(0);
   // A redemption's outcome is kept here, above the section the reload
   // remounts, so it stays on screen while the quota is read again.
@@ -244,59 +248,69 @@ export function AlipayBilling({ canPurchase, returning, onRedeemed }: { canPurch
     if (!returning) {
       return;
     }
-    // Quota bought for a presale is spent on the presales tab, never here.
-    // 为预售购买的额度在预售分区使用，绝不在这里入账。
-    const presale = hasPresaleIntent();
-    const intent = presale ? null : readTopUpIntent();
-    // Without an intent the first answer is the baseline: the page cannot
-    // know what a payment bought, only that the quota has moved.
-    // 没有意图时第一次的答复作为基准：页面无法知道一笔付款买了什么，只能看到额度是否变化。
     const controller = new AbortController();
-    let baseline: number | null = null;
-    let last: AlipayOverview | null = null;
-    void pollUntilSettled<AlipayOverview>({
+    const giveUp = (error: unknown) => error instanceof ApiError && (error.kind === "not_found" || error.kind === "unauthorized" || error.kind === "forbidden");
+    // Quota bought for a presale is spent on the presales tab, never here:
+    // only wait for it to move. The page cannot know what a payment bought,
+    // so the first answer is the baseline.
+    // 为预售购买的额度在预售分区使用，绝不在这里入账：只等待它变化。页面无法知道一笔付款买了
+    // 什么，因此第一次的答复作为基准。
+    if (hasPresaleIntent()) {
+      let baseline: number | null = null;
+      void pollUntilSettled<AlipayOverview>({
+        signal: controller.signal,
+        sleep: abortableSleep,
+        read: (signal) => run({ method: "GET", path: OVERVIEW_PATH, parse: parseAlipayOverview, signal }),
+        onResult: (value) => {
+          setPolled(value);
+          baseline ??= value.access?.remaining ?? null;
+        },
+        settled: (value) => baseline !== null && value.access !== null && value.access.remaining !== baseline,
+        giveUp,
+      }).then((outcome) => {
+        if (outcome !== "aborted") setReturnState("done");
+      });
+      return () => controller.abort();
+    }
+    // Quota bought for credits is redeemed by the control plane on its own,
+    // so the page never redeems here: it waits for that redemption and shows
+    // it. One made since leaving for Alipay counts; without the remembered
+    // purchase (another browser, or Alipay's own app signed in afresh), one
+    // from the last RETURN_LOOKBACK_MS does.
+    // 为点数购买的额度由控制面自动兑换，页面在这里从不兑换：只等待那笔兑换并展示它。离开前往
+    // 支付宝之后创建的兑换算数；没有记住的购买时（换了浏览器，或在支付宝 App 内重新登录），
+    // 最近 RETURN_LOOKBACK_MS 内创建的兑换算数。
+    const since = readTopUpIntent()?.savedAt ?? Date.now() - RETURN_LOOKBACK_MS;
+    let latest: AlipayRedemption | null = null;
+    void pollUntilSettled<{ overview: AlipayOverview; latest: AlipayRedemption | null }>({
       signal: controller.signal,
       sleep: abortableSleep,
-      maxAttempts: intent ? TOP_UP_POLL_ATTEMPTS : undefined,
-      read: (signal) => run({ method: "GET", path: OVERVIEW_PATH, parse: parseAlipayOverview, signal }),
-      onResult: (value) => {
-        setPolled(value);
-        last = value;
-        baseline ??= value.access?.remaining ?? null;
+      maxAttempts: TOP_UP_POLL_ATTEMPTS,
+      read: async (signal) => {
+        const [value, page] = await Promise.all([
+          run({ method: "GET", path: OVERVIEW_PATH, parse: parseAlipayOverview, signal }),
+          run({ method: "GET", path: REDEMPTIONS_PATH, query: { limit: "1" }, parse: parseAlipayRedemptionPage, signal }),
+        ]);
+        return { overview: value, latest: page.items[0] ?? null };
       },
-      settled: (value) => intent ? topUpArrived(value, intent)
-        : baseline !== null && value.access !== null && value.access.remaining !== baseline,
-      giveUp: (error) => error instanceof ApiError && (error.kind === "not_found" || error.kind === "unauthorized" || error.kind === "forbidden"),
-    }).then(async (outcome) => {
+      onResult: (value) => {
+        setPolled(value.overview);
+        latest = value.latest;
+      },
+      settled: (value) => redemptionSince(value.latest, since),
+      giveUp,
+    }).then((outcome) => {
       if (outcome === "aborted") {
         return;
       }
-      const { settled: done, refresh: reread, canPurchase: allowed, t: tr, locale: lc } = after.current;
-      if (presale) {
-        setReturnState("done");
-        return;
-      }
       forgetTopUpIntent();
-      const amount = outcome === "settled" && last !== null && allowed ? claimAmount(last) : 0;
-      if (amount === 0) {
-        // Arrived quota that could not be booked here stays on offer as
-        // credits awaiting a click.
-        // 在这里无法入账的已到账额度，继续显示为待入账点数，点击即可入账。
-        setReturnState(outcome === "settled" ? null : "done");
+      const { settled: done, t: tr, locale: lc } = after.current;
+      if (outcome === "settled" && latest !== null) {
+        setReturnState(null);
+        done(outcomeNotice(latest, tr, lc), latest.status === "succeeded");
         return;
       }
-      try {
-        // Sent once and never retried, like the button's redemption. The
-        // intent is dropped first, so a reload does not redeem again.
-        // 只发送一次、绝不重试，与按钮发起的兑换相同。意图先被丢弃，因此刷新不会再次兑换。
-        const row = await run({ method: "POST", path: REDEMPTIONS_PATH, body: { action_id: newActionId(), amount }, parse: parseAlipayRedemption });
-        setReturnState(null);
-        done(outcomeNotice(row, tr, lc), row.status === "succeeded");
-      } catch (failure) {
-        setReturnState(null);
-        setNotice(<FormError message={problemFor(failure, "tenant.alipayPendingBusy")} />);
-        reread();
-      }
+      setReturnState("auto");
     });
     return () => controller.abort();
   }, [returning, run]);
@@ -314,7 +328,7 @@ export function AlipayBilling({ canPurchase, returning, onRedeemed }: { canPurch
       </CardHeader>
       <CardContent className="grid gap-4">
         {returnState ? <p role="status" aria-live="polite" className="rounded-lg border bg-muted/40 px-4 py-3 text-sm">
-          <Message id={returnState === "pending" ? "tenant.alipayReturn" : "tenant.alipayReturnTimeout"} />
+          <Message id={returnState === "pending" ? "tenant.alipayReturn" : returnState === "auto" ? "tenant.alipayReturnAutoTimeout" : "tenant.alipayReturnTimeout"} />
         </p> : null}
         {notice}
         {overview.error && !data ? <ErrorState message={overview.error} onRetry={overview.reload} />
@@ -338,7 +352,9 @@ function AlipayBody({ overview, canPurchase, busy, onChanged, onSettled }: { ove
     {!enabled ? <p role="status" className="rounded-md border px-3 py-2 text-sm"><Message id="tenant.alipayNotReady" values={{ status: overview.capabilityStatus || "—" }} /></p> : null}
     {overview.access === null ? <p className="text-sm text-muted-foreground"><Message id="tenant.alipayQuotaUnknown" /></p> : null}
     {overview.pending ? <PendingRedemption redemption={overview.pending} onSettled={onSettled} onChecked={onChanged} /> : null}
-    {!busy && claimAmount(overview) > 0 ? <UnclaimedQuota key={overview.access?.remaining ?? 0} overview={overview} canPurchase={canPurchase} onSettled={onSettled} /> : null}
+    {!busy && claimAmount(overview) > 0 ? overview.autoRedeem
+      ? <AutoRedeeming key={overview.access?.remaining ?? 0} overview={overview} onSettled={onSettled} />
+      : <UnclaimedQuota key={overview.access?.remaining ?? 0} overview={overview} canPurchase={canPurchase} onSettled={onSettled} /> : null}
     <PlansSection overview={overview} canPurchase={canPurchase} />
   </div>;
 }
@@ -397,6 +413,56 @@ function PendingRedemption({ redemption, onSettled, onChecked }: { redemption: A
     <div><Button size="sm" variant="outline" onClick={check} disabled={pending} aria-busy={pending}><Message id="tenant.alipayCheckAgain" /></Button></div>
     <FormError message={error} />
   </div>;
+}
+
+/** AUTO_POLL_INTERVAL_MS and AUTO_POLL_ATTEMPTS bound how long the page
+ * watches for the control plane to book quota on its own: about two minutes.
+ *
+ * AUTO_POLL_INTERVAL_MS 与 AUTO_POLL_ATTEMPTS 限定页面等待控制面自动入账的时长：约两分钟。 */
+const AUTO_POLL_INTERVAL_MS = 10_000;
+const AUTO_POLL_ATTEMPTS = 12;
+
+/** AutoRedeeming shows quota in Alipay that the control plane is booking as
+ * credits on its own, and watches for that redemption for a while. It offers
+ * no button: a redemption of its own would race the control plane's.
+ *
+ * AutoRedeeming 展示控制面正在自动入账为点数的支付宝额度，并在一段时间内等待那笔兑换。它不
+ * 提供按钮：页面自己的兑换会与控制面的兑换相互抢先。 */
+function AutoRedeeming({ overview, onSettled }: { overview: AlipayOverview; onSettled: Settled }) {
+  const { t, locale } = useI18n();
+  const run = useConsoleRequest();
+  const [credits] = React.useState(() => claimAmount(overview) * overview.creditsPerUnitMicro);
+  const after = React.useRef({ onSettled, t, locale });
+  React.useEffect(() => {
+    after.current = { onSettled, t, locale };
+  });
+  React.useEffect(() => {
+    const controller = new AbortController();
+    // The control plane redeems after this quota was read, so a redemption
+    // from now on is the one; the slack covers the read just before.
+    // 控制面在读到这些额度之后才兑换，因此此后的兑换就是那一笔；余量覆盖刚才的那次读取。
+    const since = Date.now();
+    let latest: AlipayRedemption | null = null;
+    void pollUntilSettled<AlipayRedemption | null>({
+      signal: controller.signal,
+      sleep: abortableSleep,
+      intervalMs: AUTO_POLL_INTERVAL_MS,
+      maxAttempts: AUTO_POLL_ATTEMPTS,
+      read: async (signal) => (await run({ method: "GET", path: REDEMPTIONS_PATH, query: { limit: "1" }, parse: parseAlipayRedemptionPage, signal })).items[0] ?? null,
+      onResult: (value) => { latest = value; },
+      settled: (value) => redemptionSince(value, since),
+      giveUp: (error) => error instanceof ApiError && (error.kind === "not_found" || error.kind === "unauthorized" || error.kind === "forbidden"),
+    }).then((outcome) => {
+      if (outcome === "settled" && latest !== null) {
+        const { onSettled: done, t: tr, locale: lc } = after.current;
+        done(outcomeNotice(latest, tr, lc), latest.status === "succeeded");
+      }
+    });
+    return () => controller.abort();
+  }, [run]);
+  return <p role="status" aria-live="polite" className="rounded-lg border bg-muted/40 px-4 py-3 text-sm">
+    {t("tenant.alipayAutoRedeeming", { credits: formatCredits(credits, locale) })}
+  </p>;
 }
 
 /** UnclaimedQuota offers quota already in Alipay that is not yet booked as
@@ -489,8 +555,9 @@ function PlanOffer({ plan, overview, deal, enabled }: { plan: AlipayPlan; overvi
     // this purchase must not finish one left pending earlier.
     // 为兑换点数购买套餐不是支付预售：这次购买的回跳不能完成之前遗留的预售。
     forgetPresaleIntent();
-    // Remembered before leaving, so the return books the plan as credits.
-    // 离开前记下，使回跳把该套餐入账为点数。
+    // Remembered before leaving, so the return knows from when to look for
+    // the control plane's redemption of this plan.
+    // 离开前记下，使回跳知道从何时起查找控制面对该套餐的兑换。
     saveTopUpIntent({ quota: plan.quotaAmount, baseline: overview.access?.remaining ?? 0, savedAt: Date.now() });
     try {
       // Opening an entry is a write and is never retried automatically; a
@@ -498,7 +565,7 @@ function PlanOffer({ plan, overview, deal, enabled }: { plan: AlipayPlan; overvi
       // control plane reopens the same entry instead of creating another.
       // 创建入口是写操作，绝不自动重试；答复丢失后的再次按下沿用 action id，控制面重开同一
       // 入口而不是新建一个。
-      const result = await run({ method: "POST", path: "/admin/v1/billing/alipay/purchases", body: { action_id: action.current(), sku_id: plan.skuId }, parse: parseAlipayPurchase });
+      const result = await run({ method: "POST", path: "/admin/v1/billing/alipay/purchases", body: { action_id: action.current(), sku_id: plan.skuId, purpose: "credits" }, parse: parseAlipayPurchase });
       action.settle();
       window.location.assign(result.purchaseUrl);
     } catch (failure) {

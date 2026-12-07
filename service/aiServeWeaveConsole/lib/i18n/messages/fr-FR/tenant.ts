@@ -874,6 +874,8 @@ const tenant = {
   "tenant.alipayPurchaseUnavailable": "Ce forfait ne peut pas être acheté pour le moment. Actualisez et réessayez.",
   "tenant.alipayReturn": "Retour d’Alipay. En attente du paiement ; les crédits seront ajoutés dès sa réception.",
   "tenant.alipayReturnTimeout": "Le paiement n’est pas encore confirmé. Alipay peut prendre quelques minutes ; actualisez cette page plus tard puis cliquez sur « Ajouter les crédits ». Rien de ce qui est payé n’est perdu.",
+  "tenant.alipayReturnAutoTimeout": "Le paiement n’est pas encore confirmé. Alipay peut prendre quelques minutes ; les crédits sont ajoutés automatiquement dès réception, sans autre action de votre part. Actualisez cette page plus tard pour vérifier.",
+  "tenant.alipayAutoRedeeming": "{credits} crédits sont payés et en cours d’ajout automatique, généralement en moins d’une minute.",
   "tenant.alipayHistory": "Ajouts de crédits",
   "tenant.alipayNoHistory": "Aucun ajout de crédits",
   "tenant.alipayStatusPending": "En confirmation",

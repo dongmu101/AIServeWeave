@@ -28,6 +28,11 @@ type AlipayBilling interface {
 	//
 	// SaveAlipayPurchase 写入购买记录的状态、入口、到期时间与原因码。
 	SaveAlipayPurchase(ctx context.Context, row model.AlipayPurchase) error
+	// ListAlipayPurchases lists purchase intents newest first, at most
+	// filter.Limit of them.
+	//
+	// ListAlipayPurchases 按时间倒序列出购买意图，最多 filter.Limit 条。
+	ListAlipayPurchases(ctx context.Context, filter AlipayPurchaseFilter) ([]model.AlipayPurchase, error)
 	// CreateAlipayRedemption saves a pending redemption under
 	// CreateAlipayRedemptionRules.
 	//
@@ -61,6 +66,20 @@ type AlipayRedemptionFilter struct {
 	TenantID      string
 	Status        string
 	CreatedBefore time.Time
+}
+
+// AlipayPurchaseFilter narrows a purchase list. TenantID, Purpose and
+// Statuses filter only when set, CreatedAfter only when not zero (it is
+// inclusive). A Limit below 1 lists nothing.
+//
+// AlipayPurchaseFilter 收窄购买列表。TenantID、Purpose 与 Statuses 只在设置时筛选，
+// CreatedAfter 只在非零时筛选（含边界）。Limit 小于 1 时不列出任何记录。
+type AlipayPurchaseFilter struct {
+	TenantID     string
+	Purpose      string
+	Statuses     []string
+	CreatedAfter time.Time
+	Limit        int
 }
 
 // AlipayOutcome is a definite answer about one pending redemption: it

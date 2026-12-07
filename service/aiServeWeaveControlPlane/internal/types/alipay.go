@@ -44,17 +44,26 @@ type AlipayOverviewResponse struct {
 	CreditsPerUnitMicro int64             `json:"credits_per_unit_micro"`
 	MaxAmount           int64             `json:"max_amount"`
 	Pending             *AlipayRedemption `json:"pending"`
+	// AutoRedeem is true when the control plane books the tenant's quota as
+	// credits on its own, so the page shows no 入账 button for it.
+	//
+	// AutoRedeem 为 true 时控制面会自动把租户额度入账为点数，页面因此不为它显示「入账」按钮。
+	AutoRedeem bool `json:"auto_redeem"`
 }
 
 // AlipayPurchaseRequest is POST /admin/v1/billing/alipay/purchases.
 // ActionID identifies one click and is reused when that click is retried;
-// an empty SkuID lets the buyer choose in Alipay.
+// an empty SkuID lets the buyer choose in Alipay. Purpose is "credits"
+// (redeemed into credits automatically once the quota arrives), "presale"
+// or empty (left to the tenant).
 //
 // AlipayPurchaseRequest 是 POST /admin/v1/billing/alipay/purchases 的请求。ActionID
-// 标识一次点击，重试该点击时沿用；SkuID 为空时由购买者在支付宝选择。
+// 标识一次点击，重试该点击时沿用；SkuID 为空时由购买者在支付宝选择。Purpose 为 "credits"
+// （额度到账后自动兑换为点数）、"presale" 或空（由租户自行处理）。
 type AlipayPurchaseRequest struct {
 	ActionID string `json:"action_id"`
 	SkuID    string `json:"sku_id,omitempty"`
+	Purpose  string `json:"purpose,omitempty"`
 }
 
 // AlipayPurchaseResponse is an opened purchase entry. It is not a payment.

@@ -145,6 +145,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Fixed
 
+- 支付宝（一人付）为点数购买的额度改由控制面自动兑换为点数。原先由浏览器在回跳后兑换，但支付宝常在自己的 App 内回跳，那里没有 Console 登录态，于是跳到登录页，付款后点数不入账。现在 Console 购买时带 `purpose`（`credits` 或 `presale`），控制面每 20 秒检查近 24 小时内为点数购买过的租户，查到额度就整笔兑换；为预售购买后 1 小时内不自动兑换。概览新增 `auto_redeem`。迁移 `billing/0017` 给 `alipay_purchases` 加 `purpose` 列。旧版 Console 不发送 `purpose`，这样的购买仍须手动入账。控制面与 Console 须一起升级，执行 `-migrate up`。见[支付宝说明](docs/billing-alipay.md#使用)。
+
 - Agent 在原生 Claude Messages 发往上游前保留调用方的缓存断点、工具和 `safeguards`，修复内部 CLI 把一小时断点放在五分钟断点之后引起的 HTTP 400。只需升级 Agent。见 [原生请求说明](service/aiServeWeaveAgent/claudecode/README.md#原生大请求与-cli-设置文件上限)。
 
 - PostgreSQL 增加 `base/0025`，为现有 `files` 时间分区同步父表和列的中文注释。升级控制面时执行 `-migrate up`。见 [数据库升级说明](deploy/database-recovery.md#表和字段的中文注释)。

@@ -1,6 +1,6 @@
 import type { Page } from "./contract.ts";
 import { ApiError } from "./errors.ts";
-import { boolean, count, httpsLink, integer, list, MICRO_PER_CREDIT, page, record, required, text, timestamp } from "./billing.ts";
+import { boolean, count, httpsLink, integer, list, MICRO_PER_CREDIT, optionalBoolean, page, record, required, text, timestamp } from "./billing.ts";
 
 /**
  * Alipay (一人付) credits: a tenant buys a count or point package in Alipay,
@@ -70,7 +70,19 @@ export interface AlipayOverview {
   creditsPerUnitMicro: number;
   maxAmount: number;
   pending: AlipayRedemption | null;
+  /** autoRedeem: the control plane books the tenant's quota as credits on
+   * its own, so the page offers no 入账 button for it.
+   *
+   * autoRedeem：控制面会自动把租户额度入账为点数，页面因此不为它提供「入账」按钮。 */
+  autoRedeem: boolean;
 }
+
+/** AlipayPurpose is what a purchase is for: "credits" is redeemed into
+ * credits by the control plane once the quota arrives, "presale" stays for
+ * the presale.
+ *
+ * AlipayPurpose 是一次购买的用途："credits" 在额度到账后由控制面兑换为点数，"presale" 留给预售。 */
+export type AlipayPurpose = "credits" | "presale";
 
 /** AlipayPurchase mirrors types.AlipayPurchaseResponse.
  *
@@ -159,6 +171,7 @@ export function parseAlipayOverview(value: unknown): AlipayOverview {
     creditsPerUnitMicro: count(source, "credits_per_unit_micro"),
     maxAmount: count(source, "max_amount"),
     pending,
+    autoRedeem: optionalBoolean(source, "auto_redeem", false),
   };
 }
 
@@ -522,4 +535,32 @@ export function decodeTopUpIntent(raw: string | null, now: number): TopUpIntent 
  * topUpArrived 报告额度此刻是否已在原有额度之上包含所购套餐。 */
 export function topUpArrived(overview: Pick<AlipayOverview, "access">, intent: Pick<TopUpIntent, "quota" | "baseline">): boolean {
   return overview.access !== null && overview.access.remaining >= intent.baseline + intent.quota;
+}
+
+/** RETURN_LOOKBACK_MS is how far back a return without a remembered
+ * purchase (another browser, or Alipay's own app signed in afresh) looks for
+ * the control plane's automatic redemption.
+ *
+ * RETURN_LOOKBACK_MS 是没有记住购买的回跳（换了浏览器，或在支付宝 App 内重新登录）向前查找
+ * 控制面自动兑换的时长。 */
+export const RETURN_LOOKBACK_MS = 30 * 60 * 1000;
+
+/** CLOCK_SLACK_MS allows for the browser's clock running ahead of the
+ * control plane's when a redemption's time is compared with the browser's.
+ *
+ * CLOCK_SLACK_MS 用于容忍浏览器时钟快于控制面时钟：比较兑换时间与浏览器时间时留出余量。 */
+export const CLOCK_SLACK_MS = 5 * 60 * 1000;
+
+/** redemptionSince reports whether `latest`, the tenant's newest redemption,
+ * is a settled redemption into credits made at or after `since` (browser
+ * time, less CLOCK_SLACK_MS) — the one the control plane made for a purchase.
+ *
+ * redemptionSince 报告租户最新的兑换 `latest` 是否为在 `since`（浏览器时间，减去
+ * CLOCK_SLACK_MS）或之后创建、已有结果的点数兑换——即控制面为一次购买发起的兑换。 */
+export function redemptionSince(latest: Pick<AlipayRedemption, "presaleOrderId" | "status" | "createdAt"> | null, since: number): boolean {
+  if (latest === null || latest.presaleOrderId !== "" || latest.status === "pending") {
+    return false;
+  }
+  const created = Date.parse(latest.createdAt);
+  return Number.isFinite(created) && created >= since - CLOCK_SLACK_MS;
 }

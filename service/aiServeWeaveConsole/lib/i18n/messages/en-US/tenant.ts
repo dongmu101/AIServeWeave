@@ -874,6 +874,8 @@ const tenant = {
   "tenant.alipayPurchaseUnavailable": "This package cannot be bought right now. Refresh and try again.",
   "tenant.alipayReturn": "Back from Alipay. Waiting for the payment to arrive; the credits are added once it does.",
   "tenant.alipayReturnTimeout": "The payment is not confirmed yet. Alipay can take a few minutes; refresh this page later and press Add credits. Nothing paid is lost.",
+  "tenant.alipayReturnAutoTimeout": "The payment is not confirmed yet. Alipay can take a few minutes; the credits are added automatically once it arrives, nothing more to do. Refresh this page later to check.",
+  "tenant.alipayAutoRedeeming": "{credits} credits are paid for and being added automatically, usually within a minute.",
   "tenant.alipayHistory": "Credit additions",
   "tenant.alipayNoHistory": "No credit additions yet",
   "tenant.alipayStatusPending": "Confirming",

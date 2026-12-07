@@ -1222,18 +1222,20 @@ Dodo 控制台里要把 webhook 指向 `<控制面地址>/billing/v1/dodo/webhoo
 
 额度在支付宝，点数在本服务。租户在支付宝购买次数或积分（`QUANTITY` + `COUNT`/`POINT`）套餐，额度留在支付宝；在 Console 兑换时控制面先持久化兑换记录（`apr_` id 即一人付幂等编号，数量与点数在创建时按配置比例算定），再调用 `/consume`，只有 `SUCCEEDED`、`confirmed=true` 且编号、数量、单位一致时，才在同一事务里把记录标为成功并以 `alipay:<id>` 幂等键记入 `alipay_topup` 账目。`FAILED`（或 `/consume` 本身被 `400`/`409 CONFLICT` 拒绝）标为失败；`PROCESSING`/`UNKNOWN`/超时/5xx 保持 `pending`，之后用原编号查 `/consumption`，`404` 时以原参数重发 `/consume`，绝不换号再扣。确认成功但字段不符的答复记错误日志并保持待确认，等运维介入。每个租户同时只能有一笔待确认兑换；后台每分钟恢复一批（≤10 笔、创建满 30 秒的）待确认记录，覆盖进程重启。同一兑换两次恢复至少间隔 5 秒，避免共享的 120 次/分钟限流被刷光。
 
-一人付不报告逐笔付款，也没有退款（`/refunds` 等返回 501）：购买入口 `READY`、页面回跳、扫码都**不**入账，Console 回跳后只在有限次数内重新读取额度。买断/时长模式或尚未 `ENABLED` 的项目，概览如实返回 `supported`/`can_purchase`/`can_redeem` 为 false，购买与兑换返回 `409`，不调用一人付。能力与套餐缓存 60 秒；每个操作的一人付调用合计受 8 秒期限约束（路由 9 秒，低于 Console 的 10 秒），写操作与请求解绑，客户端离开不会截断要记录的核销。一人付用户 ID 是会话中的租户 id，请求体只接受 `action_id`、`sku_id`、`amount`（未知字段 `400`）。
+**自动兑换（2026-12-07）。** 支付宝常在自己的 App 内回跳，那里没有 Console 登录态，原先靠浏览器回跳后兑换的点数因此不入账。现在购买意图记录用途 `purpose`（`credits`、`presale`，旧版 Console 为空），由 `RunAlipayAutoRedeem` 每 20 秒运行一轮 `AutoRedeemAlipay`：列出近 24 小时内用途为 `credits`、状态为 `ready`/`unknown` 的购买（`ListAlipayPurchases`，至多 500 条），按租户取最新一条。购买后 30 分钟内每轮都读，之后每 5 分钟读一次；每轮至多 10 个租户，从未读过和最久之前读过的优先。概览读到待入账额度时清掉该租户的读取时间，下一轮就读。读取时跳过以下租户：1 小时内为预售购买过的，以及有待确认兑换的（交给恢复流程）。剩余额度大于 0 时，取 `min(剩余, max_amount)`，以新 `apr_` id 同时作 `action_id` 与幂等编号，先保存再 `/consume`，创建人记为购买者，结算与审计和手动兑换相同。读取时间只存在内存里，重启后最多多读一次。每轮一人付调用至多为 2 次目录调用（缓存 60 秒）加 10 次 `/access`，有额度时再加 `/consume`。概览新增 `auto_redeem`：租户可兑换、近 24 小时内为点数购买过、且不在预售保留期内时为 true，Console 此时不显示「入账」按钮。迁移 `billing/0017_alipay_purchase_purpose.sql` 新增 `alipay_purchases.purpose` 与索引 `idx_alipay_purchases_purpose_created (purpose, created_at)`。
+
+一人付不报告逐笔付款，也没有退款（`/refunds` 等返回 501）：购买入口 `READY`、页面回跳、扫码都**不**入账，Console 回跳后只在有限次数内重新读取额度。买断/时长模式或尚未 `ENABLED` 的项目，概览如实返回 `supported`/`can_purchase`/`can_redeem` 为 false，购买与兑换返回 `409`，不调用一人付。能力与套餐缓存 60 秒；每个操作的一人付调用合计受 8 秒期限约束（路由 9 秒，低于 Console 的 10 秒），写操作与请求解绑，客户端离开不会截断要记录的核销。一人付用户 ID 是会话中的租户 id，请求体只接受 `action_id`、`sku_id`、`amount` 与购买的 `purpose`（未知字段 `400`）。
 
 | 接口 | 守卫 | 说明 |
 | --- | --- | --- |
-| `GET /admin/v1/billing/alipay` | 租户会话 | 套餐（价格以支付宝为准）、剩余额度（读不到时 `access: null`）、兑换比例、可否购买/兑换、待确认兑换 |
-| `POST /admin/v1/billing/alipay/purchases` | 租户 owner/admin | `{action_id, sku_id?}`，先存购买意图再调 `/purchase`，同一 `action_id` 重试原样重发；返回 `201 {id, purchase_url}`。入口失败/过期 `409`，一人付不可用或结果未知 `503` |
+| `GET /admin/v1/billing/alipay` | 租户会话 | 套餐（价格以支付宝为准）、剩余额度（读不到时 `access: null`）、兑换比例、可否购买/兑换、待确认兑换、是否自动兑换（`auto_redeem`） |
+| `POST /admin/v1/billing/alipay/purchases` | 租户 owner/admin | `{action_id, sku_id?, purpose?}`，`purpose` 为 `credits`/`presale`/不填，其他取值 `400`；先存购买意图再调 `/purchase`，同一 `action_id` 重试原样重发；返回 `201 {id, purchase_url}`。入口失败/过期 `409`，一人付不可用或结果未知 `503` |
 | `POST /admin/v1/billing/alipay/redemptions` | 租户 owner/admin | `{action_id, amount}`；成功或失败 `200`，仍待确认 `202`，已有其他待确认兑换 `409` |
 | `GET /admin/v1/billing/alipay/redemptions` | 租户会话 | 本租户兑换记录，游标分页 |
 | `POST /admin/v1/billing/alipay/redemptions/:id/refresh` | 租户会话 | 恢复一笔待确认兑换，返回当前状态（`200`/`202`） |
 | `POST /admin/v1/billing/presales/:id/alipay` | 租户 owner/admin | `{action_id, amount}`，`amount` 须等于预售的 `alipay_amount`；成功或失败 `200`，待确认 `202`；名额已满或数量过期 `409` |
 
-迁移 `billing/0007_alipay.sql` 新增 `alipay_purchases` 与 `alipay_redemptions`；`billing/0008_alipay_presale.sql` 给预售与订单加 `alipay_amount`，给兑换加 `presale_order_id`。
+迁移 `billing/0007_alipay.sql` 新增 `alipay_purchases` 与 `alipay_redemptions`；`billing/0017_alipay_purchase_purpose.sql` 给购买加 `purpose`；`billing/0008_alipay_presale.sql` 给预售与订单加 `alipay_amount`，给兑换加 `presale_order_id`。
 
 **账号预售的支付宝支付**：兑换记录带 `presale_order_id` 时，不入点数账目，而是结算预售订单。创建时同一事务保存 `pending` 订单（占名额）与 `pending` 兑换；确认核销成功才把订单标为 `paid`（进入待发货），确定失败标为 `failed` 并释放名额，未知结果保持 `pending`。同一 `action_id` 不能用于另一个预售。`alipay_amount > 0` 的订单在 `refundLimit` 中一律拒绝退款。只配支付宝时，`GET /admin/v1/billing` 的 `payment_methods` 为 `{dodo: false, alipay: true}`，公开目录只返回模型单价。审计动作 `billing.alipay.purchase`、`billing.alipay.redeem`。
 

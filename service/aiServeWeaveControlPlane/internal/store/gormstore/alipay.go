@@ -55,6 +55,33 @@ func (s *Store) SaveAlipayPurchase(ctx context.Context, row model.AlipayPurchase
 	return nil
 }
 
+// ListAlipayPurchases implements store.AlipayBilling.
+//
+// ListAlipayPurchases 实现 store.AlipayBilling。
+func (s *Store) ListAlipayPurchases(ctx context.Context, filter store.AlipayPurchaseFilter) ([]model.AlipayPurchase, error) {
+	if filter.Limit <= 0 {
+		return nil, nil
+	}
+	db := s.db.WithContext(ctx).Model(&model.AlipayPurchase{})
+	if filter.TenantID != "" {
+		db = db.Where("tenant_id = ?", filter.TenantID)
+	}
+	if filter.Purpose != "" {
+		db = db.Where("purpose = ?", filter.Purpose)
+	}
+	if len(filter.Statuses) > 0 {
+		db = db.Where("status IN ?", filter.Statuses)
+	}
+	if !filter.CreatedAfter.IsZero() {
+		db = db.Where("created_at >= ?", filter.CreatedAfter)
+	}
+	var out []model.AlipayPurchase
+	if err := db.Order("created_at DESC").Order("id DESC").Limit(filter.Limit).Find(&out).Error; err != nil {
+		return nil, translate(err)
+	}
+	return out, nil
+}
+
 // CreateAlipayRedemption implements store.AlipayBilling. It runs at READ
 // COMMITTED under the tenant's billing lock, so the pending check sees every
 // redemption committed before that lock.

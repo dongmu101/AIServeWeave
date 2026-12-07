@@ -862,6 +862,8 @@ const tenant = {
   "tenant.alipayPurchaseUnavailable": "このパッケージは現在購入できません。更新して再試行してください。",
   "tenant.alipayReturn": "Alipay から戻りました。入金を待っています。確認され次第クレジットを追加します。",
   "tenant.alipayReturnTimeout": "まだ入金を確認できません。Alipay の確認には数分かかることがあります。後でこのページを更新し、「クレジットに追加」を押してください。支払い済みの分は失われません。",
+  "tenant.alipayReturnAutoTimeout": "まだ入金を確認できません。Alipay の確認には数分かかることがあります。入金後は自動でクレジットに追加されるため、操作は不要です。後でこのページを更新して確認してください。",
+  "tenant.alipayAutoRedeeming": "{credits} クレジットが支払い済みで、自動で追加しています。通常 1 分以内に完了します。",
   "tenant.alipayHistory": "クレジット追加履歴",
   "tenant.alipayNoHistory": "クレジット追加履歴はありません",
   "tenant.alipayStatusPending": "確認中",

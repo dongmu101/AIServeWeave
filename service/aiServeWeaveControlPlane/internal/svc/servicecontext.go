@@ -235,10 +235,10 @@ type ServiceContext struct {
 	// RemoteProviders 时才启动。
 	nodeProvidersCancel context.CancelFunc
 	nodeProvidersDone   chan struct{}
-	// alipayCancel/alipayDone tear down the Alipay redemption recovery;
-	// nil unless Alipay billing is enabled.
+	// alipayCancel/alipayDone tear down the Alipay redemption recovery and
+	// automatic redemption; nil unless Alipay billing is enabled.
 	//
-	// alipayCancel/alipayDone 关停支付宝兑换恢复循环；未开启支付宝计费时为 nil。
+	// alipayCancel/alipayDone 关停支付宝兑换恢复与自动兑换循环；未开启支付宝计费时为 nil。
 	alipayCancel context.CancelFunc
 	alipayDone   chan struct{}
 	// ezfpCancel/ezfpDone tear down the 易支付 payment and refund recovery;
@@ -626,7 +626,10 @@ func NewServiceContext(ctx context.Context, cfg config.Config) (*ServiceContext,
 		alipayCancel, alipayDone = apCancel, make(chan struct{})
 		go func() {
 			defer close(alipayDone)
-			svcLogic.RunAlipayRecovery(apCtx, alipayRecoveryInterval)
+			var loops sync.WaitGroup
+			loops.Go(func() { svcLogic.RunAlipayRecovery(apCtx, alipayRecoveryInterval) })
+			loops.Go(func() { svcLogic.RunAlipayAutoRedeem(apCtx, alipayAutoRedeemInterval) })
+			loops.Wait()
 		}()
 	}
 
@@ -850,6 +853,12 @@ const requestLogRetentionInterval = time.Hour
 //
 // alipayRecoveryInterval 是恢复待确认支付宝兑换的间隔。每轮最多几次一人付调用，远低于其限流。
 const alipayRecoveryInterval = time.Minute
+
+// alipayAutoRedeemInterval is how often quota bought for credits is looked
+// for and redeemed. A round reads at most a handful of tenants.
+//
+// alipayAutoRedeemInterval 是查找并自动兑换为点数购买的额度的间隔。每轮至多读取少数几个租户。
+const alipayAutoRedeemInterval = 20 * time.Second
 
 // ezfpRecoveryInterval is how often pending 易支付 orders and processing
 // refunds are checked. Each pass makes at most a few dozen queries.

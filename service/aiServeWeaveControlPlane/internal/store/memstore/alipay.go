@@ -3,6 +3,7 @@ package memstore
 import (
 	"context"
 	"maps"
+	"slices"
 	"time"
 
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/model"
@@ -44,6 +45,31 @@ func (s *Store) SaveAlipayPurchase(_ context.Context, row model.AlipayPurchase) 
 	existing.ReasonCode, existing.UpdatedAt = row.ReasonCode, row.UpdatedAt
 	s.billing.alipayPurchases[row.ID] = existing
 	return nil
+}
+
+// ListAlipayPurchases implements store.AlipayBilling.
+//
+// ListAlipayPurchases 实现 store.AlipayBilling。
+func (s *Store) ListAlipayPurchases(_ context.Context, filter store.AlipayPurchaseFilter) ([]model.AlipayPurchase, error) {
+	if filter.Limit <= 0 {
+		return nil, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var items []model.AlipayPurchase
+	for _, p := range s.billing.alipayPurchases {
+		if (filter.TenantID == "" || p.TenantID == filter.TenantID) &&
+			(filter.Purpose == "" || p.Purpose == filter.Purpose) &&
+			(len(filter.Statuses) == 0 || slices.Contains(filter.Statuses, p.Status)) &&
+			(filter.CreatedAfter.IsZero() || !p.CreatedAt.Before(filter.CreatedAfter)) {
+			items = append(items, p)
+		}
+	}
+	sortNewestFirst(items, func(p model.AlipayPurchase) (time.Time, string) { return p.CreatedAt, p.ID })
+	if len(items) > filter.Limit {
+		items = items[:filter.Limit]
+	}
+	return items, nil
 }
 
 // CreateAlipayRedemption implements store.AlipayBilling.

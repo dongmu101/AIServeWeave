@@ -1547,6 +1547,12 @@ CREATE TABLE IF NOT EXISTS billing_settings (
  PRIMARY KEY (id)
 ) ENGINE=InnoDB COMMENT='运维在后台保存的计费设置';
 
+-- billing/mysql/0017_alipay_purchase_purpose.sql
+ALTER TABLE alipay_purchases
+ ADD COLUMN purpose VARCHAR(16) NOT NULL DEFAULT '' COMMENT '购买用途：credits 到账后自动兑换为点数，presale 用于预售，空表示旧版 Console 创建',
+ ALGORITHM=INSTANT;
+CREATE INDEX idx_alipay_purchases_purpose_created ON alipay_purchases (purpose, created_at);
+
 -- ============================================================
 -- studio
 -- ============================================================

@@ -862,6 +862,8 @@ const tenant = {
   "tenant.alipayPurchaseUnavailable": "该套餐暂时无法购买，请刷新后重试。",
   "tenant.alipayReturn": "已从支付宝返回，正在等待到账，到账后自动记入点数。",
   "tenant.alipayReturnTimeout": "暂未确认到账。支付宝确认可能需要几分钟，请稍后刷新本页，再点「入账」即可，已付款项不会丢失。",
+  "tenant.alipayReturnAutoTimeout": "暂未确认到账。支付宝确认可能需要几分钟，到账后会自动记入点数，无需再操作；可稍后刷新本页查看。",
+  "tenant.alipayAutoRedeeming": "有 {credits} 点已付款，正在自动入账，通常 1 分钟内完成。",
   "tenant.alipayHistory": "入账记录",
   "tenant.alipayNoHistory": "还没有入账记录",
   "tenant.alipayStatusPending": "确认中",

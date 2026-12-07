@@ -218,7 +218,7 @@ func TestAlipayOverviewAndRoles(t *testing.T) {
 	if _, err := f.svc.RedeemAlipay(ctx, member, "action-0001", 1); !errors.Is(err, logic.ErrForbidden) {
 		t.Fatal("member redeemed", err)
 	}
-	if _, err := f.svc.CreateAlipayPurchase(ctx, member, "action-0001", ""); !errors.Is(err, logic.ErrForbidden) {
+	if _, err := f.svc.CreateAlipayPurchase(ctx, member, "action-0001", "", ""); !errors.Is(err, logic.ErrForbidden) {
 		t.Fatal("member purchased", err)
 	}
 	if _, err := f.svc.AlipayOverview(ctx, logic.Actor{TenantID: model.PlatformScope, Role: model.RolePlatformOperator}); !errors.Is(err, logic.ErrForbidden) {
@@ -248,7 +248,7 @@ func TestAlipayUnsupportedModeIsNotOffered(t *testing.T) {
 	if _, err := f.svc.RedeemAlipay(ctx, f.ownerAt, "action-0001", 1); !errors.Is(err, logic.ErrConflict) {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.CreateAlipayPurchase(ctx, f.ownerAt, "action-0001", ""); !errors.Is(err, logic.ErrConflict) {
+	if _, err := f.svc.CreateAlipayPurchase(ctx, f.ownerAt, "action-0001", "", ""); !errors.Is(err, logic.ErrConflict) {
 		t.Fatal(err)
 	}
 	if fake.count("consume") != 0 || fake.count("purchase") != 0 {
@@ -268,16 +268,16 @@ func TestAlipayNotEnabledYetIsNotOffered(t *testing.T) {
 func TestAlipayPurchaseKeepsItsKey(t *testing.T) {
 	f, fake, _ := alipayFixture(t, billing.AlipayUnitPoint)
 	ctx := context.Background()
-	if _, err := f.svc.CreateAlipayPurchase(ctx, f.ownerAt, "action-buy-1", "sku_unknown"); !errors.Is(err, logic.ErrNotFound) {
+	if _, err := f.svc.CreateAlipayPurchase(ctx, f.ownerAt, "action-buy-1", "sku_unknown", ""); !errors.Is(err, logic.ErrNotFound) {
 		t.Fatal("unlisted sku", err)
 	}
 	// A lost answer, then the same click again: the same request is sent.
 	fake.purchaseErr = context.DeadlineExceeded
-	if _, err := f.svc.CreateAlipayPurchase(ctx, f.ownerAt, "action-buy-1", "sku_100"); !errors.Is(err, logic.ErrUnavailable) {
+	if _, err := f.svc.CreateAlipayPurchase(ctx, f.ownerAt, "action-buy-1", "sku_100", ""); !errors.Is(err, logic.ErrUnavailable) {
 		t.Fatal(err)
 	}
 	fake.purchaseErr = nil
-	got, err := f.svc.CreateAlipayPurchase(ctx, f.ownerAt, "action-buy-1", "sku_100")
+	got, err := f.svc.CreateAlipayPurchase(ctx, f.ownerAt, "action-buy-1", "sku_100", "")
 	if err != nil || got.PurchaseURL == "" {
 		t.Fatal(got, err)
 	}
@@ -285,16 +285,16 @@ func TestAlipayPurchaseKeepsItsKey(t *testing.T) {
 		fake.purchases[0].CallbackURL != "https://console.example/console/billing?tab=alipay" {
 		t.Fatalf("retry must repeat the request: %+v", fake.purchases)
 	}
-	if _, err := f.svc.CreateAlipayPurchase(ctx, f.ownerAt, "action-buy-1", ""); !errors.Is(err, logic.ErrConflict) {
+	if _, err := f.svc.CreateAlipayPurchase(ctx, f.ownerAt, "action-buy-1", "", ""); !errors.Is(err, logic.ErrConflict) {
 		t.Fatal("same action, other sku", err)
 	}
 	// An entry Alipay reports failed needs a new click.
 	fake.purchaseStatus = billing.AlipayPurchaseFailed
-	if _, err := f.svc.CreateAlipayPurchase(ctx, f.ownerAt, "action-buy-2", ""); !errors.Is(err, logic.ErrConflict) {
+	if _, err := f.svc.CreateAlipayPurchase(ctx, f.ownerAt, "action-buy-2", "", ""); !errors.Is(err, logic.ErrConflict) {
 		t.Fatal(err)
 	}
 	fake.purchaseStatus = ""
-	if _, err := f.svc.CreateAlipayPurchase(ctx, f.ownerAt, "action-buy-2", ""); !errors.Is(err, logic.ErrConflict) {
+	if _, err := f.svc.CreateAlipayPurchase(ctx, f.ownerAt, "action-buy-2", "", ""); !errors.Is(err, logic.ErrConflict) {
 		t.Fatal("a failed entry must not be reopened", err)
 	}
 	// A purchase entry is not a payment: nothing was credited.

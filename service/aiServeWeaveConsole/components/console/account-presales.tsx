@@ -325,7 +325,7 @@ function PresaleAlipayTopUp({ presale, plan, shortfall, remaining, unit, primary
           // Opening an entry is a write and is never retried automatically;
           // a second press after a lost answer reuses the action id.
           // 创建入口是写操作，绝不自动重试；答复丢失后的再次按下沿用 action id。
-          result = await run({ method: "POST", path: "/admin/v1/billing/alipay/purchases", body: { action_id: action.current(), sku_id: plan.skuId }, parse: parseAlipayPurchase });
+          result = await run({ method: "POST", path: "/admin/v1/billing/alipay/purchases", body: { action_id: action.current(), sku_id: plan.skuId, purpose: "presale" }, parse: parseAlipayPurchase });
         } catch (error) {
           action.settle(error);
           if (actionOutcome(error) === "definite") forgetPresaleIntent();

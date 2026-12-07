@@ -874,6 +874,8 @@ const tenant = {
   "tenant.alipayPurchaseUnavailable": "Dieses Paket ist gerade nicht kaufbar. Aktualisieren und erneut versuchen.",
   "tenant.alipayReturn": "Zurück von Alipay. Wir warten auf den Zahlungseingang; danach wird das Guthaben automatisch gutgeschrieben.",
   "tenant.alipayReturnTimeout": "Die Zahlung ist noch nicht bestätigt. Alipay kann einige Minuten brauchen; aktualisieren Sie die Seite später und klicken Sie auf „Gutschreiben“. Bezahltes geht nicht verloren.",
+  "tenant.alipayReturnAutoTimeout": "Die Zahlung ist noch nicht bestätigt. Alipay kann einige Minuten brauchen; die Credits werden nach Eingang automatisch gutgeschrieben, Sie müssen nichts weiter tun. Aktualisieren Sie die Seite später, um nachzusehen.",
+  "tenant.alipayAutoRedeeming": "{credits} Credits sind bezahlt und werden automatisch gutgeschrieben, meist innerhalb einer Minute.",
   "tenant.alipayHistory": "Gutschriften",
   "tenant.alipayNoHistory": "Noch keine Gutschriften",
   "tenant.alipayStatusPending": "Wird bestätigt",

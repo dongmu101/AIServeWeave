@@ -32,6 +32,7 @@ func alipayOverview(ctx *svc.ServiceContext) http.HandlerFunc {
 			CapabilityStatus: got.CapabilityStatus, ProductName: got.ProductName, BillingMode: got.BillingMode,
 			QuotaUnit: got.QuotaUnit, Supported: got.Supported, CanPurchase: got.CanPurchase, CanRedeem: got.CanRedeem,
 			Plans: make([]types.AlipayPlan, 0, len(got.Plans)), CreditsPerUnitMicro: got.CreditsPerUnitMicro, MaxAmount: got.MaxAmount,
+			AutoRedeem: got.AutoRedeem,
 		}
 		for _, p := range got.Plans {
 			out.Plans = append(out.Plans, types.AlipayPlan{
@@ -59,7 +60,7 @@ func alipayPurchase(ctx *svc.ServiceContext) http.HandlerFunc {
 		if !decode(w, r, &req) {
 			return
 		}
-		got, err := ctx.Logic.CreateAlipayPurchase(r.Context(), actor, req.ActionID, req.SkuID)
+		got, err := ctx.Logic.CreateAlipayPurchase(r.Context(), actor, req.ActionID, req.SkuID, req.Purpose)
 		if err != nil {
 			respondErr(w, err)
 			return

@@ -23,6 +23,19 @@ const (
 	AlipayPurchaseExpired = "expired"
 )
 
+// Alipay purchase purposes. Quota bought for credits is redeemed into
+// credits by the control plane on its own once it arrives; quota bought for
+// a presale is spent on that presale and never redeemed automatically. An
+// empty purpose comes from a Console older than automatic redemption and is
+// left to the tenant.
+//
+// 支付宝购买用途。为点数购买的额度到账后由控制面自动兑换为点数；为预售购买的额度用于
+// 该预售，从不自动兑换。用途为空表示来自不支持自动兑换的旧版 Console，由租户自行处理。
+const (
+	AlipayPurposeCredits = "credits"
+	AlipayPurposePresale = "presale"
+)
+
 // Alipay redemption statuses. A pending redemption has been saved and may
 // have been consumed in Alipay; it is resumed under its own id until it
 // succeeds or definitely fails, never replaced by a new one.
@@ -47,18 +60,22 @@ const LedgerKindAlipayTopup = "alipay_topup"
 // AlipayPurchase 是一次已保存的购买意图：以 ID 为编号发往一人付的参数，保存下来使重试
 // 原样重复。ActionID 是浏览器为一次点击生成的编号，在租户内唯一。
 type AlipayPurchase struct {
-	ID          string    `gorm:"primaryKey;size:40"`
-	TenantID    string    `gorm:"size:40;not null;uniqueIndex:idx_alipay_purchases_action,priority:1"`
-	ActionID    string    `gorm:"size:64;not null;uniqueIndex:idx_alipay_purchases_action,priority:2"`
-	SkuID       string    `gorm:"size:128;not null"`
-	CallbackURL string    `gorm:"size:512;not null"`
-	Status      string    `gorm:"size:16;not null"`
-	PurchaseURL string    `gorm:"size:2048;not null"`
-	ExpireTime  string    `gorm:"size:64;not null"`
-	ReasonCode  string    `gorm:"size:64;not null"`
-	CreatedBy   string    `gorm:"size:40;not null"`
-	CreatedAt   time.Time `gorm:"not null"`
-	UpdatedAt   time.Time `gorm:"not null"`
+	ID          string `gorm:"primaryKey;size:40"`
+	TenantID    string `gorm:"size:40;not null;uniqueIndex:idx_alipay_purchases_action,priority:1"`
+	ActionID    string `gorm:"size:64;not null;uniqueIndex:idx_alipay_purchases_action,priority:2"`
+	SkuID       string `gorm:"size:128;not null"`
+	CallbackURL string `gorm:"size:512;not null"`
+	Status      string `gorm:"size:16;not null"`
+	PurchaseURL string `gorm:"size:2048;not null"`
+	ExpireTime  string `gorm:"size:64;not null"`
+	ReasonCode  string `gorm:"size:64;not null"`
+	// Purpose is AlipayPurposeCredits, AlipayPurposePresale or empty.
+	//
+	// Purpose 是 AlipayPurposeCredits、AlipayPurposePresale 或空。
+	Purpose   string    `gorm:"size:16;not null;index:idx_alipay_purchases_purpose_created,priority:1"`
+	CreatedBy string    `gorm:"size:40;not null"`
+	CreatedAt time.Time `gorm:"not null;index:idx_alipay_purchases_purpose_created,priority:2"`
+	UpdatedAt time.Time `gorm:"not null"`
 }
 
 // TableName pins the table name.

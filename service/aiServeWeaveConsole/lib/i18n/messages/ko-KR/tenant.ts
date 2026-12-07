@@ -862,6 +862,8 @@ const tenant = {
   "tenant.alipayPurchaseUnavailable": "이 패키지는 지금 구매할 수 없습니다. 새로 고친 뒤 다시 시도하세요.",
   "tenant.alipayReturn": "알리페이에서 돌아왔습니다. 결제 도착을 기다리는 중이며, 도착하면 크레딧이 자동으로 추가됩니다.",
   "tenant.alipayReturnTimeout": "아직 결제가 확인되지 않았습니다. 알리페이 확인에는 몇 분이 걸릴 수 있으니 나중에 이 페이지를 새로 고치고 '크레딧 추가'를 누르세요. 결제한 금액은 사라지지 않습니다.",
+  "tenant.alipayReturnAutoTimeout": "아직 결제가 확인되지 않았습니다. 알리페이 확인에는 몇 분이 걸릴 수 있으며, 확인되면 크레딧이 자동으로 추가되므로 더 하실 일은 없습니다. 나중에 이 페이지를 새로 고쳐 확인하세요.",
+  "tenant.alipayAutoRedeeming": "{credits} 크레딧이 결제되어 자동으로 추가되는 중입니다. 보통 1분 안에 완료됩니다.",
   "tenant.alipayHistory": "크레딧 추가 내역",
   "tenant.alipayNoHistory": "크레딧 추가 내역이 없습니다",
   "tenant.alipayStatusPending": "확인 중",

@@ -862,6 +862,8 @@ const tenant = {
   "tenant.alipayPurchaseUnavailable": "Este paquete no se puede comprar ahora. Actualiza e inténtalo de nuevo.",
   "tenant.alipayReturn": "De vuelta de Alipay. Esperando la llegada del pago; los créditos se añadirán en cuanto llegue.",
   "tenant.alipayReturnTimeout": "El pago aún no está confirmado. Alipay puede tardar unos minutos; actualiza esta página más tarde y pulsa «Añadir créditos». Lo pagado no se pierde.",
+  "tenant.alipayReturnAutoTimeout": "El pago aún no está confirmado. Alipay puede tardar unos minutos; los créditos se añaden automáticamente cuando llegue, no hace falta hacer nada más. Actualiza esta página más tarde para comprobarlo.",
+  "tenant.alipayAutoRedeeming": "Hay {credits} créditos pagados que se están añadiendo automáticamente, normalmente en menos de un minuto.",
   "tenant.alipayHistory": "Créditos añadidos",
   "tenant.alipayNoHistory": "Aún no se han añadido créditos",
   "tenant.alipayStatusPending": "Confirmando",

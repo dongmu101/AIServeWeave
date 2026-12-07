@@ -530,19 +530,20 @@ test("Alipay shows credits only, books unclaimed quota with one action id across
   await page.getByRole("button", { name: "用支付宝购买", exact: true }).click();
   await page.waitForURL(entry);
   expect(purchases).toHaveLength(1);
-  expect(Object.keys(purchases[0] as object).sort()).toEqual(["action_id", "sku_id"]);
+  expect(Object.keys(purchases[0] as object).sort()).toEqual(["action_id", "purpose", "sku_id"]);
+  expect((purchases[0] as { purpose: string }).purpose).toBe("credits");
 });
 
-test("back from buying a plan, Alipay books the arrived quota as credits once", async ({ page }) => {
-  const at = "2026-11-11T08:00:00Z";
+test("back from buying a plan, the page shows the control plane's automatic redemption and never redeems itself", async ({ page }) => {
   let reads = 0;
   const overview = (remaining: number) => ({
     capability_status: "ENABLED", product_name: "点数包", billing_mode: "QUANTITY", quota_unit: "POINT", supported: true, can_purchase: true, can_redeem: true,
     plans: [{ sku_id: "sku_10", name: "10", price: "75.00", currency: "CNY", quota_unit: "POINT", quota_amount: 10 }],
-    access: { total: remaining, used: 0, remaining }, credits_per_unit_micro: 1_000_000, max_amount: 99_999_999, pending: null,
+    access: { total: remaining, used: 0, remaining }, credits_per_unit_micro: 1_000_000, max_amount: 99_999_999, pending: null, auto_redeem: true,
   });
   let remaining = 2;
-  const redeems: { action_id: string; amount: number }[] = [];
+  let booked: { at: string } | null = null;
+  const redeems: unknown[] = [];
   await page.addInitScript(() => {
     if (!sessionStorage.getItem("seeded")) {
       sessionStorage.setItem("seeded", "1");
@@ -552,29 +553,31 @@ test("back from buying a plan, Alipay books the arrived quota as credits once", 
   await page.route("**/api/admin/admin/v1/billing", route => route.fulfill({ json: { ...BILLING_OVERVIEW, has_customer: false, packages: [], payment_methods: { dodo: false, alipay: true } } }));
   await page.route("**/api/admin/admin/v1/billing/alipay", route => {
     reads += 1;
-    // The plan reaches the quota on the third read. 第三次读取时套餐到账。
-    if (reads === 3 && redeems.length === 0) remaining = 12;
+    // The control plane books the plan before the third read. 第三次读取之前控制面已入账。
+    if (reads === 3 && booked === null) {
+      remaining = 0;
+      booked = { at: new Date().toISOString() };
+    }
     return route.fulfill({ json: overview(remaining) });
   });
   await page.route(/\/api\/admin\/admin\/v1\/billing\/alipay\/redemptions(\?|$)/, async route => {
-    if (route.request().method() === "GET") {
-      await route.fulfill({ json: { items: [], next_cursor: "" } });
+    if (route.request().method() !== "GET") {
+      redeems.push(route.request().postDataJSON());
+      await route.fulfill({ status: 500, json: {} });
       return;
     }
-    const body = route.request().postDataJSON();
-    redeems.push(body);
-    remaining = 0;
-    await route.fulfill({ json: { id: "apr_1", action_id: body.action_id, amount: body.amount, quota_unit: "POINT", credits_micro: body.amount * 1_000_000, status: "succeeded", reason_code: "", created_at: at, updated_at: at } });
+    const items = booked === null ? [] : [{ id: "apr_auto", action_id: "apr_auto", amount: 12, quota_unit: "POINT", credits_micro: 12_000_000, status: "succeeded", reason_code: "", created_at: booked.at, updated_at: booked.at }];
+    await route.fulfill({ json: { items, next_cursor: "" } });
   });
 
   await page.goto("/console/billing?tab=alipay&alipay_return=1");
   await expect(page.getByText("已入账 12 点。", { exact: true })).toBeVisible({ timeout: 20_000 });
-  expect(redeems).toHaveLength(1);
-  expect(redeems[0].amount).toBe(12);
+  expect(redeems).toHaveLength(0);
   expect(await page.evaluate(() => localStorage.getItem("aisw.alipay.topup-intent"))).toBeNull();
   await page.reload();
   await expect(page.getByText("10 点", { exact: true })).toBeVisible();
-  expect(redeems).toHaveLength(1);
+  await expect(page.getByRole("button", { name: "入账", exact: true })).toHaveCount(0);
+  expect(redeems).toHaveLength(0);
 });
 
 // ---- 易支付 (EZFP) ----

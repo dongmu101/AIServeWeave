@@ -862,6 +862,8 @@ const tenant = {
   "tenant.alipayPurchaseUnavailable": "此方案暫時無法購買，請重新整理後再試。",
   "tenant.alipayReturn": "已從支付寶返回，正在等待到帳，到帳後自動記入點數。",
   "tenant.alipayReturnTimeout": "暫未確認到帳。支付寶確認可能需要幾分鐘，請稍後重新整理本頁，再點「入帳」即可，已付款項不會遺失。",
+  "tenant.alipayReturnAutoTimeout": "暫未確認到帳。支付寶確認可能需要幾分鐘，到帳後會自動記入點數，無需再操作；可稍後重新整理本頁查看。",
+  "tenant.alipayAutoRedeeming": "有 {credits} 點已付款，正在自動入帳，通常 1 分鐘內完成。",
   "tenant.alipayHistory": "入帳紀錄",
   "tenant.alipayNoHistory": "還沒有入帳紀錄",
   "tenant.alipayStatusPending": "確認中",
