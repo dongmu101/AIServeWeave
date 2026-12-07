@@ -41,6 +41,7 @@ import { toast } from "sonner";
 
 import { BrandMark } from "@/components/console/brand-mark";
 import { TopNav, type NavEntry } from "@/components/console/top-nav";
+import { QrContact } from "@/components/site/qr-contact";
 import { SupportLink } from "@/components/site/support-link";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -175,6 +176,8 @@ export function ConsoleShell({
             <span className="hidden sm:inline">{t("tenant.studio")}</span>
           </a>
           <SupportLink label={t("common.telegramSupport")} />
+          <QrContact kind="wechat" label={t("common.wechatContact")} hint={t("common.wechatContactHint")} />
+          <QrContact kind="qqGroup" label={t("common.qqGroup")} hint={t("common.qqGroupHint")} />
           <LanguageSwitcher />
           <DropdownMenu>
             <DropdownMenuTrigger
