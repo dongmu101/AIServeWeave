@@ -548,7 +548,7 @@ func (s *modelSet) result() ([]string, error) {
 // runTurn 运行一次 headless 回合：CLI 需要时写入提示词文件，启动 CLI，随到随经
 // emit 转发回复与思考文本，并且只在解析器确认正常结束后才发送终止事件。reasoning
 // 非 nil 且该 CLI 有对应开关时追加其思考参数；否则丢弃这个提示。
-func runTurn(c *call, model, prompt string, reasoning *runtime.ReasoningConfig, emit func(runtime.ChatEvent) error) error {
+func runTurn(c *call, model, prompt string, reasoning *runtime.ReasoningConfig, output antigravityOutput, emit func(runtime.ChatEvent) error) error {
 	promptFile := ""
 	if c.spec.PromptFile {
 		promptFile = filepath.Join(c.dir, "prompt.txt")
@@ -561,6 +561,16 @@ func runTurn(c *call, model, prompt string, reasoning *runtime.ReasoningConfig, 
 		args = append(args, c.spec.ReasoningArgs(*reasoning)...)
 	}
 	p := c.spec.Parser()
+	var structured *antigravityParser
+	if output.schema != nil {
+		schemaFile := filepath.Join(c.dir, "response-schema.json")
+		if os.WriteFile(schemaFile, output.schema, 0o600) != nil {
+			return ErrProcess
+		}
+		args = append(args, "--json-schema", schemaFile)
+		structured = &antigravityParser{structured: true}
+		p = structured
+	}
 	textBytes := 0 // reply and thinking together / 回复与思考合计
 	forward := func(s string, delta runtime.ChatMessageDelta) error {
 		if textBytes += len(s); textBytes > maxTextBytes {
@@ -613,7 +623,20 @@ func runTurn(c *call, model, prompt string, reasoning *runtime.ReasoningConfig, 
 		}
 		return err
 	}
-	return emit(runtime.ChatEvent{FinishReason: "stop", Usage: usage})
+	finishReason := "stop"
+	if structured != nil {
+		reply, err := output.reply(structured.output)
+		if err != nil {
+			return err
+		}
+		if reply.FinishReason != "" {
+			finishReason, reply.FinishReason = reply.FinishReason, ""
+		}
+		if err := emit(reply); err != nil {
+			return err
+		}
+	}
+	return emit(runtime.ChatEvent{FinishReason: finishReason, Usage: usage})
 }
 
 // tokenUsage builds a Usage, or nil when nothing was counted.

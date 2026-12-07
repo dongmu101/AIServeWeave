@@ -13,43 +13,57 @@ const (
 )
 
 type transcriptEntry struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role       string               `json:"role"`
+	Content    string               `json:"content"`
+	ToolCallID string               `json:"tool_call_id,omitempty"`
+	ToolCalls  []transcriptToolCall `json:"tool_calls,omitempty"`
 }
 
-// buildPrompt validates a text-only chat request and renders its history as a
+type transcriptToolCall struct {
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	Arguments json.RawMessage `json:"arguments"`
+}
+
+// buildPrompt validates a chat request and renders its history as a
 // role-tagged JSON transcript for one fresh headless turn. The preamble
 // carries no request content. Positive output limits are accepted but
 // advisory: no CLI here can enforce them.
 //
-// buildPrompt 校验纯文本聊天请求，并把历史渲染为带角色标记的 JSON 对话记录，
+// buildPrompt 校验聊天请求，并把历史渲染为带角色标记的 JSON 对话记录，
 // 供一次全新的 headless 回合使用。前言不含任何请求内容。正数输出上限仅作兼容
 // 接收：这里的 CLI 都无法执行。
-func buildPrompt(label string, req runtime.ChatRequest) (string, error) {
+func buildPrompt(spec *cliSpec, req runtime.ChatRequest, turn antigravityOutput) (string, error) {
+	agy := spec.Kind == runtime.KindAntigravity
 	if !modelID.MatchString(req.Model) || len(req.Messages) == 0 || len(req.Messages) > maxMessages {
 		return "", ErrRequest
 	}
 	if req.MaxTokens != nil && *req.MaxTokens <= 0 {
 		return "", ErrRequest
 	}
-	if req.Temperature != nil || req.TopP != nil || req.Seed != nil || len(req.Stop) > 0 || len(req.Extra) > 0 || len(req.Tools) > 0 {
+	if req.Temperature != nil || req.TopP != nil || req.Seed != nil || len(req.Stop) > 0 || len(req.Extra) > 0 {
 		return "", errUnsupported
 	}
-	if req.ToolChoice != "" && req.ToolChoice != "none" && req.ToolChoice != "auto" {
-		return "", errUnsupported
-	}
-	if req.ResponseFormat != nil && req.ResponseFormat.Type != "text" {
+	if !agy && (len(req.Tools) > 0 || req.ToolChoice != "" && req.ToolChoice != "none" && req.ToolChoice != "auto" ||
+		req.ResponseFormat != nil && req.ResponseFormat.Type != "text") {
 		return "", errUnsupported
 	}
 	entries := make([]transcriptEntry, 0, len(req.Messages))
+	calls := make(map[string]bool)
 	for _, m := range req.Messages {
-		if m.Name != "" || m.ToolCallID != "" || len(m.ToolCalls) > 0 {
+		if m.Name != "" || !agy && (m.ToolCallID != "" || len(m.ToolCalls) > 0) {
 			return "", errUnsupported
 		}
+		if agy && len(m.ReasoningBlocks) > 0 {
+			return "", errUnsupported
+		}
+		entry := transcriptEntry{Role: m.Role}
 		switch m.Role {
 		case "system", "developer", "user", "assistant":
 		case "tool":
-			return "", errUnsupported
+			if !agy {
+				return "", errUnsupported
+			}
 		default:
 			return "", ErrRequest
 		}
@@ -67,20 +81,47 @@ func buildPrompt(label string, req runtime.ChatRequest) (string, error) {
 			}
 			text = b.String()
 		}
-		entries = append(entries, transcriptEntry{Role: m.Role, Content: text})
+		entry.Content = text
+		if agy {
+			if err := addAntigravityToolHistory(&entry, m); err != nil {
+				return "", err
+			}
+			for _, call := range entry.ToolCalls {
+				if _, exists := calls[call.ID]; exists {
+					return "", ErrRequest
+				}
+				calls[call.ID] = true
+			}
+			if entry.Role == "tool" {
+				if !calls[entry.ToolCallID] {
+					return "", ErrRequest
+				}
+				calls[entry.ToolCallID] = false
+			}
+		}
+		entries = append(entries, entry)
 	}
-	if last := entries[len(entries)-1]; last.Role != "user" || strings.TrimSpace(last.Content) == "" {
+	last := entries[len(entries)-1]
+	if !(last.Role == "user" && strings.TrimSpace(last.Content) != "" || agy && last.Role == "tool") {
 		return "", ErrRequest
 	}
 	data, err := json.MarshalIndent(entries, "", "  ")
 	if err != nil {
 		return "", ErrRequest
 	}
-	prompt := "You are answering through the AIServeWeave " + label + " CLI adapter. " +
+	prompt := "You are answering through the AIServeWeave " + spec.Label + " CLI adapter. " +
 		"Do not use tools, read or write files, browse, or run commands. " +
-		"The conversation so far is the JSON array below, in order, each element holding a role and its text. " +
-		"Follow the system and developer messages, then reply only to the final user message as the assistant.\n\n" +
-		string(data) + "\n"
+		"The conversation so far is the JSON array below, in order, each element holding a role and its text. "
+	if turn.tools != nil {
+		prompt += "Only the caller executes tools. To request one of the declared functions, return a tool_call in the supplied output schema. " +
+			"Use tool messages as results of earlier tool_calls, matched by tool_call_id. "
+	}
+	if agy {
+		prompt += "Follow the system and developer messages, then respond as the assistant after the final user or tool message.\n\n"
+	} else {
+		prompt += "Follow the system and developer messages, then reply only to the final user message as the assistant.\n\n"
+	}
+	prompt += string(data) + "\n"
 	if len(prompt) > maxPromptBytes {
 		return "", ErrRequest
 	}

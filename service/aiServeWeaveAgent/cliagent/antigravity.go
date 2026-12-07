@@ -133,6 +133,8 @@ func antigravityDiscover(c *call) ([]string, error) {
 // agy 不输出思考文本，只给出 thinking_tokens 计数。任何工具步骤都会中止回合，只有
 // SUCCESS 的 result 才会结束回合。会话 ID 被记下，以便事后删除该回合。
 type antigravityParser struct {
+	structured   bool
+	output       json.RawMessage
 	conversation string
 	emitted      bool
 	usage        *runtime.Usage
@@ -164,6 +166,9 @@ func (p *antigravityParser) line(event []byte, out sink) (bool, error) {
 		if str(step, "state") == "ERROR" {
 			return false, ErrTurn
 		}
+		if p.structured {
+			return false, nil
+		}
 		s := str(step, "text_delta")
 		p.emitted = p.emitted || s != ""
 		return false, out.text(s)
@@ -173,7 +178,12 @@ func (p *antigravityParser) line(event []byte, out sink) (bool, error) {
 		if str(result, "status") != "SUCCESS" {
 			return false, ErrTurn
 		}
-		if !p.emitted {
+		if p.done {
+			return false, ErrProtocol
+		}
+		if p.structured {
+			p.output = result["structured_output"]
+		} else if !p.emitted {
 			if err := out.text(str(result, "response")); err != nil {
 				return false, err
 			}

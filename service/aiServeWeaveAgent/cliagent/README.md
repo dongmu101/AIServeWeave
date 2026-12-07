@@ -2,7 +2,7 @@
 
 Agent 本地 `kind: grok` / `opencode` / `cursor` / `codebuddy` / `qoder` / `pi` / `antigravity`。标准库实现，没有新增第三方依赖。
 
-这些后端复用本机对应 CLI 自己的登录，认证由 CLI 管理；Agent 不读取、导出或转发 token。它们发布 `chat` / `chat_stream` 能力，通过 Gateway 现有的 `/v1/chat/completions`（以及转换到 Chat 的 `/v1/responses`）对外服务，只支持纯文本对话。
+这些后端复用本机对应 CLI 自己的登录，认证由 CLI 管理；Agent 不读取、导出或转发 token。它们发布 `chat` / `chat_stream` 能力，通过 Gateway 现有的 `/v1/chat/completions`（以及转换到 Chat 的 `/v1/responses`）对外服务。Antigravity 额外支持结构化输出和由调用方执行的函数调用。
 
 命令行参数、输出事件和模型发现方式参考 [dbx](https://github.com/t8y2/dbx) 的各个 CLI 适配器，但去掉了 dbx 的 MCP 工具面：本包不给模型任何工具。Antigravity 不在 dbx 中，它的参数和事件格式以 [官方 CLI 参考](https://antigravity.google/docs/cli/reference/) 和 agy 1.5.25 实测为准。
 
@@ -241,13 +241,24 @@ OpenCode 与 Pi 透传所有 `*_API_KEY`，这同样包括托管供应商用的�
 - `tool_choice` 为空、`auto` 或 `none`；
 - `response_format: text`。
 
-最后一条消息必须是非空的 `user`。
+最后一条消息必须是非空的 `user`，Antigravity 也接受与历史调用匹配的 `tool` 消息。
 
 多轮历史以带角色标记的 JSON 文本，作为一次全新 headless 回合的上下文。Agent 不伪造 CLI 会话，也不保存跨请求状态。
 
+### Antigravity 结构化输出与工具调用
+
+- `response_format: json_object` 和 `json_schema` 使用 `agy --json-schema`。Schema 写入每回合隔离目录中权限为 `0600` 的文件。SSE 在 CLI 成功结束后一次性返回终态 `structured_output`，避免把中间文本当成 JSON。独立输出 Schema 可使用文档内引用。
+- 最多接收 64 个函数，每回合最多返回一个工具调用。支持 `auto`、`none`、`required` 和指定函数。Agent 用 JSON Schema 约束函数名和参数形状，检查终态打包结果后返回 `tool_calls`。调用方执行函数，并带完整历史和匹配的 `tool_call_id` 提交结果。下一回合仍使用新的 CLI 进程。
+- 函数参数 Schema 嵌套在输出 Schema 中，暂不接受 `$ref` 和 `$dynamicRef`。当前回合可调用工具时，不支持同时指定独立的结构化输出。签名思考块以及图片、音频、文件输入仍会明确拒绝。
+- 隔离 CLI 自身的工具与以往一样。任何内建或 MCP 工具步骤都会中止回合。此方式使用调用方的工具权限，并通过 Gateway 的 Chat 兼容路径工作。
+
+功能需要安装支持 `--json-schema` 的 agy。参数和结果格式见 [Antigravity CLI 官方 headless 文档](https://antigravity.google/docs/cli/headless/)。
+
+如果同一个模型名还指向 Claude Code，可用单独的模型别名指向 Antigravity 来调用这里的能力。Claude Code 原生 Messages 在有 Messages 候选时继续走该路径。见 [Gateway 模型路由说明](../../aiServeWeaveGateway/STATUS.md#模型别名与节点标签)。
+
 `max_tokens` 等正数输出上限作为兼容参数接收，但 CLI 不执行该上限。Gateway 在成功响应中通过 `X-Gateway-Ignored-Parameters` 和 `Warning: 299` 首部明确提示，规则与 [Codex 的输出上限兼容](../codexcli/README.md#harness-与输出上限兼容) 相同。
 
-以下请求会被明确拒绝：
+以下请求会被明确拒绝。Antigravity 的扩展范围见上节。
 
 - 工具定义与工具历史；
 - 图片、音频、文件输入；
@@ -289,7 +300,7 @@ OpenCode 与 Pi 透传所有 `*_API_KEY`，这同样包括托管供应商用的�
 
 ## 验证
 
-命令行参数与事件格式以 dbx 的适配器为准，本仓库尚未用任何真实 CLI 实机验收。Antigravity 例外：参数、stdin 消息、事件格式与清理命令已在 agy 1.5.25 上手动实测，但还没有经 Agent 和 Gateway 的端到端验收。
+命令行参数与事件格式以 dbx 的适配器为准，本仓库尚未用任何真实 CLI 实机验收。Antigravity 的文本参数、stdin 消息、事件格式与清理命令已在 agy 1.5.25 上手动实测。模拟 CLI 测试覆盖 Schema 输出和工具续接，两副本 mTLS 测试覆盖 JSON 与 SSE 的跨副本工具往返。真实账户经 Agent 和 Gateway 的验收仍待完成。
 
 其中 CodeBuddy 与 Qoder 的 `--tools ""` 和 CodeBuddy 的 `--strict-mcp-config` 是本包在 dbx 参数之外加的收紧项，尚未验证这些 CLI 版本都接受。如果升级后回合一律失败，先用 `--help` 核对这两个参数。
 

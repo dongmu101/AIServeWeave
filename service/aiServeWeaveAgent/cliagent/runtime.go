@@ -244,7 +244,7 @@ func (r *Runtime) inspect(ctx context.Context) ([]runtime.Model, error) {
 	models := make([]runtime.Model, 0, len(ids))
 	known := make(map[string]bool, len(ids))
 	for _, id := range ids {
-		models = append(models, runtime.Model{ID: id, Capabilities: capabilities(r.spec.Label)})
+		models = append(models, runtime.Model{ID: id, Capabilities: capabilities(r.spec)})
 		known[id] = true
 	}
 	r.mu.Lock()
@@ -373,20 +373,22 @@ func pickVariant(levels map[string]string, reasoning *runtime.ReasoningConfig) s
 	return best
 }
 
-// capabilities is every CLI model's set: text chat only. Features a headless
-// CLI cannot provide safely are marked unsupported explicitly rather than
-// left unknown.
+// capabilities marks the features available through this headless adapter.
 //
-// capabilities 是每个 CLI 模型的能力集：仅文本聊天。headless CLI 无法安全提供
-// 的功能显式标为不支持，而不是留作未知。
-func capabilities(label string) runtime.CapabilitySet {
+// capabilities 标记此 headless 适配器支持的能力。
+func capabilities(spec *cliSpec) runtime.CapabilitySet {
 	result := runtime.CapabilitySet{}
 	for _, c := range []runtime.Capability{runtime.CapabilityChat, runtime.CapabilityChatStream} {
-		result[c] = runtime.CapabilityEvidence{Capability: c, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "isolated " + label + " CLI headless adapter"}
+		result[c] = runtime.CapabilityEvidence{Capability: c, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "isolated " + spec.Label + " CLI headless adapter"}
 	}
 	for _, c := range []runtime.Capability{runtime.CapabilityTools, runtime.CapabilityParallelToolCalls, runtime.CapabilityStructuredOutput,
 		runtime.CapabilityVision, runtime.CapabilityEmbeddings, runtime.CapabilityImageGeneration} {
-		result[c] = runtime.CapabilityEvidence{Capability: c, Level: runtime.SupportUnsupported, Source: runtime.SourceRuntimeProfile, Detail: label + " CLI headless text adapter"}
+		result[c] = runtime.CapabilityEvidence{Capability: c, Level: runtime.SupportUnsupported, Source: runtime.SourceRuntimeProfile, Detail: spec.Label + " CLI headless adapter"}
+	}
+	if spec.Kind == runtime.KindAntigravity {
+		for _, c := range []runtime.Capability{runtime.CapabilityStructuredOutput, runtime.CapabilityTools} {
+			result[c] = runtime.CapabilityEvidence{Capability: c, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "Antigravity CLI JSON Schema output"}
+		}
 	}
 	return result
 }
@@ -415,7 +417,7 @@ func (r *Runtime) Health(ctx context.Context) (runtime.HealthReport, error) {
 // Discover 发布本机已登录账户的模型目录。
 func (r *Runtime) Discover(ctx context.Context) (runtime.Discovery, error) {
 	models, err := r.inspect(ctx)
-	return runtime.Discovery{Models: models, Capabilities: capabilities(r.spec.Label), DiscoveredAt: r.deps.Clock.Now()}, err
+	return runtime.Discovery{Models: models, Capabilities: capabilities(r.spec), DiscoveredAt: r.deps.Clock.Now()}, err
 }
 
 // ListModels reads models from the local CLI, without inference.
@@ -446,7 +448,15 @@ func (s *chatStream) Close() error {
 // ChatStream 以同步背压流式发送回复与思考增量；最终事件只在 CLI 成功结束后发送。
 // req.Reasoning 是提示：cliSpec 有 ReasoningArgs 时转为该 CLI 的思考参数，否则丢弃。
 func (r *Runtime) ChatStream(parent context.Context, req runtime.ChatRequest) (runtime.Stream[runtime.ChatEvent], error) {
-	prompt, err := buildPrompt(r.spec.Label, req)
+	var output antigravityOutput
+	if r.spec.Kind == runtime.KindAntigravity {
+		var err error
+		output, err = prepareAntigravityOutput(req)
+		if err != nil {
+			return nil, r.wrap("chat_stream", err)
+		}
+	}
+	prompt, err := buildPrompt(r.spec, req, output)
 	if err != nil {
 		return nil, r.wrap("chat_stream", err)
 	}
@@ -494,7 +504,7 @@ func (r *Runtime) ChatStream(parent context.Context, req runtime.ChatRequest) (r
 		}
 		err := withHome(r.spec, r.executable, r.env, func(c *call) error {
 			c.ctx, c.touch = ctx, touch
-			return runTurn(c, r.cliModel(req.Model, req.Reasoning), prompt, req.Reasoning, emit)
+			return runTurn(c, r.cliModel(req.Model, req.Reasoning), prompt, req.Reasoning, output, emit)
 		})
 		if cause := context.Cause(ctx); err != nil && cause != nil && !errors.Is(cause, errFinished) {
 			err = cause
@@ -531,6 +541,12 @@ func (r *Runtime) Chat(ctx context.Context, req runtime.ChatRequest) (runtime.Ch
 		response.ID, response.Model = event.ID, event.Model
 		response.Message.Content += event.Delta.Content
 		response.Message.ReasoningContent += event.Delta.ReasoningContent
+		for _, call := range event.Delta.ToolCalls {
+			response.Message.ToolCalls = append(response.Message.ToolCalls, runtime.ToolCall{
+				ID: call.ID, Type: call.Type,
+				Function: runtime.FunctionCall{Name: call.Function.Name, Arguments: call.Function.Arguments},
+			})
+		}
 		if event.FinishReason != "" {
 			response.FinishReason = event.FinishReason
 		}

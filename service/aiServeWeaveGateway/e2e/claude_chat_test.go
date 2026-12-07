@@ -61,6 +61,11 @@ type claudeChatCall struct {
 
 func postClaudeChat(t *testing.T, url, key, model string, messages []claudeChatMessage, tools []any, stream bool, wantStatus int) (claudeChatMessage, string) {
 	t.Helper()
+	return postAgentChat(t, url, key, model, messages, tools, stream, wantStatus, true)
+}
+
+func postAgentChat(t *testing.T, url, key, model string, messages []claudeChatMessage, tools []any, stream bool, wantStatus int, usageOnlyChunk bool) (claudeChatMessage, string) {
+	t.Helper()
 	body, _ := json.Marshal(map[string]any{"model": model, "messages": messages, "tools": tools, "max_completion_tokens": 1024, "stream": stream, "stream_options": map[string]bool{"include_usage": true}, "store": false})
 	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, url+"/v1/chat/completions", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+key)
@@ -114,7 +119,7 @@ func postClaudeChat(t *testing.T, url, key, model string, messages []claudeChatM
 			t.Fatal("invalid Chat SSE chunk or changed model ID")
 		}
 		if result.Usage != nil {
-			usage = result.Usage.Total > 0 && len(result.Choices) == 0
+			usage = result.Usage.Total > 0 && (!usageOnlyChunk || len(result.Choices) == 0)
 		}
 		for _, choice := range result.Choices {
 			if choice.Delta.Role != "" {

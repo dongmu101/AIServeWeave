@@ -35,6 +35,13 @@ models)
   exit 0;;
 conversations) exit 0;;
 esac
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = --json-schema ]; then
+    cp "$2" "$HOME/schema.json"
+    break
+  fi
+  shift
+done
 cat > "$HOME/stdin.json"
 cat "$HOME/turn.jsonl"
 `
@@ -177,6 +184,106 @@ func TestAntigravityChatStreamsReplyAndForgetsConversation(t *testing.T) {
 		t.Fatalf("stdin message = %+v", input)
 	}
 	assertForgotten(t, home)
+}
+
+func agyStructuredResult(output string) string {
+	return `{"event":"result","result":{"status":"SUCCESS","structured_output":` + output + `,"usage":{"input_tokens":4,"output_tokens":3}}}`
+}
+
+func TestAntigravityStructuredOutputUsesTerminalResult(t *testing.T) {
+	r, home := newFakeAntigravity(t, agyInit, agyDelta, agyStructuredResult(`{"answer":42}`))
+	discovery, err := r.Discover(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, capability := range []runtime.Capability{runtime.CapabilityStructuredOutput, runtime.CapabilityTools} {
+		if err := discovery.Capabilities.Require(capability); err != nil {
+			t.Fatal(err)
+		}
+	}
+	schema := json.RawMessage(`{"type":"object","properties":{"answer":{"type":"integer"}},"required":["answer"]}`)
+	req := chatRequest("gem-low", "answer")
+	req.ResponseFormat = &runtime.ResponseFormat{
+		Type: "json_schema", JSONSchema: &runtime.JSONSchemaFormat{Schema: schema},
+	}
+	resp, err := r.Chat(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Message.Content != `{"answer":42}` || resp.Usage.TotalTokens != 7 || resp.FinishReason != "stop" {
+		t.Fatalf("structured response = %+v", resp)
+	}
+	copied, err := os.ReadFile(filepath.Join(home, "schema.json"))
+	if err != nil || string(copied) != string(schema) {
+		t.Fatalf("the CLI did not receive the caller's schema: %v", err)
+	}
+	assertForgotten(t, home)
+}
+
+func TestAntigravityCallerToolAndResult(t *testing.T) {
+	r, home := newFakeAntigravity(t, agyInit, agyDelta,
+		agyStructuredResult(`{"tool_call":{"name":"lookup","arguments":{"name":"case"}}}`))
+	if _, err := r.ListModels(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	req := chatRequest("gem-low", "Look up case")
+	req.Tools = []runtime.Tool{{Type: "function", Function: runtime.FunctionDefinition{
+		Name: "lookup", Parameters: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}`),
+	}}}
+	req.ToolChoice = `{"type":"function","function":{"name":"lookup"}}`
+	resp, err := r.Chat(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.FinishReason != "tool_calls" || resp.Message.Content != "" || len(resp.Message.ToolCalls) != 1 {
+		t.Fatalf("tool response = %+v", resp)
+	}
+	call := resp.Message.ToolCalls[0]
+	if call.ID == "" || call.Function.Name != "lookup" || call.Function.Arguments != `{"name":"case"}` {
+		t.Fatalf("call = %+v", call)
+	}
+	req.Messages = append(req.Messages, resp.Message, runtime.ChatMessage{Role: "tool", ToolCallID: call.ID, Content: "found it"})
+	req.ToolChoice = "auto"
+	if err := os.WriteFile(filepath.Join(home, "turn.jsonl"), []byte(agyInit+"\n"+agyStructuredResult(`{"content":"Done"}`)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resp, err = r.Chat(context.Background(), req)
+	if err != nil || resp.Message.Content != "Done" || resp.FinishReason != "stop" {
+		t.Fatalf("continuation = %+v, %v", resp, err)
+	}
+	in, err := os.ReadFile(filepath.Join(home, "stdin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var event struct {
+		Message struct {
+			Content []struct{ Text string }
+		}
+	}
+	if err := json.Unmarshal(in, &event); err != nil {
+		t.Fatal(err)
+	}
+	prompt := event.Message.Content[0].Text
+	if strings.Count(prompt, call.ID) != 2 || !strings.Contains(prompt, "found it") {
+		t.Fatal("the tool call and its result were not both included in the next round")
+	}
+}
+
+func TestAntigravityBadStructuredResultDoesNotStreamText(t *testing.T) {
+	r, _ := newFakeAntigravity(t, agyInit, agyDelta, agyResult)
+	if _, err := r.ListModels(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	req := chatRequest("gem-low", "reply with JSON")
+	req.ResponseFormat = &runtime.ResponseFormat{Type: "json_object"}
+	stream, err := r.ChatStream(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	if event, err := stream.Recv(); !errors.Is(err, ErrProtocol) {
+		t.Fatalf("unexpected first event %+v, %v", event, err)
+	}
 }
 
 func TestAntigravityToolStepAbortsAndStillForgets(t *testing.T) {
