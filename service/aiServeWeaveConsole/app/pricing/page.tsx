@@ -11,6 +11,7 @@ import {
   formatCredits,
   formatMoney,
   parseCatalog,
+  TENANT_ACCOUNT_SALES_VISIBLE,
   type Catalog,
 } from "@/lib/console/billing";
 import { accountKindLabel } from "@/lib/console/account-sales";
@@ -106,10 +107,10 @@ export default async function PricingPage() {
         <p id="models" className="rounded-lg border p-6 text-center text-sm text-muted-foreground">{t(catalog === "disabled" ? "pricing.unavailable" : "pricing.catalogLoadFailed")}</p>
       ) : (
         <>
-          {catalog.accounts.length + catalog.presales.length + catalog.packages.length === 0 ? (
+          {(TENANT_ACCOUNT_SALES_VISIBLE ? catalog.accounts.length : 0) + catalog.presales.length + catalog.packages.length === 0 ? (
             <p className="rounded-lg border p-6 text-center text-sm text-muted-foreground">{t("pricing.empty")}</p>
           ) : null}
-          {catalog.accounts.length > 0 ? (
+          {TENANT_ACCOUNT_SALES_VISIBLE && catalog.accounts.length > 0 ? (
             <section className="grid grid-cols-1 gap-3">
               <div className="space-y-1">
                 <h2 className="text-lg font-medium">{t("pricing.accounts")}</h2>

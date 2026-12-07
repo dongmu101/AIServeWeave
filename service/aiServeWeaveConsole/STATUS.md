@@ -640,3 +640,7 @@ Agent 接入页面新增默认不勾选的「共享给所有租户」，安装�
 ### 支付宝套餐在新窗口购买（2026-12-07）
 
 计费页支付宝分区的「用支付宝购买」改为在新窗口打开支付宝购买入口（`components/console/alipay-billing.tsx` 的 `PlanOffer`）：点击当下先 `window.open` 一个空白窗口（等请求返回后再开会被浏览器弹窗拦截），控制面交回入口后切断 `opener` 并导向入口，本页保留并恢复按钮；请求失败时关闭该窗口；浏览器仍拦截弹窗时退回本页跳转。充值意图存于 `localStorage`，新窗口里的 `alipay_return` 回跳照常入账。预售的「用支付宝额度购买」仍在本页跳转。验证：ESLint 与 TS7 类型检查通过；真实浏览器与支付宝联调未进行。
+
+### 商户端隐藏账号现货（2026-12-07）
+
+前端开关 `TENANT_ACCOUNT_SALES_VISIBLE`（`lib/console/billing.ts`，当前为 `false`）：商户计费页不再提供「账号现货」分区（`?tab=accounts` 回退到默认分区，`account_monthly` 商户也不再默认打开它），公开价格页 `/pricing` 不再显示账号板块。控制面端点、Console 白名单与运维计费页的账号管理不变；恢复时把开关改回 `true`。`e2e/billing.spec.ts` 中 4 项商户账号现货用例随开关跳过。验证：ESLint、TS7 类型检查、491 项 Node 测试与生产构建通过；计费 e2e 25 通过、4 跳过、2 失败（「operator billing edits send micro-credit…」与「Alipay shows credits only…」在改动前同样失败，与本次无关）。

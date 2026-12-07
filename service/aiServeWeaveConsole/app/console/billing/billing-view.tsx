@@ -40,6 +40,7 @@ import {
   type CheckoutOrder,
   type CreditPackage,
   type PaymentMethods,
+  TENANT_ACCOUNT_SALES_VISIBLE,
 } from "@/lib/console/billing";
 import { payChoices, type PayChoice } from "@/lib/console/payment-choice";
 import { ApiError } from "@/lib/console/errors";
@@ -242,6 +243,8 @@ export function BillingView({ role, returning, alipayReturning = false, ezfpRetu
         return (fiat || methods.alipay) && (presales.data?.length ?? 0) > 0;
       case "alipay":
         return methods.alipay;
+      case "accounts":
+        return TENANT_ACCOUNT_SALES_VISIBLE;
       default:
         return true;
     }
@@ -249,7 +252,7 @@ export function BillingView({ role, returning, alipayReturning = false, ezfpRetu
   const fallback: BillingTab = watching && fiat ? "orders"
     : methods.alipay ? "alipay"
     : offered.includes("presales") ? "presales"
-    : data?.mode === "account_monthly" ? "accounts"
+    : data?.mode === "account_monthly" && offered.includes("accounts") ? "accounts"
     : fiat ? "packages"
     : "ledger";
   const [tab, setTab] = useBillingTab(fallback, offered);
@@ -296,9 +299,9 @@ export function BillingView({ role, returning, alipayReturning = false, ezfpRetu
         </TabsContent> : null}
         {/* Remounted with the history so a month confirmed after a payment
             return shows up. 与历史记录一同重挂载，使支付回跳后确认的期限能显示出来。 */}
-        <TabsContent value="accounts" className="mt-2">
+        {offered.includes("accounts") ? <TabsContent value="accounts" className="mt-2">
           <AccountSales key={historyKey} canPurchase={canPurchase} methods={methods} />
-        </TabsContent>
+        </TabsContent> : null}
         <TabsContent value="presales" className="mt-2">
           <PresaleSales resource={presales} canPurchase={canPurchase} methods={methods} resume={alipayReturning} />
         </TabsContent>

@@ -64,6 +64,15 @@ export const EZFP_CURRENCY = "CNY";
  * 别名。 */
 export const DEFAULT_PRICE_MODEL = "*";
 
+/** TENANT_ACCOUNT_SALES_VISIBLE says whether tenants are shown in-stock
+ * monthly accounts: the billing tab and the pricing page section. It is a
+ * front-end switch only; the control plane still serves and authorizes the
+ * endpoints, and the operator billing page keeps managing the offers.
+ *
+ * TENANT_ACCOUNT_SALES_VISIBLE 决定是否向租户展示「账号现货」：计费页分区与价格页
+ * 板块。它只是前端开关；控制面仍提供并授权相关端点，运维计费页照常管理在售账号。 */
+export const TENANT_ACCOUNT_SALES_VISIBLE = false;
+
 /** BillingMode is a tenant's billing mode.
  *
  * BillingMode 是租户的计费模式。 */

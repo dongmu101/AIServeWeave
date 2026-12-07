@@ -1,5 +1,6 @@
 import { test, expect, BILLING_OVERVIEW, PRICING_CONFIG } from "./fixtures.ts";
 import { deriveSessionKey, seal, SESSION_COOKIE } from "../lib/console/session-payload.ts";
+import { TENANT_ACCOUNT_SALES_VISIBLE } from "../lib/console/billing.ts";
 
 const CHECKOUT_URL = "https://checkout.example.invalid/session/p10";
 const ALIPAY_OVERVIEW = {
@@ -113,6 +114,7 @@ test("account editor selects actual Claude Code and Codex accounts reported by a
 });
 
 test("monthly accounts open a fiat checkout at the confirmed price and never retry it", async ({ page }) => {
+  test.skip(!TENANT_ACCOUNT_SALES_VISIBLE, "tenant account sales are hidden in the console");
   const account = { id: "acc_monthly", node_id: "agent-a", runtime_id: "claude-a", name: "Dedicated Claude", price_minor: 1999, currency: "USD", active: true, owned: false };
   const writes: { expected_price_minor: number; currency: string }[] = [];
   await page.route("**/api/admin/admin/v1/billing/accounts", route => route.fulfill({ json: { items: [account, { ...account, id: "acc_legacy", runtime_id: "codex-a", name: "Legacy Codex", price_minor: 0, currency: "", active: false }] } }));
@@ -142,6 +144,7 @@ test("monthly accounts open a fiat checkout at the confirmed price and never ret
 });
 
 test("account checkout explains a disabled payment provider", async ({ page }) => {
+  test.skip(!TENANT_ACCOUNT_SALES_VISIBLE, "tenant account sales are hidden in the console");
   const account = { id: "acc_monthly", node_id: "agent-a", runtime_id: "claude-a", name: "Dedicated Claude", price_minor: 1999, currency: "USD", active: true, owned: false };
   await page.route("**/api/admin/admin/v1/billing/accounts", route => route.fulfill({ json: { items: [account] } }));
   await page.route("**/api/admin/admin/v1/billing/accounts/acc_monthly/checkout", route => route.fulfill({ status: 404, json: { error: "not found" } }));
@@ -240,6 +243,7 @@ test("a payment return waits for the server and never trusts the query", async (
 });
 
 test("billing sections open by mode, follow the query, and survive a reload", async ({ page }) => {
+  test.skip(!TENANT_ACCOUNT_SALES_VISIBLE, "tenant account sales are hidden in the console");
   const account = { id: "acc_mine", node_id: "agent-a", runtime_id: "claude-a", kind: "claude", name: "Mine", price_minor: 1999, currency: "USD", active: true, owned: true, expires_at: "2026-12-01T00:00:00Z" };
   await page.route("**/api/admin/admin/v1/billing", route => route.fulfill({ json: { ...BILLING_OVERVIEW, mode: "account_monthly" } }));
   await page.route("**/api/admin/admin/v1/billing/accounts", route => route.fulfill({ json: { items: [account] } }));
@@ -723,6 +727,7 @@ test("a CNY presale sold only through EZFP is not sold out and is paid with the 
 });
 
 test("a monthly account in CNY offers Dodo only where Dodo can sell it, and EZFP carries its choice into the dialog", async ({ page }) => {
+  test.skip(!TENANT_ACCOUNT_SALES_VISIBLE, "tenant account sales are hidden in the console");
   const writes: unknown[] = [];
   const account = { id: "acc_cny", node_id: "agent-a", runtime_id: "claude-a", name: "Dedicated Claude", price_minor: 6800, currency: "CNY", active: true, owned: false, dodo_available: false, ezfp_available: true };
   await page.route("**/api/admin/admin/v1/billing", route => route.fulfill({ json: ezfpOverview() }));
