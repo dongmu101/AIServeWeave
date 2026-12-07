@@ -559,6 +559,13 @@ function PlanOffer({ plan, overview, deal, enabled }: { plan: AlipayPlan; overvi
     // the control plane's redemption of this plan.
     // 离开前记下，使回跳知道从何时起查找控制面对该套餐的兑换。
     saveTopUpIntent({ quota: plan.quotaAmount, baseline: overview.access?.remaining ?? 0, savedAt: Date.now() });
+    // The entry opens in a new window. The window is opened now, inside the
+    // click, because a popup opened after the request's await is blocked;
+    // it is pointed at the entry once the control plane hands it back. When
+    // the browser blocks it anyway, this page goes to the entry instead.
+    // 购买入口在新窗口打开。窗口必须在点击当下打开，等请求 await 之后再开会被浏览器
+    // 拦截；控制面交回入口后再把它导向入口。浏览器仍然拦截时，本页改为跳转到入口。
+    const popup = window.open("", "_blank");
     try {
       // Opening an entry is a write and is never retried automatically; a
       // second press after a lost answer reuses the action id, so the
@@ -567,8 +574,17 @@ function PlanOffer({ plan, overview, deal, enabled }: { plan: AlipayPlan; overvi
       // 入口而不是新建一个。
       const result = await run({ method: "POST", path: "/admin/v1/billing/alipay/purchases", body: { action_id: action.current(), sku_id: plan.skuId, purpose: "credits" }, parse: parseAlipayPurchase });
       action.settle();
-      window.location.assign(result.purchaseUrl);
+      if (popup && !popup.closed) {
+        // Cut the link back to this page before leaving for Alipay.
+        // 前往支付宝之前切断新窗口对本页的引用。
+        popup.opener = null;
+        popup.location.replace(result.purchaseUrl);
+        setPending(false);
+      } else {
+        window.location.assign(result.purchaseUrl);
+      }
     } catch (failure) {
+      popup?.close();
       action.settle(failure);
       if (actionOutcome(failure) === "definite") forgetTopUpIntent();
       setError(problemFor(failure, "tenant.alipayPurchaseUnavailable"));
