@@ -13,6 +13,9 @@ dist/
 /aiServeWeaveAgent
 .cache
 
+# Local Gateway and Registry PID files and logs
+/.dev-local-gateway/
+
 # go test -c / dlv test binaries
 *.test
 data/open7x
