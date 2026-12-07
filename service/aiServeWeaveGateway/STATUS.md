@@ -38,6 +38,14 @@
 3. **不缓冲。** 响应帧一帧一交给调用方，调用方不读就阻塞，背压顺着 gRPC 流控传回 Agent。没有队列可以涨，也就没有队列需要限长。
 4. **不转发。** 每个副本只服务连到自己身上的节点。请求路径上没有副本间跳转，这是多副本设计的前提，不是优化。
 
+## 修复：Studio 对话与编排无法使用 Claude Code 原生模型（2026-12-07）
+
+现象：Studio 里选任何只经 Claude Code CLI 提供的模型（如 `claude-opus-5-5`），对话都在约 0.4 s 内以 `upstream_error` 失败，节点上没有任何调用记录；Gemini 等走普通聊天的模型正常。原因：Studio 的对话一轮与编排 llm 节点经进程内 Chat Completions 落到原生 Messages（`nativeMessagesOutput`），那里要求 `Identity.KeyID` 非空，而控制面对会话身份的 `KeyID` 恒为空，于是在派发前回 401，Studio 把它归为 `upstream_error`。
+
+修复：原生 Messages 的 principal（Agent 区分 CLI 会话、`messagesession` 校验续接归属所用的 key）改由 `nativePrincipal` 给出：API Key 仍是自己的 key id；Studio 会话（`KeyID` 为空且 `UserID` 非空）使用 `studio:<UserID>`，同一租户的每个用户各有自己的 CLI 会话。`key_` 开头的 key id 不含 `:`，不会冲突。用量、配额、限流与计费仍读 `Identity`，不受影响。Agent 与隧道线协议无需改动；既无 key 也无用户的身份仍在派发前回 401（文案改为 "native Messages requires an authenticated API key or Studio session"）。只需升级 Gateway。
+
+验证：Gateway 全部默认测试通过。一次性用例（已删）覆盖：Studio 会话经 Claude CLI 节点得到完整回复且 principal 为 `tnt/studio:usr`；同租户不同用户得到不同 principal；缺用户或缺租户的会话仍在派发前拒绝且请求不到节点；API Key 的 principal 仍为其 key id。编排 llm 节点走同一函数，未单独加用例。真实环境待升级后验收。
+
 ## 隧道断开：换节点与断线原因（2026-12-01）
 
 **换节点。** 槽在响应结束前断开时，`tunnelserver` 仍以不带 `Retryable` 的 `connection_failed` 结束在途请求，因为它不知道调用方收到过什么；错误的 `Cause` 中带 `tunnelserver.ErrSlotClosed`，由调度器判断。`Chat`、`ChatStream` 与 `MessagesStart` 在首个事件（非流式为响应）之前遇到它时换下一个候选，首个事件之后照旧报错。

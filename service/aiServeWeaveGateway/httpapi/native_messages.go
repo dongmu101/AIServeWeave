@@ -94,6 +94,34 @@ func (h *handlers) awaitConversationModel(ctx context.Context, model string, str
 	return h.sched.AwaitModel(ctx, model, runtime.CapabilityMessages, chat)
 }
 
+// studioPrincipalPrefix marks the native principal of a Studio session. API
+// key ids start with "key_" and never contain ':', so the two cannot collide.
+// studioPrincipalPrefix 标记 Studio 会话的原生 principal。API Key id 以 "key_" 开头且不含
+// ':'，两者不会冲突。
+const studioPrincipalPrefix = "studio:"
+
+// nativePrincipal names who owns a native Messages session: the Agent keys
+// its CLI sessions by it, and a tool continuation must come from the same
+// principal. An API key is its own principal. A Studio session has no key
+// (the control plane leaves KeyID empty), so its signed-in user is: each
+// user of a tenant gets CLI sessions of their own. Usage, quota and billing
+// still read identity, so this changes none of them. "" means neither.
+//
+// nativePrincipal 指明原生 Messages 会话归谁：Agent 以它区分 CLI 会话，工具续接也必须
+// 来自同一 principal。API Key 的 principal 就是它自己。Studio 会话没有 key（控制面
+// 让 KeyID 为空），因此以登录用户为 principal：同一租户的每个用户各有自己的 CLI 会话。
+// 用量、配额与计费仍读取 identity，不受影响。两者都没有时返回 ""。
+func nativePrincipal(identity Identity) string {
+	switch {
+	case identity.KeyID != "":
+		return identity.KeyID
+	case identity.UserID != "":
+		return studioPrincipalPrefix + identity.UserID
+	default:
+		return ""
+	}
+}
+
 func (h *handlers) useNativeMessages(ctx context.Context, req anthropicMessagesRequest) bool {
 	if len(req.Safeguards) > 0 {
 		return true
@@ -330,8 +358,9 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		fail(status, errType, code, message)
 	}
 	identity, ok := IdentityFrom(r.Context())
-	if !ok || identity.TenantID == "" || identity.KeyID == "" {
-		fail(401, "authentication_error", "authentication_error", "native Messages requires authenticated API keys")
+	principal := nativePrincipal(identity)
+	if !ok || identity.TenantID == "" || principal == "" {
+		fail(401, "authentication_error", "authentication_error", "native Messages requires an authenticated API key or Studio session")
 		return
 	}
 	if h.messagesSessions == nil && !unchanged {
@@ -342,7 +371,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		fail(413, "invalid_request_error", "request_too_large", "native Messages request size limit exceeded")
 		return
 	}
-	native := runtime.MessagesRequest{Model: req.Model, TenantID: identity.TenantID, KeyID: identity.KeyID, JSON: raw,
+	native := runtime.MessagesRequest{Model: req.Model, TenantID: identity.TenantID, KeyID: principal, JSON: raw,
 		APIVersion: r.Header.Get("Anthropic-Version"), BetaFeatures: strings.Join(r.Header.Values("Anthropic-Beta"), ","), Native: passthrough}
 	if err := native.ValidateProtocol(); err != nil {
 		fail(400, "invalid_request_error", "invalid_request_error", err.Error())
@@ -399,7 +428,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 	// 失败，必须恢复而不是消费租约，让客户端的重试可以继续。
 	spentResume := false
 	if len(ids) > 0 {
-		record, finish, err = h.messagesSessions.Claim(r.Context(), ids, identity.TenantID, identity.KeyID, req.Model)
+		record, finish, err = h.messagesSessions.Claim(r.Context(), ids, identity.TenantID, principal, req.Model)
 		switch {
 		case errors.Is(err, messagesession.ErrExpired):
 			// Nobody continued this round in time, so its CLI is gone; the
@@ -461,7 +490,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			fail(503, "api_error", "node_unavailable", "native Messages node unavailable")
 			return
 		}
-		record = messagesession.Record{TenantID: identity.TenantID, KeyID: identity.KeyID, Model: req.Model, Candidate: candidate}
+		record = messagesession.Record{TenantID: identity.TenantID, KeyID: principal, Model: req.Model, Candidate: candidate}
 		if candidate.Kind == runtime.KindAntigravity && out == nil && !started {
 			writeOutputLimitWarning(w, candidate, "max_tokens")
 		}
