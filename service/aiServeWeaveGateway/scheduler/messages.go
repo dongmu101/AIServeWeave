@@ -5,8 +5,10 @@ import (
 	"errors"
 	"io"
 	"math/rand"
+	"slices"
 
 	"AIServeWeave/common/runtime"
+	"AIServeWeave/service/aiServeWeaveGateway/routing"
 )
 
 // MessagesCandidates returns only nodes supporting native Anthropic Messages,
@@ -28,6 +30,18 @@ func (s *Scheduler) MessagesCandidates(ctx context.Context, model string) []Cand
 func (s *Scheduler) MessagesNativeCandidates(ctx context.Context, model string) []Candidate {
 	ctx, _ = admitModel(ctx, model)
 	return s.candidates(ctx, model, runtime.CapabilityMessagesNative)
+}
+
+// HasAntigravityChat reports whether a caller can currently reach an
+// Antigravity streaming runtime through this model's route.
+// HasAntigravityChat 报告调用方能否通过此模型的路由访问 Antigravity 流式运行时。
+func (s *Scheduler) HasAntigravityChat(ctx context.Context, model string) bool {
+	ctx, admitted := admitModel(ctx, model)
+	return admitted && slices.ContainsFunc(s.candidates(ctx, model, runtime.CapabilityChatStream), isAntigravityCandidate)
+}
+
+func isAntigravityCandidate(candidate Candidate) bool {
+	return candidate.Kind == runtime.KindAntigravity
 }
 
 // messagesCapability is the capability a Messages request needs of its node.
@@ -91,7 +105,8 @@ func (s *Scheduler) MessagesContinue(ctx context.Context, c Candidate, req runti
 			s.record(c, nil)
 			s.metrics.Dispatch(c, nil)
 			s.logDispatchDecision(ctx, "messages_continue", c, nil)
-			return &prefetchStream[runtime.MessagesEvent]{first: first, hasFirst: err == nil, eof: err == io.EOF, underlying: stream}, nil
+			return &prefetchStream[runtime.MessagesEvent]{first: first, hasFirst: err == nil, eof: err == io.EOF,
+				underlying: s.trackMessagesQuota(c, stream)}, nil
 		}
 		stream.Close()
 	}
@@ -119,17 +134,34 @@ func (s *Scheduler) MessagesContinue(ctx context.Context, c Candidate, req runti
 // 另一个节点空闲时仍返回 429。首个事件之前隧道断开会换一次节点（见 lostSlot）。所有候选都已满且设置了 Config.ChatQueue 时，它会等待
 // 某个候选空出来（见 WaitQueue）再作答。
 func (s *Scheduler) MessagesStart(ctx context.Context, req runtime.MessagesRequest) (runtime.Stream[runtime.MessagesEvent], Candidate, error) {
+	return s.MessagesStartWithAntigravity(ctx, req, nil)
+}
+
+// AntigravityChat carries the compatible form of a Messages request and the
+// front door's conversion of a Chat response stream back to Messages.
+// AntigravityChat 保存 Messages 请求的兼容形式，以及前门将 Chat 输出转换回 Messages 的方法。
+type AntigravityChat struct {
+	Request runtime.ChatRequest
+	Wrap    func(runtime.Stream[runtime.ChatEvent]) runtime.Stream[runtime.MessagesEvent]
+}
+
+// MessagesStartWithAntigravity lets a compatible request share the routing and
+// pre-output retry loop across Claude Code and Antigravity. A nil alternative
+// preserves the Messages-only path.
+// MessagesStartWithAntigravity 为兼容请求在 Claude Code 与 Antigravity 之间复用路由及首事件前的重试。
+// chat 为 nil 时只使用 Messages 路径。
+func (s *Scheduler) MessagesStartWithAntigravity(ctx context.Context, req runtime.MessagesRequest, chat *AntigravityChat) (runtime.Stream[runtime.MessagesEvent], Candidate, error) {
 	ctx, admitted := admitModel(ctx, req.Model)
 	if !admitted {
 		return nil, Candidate{}, ErrModelNotAllowed
 	}
-	stream, c, err, busy := s.attemptMessagesStart(ctx, req)
+	stream, c, err, busy := s.attemptMessagesStart(ctx, req, chat)
 	if err == nil || !busy || s.chatQueue == nil {
 		return stream, c, err
 	}
 	err = s.chatQueue.Wait(ctx, req.Model, err, func() (error, bool) {
 		var err error
-		stream, c, err, busy = s.attemptMessagesStart(ctx, req)
+		stream, c, err, busy = s.attemptMessagesStart(ctx, req, chat)
 		return err, busy
 	})
 	if err != nil {
@@ -144,10 +176,10 @@ func (s *Scheduler) MessagesStart(ctx context.Context, req runtime.MessagesReque
 //
 // attemptMessagesStart 对当前候选跑一轮。busy 报告它尝试过的每个候选是否都已满，这是
 // MessagesStart 唯一会等待的失败。
-func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.MessagesRequest) (runtime.Stream[runtime.MessagesEvent], Candidate, error, bool) {
+func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.MessagesRequest, chat *AntigravityChat) (runtime.Stream[runtime.MessagesEvent], Candidate, error, bool) {
 	capability := messagesCapability(req)
 	key := s.withPin(ctx, s.sessionAffinity(ctx))
-	candidates := s.candidatesKeyed(ctx, s.routes.Load(), req.Model, capability, key, rand.Float64)
+	candidates := s.messagesStartCandidates(ctx, req.Model, capability, key, chat)
 	s.metrics.Selection(capability, len(candidates))
 	if len(candidates) == 0 {
 		return nil, Candidate{}, s.noCandidatesFor(ctx, req.Model, capability), false
@@ -160,7 +192,7 @@ func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.Messag
 		if s.skipCooling(c, &cooled) {
 			continue
 		}
-		stream, err := s.Messages(ctx, c, req)
+		stream, err := s.openMessagesCandidate(ctx, c, req, chat)
 		if err == nil {
 			var first runtime.MessagesEvent
 			first, err = stream.Recv()
@@ -169,7 +201,8 @@ func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.Messag
 				s.metrics.Dispatch(c, nil)
 				s.logDispatchDecision(ctx, "messages", c, nil)
 				s.notePin(ctx, key, c)
-				return &prefetchStream[runtime.MessagesEvent]{first: first, hasFirst: err == nil, eof: err == io.EOF, underlying: stream}, c, nil, false
+				return &prefetchStream[runtime.MessagesEvent]{first: first, hasFirst: err == nil, eof: err == io.EOF,
+					underlying: s.trackMessagesQuota(c, stream)}, c, nil, false
 			}
 			stream.Close()
 		}
@@ -187,6 +220,68 @@ func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.Messag
 		s.metrics.Retry(capability)
 	}
 	return nil, Candidate{}, cooled.or(lastErr), pass.allBusy() && busyError(lastErr)
+}
+
+func (s *Scheduler) messagesStartCandidates(ctx context.Context, model string, cap runtime.Capability, key affinity, chat *AntigravityChat) []Candidate {
+	routes := s.routes.Load()
+	if chat == nil {
+		return s.candidatesKeyed(ctx, routes, model, cap, key, rand.Float64)
+	}
+	policy := s.policy
+	if key.session {
+		policy = PolicyPrefixHash
+	}
+	candidates := candidatesByTarget(routes, model, rand.Float64, func(target routing.Target) []Candidate {
+		messages := modelEligible(target, cap)
+		stream := modelEligible(target, runtime.CapabilityChatStream)
+		tools := modelEligible(target, runtime.CapabilityTools)
+		return s.pickBy(ctx, target, policy, key, func(snap *runtime.Snapshot) bool {
+			if snap.Descriptor.Kind == runtime.KindAntigravity {
+				return stream(snap) && (len(chat.Request.Tools) == 0 || tools(snap))
+			}
+			return messages(snap)
+		})
+	})
+	if !slices.ContainsFunc(candidates, func(c Candidate) bool { return c.Kind == runtime.KindClaude }) {
+		candidates = slices.DeleteFunc(candidates, isAntigravityCandidate)
+	}
+	return candidates
+}
+
+func (s *Scheduler) openMessagesCandidate(ctx context.Context, c Candidate, req runtime.MessagesRequest, chat *AntigravityChat) (runtime.Stream[runtime.MessagesEvent], error) {
+	if chat == nil || c.Kind != runtime.KindAntigravity {
+		return s.Messages(ctx, c, req)
+	}
+	if !s.candidateAllowed(ctx, c) {
+		return nil, ErrNodeNotAllowed
+	}
+	canonical := chat.Request
+	canonical.Model = c.Model
+	stream, err := s.server.Runtime(c.NodeID, c.RuntimeID).ChatStream(ctx, canonical)
+	if err != nil {
+		return nil, err
+	}
+	return chat.Wrap(stream), nil
+}
+
+type messagesQuotaStream struct {
+	runtime.Stream[runtime.MessagesEvent]
+	onRefusal func(error)
+}
+
+// trackMessagesQuota updates cooling for future requests if the account is
+// reported spent after the first event. This stream itself is committed.
+func (s *Scheduler) trackMessagesQuota(c Candidate, stream runtime.Stream[runtime.MessagesEvent]) runtime.Stream[runtime.MessagesEvent] {
+	return &messagesQuotaStream{Stream: stream, onRefusal: func(err error) { s.record(c, err) }}
+}
+
+func (s *messagesQuotaStream) Recv() (runtime.MessagesEvent, error) {
+	event, err := s.Stream.Recv()
+	if _, limited := rateLimitedError(err); limited && s.onRefusal != nil {
+		s.onRefusal(err)
+		s.onRefusal = nil
+	}
+	return event, err
 }
 
 // messagesStartRetryable reports whether a failed session start may move to

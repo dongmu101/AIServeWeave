@@ -463,6 +463,12 @@ func (r *Runtime) ChatStream(parent context.Context, req runtime.ChatRequest) (r
 	if !r.knownModel(req.Model) {
 		return nil, r.wrap("chat_stream", ErrRequest)
 	}
+	model := r.cliModel(req.Model, req.Reasoning)
+	if r.spec.Kind == runtime.KindAntigravity {
+		if wait, held := r.deps.QuotaHold(r.cfg.ID, model); held {
+			return nil, r.antigravityQuotaError(wait)
+		}
+	}
 	if req.MaxTokens != nil && r.deps.Logger != nil {
 		r.deps.Logger.Warn(r.spec.Label + " compatibility mode: output token limit is not enforced / 兼容模式：输出 token 上限不生效")
 	}
@@ -504,7 +510,7 @@ func (r *Runtime) ChatStream(parent context.Context, req runtime.ChatRequest) (r
 		}
 		err := withHome(r.spec, r.executable, r.env, func(c *call) error {
 			c.ctx, c.touch = ctx, touch
-			return runTurn(c, r.cliModel(req.Model, req.Reasoning), prompt, req.Reasoning, output, emit)
+			return runTurn(c, model, prompt, req.Reasoning, output, emit)
 		})
 		if cause := context.Cause(ctx); err != nil && cause != nil && !errors.Is(cause, errFinished) {
 			err = cause
@@ -512,9 +518,20 @@ func (r *Runtime) ChatStream(parent context.Context, req runtime.ChatRequest) (r
 		if errors.Is(err, errConsumerGone) || errors.Is(err, runtime.ErrStreamClosed) {
 			return
 		}
+		if errors.Is(err, errAntigravityQuota) {
+			r.deps.QuotaRefused(r.cfg.ID, model, time.Time{})
+			wait, _ := r.deps.QuotaHold(r.cfg.ID, model)
+			s.CloseWithError(r.antigravityQuotaError(wait))
+			return
+		}
 		s.CloseWithError(r.wrap("chat_stream", err))
 	}()
 	return s, nil
+}
+
+func (r *Runtime) antigravityQuotaError(wait time.Duration) error {
+	return &runtime.RuntimeError{Code: runtime.ErrorRateLimited, StatusCode: 429, Kind: r.spec.Kind,
+		RuntimeID: r.cfg.ID, Operation: "chat_stream", Message: "Antigravity account rate limited", RetryAfter: wait, Retryable: true}
 }
 
 // Chat collects a bounded non-streaming response using the same process

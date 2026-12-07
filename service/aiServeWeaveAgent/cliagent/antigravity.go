@@ -1,6 +1,7 @@
 package cliagent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -135,6 +136,7 @@ func antigravityDiscover(c *call) ([]string, error) {
 type antigravityParser struct {
 	structured   bool
 	output       json.RawMessage
+	failed       bool
 	conversation string
 	emitted      bool
 	usage        *runtime.Usage
@@ -148,6 +150,9 @@ func (p *antigravityParser) remember(id string) {
 }
 
 func (p *antigravityParser) line(event []byte, out sink) (bool, error) {
+	if p.failed {
+		return false, nil
+	}
 	obj := object(event)
 	switch str(obj, "event") {
 	case "init":
@@ -164,7 +169,8 @@ func (p *antigravityParser) line(event []byte, out sink) (bool, error) {
 			return false, nil // user_input echo and future step types / user_input 回显及未来新增步骤类型
 		}
 		if str(step, "state") == "ERROR" {
-			return false, ErrTurn
+			p.failed = true
+			return false, nil // agy reports the structured failure on stderr before exiting
 		}
 		if p.structured {
 			return false, nil
@@ -176,7 +182,8 @@ func (p *antigravityParser) line(event []byte, out sink) (bool, error) {
 		result := object(obj["result"])
 		p.remember(str(result, "conversation_id"))
 		if str(result, "status") != "SUCCESS" {
-			return false, ErrTurn
+			p.failed = true
+			return false, nil
 		}
 		if p.done {
 			return false, ErrProtocol
@@ -202,16 +209,41 @@ func (p *antigravityParser) line(event []byte, out sink) (bool, error) {
 		p.done = err == nil
 		return false, err
 	case "error":
-		return false, ErrTurn
+		p.failed = true
 	}
 	return false, nil
 }
 
 func (p *antigravityParser) finish() (*runtime.Usage, error) {
+	if p.failed {
+		return nil, ErrTurn
+	}
 	if !p.done {
 		return nil, ErrProtocol
 	}
 	return p.usage, nil
+}
+
+var errAntigravityQuota = errors.New("cliagent: Antigravity account rate limited")
+
+// antigravityRateLimited reads only agy's structured stderr error. A model
+// reply, an error message quoted inside JSON, and other failures are not quota.
+func antigravityRateLimited(stderr []byte) bool {
+	for line := range bytes.SplitSeq(stderr, []byte{'\n'}) {
+		raw, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("AGY_ERROR:"))
+		if !ok {
+			continue
+		}
+		var failure struct {
+			Status     string `json:"status"`
+			HTTPStatus int    `json:"http_status"`
+		}
+		if json.Unmarshal(raw, &failure) == nil &&
+			(strings.EqualFold(failure.Status, "RESOURCE_EXHAUSTED") || failure.HTTPStatus == 429) {
+			return true
+		}
+	}
+	return false
 }
 
 // antigravityForget deletes the conversation agy saved for this turn — its

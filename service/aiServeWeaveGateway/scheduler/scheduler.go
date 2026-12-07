@@ -904,6 +904,12 @@ func (s *Scheduler) candidatesKeyed(ctx context.Context, routes *routing.Table, 
 // candidatesOn 是针对调用方持有的节点视图的 candidatesKeyed，使一次解析多个模型的调用方
 // （Models）只需遍历一遍节点列表。view 为 nil 时，每个路由 target 各取一份新的视图。
 func (s *Scheduler) candidatesOn(ctx context.Context, routes *routing.Table, model string, cap runtime.Capability, key affinity, draw func() float64, view *nodeView) []Candidate {
+	return candidatesByTarget(routes, model, draw, func(target routing.Target) []Candidate {
+		return s.pick(ctx, target, cap, key, view)
+	})
+}
+
+func candidatesByTarget(routes *routing.Table, model string, draw func() float64, pick func(routing.Target) []Candidate) []Candidate {
 	targets, routed := routes.Resolve(model)
 	if !routed {
 		// An unrouted model is used exactly as the node advertises it. A
@@ -915,7 +921,7 @@ func (s *Scheduler) candidatesOn(ctx context.Context, routes *routing.Table, mod
 
 	groups := make([]targetCandidates, 0, len(targets))
 	for _, target := range targets {
-		groups = append(groups, targetCandidates{priority: target.Priority, weight: target.Weight, candidates: s.pick(ctx, target, cap, key, view)})
+		groups = append(groups, targetCandidates{priority: target.Priority, weight: target.Weight, candidates: pick(target)})
 	}
 	return weightedCandidates(groups, draw)
 }

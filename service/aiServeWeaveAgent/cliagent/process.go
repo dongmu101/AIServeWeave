@@ -605,9 +605,15 @@ func runTurn(c *call, model, prompt string, reasoning *runtime.ReasoningConfig, 
 		defer c.spec.AfterTurn(c, p)
 	}
 	signedOut := func() bool { return c.signedOut(diag) || c.signedOut(noise.buffer.Bytes()) }
+	quotaFailure := func() bool {
+		return c.spec.Kind == runtime.KindAntigravity && antigravityRateLimited(diag)
+	}
 	if errors.Is(err, errExit) {
 		if signedOut() {
 			return ErrAuthentication
+		}
+		if quotaFailure() {
+			return errAntigravityQuota
 		}
 		return ErrTurn
 	}
@@ -620,6 +626,9 @@ func runTurn(c *call, model, prompt string, reasoning *runtime.ReasoningConfig, 
 		// 正常退出却没有终止事件，也可能是在提示登录。
 		if signedOut() {
 			return ErrAuthentication
+		}
+		if errors.Is(err, ErrTurn) && quotaFailure() {
+			return errAntigravityQuota
 		}
 		return err
 	}

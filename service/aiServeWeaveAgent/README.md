@@ -280,14 +280,15 @@ Claude Code 与 Codex 账号都可经平台[独享包月售卖](../../docs/billi
 
 - Codex：回合以 `usageLimitExceeded` / `rateLimitExceeded` 结束（`turn/completed` 或 `willRetry=false` 的 `error` 通知）时，Agent 趁 app-server 尚未退出，再以 `account/rateLimits/read` 读取窗口，取所有已用满（≥100%）窗口中最晚的重置时刻。`willRetry=true` 的 `error` 通知由 Codex 自行重试，不视为失败。
 - Claude Code：stream-json 中 `rate_limit_event` 的 `rate_limit_info.status` 为 `rejected` 时记下 `resetsAt`，随后的错误结果或缺失结果即判为额度耗尽。
+- Antigravity：headless 的结构化 `AGY_ERROR` 报告 `RESOURCE_EXHAUSTED` 或 HTTP 429 时，Agent 刷新该账户额度，并暂时搁置实际请求的模型。`retry_after` 取本地搁置的剩余时间。
 - OpenAI 兼容的 HTTP 后端返回 429 时，`Retry-After` 的秒数形式同样透传（日期形式与超过 24 小时的值视为未知）。
-- **已知用完时本地作答，不发往服务商**（2026-11-26 起，`cliusage/guard.go`）：每个回合开始前（Claude Code 的 Messages、Codex 的对话与生图），运行时先问额度监视器该账户是否已知会拒绝这个模型。是的话，Agent 直接答复可重试的 `rate_limited`，`retry_after` 到额度可能恢复为止，不启动 CLI，也就不会向服务商发出只能被拒绝的请求；Gateway 收到后像对真实拒绝一样搁置该账户。已知会拒绝的依据有两种：
+- **已知用完时本地作答，不发往服务商**（`cliusage/guard.go`）：每个回合开始前（Claude Code 的 Messages、Codex 的对话与生图、Antigravity 的对话），运行时先问额度监视器该账户是否已知会拒绝这个模型。是的话，Agent 直接答复可重试的 `rate_limited`，`retry_after` 到额度可能恢复为止，不启动 CLI，也就不会向服务商发出只能被拒绝的请求；Gateway 收到后像对真实拒绝一样搁置该账户。已知会拒绝的依据有两种：
   - 用量读数（最近一次成功的读数，查询失败时保留）中适用于该模型的窗口已到 100% 且重置尚未到来。用量在重置前只增不减，所以读数再旧也成立；窗口到重置时刻即放行。
   - CLI 报告的、带重置时间的拒绝。Claude Code 的 `rate_limit_event` 中 `rateLimitType` 为 `five_hour`、`seven_day` 或 `overage` 时搁置整个账户，按模型系列的窗口（如 `seven_day_opus`）或不认识的类型只搁置被拒的那个模型；Codex 的额度拒绝搁置整个账户。最多搁置 8 天。拒绝后至少 2 分钟获取、且不再显示该范围用完的用量读数会提前解除（套餐变化、提前重置；用量数字可能略晚于拒绝更新，所以要等 2 分钟）。运行时被移除或换到另一份登录时，它的搁置随之丢弃；Agent 重启后只剩用量读数这一种依据。
   - 开启了额外用量（extra usage）的 Claude 账户，窗口到 100% 后同样被搁置到重置，不会继续消耗额外用量。
   - 没有可用重置时间的拒绝（2026-11-26 起）：上游没给重置时间、给出的时间已经过去（本机时钟偏快或上游重置滞后），Codex 额度失败后补读窗口失败或没有窗口到 100%，Codex 生图额度用完（`usageLimitExceeded`，从不带重置时间），以及 Claude Code 在 CLI 自身重试后仍收到上游 429（`assistant` 的 `error: "rate_limit"`）却没有 `rejected` 的 `rate_limit_event`。此前这些拒绝在 Agent 侧不搁置任何东西，下一个回合照样启动 CLI 发往服务商；现在 Agent 自己按退避搁置被拒的范围：首次 1 分钟，上一次搁置结束后 1 小时内再次这样被拒就翻倍，至多 1 小时；搁置期间到来的拒绝（之前已发出的并发回合）不再翻倍。用量读数不会提前解除这类搁置（拒绝不带重置时间，多半正是因为读数没显示用完），只有到期才放行。范围：Codex 额度失败搁置整个账户，生图额度只搁置 `codex-image`；Claude 按 `rateLimitType` 同上，没有事件的 429 只搁置被拒的模型。Claude 的这种 429 现在报告为可重试的 `rate_limited`（此前是 `upstream`）。
-- 重置时间未知时，本次拒绝的 `retry_after` 留空，由 Gateway 使用默认冷却时长；CLI 账户连续这样拒绝时，Gateway 的冷却逐次翻倍（30 秒起，至多 1 小时）。此后在 Agent 搁置期内到来的请求由 Agent 本地答复，`retry_after` 为搁置剩余时长。上述事件格式按 CLI 当前版本实现，尚未在真实账户耗尽场景下验收。
-- 两种 CLI 的额度拒绝都会让额度监视立即刷新（见上一节），Gateway 据新快照判断是哪个窗口用完、是否一并搁置该账户的其他模型，见 [Gateway STATUS「后端限流冷却」](../aiServeWeaveGateway/STATUS.md#后端限流冷却)。
+- 未带 `retry_after` 的拒绝由 Gateway 使用默认冷却时长。CLI 账户连续这样拒绝时，Gateway 的冷却逐次翻倍（30 秒起，至多 1 小时）。在 Agent 搁置期内到来的请求由 Agent 本地答复，`retry_after` 为搁置剩余时长。上述事件格式按 CLI 当前版本实现，尚未在真实账户耗尽场景下验收。
+- CLI 的额度拒绝会触发用量刷新，Gateway 据新快照判断哪个窗口用完，以及是否一并搁置该账户的其他模型。见 [Gateway 后端限流冷却](../aiServeWeaveGateway/STATUS.md#后端限流冷却)。
 - **时区与时钟**：Agent 与 Gateway 可以部署在不同时区，额度判断与时区无关。重置时间只按绝对时刻处理：Codex 与 Claude 事件给的是 Unix 秒，Claude `get_usage` 给的是带偏移的 RFC3339（没有偏移的时间不猜时区，该窗口直接丢弃）；隧道里额度时间以 Unix 毫秒传输，`retry_after` 是时长而不是时刻；本地设置页按 UTC 显示，控制台按查看者浏览器的时区显示。真正有影响的是**时钟偏差**，不是时区：
   - Agent 时钟偏快：搁置比上游重置提前结束，下一次拒绝带回的重置时间看起来「已经过去」，于是按退避搁置（1 分钟起，至多 1 小时），不会在偏差期间连续请求；时钟偏慢时只会搁置得更久。
   - Gateway 按 `retry_after` 时长冷却，不读 Agent 的时钟；快照年龄取 Agent `CheckedAt` 与 Gateway 收到时刻中较早者，Agent 时钟偏快不会让旧快照显得新鲜。Agent 与 Gateway 偏差超过 5 分钟时，Gateway 认不出是哪个窗口拒绝的，就退回到按快照里已用完的窗口来判断。

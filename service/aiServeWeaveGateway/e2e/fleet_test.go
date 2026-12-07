@@ -61,6 +61,12 @@ type fleet struct {
 	cancel  context.CancelFunc
 	backend runtime.Kind
 	factory runtime.Factory
+	extra   []fleetBackend
+}
+
+type fleetBackend struct {
+	kind    runtime.Kind
+	factory runtime.Factory
 }
 
 // newFleet starts replicaCount replicas and one Agent connected to all of
@@ -71,10 +77,10 @@ func newFleet(t *testing.T, replicaCount int) *fleet {
 
 // newFleetWithBackend connects a concrete adapter to real mTLS tunnel replicas.
 // newFleetWithBackend 将具体适配器连接到真实 mTLS 隧道副本。
-func newFleetWithBackend(t *testing.T, replicaCount int, kind runtime.Kind, factory runtime.Factory) *fleet {
+func newFleetWithBackend(t *testing.T, replicaCount int, kind runtime.Kind, factory runtime.Factory, extra ...fleetBackend) *fleet {
 	t.Helper()
 	p := newPKI(t)
-	f := &fleet{t: t, pki: p, tunnelErr: make(chan error, 1), backend: kind, factory: factory}
+	f := &fleet{t: t, pki: p, tunnelErr: make(chan error, 1), backend: kind, factory: factory, extra: extra}
 
 	for i := range replicaCount {
 		f.replicas = append(f.replicas, f.startReplica(fmt.Sprintf("replica-%d", i)))
@@ -148,6 +154,11 @@ func (f *fleet) startAgent(seeds []string) {
 	if err := registry.Register(f.backend, f.factory); err != nil {
 		f.t.Fatalf("registering the scripted backend: %v", err)
 	}
+	for _, backend := range f.extra {
+		if err := registry.Register(backend.kind, backend.factory); err != nil {
+			f.t.Fatalf("registering an additional scripted backend: %v", err)
+		}
+	}
 	f.manager = runtime.NewManager(registry, deps)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -164,6 +175,14 @@ func (f *fleet) startAgent(seeds []string) {
 		MaxConcurrent: 8,
 	}); err != nil {
 		f.t.Fatalf("adding the backend: %v", err)
+	}
+	allowed := []string{"backend-1"}
+	for i, backend := range f.extra {
+		id := fmt.Sprintf("backend-%d", i+2)
+		if err := f.manager.Add(ctx, runtime.Config{ID: id, Kind: backend.kind, MaxConcurrent: 8}); err != nil {
+			f.t.Fatalf("adding an additional backend: %v", err)
+		}
+		allowed = append(allowed, id)
 	}
 
 	// The Registry endpoint is never dialed: the certificate on disk is valid
@@ -193,7 +212,7 @@ func (f *fleet) startAgent(seeds []string) {
 	dispatcher, err := tunnel.NewDispatcher(tunnel.DispatchConfig{
 		Manager:         f.manager,
 		NodeID:          identity.NodeID,
-		AllowedRuntimes: []string{"backend-1"},
+		AllowedRuntimes: allowed,
 		Logger:          slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
@@ -205,7 +224,7 @@ func (f *fleet) startAgent(seeds []string) {
 			NodeID:          identity.NodeID,
 			AgentVersion:    "e2e",
 			Manager:         f.manager,
-			AllowedRuntimes: []string{"backend-1"},
+			AllowedRuntimes: allowed,
 			Handler:         dispatcher,
 			Logger:          slog.New(slog.DiscardHandler),
 		},

@@ -619,8 +619,10 @@ func (req anthropicMessagesRequest) toRuntime() (runtime.ChatRequest, error) {
 // -----------------------------------------------------------------------
 
 type anthropicUsageJSON struct {
-	InputTokens  int `json:"input_tokens"`
-	OutputTokens int `json:"output_tokens"`
+	InputTokens              int `json:"input_tokens"`
+	OutputTokens             int `json:"output_tokens"`
+	CacheReadInputTokens     int `json:"cache_read_input_tokens,omitempty"`
+	CacheCreationInputTokens int `json:"cache_creation_input_tokens,omitempty"`
 }
 
 type anthropicMessageResponse struct {
@@ -1142,7 +1144,7 @@ func (h *handlers) anthropicMessagesStream(w http.ResponseWriter, r *http.Reques
 // 都是一个调用发完再发下一个，因此这里假定这种顺序，而不是缓冲重排——与本仓库从不为
 // 改形而缓冲流的做法一致。
 type anthropicBlocks struct {
-	w           io.Writer
+	write       func(string, any) error
 	next        int         // index the next block gets / 下一个块的下标
 	open        int         // index of the open block, -1 when none / 打开的块的下标，没有时为 -1
 	openType    string      // "thinking", "text" or "tool_use" / 打开的块的类型
@@ -1151,7 +1153,9 @@ type anthropicBlocks struct {
 }
 
 func newAnthropicBlocks(w io.Writer) *anthropicBlocks {
-	return &anthropicBlocks{w: w, open: -1, tools: map[int]int{}}
+	return &anthropicBlocks{write: func(event string, data any) error {
+		return writeAnthropicSSE(w, event, data)
+	}, open: -1, tools: map[int]int{}}
 }
 
 // start stops the open block, if any, and starts block at the next index.
@@ -1164,7 +1168,7 @@ func (b *anthropicBlocks) start(block anthropicContentBlockJSON) {
 	if block.Type == "text" {
 		b.textStarted = true
 	}
-	_ = writeAnthropicSSE(b.w, "content_block_start", anthropicContentBlockStartEvent{
+	_ = b.write("content_block_start", anthropicContentBlockStartEvent{
 		Type: "content_block_start", Index: b.open, ContentBlock: block,
 	})
 }
@@ -1176,12 +1180,12 @@ func (b *anthropicBlocks) stop() {
 	if b.open < 0 {
 		return
 	}
-	_ = writeAnthropicSSE(b.w, "content_block_stop", anthropicContentBlockStopEvent{Type: "content_block_stop", Index: b.open})
+	_ = b.write("content_block_stop", anthropicContentBlockStopEvent{Type: "content_block_stop", Index: b.open})
 	b.open, b.openType = -1, ""
 }
 
 func (b *anthropicBlocks) delta(index int, delta any) error {
-	return writeAnthropicSSE(b.w, "content_block_delta", anthropicContentBlockDeltaEvent{
+	return b.write("content_block_delta", anthropicContentBlockDeltaEvent{
 		Type: "content_block_delta", Index: index, Delta: delta,
 	})
 }

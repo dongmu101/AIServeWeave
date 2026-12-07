@@ -301,7 +301,11 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 	}
 	ids := nativeResultIDs(req)
 	unchanged := len(req.Safeguards) > 0 || passthrough
-	if unchanged {
+	statelessToolResults := len(ids) > 0
+	for _, id := range ids {
+		statelessToolResults = statelessToolResults && strings.HasPrefix(id, antigravityToolIDPrefix)
+	}
+	if unchanged || statelessToolResults {
 		ids = nil
 	} // no live CLI consumes these results; this is a stateless native request / 无存活 CLI 接收结果，按无状态原生请求处理
 	continuationUnavailable := func() {
@@ -437,8 +441,12 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		}
 	}
 	if len(ids) == 0 || resume {
+		var chat *scheduler.AntigravityChat
+		if len(req.Safeguards) == 0 && h.sched.HasAntigravityChat(ctx, req.Model) {
+			chat = antigravityMessagesChat(req, raw)
+		}
 		d := awaitAlive(h.clock, ping, func() dispatched {
-			stream, candidate, err := h.sched.MessagesStart(ctx, native)
+			stream, candidate, err := h.sched.MessagesStartWithAntigravity(ctx, native, chat)
 			return dispatched{stream, candidate, err}
 		})
 		stream, err = d.stream, d.err
@@ -454,6 +462,9 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		record = messagesession.Record{TenantID: identity.TenantID, KeyID: identity.KeyID, Model: req.Model, Candidate: candidate}
+		if candidate.Kind == runtime.KindAntigravity && out == nil && !started {
+			writeOutputLimitWarning(w, candidate, "max_tokens")
+		}
 	}
 	if err != nil {
 		committed = !spentResume && !messagesNotApplied(err)
@@ -675,7 +686,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 					}
 				}
 			}
-			if len(calls) > 0 && !unchanged {
+			if len(calls) > 0 && !unchanged && record.Candidate.Kind != runtime.KindAntigravity {
 				record.IDs = calls
 				if h.messagesSessions.Publish(r.Context(), record) != nil {
 					fail(503, "api_error", "session_unavailable", "Messages continuation storage unavailable")

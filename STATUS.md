@@ -10,9 +10,13 @@ Studio 新增「图片编辑」页 `/media/edit`：同源 iframe 承载 PhotoCra
 
 Antigravity 的 Chat 兼容路径支持通过 `agy --json-schema` 输出 JSON 对象或按 Schema 生成结果，也可请求调用方执行单个函数并用工具结果续接。真实 Antigravity 上游仍待验收。见 [Agent STATUS](service/aiServeWeaveAgent/STATUS.md#编程智能体-cli-接入grok--opencode--cursor--codebuddy--qoder--pi--antigravity)。
 
+## Claude Code 与 Antigravity 双向额度回退（2026-12-07）
+
+两种运行时同时服务同一个公开模型时，Gateway 对可转换的请求按现有调度优先级选择上游。收到额度拒绝且还没发出首个模型事件时，Gateway 在同一次请求内尝试另一个可用候选。Antigravity Agent 也用额度快照和 CLI 的结构化限流错误参与现有冷却机制。需升级 Gateway 和运行 Antigravity 的 Agent。模拟上游的双向隧道验收通过，真实 Opus 额度耗尽场景待验收。见 [Gateway 路由说明](service/aiServeWeaveGateway/STATUS.md#claude-code-与-antigravity-双向额度回退)。
+
 ## Antigravity 账户额度（2026-12-06）
 
-Agent 用 `agy usage --json` 查询 Antigravity 账户的 5 小时与周额度，显示在本地配置页，随心跳上报 Gateway，Console 节点视图展示，Gateway 据此参与排序；窗口按模型分组只作用于该组的模型。默认测试通过，解析依据 agy 1.5.25 的真实输出；**有额度的真实账户经 Agent → Gateway → Console 的链路尚未验收**。额度用完时 Agent 不会像 Codex、Claude Code 那样在本地拒绝请求。先升级 Gateway（旧 Gateway 会丢弃 Antigravity 的额度条目），再升级 Agent。详见 [Agent STATUS](service/aiServeWeaveAgent/STATUS.md) 与 [Agent README「本地 CLI 账户额度」](service/aiServeWeaveAgent/README.md#本地-cli-账户额度)。
+Agent 用 `agy usage --json` 查询 Antigravity 账户的 5 小时与周额度，显示在本地配置页，随心跳上报 Gateway，Console 节点视图展示，Gateway 据此参与排序；窗口按模型分组只作用于该组的模型。默认测试通过，解析依据 agy 1.5.25 的真实输出；**有额度的真实账户经 Agent → Gateway → Console 的链路尚未验收**。旧 Gateway 会丢弃 Antigravity 的额度条目，需先升级 Gateway。详见 [Agent STATUS](service/aiServeWeaveAgent/STATUS.md) 与 [Agent README「本地 CLI 账户额度」](service/aiServeWeaveAgent/README.md#本地-cli-账户额度)。
 
 ## Gemini 原生 API（2026-12-06）
 
