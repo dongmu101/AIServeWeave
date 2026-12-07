@@ -190,18 +190,19 @@ RemoteProviders:
   MasterKey: "${AISW_PROVIDER_MASTER_KEY}"
 
 # 租户自有对象存储：租户 owner/admin 在 Console 为本租户配置 S3 或 WebDAV，job 产物与
-# Studio 文件随后写进租户自己的存储。在 deploy/.env 填上 AISW_TENANT_STORAGE_MASTER_KEY
-# （openssl rand -base64 32）即开启，留空则关闭。主密钥静态加密租户的存储凭据，丢失或更换后
-# 租户需要重新填写，请备份 deploy/.env。AllowPrivateEndpoints 放行本机、私网、链路本地
+# Studio 文件随后写进租户自己的存储。始终开启，无需配置。主密钥静态加密租户的存储凭据：
+# AISW_TENANT_STORAGE_MASTER_KEY（openssl rand -base64 32）留空时从 Auth.AccessSecret 派生。
+# 主密钥（或留空时的 AccessSecret）丢失或更换后租户需要重新填写，请备份 deploy/.env。AllowPrivateEndpoints 放行本机、私网、链路本地
 # （含云元数据）地址与明文 http，只在每个租户都可信时打开（例如 NAS 在局域网内的单租户部署）。
 # Gateway 经 -control-plane-addr 自动读取这些设置。
 #
 # Tenants' own object storage: a tenant owner or admin sets an S3 or WebDAV
 # storage in the Console, and the tenant's job artifacts and Studio files
-# are then written there. Set AISW_TENANT_STORAGE_MASTER_KEY in deploy/.env
-# (openssl rand -base64 32) to turn it on; leave it empty to keep it off.
-# The master key encrypts tenants' storage credentials at rest; losing or
-# changing it makes tenants enter theirs again, so back up deploy/.env.
+# are then written there. It is always on and needs no setting. A master
+# key encrypts tenants' storage credentials at rest: with
+# AISW_TENANT_STORAGE_MASTER_KEY (openssl rand -base64 32) empty it is
+# derived from Auth.AccessSecret. Losing or changing that key (or, when
+# empty, AccessSecret) makes tenants enter theirs again, so back up deploy/.env.
 # AllowPrivateEndpoints admits loopback, private, link-local (including
 # cloud metadata) addresses and plain http; turn it on only when every
 # tenant is trusted, e.g. a single-tenant install with a NAS on the LAN.
@@ -212,19 +213,20 @@ TenantStorage:
 
 # 火山方舟视频生成（Studio 编排的「视频生成」节点）：运维在运维平台填写平台 Key，租户
 # owner/admin 也可以在 Console 填写本租户自己的 Key；租户有自己的 Key 时优先使用，否则使用
-# 平台 Key（只能用运维列出的模型，按定价扣费）。在 deploy/.env 填上 AISW_ARK_MASTER_KEY
-# （openssl rand -base64 32）即开启，留空则关闭。主密钥静态加密这些 Key，丢失或更换后需要
-# 重新填写，请备份 deploy/.env。Key 本身在界面里填写，不写进配置。Gateway 经
+# 平台 Key（只能用运维列出的模型，按定价扣费）。始终开启，无需配置。主密钥静态加密这些 Key：
+# AISW_ARK_MASTER_KEY（openssl rand -base64 32）留空时从 Auth.AccessSecret 派生。主密钥
+# （或留空时的 AccessSecret）丢失或更换后需要重新填写，请备份 deploy/.env。Key 本身在界面里填写，不写进配置。Gateway 经
 # -control-plane-addr 自动读取。
 #
 # Volcengine Ark video generation (the Studio flow "video generation" node):
 # the operator enters a platform key in the operator console, and a tenant
 # owner or admin may enter the tenant's own key in the Console. A tenant's
 # own key is used when it has one; otherwise the platform key, limited to the
-# models the operator lists and billed at their prices. Set
-# AISW_ARK_MASTER_KEY in deploy/.env (openssl rand -base64 32) to turn it on;
-# leave it empty to keep it off. The master key encrypts those keys at rest;
-# losing or changing it means entering them again, so back up deploy/.env.
+# models the operator lists and billed at their prices. It is always on and
+# needs no setting. A master key encrypts those keys at rest: with
+# AISW_ARK_MASTER_KEY (openssl rand -base64 32) empty it is derived from
+# Auth.AccessSecret. Losing or changing that key (or, when empty,
+# AccessSecret) means entering them again, so back up deploy/.env.
 # The keys themselves are entered in the UI, never here. Gateways read them
 # through -control-plane-addr.
 Ark:

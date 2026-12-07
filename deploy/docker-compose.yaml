@@ -305,11 +305,15 @@ services:
       # upgrade.sh 会生成这两个值。
       AISW_GATEWAY_REMOTE_PROVIDERS_TOKEN: ${AISW_GATEWAY_REMOTE_PROVIDERS_TOKEN:?set it in deploy/.env — openssl rand -base64 32}
       AISW_PROVIDER_MASTER_KEY: ${AISW_PROVIDER_MASTER_KEY:?set it in deploy/.env — openssl rand -base64 32}
-      # Tenants' own object storage (controlplane.yaml's TenantStorage), off
-      # while empty. 租户自有对象存储（controlplane.yaml 的 TenantStorage），留空即关闭。
+      # Tenants' own object storage (controlplane.yaml's TenantStorage), always
+      # on; empty derives the key from Auth.AccessSecret.
+      # 租户自有对象存储（controlplane.yaml 的 TenantStorage），始终开启；留空时密钥从
+      # Auth.AccessSecret 派生。
       AISW_TENANT_STORAGE_MASTER_KEY: ${AISW_TENANT_STORAGE_MASTER_KEY:-}
-      # Volcengine Ark video generation (controlplane.yaml's Ark), off while
-      # empty. 火山方舟视频生成（controlplane.yaml 的 Ark），留空即关闭。
+      # Volcengine Ark video generation (controlplane.yaml's Ark), always on;
+      # empty derives the key from Auth.AccessSecret.
+      # 火山方舟视频生成（controlplane.yaml 的 Ark），始终开启；留空时密钥从
+      # Auth.AccessSecret 派生。
       AISW_ARK_MASTER_KEY: ${AISW_ARK_MASTER_KEY:-}
       AISW_DODO_API_KEY: ${AISW_DODO_API_KEY:-}
       AISW_DODO_WEBHOOK_SECRET: ${AISW_DODO_WEBHOOK_SECRET:-}

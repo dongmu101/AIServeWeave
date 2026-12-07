@@ -19,6 +19,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Added
 
+- 租户自有对象存储与火山方舟 Key 改为始终开启，部署无需配置：`TenantStorage`、`Ark` 未设置主密钥时，控制面用 HKDF-SHA256 从 `Auth.AccessSecret` 派生各自的主密钥（此时更换 `AccessSecret` 会让已保存的凭据需要重新填写；已设置主密钥的部署行为不变）。`TenantStorage.AllowPrivateEndpoints` 不再要求设置主密钥。Console 不再显示「本部署未开启租户自有对象存储」「当前部署未开启火山方舟 Key 配置」，旧控制面下对应表单直接不显示。只需升级控制面与 Console。见 [ControlPlane STATUS](service/aiServeWeaveControlPlane/STATUS.md#租户自有对象存储2026-11-27)。
+
 - Agent 的 Antigravity 运行时为带档位后缀的模型 ID（`gemini-4-hydrogen-low`、`-high` 等）额外发布基础名（`gemini-4-hydrogen`），请求基础名时按请求的思考档位选择变体。修复 Antigravity 应用接入 Gateway 时因请求不带后缀的模型名而收到 404 `the requested model is not available on any connected node`。只需升级 Agent。见 [CLI 包说明](service/aiServeWeaveAgent/cliagent/README.md)。
 
 - Gemini 原生前门支持 Claude CLI 模型：只发布 Messages 能力的模型经原生 Messages 兼容桥接服务 `generateContent`/`streamGenerateContent`，与 Chat、Responses 共用 CLI 会话与续接校验。CLI 无法兑现的 `topP`（1 除外）、`seed`、`stopSequences`、`responseMimeType`/`responseSchema`、强制函数调用与非文本片段返回 400。函数调用 id 为 `toolu_aisw_*`，客户端需在 `functionResponse.id` 上带回。只需升级 Gateway。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#gemini-原生-api)。

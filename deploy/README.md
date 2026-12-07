@@ -89,10 +89,10 @@ grep -F '<请求 ID>' logs/gateway/*.log*
 
 ## 对象存储
 
-文件有两类去处，都在 `deploy/.env` 里开启，留空即关闭：
+文件有两类去处：
 
-- **部署存储**：由 `AISW_ARTIFACT_STORAGE` 开启，取 `s3` 或 `webdav`。存放 job 产物，以及未配置自有存储的租户的 Studio 文件。不开启时产物只能从节点实时拉取，Studio 也无法为这些租户保存推理生图与上传的文件。
-- **租户自有存储**：由 `AISW_TENANT_STORAGE_MASTER_KEY` 开启，还需要把 `controlplane.example.yaml` 的 `TenantStorage` 块加进 `controlplane.yaml`。之后租户的 owner/admin 可以在 Console 为本租户填写自己的 S3 或 WebDAV。租户的 Access Key 在 Console 里填写，不写进 `.env`。
+- **部署存储**：在 `deploy/.env` 里由 `AISW_ARTIFACT_STORAGE` 开启，留空即关闭，取 `s3` 或 `webdav`。存放 job 产物，以及未配置自有存储的租户的 Studio 文件。不开启时产物只能从节点实时拉取，Studio 也无法为这些租户保存推理生图与上传的文件。
+- **租户自有存储**：始终开启，无需配置，租户的 owner/admin 可以在 Console 为本租户填写自己的 S3 或 WebDAV。租户凭据用主密钥加密保存：`AISW_TENANT_STORAGE_MASTER_KEY` 留空时从控制面的 `Auth.AccessSecret` 派生，此时更换 `AccessSecret` 会让租户需要重新填写；要开放内网端点，把 `controlplane.example.yaml` 的 `TenantStorage` 块加进 `controlplane.yaml` 并设置 `AllowPrivateEndpoints`。租户的 Access Key 在 Console 里填写，不写进 `.env`。
 
 以 Cloudflare R2 作为部署存储为例：
 
@@ -114,7 +114,7 @@ AISW_ARTIFACT_STORAGE_S3_SECRET_ACCESS_KEY=<R2 机密访问密钥>
 
 ## 火山方舟视频生成
 
-Studio 编排的「视频生成」节点调用火山方舟的视频生成接口。由 `AISW_ARK_MASTER_KEY` 开启，还需要把 `controlplane.example.yaml` 的 `Ark` 块加进 `controlplane.yaml`。开启后：
+Studio 编排的「视频生成」节点调用火山方舟的视频生成接口。始终开启，无需配置。已保存的 Key 用主密钥加密：`AISW_ARK_MASTER_KEY` 留空时从控制面的 `Auth.AccessSecret` 派生，此时更换 `AccessSecret` 会让已保存的 Key 需要重新填写。
 
 - 运维在运维平台的「火山方舟」页填写平台 Key 和开放给租户的模型。平台 Key 对所有没有自己 Key 的租户可用，只能使用列出的模型，按控制面的模型定价扣费。
 - 租户 owner/admin 可以在 Console 设置里填写本租户自己的 Key。有自己的 Key 时优先使用，可以填写任意模型，用量照常记录但不扣费。
