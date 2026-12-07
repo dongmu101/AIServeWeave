@@ -8,13 +8,13 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { cn } from "@/lib/utils";
 
 /** QR_CONTACTS maps each QR contact to its icon, icon color and the image under public/.
- * Replace the images in public/support/ to change the account or group.
+ * Replace public/wechat-qr.jpg or public/qq-group-qr.jpg to change the account or group.
  *
  * QR_CONTACTS 把每个扫码联系方式映射到图标、图标颜色与 public/ 下的二维码图片。
- * 更换账号或群时替换 public/support/ 下的图片即可。 */
+ * 更换账号或群时替换 public/wechat-qr.jpg 或 public/qq-group-qr.jpg 即可。 */
 const QR_CONTACTS = {
-  wechat: { icon: MessageCircleIcon, color: "text-green-600", image: "/support/wechat-qr.png" },
-  qqGroup: { icon: UsersIcon, color: "text-sky-600", image: "/support/qq-group-qr.png" },
+  wechat: { icon: MessageCircleIcon, color: "text-green-600", image: "/wechat-qr.jpg" },
+  qqGroup: { icon: UsersIcon, color: "text-sky-600", image: "/qq-group-qr.jpg" },
 } as const;
 
 /** QrContact is a header button that opens a dialog with a QR code to scan.
