@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Agent 重连期间的模型可用性（2026-12-08）
+
+Gateway 在 Agent 重连后收到完整运行时清单前保留旧清单，迟到的旧流上报不会清理这份记录。Claude Code 的 Messages 请求沿用同一次节点检查选出的协议，节点在选路后断开时可收到 503 和 `Retry-After`。回归测试覆盖重连、选路时掉线、旧流上报和模型撤下。仅需更新 Gateway，真实环境尚未验收。见 [Gateway](service/aiServeWeaveGateway/STATUS.md#节点暂时不可用返回-5032026-11-13)。
+
 ## Studio 图片编辑（PhotoCraft，2026-12-06）
 
 Studio 新增「图片编辑」页 `/media/edit`：同源 iframe 承载 PhotoCraft 网页版（源码快照在 `third_party/photocraft/`，加了 postMessage 宿主桥，并修复了上游网页版启动即 panic 的缺陷）。目前能打开本地图片或运行产物、编辑、导出下载。编辑器需先用 `scripts/build-photocraft.sh` 构建进 Studio 的 `public/photocraft/`（Rust + trunk）。最小原型，默认测试与无头浏览器验证通过；**生产构建与真实部署未验收**。存回 Studio、结果页入口、AI 操作编辑器与 AI 生成回填尚未做。详见 [Studio](service/aiServeWeaveStudio/STATUS.md) 与 [规格](.scratch/photocraft-editor/spec.md)。

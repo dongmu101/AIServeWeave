@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -268,6 +269,102 @@ func TestControlStatusReplacesInventoryOnlyOnAFullReport(t *testing.T) {
 	if got := runtimeIDs(); len(got) != 1 || got[0] != "ollama-1" {
 		t.Errorf("after a full report inventory = %v, want [ollama-1]", got)
 	}
+}
+
+// controlPeerContext pauses the second peer lookup, after Control has
+// obtained the node entry and before it registers the stream.
+type controlPeerContext struct {
+	context.Context
+	lookups int
+	reached chan struct{}
+	resume  chan struct{}
+}
+
+func (c *controlPeerContext) Value(key any) any {
+	value := c.Context.Value(key)
+	if _, ok := value.(*peer.Peer); ok {
+		c.lookups++
+		if c.lookups == 2 {
+			close(c.reached)
+			<-c.resume
+		}
+	}
+	return value
+}
+
+func TestDetachedControlDoesNotClearRetainedInventory(t *testing.T) {
+	const nodeID, runtimeID = "mac-mini-01", "claude"
+	h := newHarness(t, tunnelserver.Config{})
+	agent := h.connect(nodeID, runtimeID)
+	report := func(c *control, snapshots ...runtime.Snapshot) {
+		t.Helper()
+		c.send(t, &tunnelv1.AgentControl{Body: &tunnelv1.AgentControl_Status{Status: &tunnelv1.RuntimeStatus{
+			Full: true, Snapshots: tunnelwire.SnapshotsToProto(snapshots),
+		}}})
+	}
+	report(agent, runtime.Snapshot{Descriptor: runtime.Descriptor{ID: runtimeID}, State: runtime.StateHealthy})
+	waitFor(t, "initial inventory", func() bool {
+		info, ok := h.srv.Node(nodeID)
+		return ok && len(info.Runtimes) == 1
+	})
+
+	ctx := &controlPeerContext{
+		Context: h.ca.PeerContext(h.ctx, nodeID),
+		reached: make(chan struct{}), resume: make(chan struct{}),
+	}
+	defer func() {
+		select {
+		case <-ctx.resume:
+		default:
+			close(ctx.resume)
+		}
+	}()
+	stale := &control{stream: gatewaytest.NewControlStreamWithContext(ctx), errc: make(chan error, 1)}
+	h.track(stale.stream)
+	h.wg.Add(1)
+	go func() {
+		defer h.wg.Done()
+		stale.errc <- h.srv.Control(stale.stream)
+	}()
+	hello := &tunnelv1.AgentControl{Body: &tunnelv1.AgentControl_Hello{Hello: &tunnelv1.Hello{
+		NodeId: nodeID, RuntimeIds: []string{runtimeID},
+	}}}
+	stale.send(t, hello)
+	select {
+	case <-ctx.reached:
+	case <-time.After(testTimeout):
+		t.Fatal("second Control did not capture the old node entry")
+	}
+
+	agent.stream.Break(nil)
+	_ = agent.wait(t)
+	current := h.connect(nodeID, runtimeID)
+	hasRetainedInventory := func() bool {
+		for _, view := range h.srv.AppendRecentSchedNodes(nil) {
+			if view.NodeID == nodeID && len(view.Runtimes) == 1 && view.Runtimes[0].Descriptor.ID == runtimeID {
+				return true
+			}
+		}
+		return false
+	}
+	if !hasRetainedInventory() {
+		t.Fatal("the new Control should start with a retained inventory")
+	}
+	close(ctx.resume)
+	if frame := stale.expect(t); frame.GetAck() == nil {
+		t.Fatalf("unexpected first Control response: %v", frame)
+	}
+	report(stale)
+	stale.send(t, hello)
+	if err := stale.wait(t); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("second Hello should terminate the detached stream: %v", err)
+	}
+	if !hasRetainedInventory() {
+		t.Fatal("detached Control erased the retained inventory")
+	}
+
+	report(current)
+	waitFor(t, "the current Control to withdraw the retained inventory", func() bool { return !hasRetainedInventory() })
 }
 
 func TestControlDrainingStopsDispatchAndClosesIdleSlots(t *testing.T) {
