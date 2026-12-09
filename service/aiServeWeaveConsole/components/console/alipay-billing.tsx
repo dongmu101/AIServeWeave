@@ -24,7 +24,6 @@ import {
   decodeTopUpIntent,
   encodePresaleIntent,
   encodeTopUpIntent,
-  formatCreditsUsd,
   formatPlanPrice,
   formatUnitPrice,
   newActionId,
@@ -46,7 +45,7 @@ import {
   type RedemptionStatus,
   type TopUpIntent,
 } from "@/lib/console/alipay";
-import { abortableSleep, formatCredits, pollUntilSettled } from "@/lib/console/billing";
+import { abortableSleep, formatCredits, formatCreditsUsd, pollUntilSettled } from "@/lib/console/billing";
 import { ApiError } from "@/lib/console/errors";
 import { formatDateTime } from "@/lib/console/format";
 import type { MessageKey } from "@/lib/i18n/messages";

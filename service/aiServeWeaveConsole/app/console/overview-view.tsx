@@ -6,7 +6,7 @@ import { useI18n } from "@/components/i18n/provider";
 import { Message } from "@/components/i18n/message";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { buttonVariants } from "@/components/ui/button";
-import { formatCredits, parseBillingOverview, type BillingOverview } from "@/lib/console/billing";
+import { formatCredits, formatCreditsUsd, parseBillingOverview, type BillingOverview } from "@/lib/console/billing";
 import type { SessionUser } from "@/lib/console/session-payload";
 import { canCreateApiKey } from "@/lib/console/permissions";
 import { TenantPrices } from "@/components/console/tenant-prices";
@@ -16,11 +16,7 @@ import { TenantPrices } from "@/components/console/tenant-prices";
 export function OverviewView({ user }: { user: SessionUser }) {
   return (
     <div className="grid gap-6">
-      <div>
-        <h1 className="font-heading text-xl font-semibold tracking-tight"><Message id="tenant.overview" /></h1>
-        <p className="text-sm text-muted-foreground">
-          <Message id="tenant.currentSessionInformationUsersApiKeysAdministrativeAudits" /></p>
-      </div>
+      <h1 className="font-heading text-xl font-semibold tracking-tight"><Message id="tenant.overview" /></h1>
 
       <BalanceCard />
 
@@ -61,7 +57,13 @@ function BalanceCard() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <dl className="grid min-w-0 gap-1">
             <dt className="text-xs text-muted-foreground"><Message id="tenant.billingBalance" /></dt>
-            <dd className="font-heading text-2xl font-semibold break-all">{t("tenant.billingCreditsValue", { credits: formatCredits(data.balanceMicro, locale) })}</dd>
+            <dd className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="font-heading text-2xl font-semibold break-all">{t("tenant.billingCreditsValue", { credits: formatCredits(data.balanceMicro, locale) })}</span>
+              {/* Usage, not cash: the terms say credits have no cash value. A zero
+                  or overdrawn balance covers nothing, so it says nothing.
+                  说的是用量而不是现金：服务条款写明点数不具现金价值。余额为零或透支时抵不了用量，不显示。 */}
+              {data.balanceMicro > 0 ? <span className="text-sm text-muted-foreground break-all">{t("tenant.billingBalanceUsage", { amount: formatCreditsUsd(data.balanceMicro, locale) })}</span> : null}
+            </dd>
             <dd className="text-xs text-muted-foreground break-all">{t("tenant.billingBalanceSplit", { purchased: formatCredits(data.purchasedBalanceMicro, locale), gift: formatCredits(data.giftBalanceMicro, locale) })}</dd>
           </dl>
           <Link href="/console/billing" className={buttonVariants({ variant: "outline" })}><Message id="tenant.billing" /></Link>

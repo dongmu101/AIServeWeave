@@ -29,6 +29,7 @@ import {
   customCredits,
   defaultPaymentMethods,
   formatCredits,
+  formatCreditsUsd,
   formatMoney,
   parseBillingOverview,
   parseCheckout,
@@ -380,6 +381,10 @@ function BalanceSummary({ overview, canPurchase }: { overview: BillingOverview; 
         <div className="grid min-w-0 gap-1">
           <dt className="text-xs text-muted-foreground"><Message id="tenant.billingBalance" /></dt>
           <dd className="font-heading text-2xl font-semibold break-all">{t("tenant.billingCreditsValue", { credits: formatCredits(overview.balanceMicro, locale) })}</dd>
+          {/* Usage, not cash: the terms say credits have no cash value. A zero
+              or overdrawn balance covers nothing, so it says nothing.
+              说的是用量而不是现金：服务条款写明点数不具现金价值。余额为零或透支时抵不了用量，不显示。 */}
+          {overview.balanceMicro > 0 ? <dd className="text-xs text-muted-foreground break-all">{t("tenant.billingBalanceUsage", { amount: formatCreditsUsd(overview.balanceMicro, locale) })}</dd> : null}
         </div>
         <div className="grid min-w-0 gap-1">
           <dt className="text-xs text-muted-foreground"><Message id="tenant.billingPurchasedBalance" /></dt>
