@@ -103,8 +103,11 @@ func (s *Server) AppendSchedNodes(dst []SchedNode) []SchedNode {
 	if list == nil {
 		return dst
 	}
-	now := s.clock.Now()
-	for _, n := range *list {
+	return s.appendSchedNodes(dst, *list, s.clock.Now())
+}
+
+func (s *Server) appendSchedNodes(dst []SchedNode, nodes []*node, now time.Time) []SchedNode {
+	for _, n := range nodes {
 		dst = append(dst, n.schedView(now, s.cfg.HeartbeatTimeout))
 	}
 	return dst

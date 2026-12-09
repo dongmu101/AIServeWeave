@@ -39,24 +39,20 @@ func (s *Server) recordDepartureLocked(n *node) {
 	s.departed[n.id] = departedNode{view: view, at: now}
 }
 
-// AppendDepartedNodes appends the last view of every node that left this
-// replica within Config.DepartedRetention and has not reconnected, and
-// returns dst. Revoked and maintenance nodes are left out: they are not
-// expected back on their own. Every appended entry has Live false, so no
-// selection that requires a live node can pick it.
+// AppendRecentSchedNodes appends the current node views and inventories
+// retained across a disconnect, until the Agent reports its full inventory
+// or DepartedRetention elapses. It omits retained inventories for revoked
+// or maintenance nodes. Retained views always have Live false.
 //
-// It takes the server lock and is meant for the rare path where a request
-// found no candidate, never for per-request selection.
+// Read the connected list and retained inventories under the same lock:
+// a disconnect or a full report can move the inventory between them.
 //
-// AppendDepartedNodes 把在 Config.DepartedRetention 内离开本副本且尚未重连的每个节点的
-// 最后视图追加到 dst 并返回。已吊销与维护中的节点不包括在内：它们不会自行回来。追加的
-// 每个条目 Live 都为 false，因此任何要求存活节点的选择都不会选中它。
-//
-// 它会获取服务器锁，只用于请求找不到候选的少见路径，不用于每个请求的选择。
-func (s *Server) AppendDepartedNodes(dst []SchedNode) []SchedNode {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+// AppendRecentSchedNodes 追加当前节点视图及断线后保留的清单，直到 Agent 上报完整清单或保留期届满。
+// 已吊销或维护中的节点不追加旧清单。旧清单只用于识别暂时不可用的模型。
+func (s *Server) AppendRecentSchedNodes(dst []SchedNode) []SchedNode {
 	now := s.clock.Now()
+	s.mu.RLock()
+	list := s.nodeList.Load()
 	for id, d := range s.departed {
 		if now.Sub(d.at) > s.cfg.DepartedRetention {
 			continue
@@ -67,7 +63,18 @@ func (s *Server) AppendDepartedNodes(dst []SchedNode) []SchedNode {
 		if _, maintenance := s.maintenance[id]; maintenance {
 			continue
 		}
-		dst = append(dst, d.view)
+		view := d.view
+		if n := s.nodes[id]; n != nil {
+			if current := n.static.Load(); current != nil {
+				view.Labels = current.labels
+				view.Resources = current.resources
+			}
+		}
+		dst = append(dst, view)
 	}
-	return dst
+	s.mu.RUnlock()
+	if list == nil {
+		return dst
+	}
+	return s.appendSchedNodes(dst, *list, now)
 }

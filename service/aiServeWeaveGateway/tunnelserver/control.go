@@ -321,6 +321,14 @@ func (s *Server) serveControl(n *node, session *controlSession) error {
 		case *tunnelv1.AgentControl_Status:
 			snaps := tunnelwire.SnapshotsFromProto(body.Status.GetSnapshots())
 			n.applyStatus(body.Status, snaps)
+			if body.Status.GetFull() {
+				// Only a full report from the registered node entry replaces its retained inventory.
+				s.mu.Lock()
+				if s.nodes[n.id] == n {
+					delete(s.departed, n.id)
+				}
+				s.mu.Unlock()
+			}
 
 		case *tunnelv1.AgentControl_ModelPull:
 			n.applyModelPullReport(tunnelwire.ModelPullReportFromProto(body.ModelPull))

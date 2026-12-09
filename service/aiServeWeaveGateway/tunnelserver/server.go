@@ -72,11 +72,11 @@ type Config struct {
 	PingInterval time.Duration
 
 	// DepartedRetention is how long the inventory of a node that left this
-	// replica is kept for AppendDepartedNodes, so a request arriving while
+	// replica is kept for AppendRecentSchedNodes, so a request arriving while
 	// the node reconnects is told the model is temporarily unavailable
 	// rather than unknown. Zero uses DefaultDepartedRetention.
 	//
-	// DepartedRetention 是离开本副本的节点清单为 AppendDepartedNodes 保留的时长，使节点
+	// DepartedRetention 是离开本副本的节点清单为 AppendRecentSchedNodes 保留的时长，使节点
 	// 重连期间到达的请求得知模型暂时不可用，而不是模型不存在。为零时使用
 	// DefaultDepartedRetention。
 	DepartedRetention time.Duration
@@ -326,7 +326,6 @@ func (s *Server) node(id string) (*node, error) {
 	if !ok {
 		n = newNode(id, s)
 		s.nodes[id] = n
-		delete(s.departed, id)
 		s.publishNodesLocked()
 	}
 	return n, nil

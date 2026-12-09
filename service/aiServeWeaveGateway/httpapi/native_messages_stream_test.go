@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"runtime"
 	"strings"
@@ -21,6 +23,10 @@ import (
 	"AIServeWeave/service/aiServeWeaveGateway/httpapi"
 	"AIServeWeave/service/aiServeWeaveGateway/internal/gatewaytest"
 	"AIServeWeave/service/aiServeWeaveGateway/messagesession"
+	"AIServeWeave/service/aiServeWeaveGateway/scheduler"
+	"AIServeWeave/service/aiServeWeaveGateway/tunnelserver"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // nativeSnapshot describes a runtime serving model over native Messages;
@@ -210,6 +216,112 @@ func TestNativeMessagesForwardsBytesUnchanged(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestNativeMessagesWhileAgentReconnectsWithoutInventory(t *testing.T) {
+	const nodeID, runtimeID, model = "node-a", "backend-1", "claude-x"
+	h := gatewaytest.NewHarness(t, tunnelserver.Config{})
+	sched := scheduler.New(h.Srv, scheduler.Config{Clock: h.Clock, UnavailableWait: -1})
+	front := httpapi.New(sched, httpapi.Config{Verifier: acceptingVerifier(), Logger: slog.New(slog.DiscardHandler)})
+	t.Cleanup(front.Close)
+	post := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		front.ServeHTTP(rec, nativeMessagesRequest(t, "", false))
+		return rec
+	}
+
+	reportInventory := func(c *gatewaytest.Control, snapshots ...rt.Snapshot) {
+		t.Helper()
+		c.Send(t, &tunnelv1.AgentControl{Body: &tunnelv1.AgentControl_Status{Status: &tunnelv1.RuntimeStatus{
+			Full:       true,
+			ReportedAt: timestamppb.New(h.Clock.Now()),
+			Snapshots:  tunnelwire.SnapshotsToProto(snapshots),
+		}}})
+		gatewaytest.WaitFor(t, "the reported inventory", func() bool {
+			info, ok := h.Srv.Node(nodeID)
+			return ok && len(info.Runtimes) == len(snapshots)
+		})
+	}
+
+	first := h.Connect(nodeID, runtimeID)
+	reportInventory(first, nativeSnapshot(runtimeID, model, true))
+	first.Stream.Break(nil)
+	_ = first.Wait(t)
+
+	reconnected := h.Connect(nodeID, runtimeID)
+	rec := post()
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "5" {
+		t.Fatalf("before the new inventory: status %d, Retry-After %q, body %s", rec.Code, rec.Header().Get("Retry-After"), rec.Body)
+	}
+
+	reportInventory(reconnected)
+	gatewaytest.WaitFor(t, "the full empty inventory to withdraw the model", func() bool {
+		return post().Code == http.StatusNotFound
+	})
+
+	events, _, want, _ := nativeScenario(2)
+	reportInventory(reconnected, nativeSnapshot(runtimeID, model, true))
+	h.OpenSlot(nodeID, tunnelv1.SlotClass_SLOT_CLASS_INFERENCE, nodeID+"-slot-1", messagesEventsHandler(events, nil, nil))
+	gatewaytest.WaitFor(t, "the reconnected Agent's slot", func() bool { return gatewaytest.IdleCount(h, nodeID) == 1 })
+	rec = post()
+	if rec.Code != http.StatusOK || rec.Body.String() != want {
+		t.Fatalf("after the new inventory: status %d, body %s", rec.Code, rec.Body)
+	}
+}
+
+// afterSnapshotClock disconnects the node on the scheduler's first clock
+// read, after candidate selection has captured the node view.
+type afterSnapshotClock struct {
+	rt.Clock
+	once sync.Once
+	run  func()
+}
+
+func (c *afterSnapshotClock) Now() time.Time {
+	c.once.Do(c.run)
+	return c.Clock.Now()
+}
+
+func TestMessagesReturnsRetryableErrorWhenSelectedNodeDisconnects(t *testing.T) {
+	tests := []struct {
+		name   string
+		native bool
+		stream bool
+	}{
+		{name: "native JSON", native: true},
+		{name: "native SSE", native: true, stream: true},
+		{name: "bridge JSON"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			const nodeID, runtimeID = "node-a", "backend-1"
+			h := gatewaytest.NewHarness(t, tunnelserver.Config{})
+			agent := h.Connect(nodeID, runtimeID)
+			snap := nativeSnapshot(runtimeID, "claude-x", tt.native)
+			agent.Send(t, &tunnelv1.AgentControl{Body: &tunnelv1.AgentControl_Status{Status: &tunnelv1.RuntimeStatus{
+				Full: true, Snapshots: tunnelwire.SnapshotsToProto([]rt.Snapshot{snap}),
+			}}})
+			gatewaytest.WaitFor(t, "initial inventory", func() bool {
+				info, ok := h.Srv.Node(nodeID)
+				return ok && len(info.Runtimes) == 1
+			})
+
+			clock := &afterSnapshotClock{Clock: h.Clock, run: func() {
+				agent.Stream.Break(nil)
+				_ = agent.Wait(t)
+			}}
+			sched := scheduler.New(h.Srv, scheduler.Config{Clock: clock, UnavailableWait: -1})
+			front := httpapi.New(sched, httpapi.Config{
+				Verifier: acceptingVerifier(), Logger: slog.New(slog.DiscardHandler), MessagesSessions: discardingStore{},
+			})
+			t.Cleanup(front.Close)
+			rec := httptest.NewRecorder()
+			front.ServeHTTP(rec, nativeMessagesRequest(t, "", tt.stream))
+			if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "5" {
+				t.Fatalf("status %d, Retry-After %q, body %s", rec.Code, rec.Header().Get("Retry-After"), rec.Body)
+			}
+		})
 	}
 }
 

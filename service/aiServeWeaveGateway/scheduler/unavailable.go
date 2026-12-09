@@ -72,7 +72,7 @@ func (s *Scheduler) servedRecently(ctx context.Context, model string, cap runtim
 	if !routed {
 		targets = []routing.Target{{RuntimeModel: model}}
 	}
-	nodes := s.server.AppendDepartedNodes(s.server.AppendSchedNodes(nil))
+	nodes := s.server.AppendRecentSchedNodes(nil)
 	for _, target := range targets {
 		eligible := modelEligible(target, cap)
 		for i := range nodes {
@@ -111,9 +111,22 @@ func (s *Scheduler) servedRecently(ctx context.Context, model string, cap runtim
 //
 // 前门在选择协议路径之前调用它，使等待途中回来的节点按它从未离开时会走的那条路径被选中。
 func (s *Scheduler) AwaitModel(ctx context.Context, model string, caps ...runtime.Capability) error {
+	_, err := s.AwaitModelCapability(ctx, model, caps...)
+	return err
+}
+
+// AwaitModelCapability waits like AwaitModel and returns the first available
+// capability in the caller's order. It returns an empty capability if the
+// caller is not admitted, the model is unknown, or the wait is canceled.
+// AwaitModelCapability 按 AwaitModel 的规则等待，并返回调用方指定顺序中的首个可用能力。
+// 调用方未获准入、模型未知或等待取消时，返回空能力。
+func (s *Scheduler) AwaitModelCapability(ctx context.Context, model string, caps ...runtime.Capability) (runtime.Capability, error) {
 	ctx, admitted := admitModel(ctx, model)
-	if !admitted || s.anyCandidate(ctx, model, caps) {
-		return nil
+	if !admitted {
+		return "", nil
+	}
+	if cap := s.firstAvailableCapability(ctx, model, caps); cap != "" {
+		return cap, nil
 	}
 	recent := false
 	for _, cap := range caps {
@@ -123,10 +136,10 @@ func (s *Scheduler) AwaitModel(ctx context.Context, model string, caps ...runtim
 		}
 	}
 	if !recent {
-		return nil
+		return "", nil
 	}
 	if s.unavailableWait <= 0 {
-		return ErrModelUnavailable
+		return "", ErrModelUnavailable
 	}
 	start := s.clock.Now()
 	deadline := start.Add(s.unavailableWait)
@@ -135,32 +148,31 @@ func (s *Scheduler) AwaitModel(ctx context.Context, model string, caps ...runtim
 		select {
 		case <-ctx.Done():
 			stop()
-			return nil
+			return "", nil
 		case <-timer:
 		}
-		if s.anyCandidate(ctx, model, caps) {
+		if cap := s.firstAvailableCapability(ctx, model, caps); cap != "" {
 			s.logger.Info("model became available while waiting",
 				slog.String("model", model), slog.Duration("waited", s.clock.Now().Sub(start)))
-			return nil
+			return cap, nil
 		}
 		if !s.clock.Now().Before(deadline) {
 			s.logger.Warn("model still unavailable after waiting",
 				slog.String("model", model), slog.Duration("waited", s.clock.Now().Sub(start)))
-			return ErrModelUnavailable
+			return "", ErrModelUnavailable
 		}
 	}
 }
 
-// anyCandidate reports whether model has a candidate for at least one of caps.
-// anyCandidate 报告 model 是否至少对 caps 之一存在候选。
-func (s *Scheduler) anyCandidate(ctx context.Context, model string, caps []runtime.Capability) bool {
+// firstAvailableCapability checks the preferred capabilities on one node view.
+func (s *Scheduler) firstAvailableCapability(ctx context.Context, model string, caps []runtime.Capability) runtime.Capability {
 	view := s.acquireView()
 	defer releaseView(view)
 	routes := s.routes.Load()
 	for _, cap := range caps {
 		if s.hasCandidate(ctx, routes, model, cap, view) {
-			return true
+			return cap
 		}
 	}
-	return false
+	return ""
 }

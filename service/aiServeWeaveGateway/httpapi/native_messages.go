@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,27 +54,6 @@ func nativeResultIDs(req anthropicMessagesRequest) []string {
 	return ids
 }
 
-// nativePassthrough reports whether an unguarded request is sent unchanged
-// (runtime.MessagesRequest.Native) rather than through the compatibility
-// bridge. Every node serving the model must not be required to accept it:
-// MessagesStart only offers the request to nodes that do, so it is enough
-// that one exists. A round answering a bridge tool call stays on the bridge,
-// because only the CLI that made that call can take its results; the next
-// question in the same conversation is native.
-//
-// nativePassthrough 判断不带 safeguards 的请求是否原样发送（runtime.MessagesRequest.Native），
-// 而不经过兼容桥接。并不要求服务该模型的每个节点都接受：MessagesStart 只把请求交给接受的
-// 节点，所以存在一个即可。答复桥接工具调用的回合仍走桥接，因为只有发起调用的 CLI 能接收
-// 其结果；同一对话的下一个提问则走原生。
-func (h *handlers) nativePassthrough(ctx context.Context, req anthropicMessagesRequest) bool {
-	for _, id := range nativeResultIDs(req) {
-		if strings.HasPrefix(id, "toolu_aisw_") {
-			return false
-		}
-	}
-	return len(h.sched.MessagesNativeCandidates(ctx, req.Model)) > 0
-}
-
 // awaitConversationModel lets a conversation front door (Messages, Chat
 // Completions, Responses) ride out a node reconnect before it picks the
 // native or the translated path: it waits, via scheduler.AwaitModel, while
@@ -87,11 +67,26 @@ func (h *handlers) nativePassthrough(ctx context.Context, req anthropicMessagesR
 // 聊天候选，但最近有人提供过时，经由 scheduler.AwaitModel 等待。非 nil 结果为
 // scheduler.ErrModelUnavailable，由调用方按派发错误答复。
 func (h *handlers) awaitConversationModel(ctx context.Context, model string, stream bool) error {
-	chat := runtime.CapabilityChat
+	return h.sched.AwaitModel(ctx, model, runtime.CapabilityMessages, conversationChatCapability(stream))
+}
+
+func conversationChatCapability(stream bool) runtime.Capability {
 	if stream {
-		chat = runtime.CapabilityChatStream
+		return runtime.CapabilityChatStream
 	}
-	return h.sched.AwaitModel(ctx, model, runtime.CapabilityMessages, chat)
+	return runtime.CapabilityChat
+}
+
+// Select the route from the same node view that ended the availability check.
+// A round answering bridge tools must keep using Messages even without a live candidate.
+func (h *handlers) awaitAnthropicMessagesCapability(ctx context.Context, req anthropicMessagesRequest) (runtime.Capability, error) {
+	chat := conversationChatCapability(req.Stream)
+	if len(req.Safeguards) > 0 || slices.ContainsFunc(nativeResultIDs(req), func(id string) bool {
+		return strings.HasPrefix(id, "toolu_aisw_")
+	}) {
+		return runtime.CapabilityMessages, h.sched.AwaitModel(ctx, req.Model, runtime.CapabilityMessages, chat)
+	}
+	return h.sched.AwaitModelCapability(ctx, req.Model, runtime.CapabilityMessagesNative, runtime.CapabilityMessages, chat)
 }
 
 // studioPrincipalPrefix marks the native principal of a Studio session. API
@@ -122,24 +117,12 @@ func nativePrincipal(identity Identity) string {
 	}
 }
 
-func (h *handlers) useNativeMessages(ctx context.Context, req anthropicMessagesRequest) bool {
-	if len(req.Safeguards) > 0 {
-		return true
-	}
-	for _, id := range nativeResultIDs(req) {
-		if strings.HasPrefix(id, "toolu_aisw_") {
-			return true
-		}
-	}
-	return len(h.sched.MessagesCandidates(ctx, req.Model)) > 0
-}
-
-// nativeMessages forwards the document unchanged when nativePassthrough
-// allows, exactly as for a safeguarded one: the original thinking, cache
+// nativeMessages forwards the document unchanged when passthrough is true,
+// exactly as for a safeguarded request: the original thinking, cache
 // markers, context_management and tools reach the upstream, and every round
 // is stateless. Otherwise it falls back to the compatibility bridge below.
 //
-// nativeMessages 在 nativePassthrough 允许时原样转发文档，与带 safeguards 的请求相同：
+// nativeMessages 在 passthrough 为真时原样转发文档，与带 safeguards 的请求相同：
 // 原始思考、缓存标记、context_management 与工具都交给上游，每一回合都无状态。否则回退
 // 到下面的兼容桥接。
 //
@@ -168,7 +151,7 @@ func (h *handlers) useNativeMessages(ctx context.Context, req anthropicMessagesR
 // Safeguards and their protocol selectors reach the CLI unchanged in meaning;
 // only real upstream verdicts are returned, associated with the public tool IDs.
 // Safeguards 及其协议选择完整传给 CLI；只返回真实上游判定，并关联公开工具 ID。
-func (h *handlers) nativeMessages(w http.ResponseWriter, r *http.Request, req anthropicMessagesRequest, raw json.RawMessage, start time.Time) {
+func (h *handlers) nativeMessages(w http.ResponseWriter, r *http.Request, req anthropicMessagesRequest, raw json.RawMessage, start time.Time, passthrough bool) {
 	var document map[string]json.RawMessage
 	if json.Unmarshal(raw, &document) != nil {
 		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "the request body is not valid JSON")
@@ -182,7 +165,7 @@ func (h *handlers) nativeMessages(w http.ResponseWriter, r *http.Request, req an
 		h.nativeMessagesOutput(w, r, req, raw, start, nil, false)
 		return
 	}
-	if h.nativePassthrough(r.Context(), req) {
+	if passthrough {
 		h.nativeMessagesOutput(w, r, req, raw, start, nil, true)
 		return
 	}

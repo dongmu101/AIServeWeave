@@ -812,12 +812,16 @@ Gateway 在当前请求的首个模型事件前遇到上游额度拒绝时会换
 
 以前，一个模型只要此刻没有候选，各前门一律答 `404 model_not_found`。这里面有两种情况被混在一起：模型确实不存在；或者模型存在，只是节点暂时用不了，比如 Agent 隧道断线重连、runtime 不健康、唯一候选正在熔断。后一种在单节点机群里很常见。客户端把 404 当成「模型不存在」，不会重试，于是用户看到的是偶发的 404。现在把两种情况分开处理：
 
-- **记住刚离开的节点**：节点从副本上被遗忘时，`tunnelserver` 把它最后的调度视图保留 `Config.DepartedRetention`（默认 2m，即 `DefaultDepartedRetention`），通过 `Server.AppendDepartedNodes` 读取，代码在 `tunnelserver/departed.go`。节点重连时清除这条记录；已吊销或维护中的节点不返回；没有上报过清单的节点不记录。
+- **记住刚离开的节点**：节点从副本上被遗忘时，`tunnelserver` 把它最后的调度视图保留 `Config.DepartedRetention`（默认 2m，即 `DefaultDepartedRetention`），通过 `Server.AppendRecentSchedNodes` 与当前节点一起读取。已吊销或维护中的节点不返回旧清单。没有上报过清单的节点不记录。
 - **区分「不存在」与「暂时不可用」**：调度器找不到候选时，会看调用方可用的节点（包括上面那些刚离开的）是否以所需能力声明过该模型。这一步忽略存活、draining、runtime 健康和熔断，但节点授权、模型授权、账户、节点选择器和容量过滤照常生效，维护中的节点也排除。声明过的，返回 `scheduler.ErrModelUnavailable`。它不包装 `ErrNoCapableNode`，前门答 `503`，`type` 为 `api_error`，`code` 为 `model_unavailable`，并带 `Retry-After: 5`。没声明过的，仍是原来的 404 或 `ErrModelNotAllowed`。因为只查调用方本来就能在 `/v1/models` 看到的节点和模型，这不会泄露额外的部署信息。代码在 `scheduler/unavailable.go`。
 - **对话类前门先等节点回来**：`/v1/messages`、`/v1/chat/completions`、`/v1/responses` 在选择原生路径或转换路径之前，先调用 `Scheduler.AwaitModel`。如果模型此刻既没有 Messages 候选，也没有所需的聊天候选，但最近有节点服务过它，就每 500ms 检查一次，最多等 `-model-unavailable-wait`（默认 `0`，表示内置的 15s；负值表示不等、直接返回 503）。节点在等待期间回来，请求照常派发，走它从未离开时本该走的路径；超时则返回 503。客户端断开时立即停止等待。其他前门（embeddings、rerank、图像等）不等待，直接按上面的规则返回 503 或 404。
 - 熔断冷却期和 runtime 不健康期间，唯一候选的请求现在也返回 503，以前是 404。
 
 默认测试覆盖：分类规则（从未服务、未知模型、保留期内外、维护、吊销、其他租户的节点、自有节点、模型被排除）、各派发路径、重连清除记录、等待期间节点回来、等待超时、context 取消、并发断线重连（`-race`），以及三个对话前门与 embeddings 的 503 响应体和 `Retry-After`。真实环境尚未验收。
+
+**2026-12-08 修复重连期间误报 404**：Agent 重连后，Gateway 等当前登记的节点对象上报完整运行时清单才丢弃旧清单。已移除节点对象的迟到上报不会清理保留记录。收到完整空清单即确认撤下该节点的模型。等候期间，仍获授权的模型走现有的短暂等待与 503 重试流程。
+
+`/v1/messages` 沿用结束等待时在同一份节点视图中选出的协议。如果唯一的 Messages 节点在选路后、派发前断开，由 Messages 路径按最近服务过的模型返回 503，携带 `Retry-After: 5`。回归测试覆盖 JSON、SSE、旧版桥接、迟到的完整上报、撤下后的 404 和重新上报后的成功应答。仅需更新 Gateway，真实环境尚未验收。
 
 ## 客户端连接超时（2026-11-10）
 
