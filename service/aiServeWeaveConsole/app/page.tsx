@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { Message } from "@/components/i18n/message";
-import { LEGAL_PATHS, SiteFooter } from "@/components/site/site-footer";
+import { SiteFooter } from "@/components/site/site-footer";
 import { SITE_CONTAINER, SiteHeader } from "@/components/site/site-header";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -43,7 +42,6 @@ export default async function Home() {
   const locale = await readLocale();
   const t = createTranslator(locale, await loadMessages(locale));
   const startHref = serverConfig().signupEnabled ? "/signup" : loginPath(DEFAULT_LANDING);
-  const linkClass = "underline underline-offset-4 hover:text-foreground";
   const offers = [
     { title: t("site.offerApiTitle"), body: t("site.offerApiBody") },
     { title: t("site.offerCreditsTitle"), body: t("site.offerCreditsBody") },
@@ -54,9 +52,7 @@ export default async function Home() {
     <>
       <SiteHeader />
       <main className={cn(SITE_CONTAINER, "flex flex-1 flex-col gap-12 py-12 sm:py-20")}>
-        <section className="max-w-3xl space-y-5">
-          <h1 className="font-heading text-3xl font-semibold tracking-tight break-keep text-balance sm:text-5xl">{t("site.heroTitle")}</h1>
-          <p className="text-base text-muted-foreground sm:text-lg">{t("site.heroSubtitle")}</p>
+        <section className="max-w-3xl">
           <div className="flex flex-wrap gap-3">
             <Link href="/pricing" className={cn(buttonVariants({ size: "lg" }))}>{t("site.viewPricing")}</Link>
             <Link href={startHref} className={cn(buttonVariants({ variant: "outline", size: "lg" }))}>{t("site.getStarted")}</Link>
@@ -74,12 +70,6 @@ export default async function Home() {
               </Card>
             ))}
           </div>
-          <p className="text-sm text-muted-foreground">
-            <Message id="site.purchaseNote" values={{
-              terms: <Link href={LEGAL_PATHS.terms} className={linkClass}>{t("site.terms")}</Link>,
-              refund: <Link href={LEGAL_PATHS.refund} className={linkClass}>{t("site.refund")}</Link>,
-            }} />
-          </p>
         </section>
       </main>
       <SiteFooter />

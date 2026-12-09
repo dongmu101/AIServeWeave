@@ -10,7 +10,6 @@ const site = {
   "site.englishOnly": "This document is available in English only.",
   "site.signupConsent": "By creating an account, you agree to our {terms} and {privacy}.",
   "site.purchaseNote": "Purchases are subject to our {terms} and {refund}.",
-  "site.heroTitle": "One API for leading AI models",
   "site.heroSubtitle": "Call chat, embedding, rerank and image-generation models through a single API. Pay as you go with prepaid credits, or reserve dedicated capacity by the month.",
   "site.viewPricing": "View pricing",
   "site.getStarted": "Get started",

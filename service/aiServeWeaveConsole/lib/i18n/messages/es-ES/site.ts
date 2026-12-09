@@ -10,7 +10,6 @@ const site = {
   "site.englishOnly": "Este documento solo está disponible en inglés.",
   "site.signupConsent": "Al crear una cuenta, aceptas nuestros {terms} y nuestra {privacy}.",
   "site.purchaseNote": "Las compras están sujetas a nuestros {terms} y a nuestra {refund}.",
-  "site.heroTitle": "Una sola API para los principales modelos de IA",
   "site.heroSubtitle": "Llama a modelos de chat, embeddings, reranking y generación de imágenes con una sola API. Paga por uso con créditos prepago o reserva capacidad dedicada por meses.",
   "site.viewPricing": "Ver precios",
   "site.getStarted": "Empezar",

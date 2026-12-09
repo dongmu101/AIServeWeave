@@ -10,7 +10,6 @@ const site = {
   "site.englishOnly": "이 문서는 영어로만 제공됩니다.",
   "site.signupConsent": "계정을 만들면 {terms} 및 {privacy}에 동의하는 것으로 간주됩니다.",
   "site.purchaseNote": "구매에는 {terms} 및 {refund}이 적용됩니다.",
-  "site.heroTitle": "주요 AI 모델을 하나의 API로",
   "site.heroSubtitle": "채팅, 임베딩, 리랭크, 이미지 생성 모델을 하나의 API로 호출하세요. 선불 크레딧으로 사용한 만큼 결제하거나 전용 용량을 월 단위로 확보할 수 있습니다.",
   "site.viewPricing": "요금 보기",
   "site.getStarted": "시작하기",
