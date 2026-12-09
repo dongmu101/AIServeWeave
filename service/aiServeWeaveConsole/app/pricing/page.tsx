@@ -96,20 +96,10 @@ export default async function PricingPage() {
     <>
     <SiteHeader signInNext={BUY_TARGET} />
     <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 px-4 py-8 sm:px-8">
-      <header>
-        <div className="space-y-1">
-          <h1 className="font-heading text-2xl font-semibold tracking-tight">{t("pricing.heading")}</h1>
-          <p className="text-sm text-muted-foreground">{t("site.heroSubtitle")}</p>
-        </div>
-      </header>
-
       {typeof catalog === "string" ? (
         <p id="models" className="rounded-lg border p-6 text-center text-sm text-muted-foreground">{t(catalog === "disabled" ? "pricing.unavailable" : "pricing.catalogLoadFailed")}</p>
       ) : (
         <>
-          {(TENANT_ACCOUNT_SALES_VISIBLE ? catalog.accounts.length : 0) + catalog.presales.length + catalog.packages.length === 0 ? (
-            <p className="rounded-lg border p-6 text-center text-sm text-muted-foreground">{t("pricing.empty")}</p>
-          ) : null}
           {TENANT_ACCOUNT_SALES_VISIBLE && catalog.accounts.length > 0 ? (
             <section className="grid grid-cols-1 gap-3">
               <div className="space-y-1">
