@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -271,11 +272,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		headersApplied = true
-		for name, values := range runtime.SanitizeUpstreamHeader(header) {
-			if _, own := w.Header()[name]; !own {
-				w.Header()[name] = values
-			}
-		}
+		copyAnthropicUpstreamHeaders(w.Header(), header)
 	}
 	// upstreamFail answers with the upstream's own status, headers and error
 	// document when the Agent captured them. A capability rejection keeps its
@@ -354,8 +351,8 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		fail(413, "invalid_request_error", "request_too_large", "native Messages request size limit exceeded")
 		return
 	}
-	native := runtime.MessagesRequest{Model: req.Model, TenantID: identity.TenantID, KeyID: principal, JSON: raw,
-		APIVersion: r.Header.Get("Anthropic-Version"), BetaFeatures: strings.Join(r.Header.Values("Anthropic-Beta"), ","), Native: passthrough}
+	native := anthropicProtocolRequest(r.Header, unchanged)
+	native.Model, native.TenantID, native.KeyID, native.JSON, native.Native = req.Model, identity.TenantID, principal, raw, passthrough
 	if err := native.ValidateProtocol(); err != nil {
 		fail(400, "invalid_request_error", "invalid_request_error", err.Error())
 		return
@@ -454,7 +451,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 	}
 	if len(ids) == 0 || resume {
 		var chat *scheduler.AntigravityChat
-		if len(req.Safeguards) == 0 && h.sched.HasAntigravityChat(ctx, req.Model) {
+		if len(req.Safeguards) == 0 && len(native.Headers) == 0 && h.sched.HasAntigravityChat(ctx, req.Model) {
 			chat = antigravityMessagesChat(req, raw)
 		}
 		d := awaitAlive(h.clock, ping, func() dispatched {
@@ -582,12 +579,21 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			} `json:"delta"`
 			Usage map[string]any `json:"usage"`
 		}
-		if json.Unmarshal(item.JSON, &event) != nil || stopped {
+		decodeErr := json.Unmarshal(item.JSON, &event)
+		if stopped || event.Type == "" {
 			protocolError("invalid native Messages event")
 			return
 		}
+		if decodeErr != nil {
+			switch event.Type {
+			case "message_start", "content_block_start", "content_block_delta", "content_block_stop", "message_delta", "message_stop", "error":
+				protocolError("invalid native Messages event")
+				return
+			}
+		}
 		lastEvent = event.Type
 		data := item.JSON
+		known := true
 		switch event.Type {
 		case "message_start":
 			if event.Message == nil || len(response) != 0 {
@@ -742,8 +748,22 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			protocolError("native Messages stream failed")
 			return
 		default:
-			protocolError("unsupported native Messages event")
-			return
+			known = false
+			if !validAnthropicEventName(event.Type) || (!unchanged && event.Type != "ping") {
+				protocolError("unsupported native Messages event")
+				return
+			}
+			if !req.Stream || out != nil {
+				continue
+			}
+			if bytes.ContainsAny(data, "\r\n") {
+				var compact bytes.Buffer
+				if json.Compact(&compact, data) != nil {
+					protocolError("invalid native Messages event")
+					return
+				}
+				data = compact.Bytes()
+			}
 		}
 		if req.Stream {
 			if out != nil {
@@ -764,7 +784,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 				w.Header().Set("Cache-Control", "no-cache")
 				started = true
 			}
-			if !received {
+			if known && !received {
 				h.logTTFT(r, req.Model, record.Candidate.NodeID, start, true)
 				received = true
 			}
@@ -776,6 +796,12 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			}
 		}
 	}
+}
+
+func validAnthropicEventName(name string) bool {
+	return len(name) > 0 && len(name) <= 128 && strings.IndexFunc(name, func(c rune) bool {
+		return !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.')
+	}) == -1
 }
 
 // blockText accumulates the streamed text of one content block with

@@ -25,6 +25,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -76,8 +77,12 @@ type upstreamRecord struct {
 // upstreamCapture 保存一个原生会话的最新上游应答。CLI 内部会重试，因此只有最后一次尝试
 // 描述了本回合。
 type upstreamCapture struct {
-	mu   sync.Mutex
-	last *upstreamRecord
+	mu             sync.Mutex
+	last           *upstreamRecord
+	requestHeaders http.Header
+	apiVersion     string
+	betaFeatures   string
+	count          *upstreamTokenCount
 	// startupHits counts the start-up requests answered from the runtime's
 	// startupCache.
 	// startupHits 统计由运行时 startupCache 答复的启动请求数。
@@ -224,7 +229,7 @@ func withUpstream(failure, cause error, capture *upstreamCapture) error {
 			out.Message = "Claude Messages operation failed: " + string(runtime.ErrorRateLimited)
 		}
 		if out.RetryAfter == 0 {
-			out.RetryAfter = runtime.ParseRetryAfter(record.header.Get("Retry-After"))
+			out.RetryAfter = runtime.ParseRetryAfter(runtime.MessagesRetryAfter(record.header.Get("Retry-After"), time.Now()))
 		}
 	}
 	return &out
@@ -806,6 +811,12 @@ func (p *upstreamProxy) forward(w http.ResponseWriter, r *http.Request, target *
 		return
 	}
 	defer p.handlers.Done()
+	count := p.capture.count
+	counting := count != nil && messages
+	if counting && !count.started.CompareAndSwap(false, true) {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
 	// The proxy's end cancels the request itself, since a shared connection
 	// outlives the proxy and is not closed with it.
 	// 代理结束时直接取消请求，因为共用连接比代理存活更久，不会随代理关闭。
@@ -849,7 +860,12 @@ func (p *upstreamProxy) forward(w http.ResponseWriter, r *http.Request, target *
 			defer func() { p.capture.noteStartupMiss(startupMiss) }()
 		}
 	}
-	if messages {
+	if counting {
+		countURL := *target
+		countURL.Path, countURL.RawPath = "/v1/messages/count_tokens", ""
+		target, replacement = &countURL, count.document
+		primary = true
+	} else if messages {
 		head, err := io.ReadAll(io.LimitReader(r.Body, maxCapturedRequestBytes+1))
 		if err != nil {
 			w.WriteHeader(http.StatusBadGateway)
@@ -916,6 +932,12 @@ func (p *upstreamProxy) forward(w http.ResponseWriter, r *http.Request, target *
 	out.ContentLength = r.ContentLength
 	out.Header = r.Header.Clone()
 	stripHop(out.Header)
+	if primary {
+		p.capture.applyProtocolHeaders(out.Header)
+	}
+	if counting {
+		out.Header.Set("Accept", "application/json")
+	}
 	if replacement != nil {
 		out.ContentLength = int64(len(replacement))
 		out.Header.Del("Content-Length")
@@ -945,7 +967,7 @@ func (p *upstreamProxy) forward(w http.ResponseWriter, r *http.Request, target *
 		startupMiss = startupReq.family + ":" + reason
 	}
 	resend := func() io.ReadCloser {
-		if r.ContentLength == 0 {
+		if out.ContentLength == 0 {
 			return http.NoBody
 		}
 		return io.NopCloser(bytes.NewReader(kept))
@@ -971,6 +993,12 @@ func (p *upstreamProxy) forward(w http.ResponseWriter, r *http.Request, target *
 		}
 	}
 	if err != nil {
+		if counting {
+			count.result <- tokenCountResult{err: &runtime.RuntimeError{
+				Code: runtime.ClassifyTransportError(err), Operation: "messages_count_tokens", Retryable: ctx.Err() == nil,
+				Message: "could not reach the upstream Messages token counter",
+			}}
+		}
 		if startupMiss != "" {
 			startupMiss += " upstream_error"
 		}
@@ -981,6 +1009,13 @@ func (p *upstreamProxy) forward(w http.ResponseWriter, r *http.Request, target *
 		p.capture.phases.Mark(cliphase.UpstreamHeaders)
 	}
 	defer response.Body.Close()
+	if counting {
+		count.result <- count.capture(response)
+		// The CLI supplied authentication, but cannot consume a count response
+		// as a model stream. The runtime reads the captured result and stops it.
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
 	header := response.Header.Clone()
 	stripHop(header)
 	for name, values := range header {
@@ -1042,6 +1077,35 @@ func (p *upstreamProxy) forward(w http.ResponseWriter, r *http.Request, target *
 			break
 		}
 	}
+}
+
+// applyProtocolHeaders changes only the model request. The CLI's own beta
+// values still carry its authentication and model capability selectors.
+func (c *upstreamCapture) applyProtocolHeaders(header http.Header) {
+	for name, values := range c.requestHeaders {
+		header[name] = slices.Clone(values)
+	}
+	if c.apiVersion != "" {
+		header.Set("Anthropic-Version", c.apiVersion)
+	}
+	if c.betaFeatures == "" {
+		return
+	}
+	betas := c.betaFeatures
+	present := make(map[string]bool)
+	for _, beta := range strings.Split(betas, ",") {
+		present[strings.TrimSpace(beta)] = true
+	}
+	for _, value := range header.Values("Anthropic-Beta") {
+		for _, beta := range strings.Split(value, ",") {
+			beta = strings.TrimSpace(beta)
+			if beta != "" && !present[beta] {
+				betas += "," + beta
+				present[beta] = true
+			}
+		}
+	}
+	header.Set("Anthropic-Beta", betas)
 }
 
 // sseErrorReader passes a stream through unchanged and reports the data of

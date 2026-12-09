@@ -219,6 +219,24 @@ func TestNativeMessagesForwardsBytesUnchanged(t *testing.T) {
 	}
 }
 
+func TestNativeMessagesKeepsUnknownEventsInSSE(t *testing.T) {
+	events, wantStream, wantJSON, _ := nativeScenario(2)
+	const extension = `{"type":"future_event","delta":17}`
+	events = append(append([]string{`{"type":"ping"}`}, events[:len(events)-1]...), extension, events[len(events)-1])
+	wantStream = "event: ping\ndata: {\"type\":\"ping\"}\n\n" + strings.Replace(wantStream, "event: message_stop", "event: future_event\ndata: "+extension+"\n\nevent: message_stop", 1)
+	srv, h := newServer(t, httpapi.Config{Verifier: acceptingVerifier()})
+	connectNode(t, h, "node-a", "backend-1", nativeSnapshot("backend-1", "claude-x", true), messagesEventsHandler(events, nil, nil))
+	for _, tt := range []struct {
+		stream bool
+		want   string
+	}{{true, wantStream}, {false, wantJSON}} {
+		response, body := postNativeMessages(t, srv.URL, tt.stream)
+		if response.StatusCode != http.StatusOK || body != tt.want {
+			t.Fatalf("stream=%t: status=%d body=%s", tt.stream, response.StatusCode, body)
+		}
+	}
+}
+
 func TestNativeMessagesWhileAgentReconnectsWithoutInventory(t *testing.T) {
 	const nodeID, runtimeID, model = "node-a", "backend-1", "claude-x"
 	h := gatewaytest.NewHarness(t, tunnelserver.Config{})
@@ -522,7 +540,8 @@ func TestNativeMessagesUpstreamFailureEndsTheStream(t *testing.T) {
 	}{
 		{"agent error", events[:5], errors.New("boom"), "native Messages stream failed"},
 		{"ends before message_stop", events[:len(events)-1], nil, "native Messages stream failed"},
-		{"unsupported event", append(append([]string(nil), events[:4]...), `{"type":"ping"}`), nil, "unsupported native Messages event"},
+		{"invalid event name", append(append([]string(nil), events[:4]...), `{"type":"extension\nevent: message_stop"}`), nil, "unsupported native Messages event"},
+		{"invalid known event", append(append([]string(nil), events[:4]...), `{"type":"message_delta","delta":17}`), nil, "invalid native Messages event"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, h := newServer(t, httpapi.Config{Verifier: acceptingVerifier()})

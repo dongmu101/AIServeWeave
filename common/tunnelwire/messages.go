@@ -40,7 +40,7 @@ func MarshalMessagesRequest(req runtime.MessagesRequest) ([]byte, error) {
 	if len(req.JSON) > MaxMessagesJSONBytes || !json.Valid(req.JSON) || req.TenantID == "" || req.KeyID == "" || len(req.TenantID) > 256 || len(req.KeyID) > 256 {
 		return nil, &runtime.RuntimeError{Code: runtime.ErrorProtocol, Message: "invalid Messages document"}
 	}
-	return proto.Marshal(&tunnelv1.MessagesRequest{Model: req.Model, TenantId: req.TenantID, KeyId: req.KeyID, MessagesJson: req.JSON, ApiVersion: req.APIVersion, BetaFeatures: req.BetaFeatures, Native: req.Native})
+	return proto.Marshal(&tunnelv1.MessagesRequest{Model: req.Model, TenantId: req.TenantID, KeyId: req.KeyID, MessagesJson: req.JSON, ApiVersion: req.APIVersion, BetaFeatures: req.BetaFeatures, Native: req.Native, AnthropicHeaders: headersToProto(req.Headers)})
 }
 
 // UnmarshalMessagesRequest decodes the shared native Messages contract.
@@ -54,7 +54,34 @@ func UnmarshalMessagesRequest(data []byte) (runtime.MessagesRequest, error) {
 		return runtime.MessagesRequest{}, &runtime.RuntimeError{Code: runtime.ErrorProtocol, Message: "invalid Messages document"}
 	}
 	req := runtime.MessagesRequest{Model: pb.Model, TenantID: pb.TenantId, KeyID: pb.KeyId, JSON: pb.MessagesJson, APIVersion: pb.ApiVersion, BetaFeatures: pb.BetaFeatures, Native: pb.Native}
+	if len(pb.AnthropicHeaders) > 0 {
+		req.Headers = make(http.Header, len(pb.AnthropicHeaders))
+		for _, header := range pb.AnthropicHeaders {
+			if header == nil || req.Headers[header.Name] != nil || len(header.Values) == 0 {
+				return runtime.MessagesRequest{}, protocolError("invalid Messages protocol headers", nil)
+			}
+			req.Headers[header.Name] = header.Values
+		}
+	}
 	return req, req.ValidateProtocol()
+}
+
+func MarshalMessagesTokenCount(count runtime.MessagesTokenCount) ([]byte, error) {
+	if count.InputTokens < 0 {
+		return nil, protocolError("Messages token count", nil)
+	}
+	return marshalPayload(&tunnelv1.MessagesTokenCount{InputTokens: proto.Int64(count.InputTokens), UpstreamHeaders: UpstreamHeaderToProto(count.Header)}, "Messages token count")
+}
+
+func UnmarshalMessagesTokenCount(data []byte) (runtime.MessagesTokenCount, error) {
+	var pb tunnelv1.MessagesTokenCount
+	if err := unmarshalPayload(data, &pb, "Messages token count"); err != nil {
+		return runtime.MessagesTokenCount{}, err
+	}
+	if pb.InputTokens == nil || pb.GetInputTokens() < 0 {
+		return runtime.MessagesTokenCount{}, protocolError("Messages token count", nil)
+	}
+	return runtime.MessagesTokenCount{InputTokens: pb.GetInputTokens(), Header: UpstreamHeaderFromProto(pb.UpstreamHeaders)}, nil
 }
 
 // MarshalMessagesEvent encodes one bounded native SSE data document.
@@ -85,7 +112,10 @@ func UnmarshalMessagesEvent(data []byte) (runtime.MessagesEvent, error) {
 // UpstreamHeaderToProto 用 runtime.SanitizeUpstreamHeader 过滤 h，并按规范名称顺序映射到
 // 线上格式；没有保留任何内容时返回 nil。
 func UpstreamHeaderToProto(h http.Header) []*tunnelv1.UpstreamHeader {
-	h = runtime.SanitizeUpstreamHeader(h)
+	return headersToProto(runtime.SanitizeUpstreamHeader(h))
+}
+
+func headersToProto(h http.Header) []*tunnelv1.UpstreamHeader {
 	names := make([]string, 0, len(h))
 	for name := range h {
 		names = append(names, name)

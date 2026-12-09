@@ -176,9 +176,9 @@ go run ./service/aiServeWeaveGateway -comfyui-managed-addr 127.0.0.1:8093 ...
 2. **`-api-keys`** —— 静态明文列表，靠重启轮换。留给本地开发，以及控制面尚未部署时先把数据面跑起来。两者都配置时控制面胜出，并在启动时告警。
 3. **两者皆无** —— 放行一切，仅在监听回环时才谈得上合适，启动时有告警。
 
-`POST /v1/messages` 和 `GET /v1/models` 同时接受 `x-api-key: <API Key>` 与 `Authorization: Bearer <API Key>`，兼容 Anthropic 客户端的推理与模型列表检查；其他端点仍要求 Bearer。存在 `Authorization` 时优先校验它，即使无效也不回退到 `x-api-key`。两种请求头共用相同的控制面校验、吊销和租户身份逻辑。
+`POST /v1/messages`、`POST /v1/messages/count_tokens` 和 `GET /v1/models` 同时接受 `x-api-key: <API Key>` 与 `Authorization: Bearer <API Key>`，覆盖 Anthropic 客户端的推理、计数和模型列表请求。存在 `Authorization` 时优先校验它，两种请求头共用相同的控制面校验、吊销和租户身份逻辑。
 
-**客户端 Base URL 统一填写 `http://127.0.0.1:8080/v1`**，OpenAI Chat Completions 与 Anthropic Messages 相同，DeepSeek Harness 也使用这一地址。标准端点仍为 `/v1/chat/completions`、`/v1/messages` 和 `/v1/models`。Anthropic SDK 若自动再追加 `/v1`，Gateway 在认证、配额和观测之前将 `/v1/v1/messages`、`/v1/v1/models` 归一为对应标准端点；直接处理 POST 与 SSE，不发送重定向，不改变消息体、模型 ID 或凭据优先级。旧的 Anthropic 根地址配置仍可用。这一兼容仅限上述两个精确路径，不对任意重复前缀做通用改写。
+**客户端 Base URL 统一填写 `http://127.0.0.1:8080/v1`**，OpenAI Chat Completions、Anthropic Messages 与 DeepSeek Harness 均可使用这一地址。Gateway 在认证、配额和观测之前将 `/v1/v1/messages`、`/v1/v1/messages/count_tokens` 和 `/v1/v1/models` 直接归一为对应标准端点。既有 Anthropic 根地址也可用。
 
 **Gateway 发给控制面的是哈希，不是调用方的 key。** SHA-256 在这里算完，因此用户的凭据从不进入控制面的内存、它的请求日志，或两者之间的抓包。哈希足以查到一个 key，却无法用来在别处冒充它。
 
@@ -1210,6 +1210,13 @@ aiserveweave-gateway \
 Harness 自动发送的正数 `max_tokens` / `max_completion_tokens`，以及 Responses 的 `max_output_tokens` 会被接收，但 Codex 不执行该上限（Agent `cliagent` 的 Grok、OpenCode、Cursor、CodeBuddy、Qoder、Pi、Antigravity 后端同理，提示文本中的后端名为对应 CLI 名称）。成功响应通过 `X-Gateway-Ignored-Parameters` 和 `Warning` 首部明确提示；JSON 与流式响应一致，未提供上限或实际选中其他后端时不添加提示。其他后端的上限照常传递，采样参数仍按后端能力校验。完整范围、其他前门字段及升级要求见 [Codex 输出上限兼容](../aiServeWeaveAgent/codexcli/README.md#harness-与输出上限兼容)。
 
 ## Claude Code 原生 Messages
+
+### 原生协议扩展和 token 计数（2026-12-09）
+
+- 原生 SSE 保留上游新增的事件和 `ping`，JSON 聚合跳过未知事件，已知事件和结束帧仍按原规则校验。上游 `Retry-After` 的 HTTP 日期按剩余时间向上取整为秒。
+- 原生请求 JSON 保留 `inference_geo` 及后续新增推理字段，由上游校验。追加的 `anthropic-*` 推理头随请求派给声明 `anthropic_messages_protocol_headers` 的 Agent，保留调用方 beta 和 Agent 登录所需的 beta。URL、鉴权和 CLI 控制由平台配置，扩展字段和头不能改写这些配置。
+- `POST /v1/messages/count_tokens` 支持 `Authorization: Bearer` 和 `x-api-key`，也接受 `/v1/v1/messages/count_tokens`。请求需要 `model` 和 `messages`，遵循模型、节点和账户访问权限，只派给声明 `anthropic_messages_count_tokens` 的运行时。成功返回上游 `{"input_tokens": N}`。计数使用独立操作，按请求执行限流，不生成模型回复或写入生成 token 账本。模型没有计数后端时返回 404，Claude Code 可继续使用本地估算。
+- 升级顺序为 Agent、Gateway。回归覆盖真 mTLS 隧道上的计数、原生 SSE 和 Claude Code `2.1.340` 经模拟上游的计数。生产部署及真实订阅账户的计数资格待验收。参见 [Claude Agent 的计数说明](../aiServeWeaveAgent/claudecode/README.md#上游-token-计数) 和 [Anthropic 计数 API](https://platform.claude.com/docs/en/api/messages/count_tokens)。
 
 连续工具回合的 Agent 修复（2026-11-04）：Agent 按本轮公开 ID 集合校验工具结果，旧的已投递 MCP 邮箱不再污染新一轮数量；等价 beta 列表可继续复用会话，实际增删 beta 在完整归属、历史、工具结果及其他配置匹配时于原节点重建 CLI，从已执行结果恢复。Gateway 的租约、路由和一次性消费规则保持不变，修复已有节点的推理链路只需更新并重启 Agent；平台通过 Gateway 内置制品提供一行命令安装时，还要重建并部署 Gateway 镜像以分发新版 Agent，见 [分发与升级说明](../../deploy/agent/README.md#claude-code-长工具链-400-修复)。跨两个 Gateway、真实 mTLS 与模拟 CLI 的连续回合测试通过；线上真实长任务尚待验收，见 [Agent 续接规则](../aiServeWeaveAgent/claudecode/README.md#生命周期与限额)。
 

@@ -270,7 +270,7 @@ func (a *authenticator) staticallyAuthorized(key string) bool {
 }
 
 // requestKey returns the API key r presents: the Bearer token, or, on the
-// two routes Anthropic clients call without one, the x-api-key header, or, on
+// routes Anthropic clients call without one, the x-api-key header, or, on
 // the Gemini routes, the x-goog-api-key header or the key query parameter.
 // Authentication and request logging share it so a logged key display always
 // names the key that was actually verified.
@@ -283,7 +283,7 @@ func requestKey(r *http.Request) (string, bool) {
 	key, ok := bearerToken(r.Header.Get("Authorization"))
 	// Anthropic clients also use x-api-key when fetching the model list.
 	// Anthropic 客户端获取模型列表时也使用 x-api-key。
-	if (r.URL.Path == "/v1/messages" || (r.Method == http.MethodGet && r.URL.Path == "/v1/models")) && r.Header.Get("Authorization") == "" {
+	if (r.URL.Path == "/v1/messages" || r.URL.Path == anthropicCountPath || (r.Method == http.MethodGet && r.URL.Path == "/v1/models")) && r.Header.Get("Authorization") == "" {
 		key = strings.TrimSpace(r.Header.Get("X-Api-Key"))
 		ok = key != ""
 	}

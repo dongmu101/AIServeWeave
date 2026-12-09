@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -146,6 +147,29 @@ func ParseRetryAfter(value string) time.Duration {
 		return 0
 	}
 	return time.Duration(seconds) * time.Second
+}
+
+// MessagesRetryAfter normalizes either HTTP form to the delay-seconds form
+// understood by Claude Code. An invalid value is omitted.
+func MessagesRetryAfter(value string, now time.Time) string {
+	value = strings.TrimSpace(value)
+	seconds, err := strconv.ParseUint(value, 10, 63)
+	if err == nil {
+		return strconv.FormatUint(seconds, 10)
+	}
+	date, err := http.ParseTime(value)
+	if err != nil {
+		return ""
+	}
+	delay := date.Sub(now)
+	if delay <= 0 {
+		return "0"
+	}
+	seconds = uint64(delay / time.Second)
+	if delay%time.Second != 0 {
+		seconds++
+	}
+	return strconv.FormatUint(seconds, 10)
 }
 
 // ClassifyTransportError maps a transport-level error (from an HTTP round

@@ -265,6 +265,9 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 	stderr := &cliprocess.StderrTail{}
 	cmd.Dir, cmd.Stdin, cmd.Stderr = dir, strings.NewReader(prompt), stderr
 	cmd.Env = append(env, "CLAUDE_CODE_MAX_OUTPUT_TOKENS="+strconv.Itoa(s.request.MaxTokens))
+	if s.request.count != nil {
+		cmd.Env = append(cmd.Env, "ANTHROPIC_BASE_URL=https://"+upstreamAPIHost)
+	}
 	if !native {
 		cmd.Env = append(cmd.Env, "MAX_THINKING_TOKENS="+strconv.Itoa(budget), "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING=1", "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1", "DISABLE_PROMPT_CACHING=1")
 	}
@@ -795,7 +798,9 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 					continue
 				}
 			case "ping":
-				continue
+				if !native {
+					continue
+				}
 			default:
 				// The Messages API may add event types and asks clients to
 				// skip ones they do not know, so a native round forwards

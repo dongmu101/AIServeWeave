@@ -270,16 +270,17 @@ const (
 //
 // endpoint 标签取值，本包服务的每条路由各一个，外加一个把其余所有路径收拢进来的兜底值。
 const (
-	EndpointModels            = "models"
-	EndpointChatCompletions   = "chat_completions"
-	EndpointEmbeddings        = "embeddings"
-	EndpointResponses         = "responses"
-	EndpointImagesGenerations = "images_generations"
-	EndpointImagesEdits       = "images_edits"
-	EndpointAnthropicMessages = "anthropic_messages"
-	EndpointOllamaChat        = "ollama_chat"
-	EndpointOllamaGenerate    = "ollama_generate"
-	EndpointOllamaEmbeddings  = "ollama_embeddings"
+	EndpointModels              = "models"
+	EndpointChatCompletions     = "chat_completions"
+	EndpointEmbeddings          = "embeddings"
+	EndpointResponses           = "responses"
+	EndpointImagesGenerations   = "images_generations"
+	EndpointImagesEdits         = "images_edits"
+	EndpointAnthropicMessages   = "anthropic_messages"
+	EndpointAnthropicTokenCount = "anthropic_count_tokens"
+	EndpointOllamaChat          = "ollama_chat"
+	EndpointOllamaGenerate      = "ollama_generate"
+	EndpointOllamaEmbeddings    = "ollama_embeddings"
 	// The Gemini native front door (gemini.go): content generation (streamed
 	// or not), embeddings, the model list, and countTokens, which answers 501.
 	// Gemini 原生前门（gemini.go）：内容生成（流式与否）、嵌入、模型列表，以及答 501 的
@@ -474,6 +475,8 @@ func endpointFor(path string) string {
 		return EndpointImagesEdits
 	case "/v1/messages":
 		return EndpointAnthropicMessages
+	case anthropicCountPath:
+		return EndpointAnthropicTokenCount
 	case "/api/chat":
 		return EndpointOllamaChat
 	case "/api/generate":

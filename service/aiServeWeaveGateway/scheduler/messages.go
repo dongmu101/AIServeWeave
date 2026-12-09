@@ -11,6 +11,41 @@ import (
 	"AIServeWeave/service/aiServeWeaveGateway/routing"
 )
 
+// CountMessagesTokens routes only to a counter advertised by the selected model.
+func (s *Scheduler) CountMessagesTokens(ctx context.Context, req runtime.MessagesRequest) (runtime.MessagesTokenCount, error) {
+	ctx, admitted := admitModel(ctx, req.Model)
+	if !admitted {
+		return runtime.MessagesTokenCount{}, ErrModelNotAllowed
+	}
+	const capability = runtime.CapabilityMessagesTokenCount
+	candidates := s.candidates(ctx, req.Model, capability)
+	s.metrics.Selection(capability, len(candidates))
+	if len(candidates) == 0 {
+		return runtime.MessagesTokenCount{}, s.noCandidatesFor(ctx, req.Model, capability)
+	}
+	var lastErr error
+	for _, c := range candidates {
+		if !s.candidateAllowed(ctx, c) {
+			lastErr = ErrNodeNotAllowed
+			continue
+		}
+		target := req
+		target.Model = c.Model
+		result, err := s.server.Runtime(c.NodeID, c.RuntimeID).CountMessagesTokens(ctx, target)
+		s.metrics.Dispatch(c, err)
+		s.logDispatchDecision(ctx, "messages_count_tokens", c, err)
+		if err == nil {
+			return result, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil || !retryable(err) {
+			break
+		}
+		s.metrics.Retry(capability)
+	}
+	return runtime.MessagesTokenCount{}, lastErr
+}
+
 // MessagesCandidates returns only nodes supporting native Anthropic Messages,
 // limited to the caller's own nodes when admitModel says so.
 // MessagesCandidates 仅返回支持原生 Anthropic Messages 的节点；admitModel 要求时只返回
@@ -47,6 +82,9 @@ func isAntigravityCandidate(candidate Candidate) bool {
 // messagesCapability is the capability a Messages request needs of its node.
 // messagesCapability 是一次 Messages 请求要求节点具备的能力。
 func messagesCapability(req runtime.MessagesRequest) runtime.Capability {
+	if len(req.Headers) > 0 {
+		return runtime.CapabilityMessagesProtocolHeaders
+	}
 	if req.Native {
 		return runtime.CapabilityMessagesNative
 	}

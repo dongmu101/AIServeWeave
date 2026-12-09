@@ -25,16 +25,9 @@ func decodeMessagesRequest(raw json.RawMessage, native bool, out *messagesReques
 	if len(probe.Safeguards) == 0 && !native {
 		return decodeStrict(raw, out)
 	}
-	var doc map[string]json.RawMessage
-	if json.Unmarshal(raw, &doc) != nil {
+	doc, err := runtime.DecodeMessagesDocument(raw)
+	if err != nil {
 		return errMessages
-	}
-	for key := range doc {
-		switch key {
-		case "model", "max_tokens", "stream", "system", "messages", "tools", "tool_choice", "metadata", "thinking", "output_config", "temperature", "stop_sequences", "context_management", "compaction", "cache_control", "top_p", "top_k", "service_tier", "safeguards":
-		default:
-			return errMessages
-		}
 	}
 	if json.Unmarshal(raw, out) != nil {
 		return errMessages

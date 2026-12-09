@@ -76,6 +76,7 @@ Any OpenAI / Anthropic SDK works once its base URL points at `http://127.0.0.1:8
 | `POST /v1/embeddings` · `GET /v1/models` | |
 | `POST /v1/images/generations` | Mapped to a ComfyUI template or a CLI image backend |
 | `POST /v1/messages` | Anthropic Messages (text + images) |
+| `POST /v1/messages/count_tokens` | Anthropic input token counts for models with upstream counting support |
 | `POST /api/chat` · `/api/generate` · `/api/embeddings` | Native Ollama inference endpoints |
 | `POST /v1/workflows/{id}/runs` · `/v1/jobs/{id}/...` | Workflow jobs: submit, status, events, cancel, artifacts |
 

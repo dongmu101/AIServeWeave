@@ -209,8 +209,10 @@ func (r *Runtime) inspect(parent context.Context, discover bool) ([]string, erro
 // anthropic_messages_native 覆盖为 unsupported 后，本节点不带 safeguards 的请求继续走兼容桥接。
 func claudeCapabilities(cfg runtime.Config) runtime.CapabilitySet {
 	profile := runtime.CapabilitySet{
-		runtime.CapabilityMessages:       {Capability: runtime.CapabilityMessages, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "local Claude Code Messages sessions"},
-		runtime.CapabilityMessagesNative: {Capability: runtime.CapabilityMessagesNative, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "unchanged Messages documents sent through the local Claude Code login"},
+		runtime.CapabilityMessages:                {Capability: runtime.CapabilityMessages, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "local Claude Code Messages sessions"},
+		runtime.CapabilityMessagesNative:          {Capability: runtime.CapabilityMessagesNative, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "unchanged Messages documents sent through the local Claude Code login"},
+		runtime.CapabilityMessagesTokenCount:      {Capability: runtime.CapabilityMessagesTokenCount, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "upstream Messages token counting through the local Claude Code login"},
+		runtime.CapabilityMessagesProtocolHeaders: {Capability: runtime.CapabilityMessagesProtocolHeaders, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "additional Anthropic inference headers on native Messages requests"},
 	}
 	overrides := make(runtime.CapabilitySet, len(cfg.CapabilityOverrides))
 	for capability, level := range cfg.CapabilityOverrides {
@@ -295,6 +297,7 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 	}
 	parsed.Model = req.Model
 	parsed.apiVersion, parsed.betaFeatures = req.APIVersion, req.BetaFeatures
+	parsed.protocolHeaders = req.Headers.Clone()
 	r.modelsMu.RLock()
 	_, known := r.models[req.Model]
 	r.modelsMu.RUnlock()

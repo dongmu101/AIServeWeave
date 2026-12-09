@@ -75,6 +75,7 @@ curl http://127.0.0.1:8080/v1/chat/completions \
 | `POST /v1/embeddings` · `GET /v1/models` | |
 | `POST /v1/images/generations` | 映射到 ComfyUI 模板或 CLI 生图后端 |
 | `POST /v1/messages` | Anthropic Messages（文本 + 图片） |
+| `POST /v1/messages/count_tokens` | Anthropic 上游输入 token 计数，适用于提供计数能力的模型 |
 | `POST /api/chat` · `/api/generate` · `/api/embeddings` | Ollama 原生推理端点 |
 | `POST /v1/workflows/{id}/runs` · `/v1/jobs/{id}/...` | 工作流 Job：提交、状态、事件、取消、产物 |
 

@@ -83,6 +83,7 @@
 | --- | --- | --- | --- |
 | **原生直通** | 运行时声明 `anthropic_messages_native`，未带 `safeguards` 的 `/v1/messages` | 无状态、每轮独立调用真实上游；保留思考、缓存标记、`context_management`、延迟工具与工具 ID；Office/视频/文本附件转原生内容块（[原生直通说明](claudecode/README.md#未带-safeguards-的原生直通)） | 生产 Gateway 经真实链路完成 12 次工具读取（2026-11-05）；真实编程效果、自动压缩与上游错误透传未验收 |
 | **原生 + auto 服务端安全检查** | 带 `safeguards`（`dangerous_tool_use`/`classifier_context`）的 `/v1/messages` | 传递 API 版本与 beta，原样返回 `safeguard_results`，不重写历史、不伪造判定；依赖调用方完整历史，可无状态跨副本重试；客户端须允许配套 beta 并新建会话（[兼容说明](claudecode/README.md#claude-code-auto-服务端安全检查)） | 原版客户端 + 真实 `claude-opus-5-5` 往返及生产受控长工具链通过（[2026-11-04 记录](../../docs/acceptance/claude-auto-safeguards-2026-11-04/README.md)）；实际编程效果待验收 |
+| **上游 token 计数** | 运行时声明 `anthropic_messages_count_tokens`，`POST /v1/messages/count_tokens` | 沿用本机 CLI 登录，将请求送往官方计数端点。仅返回上游计数（[计数说明](claudecode/README.md#上游-token-计数)） | Claude Code `2.1.340` 加模拟 TLS 上游通过，生产待验收 |
 | **MCP 兼容桥接** | Chat / Responses、旧节点、桥接工具调用续接 | 固定原节点、不自动重试；beta 按集合比较，变更时重建 CLI 并从已执行结果恢复；存活 CLI 投递结果 24h 内防重放；图片仅支持 base64 JPEG/PNG/GIF/WebP，文件/视频走 `attachments/`；Chat/Responses 不支持图片与附件（[生命周期](claudecode/README.md#生命周期与限额)、[附件](attachments/README.md)） | 真实转换器、看图、Opus 长任务与线上未验收 |
 
 ### 协议保真、工具隔离与诊断（当前生效规则）

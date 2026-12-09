@@ -145,22 +145,23 @@ func (SlotClass) EnumDescriptor() ([]byte, []int) {
 type Operation int32
 
 const (
-	Operation_OPERATION_UNSPECIFIED        Operation = 0
-	Operation_OPERATION_LIST_MODELS        Operation = 1
-	Operation_OPERATION_CHAT               Operation = 2
-	Operation_OPERATION_CHAT_STREAM        Operation = 3
-	Operation_OPERATION_EMBED              Operation = 4
-	Operation_OPERATION_WORKFLOW_SUBMIT    Operation = 5
-	Operation_OPERATION_WORKFLOW_SUBSCRIBE Operation = 6
-	Operation_OPERATION_WORKFLOW_STATUS    Operation = 7
-	Operation_OPERATION_WORKFLOW_CANCEL    Operation = 8
-	Operation_OPERATION_ARTIFACT_OPEN      Operation = 9
-	Operation_OPERATION_ARTIFACT_LIST      Operation = 10
-	Operation_OPERATION_INPUT_UPLOAD       Operation = 11
-	Operation_OPERATION_AUDIO_TRANSCRIBE   Operation = 12 // transcription and translation share one operation; AudioTranscriptionRequest.task selects
-	Operation_OPERATION_RERANK             Operation = 13
-	Operation_OPERATION_MESSAGES           Operation = 14 // native Anthropic Messages events, not HTTP proxying
-	Operation_OPERATION_IMAGE_GENERATE     Operation = 15 // one generated image: ImageGenerateEvent meta first, then bounded byte chunks
+	Operation_OPERATION_UNSPECIFIED           Operation = 0
+	Operation_OPERATION_LIST_MODELS           Operation = 1
+	Operation_OPERATION_CHAT                  Operation = 2
+	Operation_OPERATION_CHAT_STREAM           Operation = 3
+	Operation_OPERATION_EMBED                 Operation = 4
+	Operation_OPERATION_WORKFLOW_SUBMIT       Operation = 5
+	Operation_OPERATION_WORKFLOW_SUBSCRIBE    Operation = 6
+	Operation_OPERATION_WORKFLOW_STATUS       Operation = 7
+	Operation_OPERATION_WORKFLOW_CANCEL       Operation = 8
+	Operation_OPERATION_ARTIFACT_OPEN         Operation = 9
+	Operation_OPERATION_ARTIFACT_LIST         Operation = 10
+	Operation_OPERATION_INPUT_UPLOAD          Operation = 11
+	Operation_OPERATION_AUDIO_TRANSCRIBE      Operation = 12 // transcription and translation share one operation; AudioTranscriptionRequest.task selects
+	Operation_OPERATION_RERANK                Operation = 13
+	Operation_OPERATION_MESSAGES              Operation = 14 // native Anthropic Messages events, not HTTP proxying
+	Operation_OPERATION_IMAGE_GENERATE        Operation = 15 // one generated image: ImageGenerateEvent meta first, then bounded byte chunks
+	Operation_OPERATION_MESSAGES_COUNT_TOKENS Operation = 16
 )
 
 // Enum value maps for Operation.
@@ -182,24 +183,26 @@ var (
 		13: "OPERATION_RERANK",
 		14: "OPERATION_MESSAGES",
 		15: "OPERATION_IMAGE_GENERATE",
+		16: "OPERATION_MESSAGES_COUNT_TOKENS",
 	}
 	Operation_value = map[string]int32{
-		"OPERATION_UNSPECIFIED":        0,
-		"OPERATION_LIST_MODELS":        1,
-		"OPERATION_CHAT":               2,
-		"OPERATION_CHAT_STREAM":        3,
-		"OPERATION_EMBED":              4,
-		"OPERATION_WORKFLOW_SUBMIT":    5,
-		"OPERATION_WORKFLOW_SUBSCRIBE": 6,
-		"OPERATION_WORKFLOW_STATUS":    7,
-		"OPERATION_WORKFLOW_CANCEL":    8,
-		"OPERATION_ARTIFACT_OPEN":      9,
-		"OPERATION_ARTIFACT_LIST":      10,
-		"OPERATION_INPUT_UPLOAD":       11,
-		"OPERATION_AUDIO_TRANSCRIBE":   12,
-		"OPERATION_RERANK":             13,
-		"OPERATION_MESSAGES":           14,
-		"OPERATION_IMAGE_GENERATE":     15,
+		"OPERATION_UNSPECIFIED":           0,
+		"OPERATION_LIST_MODELS":           1,
+		"OPERATION_CHAT":                  2,
+		"OPERATION_CHAT_STREAM":           3,
+		"OPERATION_EMBED":                 4,
+		"OPERATION_WORKFLOW_SUBMIT":       5,
+		"OPERATION_WORKFLOW_SUBSCRIBE":    6,
+		"OPERATION_WORKFLOW_STATUS":       7,
+		"OPERATION_WORKFLOW_CANCEL":       8,
+		"OPERATION_ARTIFACT_OPEN":         9,
+		"OPERATION_ARTIFACT_LIST":         10,
+		"OPERATION_INPUT_UPLOAD":          11,
+		"OPERATION_AUDIO_TRANSCRIBE":      12,
+		"OPERATION_RERANK":                13,
+		"OPERATION_MESSAGES":              14,
+		"OPERATION_IMAGE_GENERATE":        15,
+		"OPERATION_MESSAGES_COUNT_TOKENS": 16,
 	}
 )
 
@@ -2508,7 +2511,7 @@ func (x *RequestHeaders) GetPayloadEncoding() PayloadEncoding {
 }
 
 // MessagesRequest preserves the native inference document, validated by the
-// local Messages adapter. It cannot carry an endpoint, headers or CLI settings.
+// local Messages adapter. It cannot carry an endpoint or CLI settings.
 // tenant_id/key_id are identifiers from Gateway authentication, never credentials.
 type MessagesRequest struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
@@ -2522,9 +2525,11 @@ type MessagesRequest struct {
 	// native asks for the unchanged document without the compatibility bridge.
 	// A Gateway sets it only for runtimes advertising anthropic_messages_native;
 	// an older Agent ignores it, which is why the Gateway checks first.
-	Native        bool `protobuf:"varint,7,opt,name=native,proto3" json:"native,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Native bool `protobuf:"varint,7,opt,name=native,proto3" json:"native,omitempty"`
+	// Additional Anthropic inference selectors, validated on both ends.
+	AnthropicHeaders []*UpstreamHeader `protobuf:"bytes,8,rep,name=anthropic_headers,json=anthropicHeaders,proto3" json:"anthropic_headers,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *MessagesRequest) Reset() {
@@ -2604,6 +2609,13 @@ func (x *MessagesRequest) GetNative() bool {
 		return x.Native
 	}
 	return false
+}
+
+func (x *MessagesRequest) GetAnthropicHeaders() []*UpstreamHeader {
+	if x != nil {
+		return x.AnthropicHeaders
+	}
+	return nil
 }
 
 // MessagesEvent contains exactly one bounded native SSE data document.
@@ -9323,6 +9335,58 @@ func (x *ImageGenerateMeta) GetUsage() *Usage {
 	return nil
 }
 
+type MessagesTokenCount struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	InputTokens     *int64                 `protobuf:"varint,1,opt,name=input_tokens,json=inputTokens,proto3,oneof" json:"input_tokens,omitempty"`
+	UpstreamHeaders []*UpstreamHeader      `protobuf:"bytes,2,rep,name=upstream_headers,json=upstreamHeaders,proto3" json:"upstream_headers,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *MessagesTokenCount) Reset() {
+	*x = MessagesTokenCount{}
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[122]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MessagesTokenCount) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MessagesTokenCount) ProtoMessage() {}
+
+func (x *MessagesTokenCount) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[122]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MessagesTokenCount.ProtoReflect.Descriptor instead.
+func (*MessagesTokenCount) Descriptor() ([]byte, []int) {
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{122}
+}
+
+func (x *MessagesTokenCount) GetInputTokens() int64 {
+	if x != nil && x.InputTokens != nil {
+		return *x.InputTokens
+	}
+	return 0
+}
+
+func (x *MessagesTokenCount) GetUpstreamHeaders() []*UpstreamHeader {
+	if x != nil {
+		return x.UpstreamHeaders
+	}
+	return nil
+}
+
 var File_api_proto_tunnel_v1_tunnel_proto protoreflect.FileDescriptor
 
 const file_api_proto_tunnel_v1_tunnel_proto_rawDesc = "" +
@@ -9420,7 +9484,7 @@ const file_api_proto_tunnel_v1_tunnel_proto_rawDesc = "" +
 	"\n" +
 	"TraceEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xde\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa6\x02\n" +
 	"\x0fMessagesRequest\x12\x14\n" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x1b\n" +
 	"\ttenant_id\x18\x02 \x01(\tR\btenantId\x12\x15\n" +
@@ -9429,7 +9493,8 @@ const file_api_proto_tunnel_v1_tunnel_proto_rawDesc = "" +
 	"\vapi_version\x18\x05 \x01(\tR\n" +
 	"apiVersion\x12#\n" +
 	"\rbeta_features\x18\x06 \x01(\tR\fbetaFeatures\x12\x16\n" +
-	"\x06native\x18\a \x01(\bR\x06native\"t\n" +
+	"\x06native\x18\a \x01(\bR\x06native\x12F\n" +
+	"\x11anthropic_headers\x18\b \x03(\v2\x19.tunnel.v1.UpstreamHeaderR\x10anthropicHeaders\"t\n" +
 	"\rMessagesEvent\x12\x1d\n" +
 	"\n" +
 	"event_json\x18\x01 \x01(\fR\teventJson\x12D\n" +
@@ -9961,14 +10026,18 @@ const file_api_proto_tunnel_v1_tunnel_proto_rawDesc = "" +
 	"\fcontent_type\x18\x01 \x01(\tR\vcontentType\x12\x12\n" +
 	"\x04size\x18\x02 \x01(\x03R\x04size\x12%\n" +
 	"\x0erevised_prompt\x18\x03 \x01(\tR\rrevisedPrompt\x12&\n" +
-	"\x05usage\x18\x04 \x01(\v2\x10.tunnel.v1.UsageR\x05usage*K\n" +
+	"\x05usage\x18\x04 \x01(\v2\x10.tunnel.v1.UsageR\x05usage\"\x93\x01\n" +
+	"\x12MessagesTokenCount\x12&\n" +
+	"\finput_tokens\x18\x01 \x01(\x03H\x00R\vinputTokens\x88\x01\x01\x12D\n" +
+	"\x10upstream_headers\x18\x02 \x03(\v2\x19.tunnel.v1.UpstreamHeaderR\x0fupstreamHeadersB\x0f\n" +
+	"\r_input_tokens*K\n" +
 	"\x0fPayloadEncoding\x12\x1d\n" +
 	"\x19PAYLOAD_ENCODING_IDENTITY\x10\x00\x12\x19\n" +
 	"\x15PAYLOAD_ENCODING_ZSTD\x10\x01*V\n" +
 	"\tSlotClass\x12\x1a\n" +
 	"\x16SLOT_CLASS_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14SLOT_CLASS_INFERENCE\x10\x01\x12\x13\n" +
-	"\x0fSLOT_CLASS_BULK\x10\x02*\xc6\x03\n" +
+	"\x0fSLOT_CLASS_BULK\x10\x02*\xeb\x03\n" +
 	"\tOperation\x12\x19\n" +
 	"\x15OPERATION_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15OPERATION_LIST_MODELS\x10\x01\x12\x12\n" +
@@ -9986,7 +10055,8 @@ const file_api_proto_tunnel_v1_tunnel_proto_rawDesc = "" +
 	"\x1aOPERATION_AUDIO_TRANSCRIBE\x10\f\x12\x14\n" +
 	"\x10OPERATION_RERANK\x10\r\x12\x16\n" +
 	"\x12OPERATION_MESSAGES\x10\x0e\x12\x1c\n" +
-	"\x18OPERATION_IMAGE_GENERATE\x10\x0f*y\n" +
+	"\x18OPERATION_IMAGE_GENERATE\x10\x0f\x12#\n" +
+	"\x1fOPERATION_MESSAGES_COUNT_TOKENS\x10\x10*y\n" +
 	"\x12LoadPressureReason\x12$\n" +
 	" LOAD_PRESSURE_REASON_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18LOAD_PRESSURE_REASON_CPU\x10\x01\x12\x1f\n" +
@@ -10106,7 +10176,7 @@ func file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP() []byte {
 }
 
 var file_api_proto_tunnel_v1_tunnel_proto_enumTypes = make([]protoimpl.EnumInfo, 16)
-var file_api_proto_tunnel_v1_tunnel_proto_msgTypes = make([]protoimpl.MessageInfo, 131)
+var file_api_proto_tunnel_v1_tunnel_proto_msgTypes = make([]protoimpl.MessageInfo, 132)
 var file_api_proto_tunnel_v1_tunnel_proto_goTypes = []any{
 	(PayloadEncoding)(0),                           // 0: tunnel.v1.PayloadEncoding
 	(SlotClass)(0),                                 // 1: tunnel.v1.SlotClass
@@ -10246,26 +10316,27 @@ var file_api_proto_tunnel_v1_tunnel_proto_goTypes = []any{
 	(*ImageGenerateInput)(nil),                     // 135: tunnel.v1.ImageGenerateInput
 	(*ImageGenerateEvent)(nil),                     // 136: tunnel.v1.ImageGenerateEvent
 	(*ImageGenerateMeta)(nil),                      // 137: tunnel.v1.ImageGenerateMeta
-	nil,                                            // 138: tunnel.v1.RequestHeaders.TraceEntry
-	nil,                                            // 139: tunnel.v1.Hello.LabelsEntry
-	nil,                                            // 140: tunnel.v1.RuntimeSpec.HeadersEntry
-	nil,                                            // 141: tunnel.v1.RuntimeSpec.CapabilityOverridesEntry
-	nil,                                            // 142: tunnel.v1.Discovery.CapabilitiesEntry
-	nil,                                            // 143: tunnel.v1.Model.CapabilitiesEntry
-	nil,                                            // 144: tunnel.v1.ChatRequest.ExtraEntry
-	nil,                                            // 145: tunnel.v1.Usage.DetailsEntry
-	nil,                                            // 146: tunnel.v1.Usage.AttributesEntry
-	(*timestamppb.Timestamp)(nil),                  // 147: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),                    // 148: google.protobuf.Duration
+	(*MessagesTokenCount)(nil),                     // 138: tunnel.v1.MessagesTokenCount
+	nil,                                            // 139: tunnel.v1.RequestHeaders.TraceEntry
+	nil,                                            // 140: tunnel.v1.Hello.LabelsEntry
+	nil,                                            // 141: tunnel.v1.RuntimeSpec.HeadersEntry
+	nil,                                            // 142: tunnel.v1.RuntimeSpec.CapabilityOverridesEntry
+	nil,                                            // 143: tunnel.v1.Discovery.CapabilitiesEntry
+	nil,                                            // 144: tunnel.v1.Model.CapabilitiesEntry
+	nil,                                            // 145: tunnel.v1.ChatRequest.ExtraEntry
+	nil,                                            // 146: tunnel.v1.Usage.DetailsEntry
+	nil,                                            // 147: tunnel.v1.Usage.AttributesEntry
+	(*timestamppb.Timestamp)(nil),                  // 148: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),                    // 149: google.protobuf.Duration
 }
 var file_api_proto_tunnel_v1_tunnel_proto_depIdxs = []int32{
-	147, // 0: tunnel.v1.RegisterResponse.not_after:type_name -> google.protobuf.Timestamp
-	147, // 1: tunnel.v1.RenewResponse.not_after:type_name -> google.protobuf.Timestamp
-	148, // 2: tunnel.v1.MintTokenRequest.ttl:type_name -> google.protobuf.Duration
-	147, // 3: tunnel.v1.MintTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
+	148, // 0: tunnel.v1.RegisterResponse.not_after:type_name -> google.protobuf.Timestamp
+	148, // 1: tunnel.v1.RenewResponse.not_after:type_name -> google.protobuf.Timestamp
+	149, // 2: tunnel.v1.MintTokenRequest.ttl:type_name -> google.protobuf.Duration
+	148, // 3: tunnel.v1.MintTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
 	38,  // 4: tunnel.v1.ListNodeStatesResponse.states:type_name -> tunnel.v1.NodeState
-	147, // 5: tunnel.v1.NodeState.first_seen_at:type_name -> google.protobuf.Timestamp
-	147, // 6: tunnel.v1.NodeState.last_seen_at:type_name -> google.protobuf.Timestamp
+	148, // 5: tunnel.v1.NodeState.first_seen_at:type_name -> google.protobuf.Timestamp
+	148, // 6: tunnel.v1.NodeState.last_seen_at:type_name -> google.protobuf.Timestamp
 	42,  // 7: tunnel.v1.GatewayFrame.headers:type_name -> tunnel.v1.RequestHeaders
 	52,  // 8: tunnel.v1.GatewayFrame.data:type_name -> tunnel.v1.DataChunk
 	47,  // 9: tunnel.v1.GatewayFrame.end:type_name -> tunnel.v1.RequestEnd
@@ -10279,154 +10350,156 @@ var file_api_proto_tunnel_v1_tunnel_proto_depIdxs = []int32{
 	1,   // 17: tunnel.v1.Ready.class:type_name -> tunnel.v1.SlotClass
 	0,   // 18: tunnel.v1.Ready.payload_encodings:type_name -> tunnel.v1.PayloadEncoding
 	2,   // 19: tunnel.v1.RequestHeaders.operation:type_name -> tunnel.v1.Operation
-	138, // 20: tunnel.v1.RequestHeaders.trace:type_name -> tunnel.v1.RequestHeaders.TraceEntry
+	139, // 20: tunnel.v1.RequestHeaders.trace:type_name -> tunnel.v1.RequestHeaders.TraceEntry
 	0,   // 21: tunnel.v1.RequestHeaders.payload_encoding:type_name -> tunnel.v1.PayloadEncoding
-	45,  // 22: tunnel.v1.MessagesEvent.upstream_headers:type_name -> tunnel.v1.UpstreamHeader
-	45,  // 23: tunnel.v1.UpstreamResponse.headers:type_name -> tunnel.v1.UpstreamHeader
-	54,  // 24: tunnel.v1.ResponseEnd.error:type_name -> tunnel.v1.TunnelError
-	148, // 25: tunnel.v1.TunnelError.retry_after:type_name -> google.protobuf.Duration
-	46,  // 26: tunnel.v1.TunnelError.upstream:type_name -> tunnel.v1.UpstreamResponse
-	57,  // 27: tunnel.v1.AgentControl.hello:type_name -> tunnel.v1.Hello
-	60,  // 28: tunnel.v1.AgentControl.heartbeat:type_name -> tunnel.v1.Heartbeat
-	69,  // 29: tunnel.v1.AgentControl.status:type_name -> tunnel.v1.RuntimeStatus
-	63,  // 30: tunnel.v1.AgentControl.draining:type_name -> tunnel.v1.Draining
-	50,  // 31: tunnel.v1.AgentControl.pong:type_name -> tunnel.v1.Pong
-	72,  // 32: tunnel.v1.AgentControl.model_pull:type_name -> tunnel.v1.ModelPullReport
-	75,  // 33: tunnel.v1.AgentControl.comfyui_managed:type_name -> tunnel.v1.ComfyUIManagedReport
-	79,  // 34: tunnel.v1.AgentControl.agent_upgrade:type_name -> tunnel.v1.AgentUpgradeReport
-	80,  // 35: tunnel.v1.AgentControl.cli_usage:type_name -> tunnel.v1.CLIUsageReport
-	132, // 36: tunnel.v1.AgentControl.remote_providers:type_name -> tunnel.v1.RemoteProvidersReport
-	59,  // 37: tunnel.v1.GatewayControl.ack:type_name -> tunnel.v1.HelloAck
-	62,  // 38: tunnel.v1.GatewayControl.hb_ack:type_name -> tunnel.v1.HeartbeatAck
-	70,  // 39: tunnel.v1.GatewayControl.config:type_name -> tunnel.v1.RuntimeConfig
-	65,  // 40: tunnel.v1.GatewayControl.slot_hint:type_name -> tunnel.v1.SlotHint
-	66,  // 41: tunnel.v1.GatewayControl.roster:type_name -> tunnel.v1.GatewayRoster
-	64,  // 42: tunnel.v1.GatewayControl.shutdown:type_name -> tunnel.v1.Shutdown
-	49,  // 43: tunnel.v1.GatewayControl.ping:type_name -> tunnel.v1.Ping
-	71,  // 44: tunnel.v1.GatewayControl.model_pull_trigger:type_name -> tunnel.v1.ModelPullTrigger
-	74,  // 45: tunnel.v1.GatewayControl.comfyui_managed_action:type_name -> tunnel.v1.ComfyUIManagedAction
-	77,  // 46: tunnel.v1.GatewayControl.comfyui_managed_custom_node_install:type_name -> tunnel.v1.ComfyUIManagedCustomNodeInstallTrigger
-	78,  // 47: tunnel.v1.GatewayControl.agent_upgrade_action:type_name -> tunnel.v1.AgentUpgradeAction
-	131, // 48: tunnel.v1.GatewayControl.remote_providers:type_name -> tunnel.v1.RemoteProviders
-	58,  // 49: tunnel.v1.Hello.resources:type_name -> tunnel.v1.NodeResources
-	139, // 50: tunnel.v1.Hello.labels:type_name -> tunnel.v1.Hello.LabelsEntry
-	61,  // 51: tunnel.v1.Heartbeat.load:type_name -> tunnel.v1.NodeLoad
-	3,   // 52: tunnel.v1.NodeLoad.pressure_reasons:type_name -> tunnel.v1.LoadPressureReason
-	148, // 53: tunnel.v1.Shutdown.grace_period:type_name -> google.protobuf.Duration
-	67,  // 54: tunnel.v1.GatewayRoster.replicas:type_name -> tunnel.v1.GatewayReplica
-	4,   // 55: tunnel.v1.GatewayReplica.state:type_name -> tunnel.v1.ReplicaState
-	4,   // 56: tunnel.v1.JoinRequest.state:type_name -> tunnel.v1.ReplicaState
-	86,  // 57: tunnel.v1.RuntimeStatus.snapshots:type_name -> tunnel.v1.RuntimeSnapshot
-	147, // 58: tunnel.v1.RuntimeStatus.reported_at:type_name -> google.protobuf.Timestamp
-	5,   // 59: tunnel.v1.RuntimeConfig.action:type_name -> tunnel.v1.ConfigAction
-	84,  // 60: tunnel.v1.RuntimeConfig.spec:type_name -> tunnel.v1.RuntimeSpec
-	73,  // 61: tunnel.v1.ModelPullReport.pulls:type_name -> tunnel.v1.ModelPullStatus
-	6,   // 62: tunnel.v1.ModelPullStatus.state:type_name -> tunnel.v1.ModelPullState
-	7,   // 63: tunnel.v1.ModelPullStatus.reason:type_name -> tunnel.v1.ModelPullFailureReason
-	8,   // 64: tunnel.v1.ComfyUIManagedAction.action:type_name -> tunnel.v1.ComfyUIManagedActionType
-	76,  // 65: tunnel.v1.ComfyUIManagedReport.instances:type_name -> tunnel.v1.ComfyUIManagedStatus
-	9,   // 66: tunnel.v1.ComfyUIManagedStatus.state:type_name -> tunnel.v1.ComfyUIManagedState
-	83,  // 67: tunnel.v1.ComfyUIManagedStatus.custom_nodes:type_name -> tunnel.v1.ComfyUIManagedCustomNode
-	10,  // 68: tunnel.v1.AgentUpgradeAction.action:type_name -> tunnel.v1.AgentUpgradeActionType
-	11,  // 69: tunnel.v1.AgentUpgradeReport.state:type_name -> tunnel.v1.AgentUpgradeState
-	12,  // 70: tunnel.v1.AgentUpgradeReport.reason:type_name -> tunnel.v1.AgentUpgradeFailureReason
-	81,  // 71: tunnel.v1.CLIUsageReport.accounts:type_name -> tunnel.v1.CLIUsageAccount
-	82,  // 72: tunnel.v1.CLIUsageAccount.windows:type_name -> tunnel.v1.CLIUsageWindow
-	140, // 73: tunnel.v1.RuntimeSpec.headers:type_name -> tunnel.v1.RuntimeSpec.HeadersEntry
-	148, // 74: tunnel.v1.RuntimeSpec.probe_timeout:type_name -> google.protobuf.Duration
-	148, // 75: tunnel.v1.RuntimeSpec.request_timeout:type_name -> google.protobuf.Duration
-	148, // 76: tunnel.v1.RuntimeSpec.stream_idle_timeout:type_name -> google.protobuf.Duration
-	148, // 77: tunnel.v1.RuntimeSpec.health_interval:type_name -> google.protobuf.Duration
-	148, // 78: tunnel.v1.RuntimeSpec.discovery_interval:type_name -> google.protobuf.Duration
-	85,  // 79: tunnel.v1.RuntimeSpec.tls:type_name -> tunnel.v1.TLSSpec
-	141, // 80: tunnel.v1.RuntimeSpec.capability_overrides:type_name -> tunnel.v1.RuntimeSpec.CapabilityOverridesEntry
-	87,  // 81: tunnel.v1.RuntimeSnapshot.descriptor:type_name -> tunnel.v1.RuntimeDescriptor
-	88,  // 82: tunnel.v1.RuntimeSnapshot.probe:type_name -> tunnel.v1.ProbeResult
-	89,  // 83: tunnel.v1.RuntimeSnapshot.health:type_name -> tunnel.v1.HealthReport
-	90,  // 84: tunnel.v1.RuntimeSnapshot.discovery:type_name -> tunnel.v1.Discovery
-	147, // 85: tunnel.v1.RuntimeSnapshot.updated_at:type_name -> google.protobuf.Timestamp
-	147, // 86: tunnel.v1.ProbeResult.probed_at:type_name -> google.protobuf.Timestamp
-	148, // 87: tunnel.v1.HealthReport.latency:type_name -> google.protobuf.Duration
-	147, // 88: tunnel.v1.HealthReport.checked_at:type_name -> google.protobuf.Timestamp
-	92,  // 89: tunnel.v1.Discovery.models:type_name -> tunnel.v1.Model
-	142, // 90: tunnel.v1.Discovery.capabilities:type_name -> tunnel.v1.Discovery.CapabilitiesEntry
-	147, // 91: tunnel.v1.Discovery.discovered_at:type_name -> google.protobuf.Timestamp
-	143, // 92: tunnel.v1.Model.capabilities:type_name -> tunnel.v1.Model.CapabilitiesEntry
-	92,  // 93: tunnel.v1.ModelList.models:type_name -> tunnel.v1.Model
-	95,  // 94: tunnel.v1.ChatRequest.messages:type_name -> tunnel.v1.ChatMessage
-	104, // 95: tunnel.v1.ChatRequest.tools:type_name -> tunnel.v1.Tool
-	106, // 96: tunnel.v1.ChatRequest.response_format:type_name -> tunnel.v1.ResponseFormat
-	144, // 97: tunnel.v1.ChatRequest.extra:type_name -> tunnel.v1.ChatRequest.ExtraEntry
-	97,  // 98: tunnel.v1.ChatRequest.reasoning:type_name -> tunnel.v1.ReasoningConfig
-	102, // 99: tunnel.v1.ChatMessage.tool_calls:type_name -> tunnel.v1.ToolCall
-	98,  // 100: tunnel.v1.ChatMessage.content_parts:type_name -> tunnel.v1.ContentPart
-	96,  // 101: tunnel.v1.ChatMessage.reasoning_blocks:type_name -> tunnel.v1.ReasoningBlock
-	99,  // 102: tunnel.v1.ContentPart.image_url:type_name -> tunnel.v1.ContentImageURL
-	100, // 103: tunnel.v1.ContentPart.input_audio:type_name -> tunnel.v1.ContentAudio
-	101, // 104: tunnel.v1.ContentPart.file:type_name -> tunnel.v1.ContentFile
-	103, // 105: tunnel.v1.ToolCall.function:type_name -> tunnel.v1.FunctionCall
-	105, // 106: tunnel.v1.Tool.function:type_name -> tunnel.v1.FunctionDefinition
-	107, // 107: tunnel.v1.ResponseFormat.json_schema:type_name -> tunnel.v1.JSONSchemaFormat
-	95,  // 108: tunnel.v1.ChatResponse.message:type_name -> tunnel.v1.ChatMessage
-	113, // 109: tunnel.v1.ChatResponse.usage:type_name -> tunnel.v1.Usage
-	147, // 110: tunnel.v1.ChatResponse.created_at:type_name -> google.protobuf.Timestamp
-	110, // 111: tunnel.v1.ChatEvent.delta:type_name -> tunnel.v1.ChatMessageDelta
-	113, // 112: tunnel.v1.ChatEvent.usage:type_name -> tunnel.v1.Usage
-	111, // 113: tunnel.v1.ChatMessageDelta.tool_calls:type_name -> tunnel.v1.ToolCallDelta
-	96,  // 114: tunnel.v1.ChatMessageDelta.reasoning_block:type_name -> tunnel.v1.ReasoningBlock
-	112, // 115: tunnel.v1.ToolCallDelta.function:type_name -> tunnel.v1.FunctionCallDelta
-	145, // 116: tunnel.v1.Usage.details:type_name -> tunnel.v1.Usage.DetailsEntry
-	146, // 117: tunnel.v1.Usage.attributes:type_name -> tunnel.v1.Usage.AttributesEntry
-	116, // 118: tunnel.v1.EmbeddingResponse.data:type_name -> tunnel.v1.Embedding
-	113, // 119: tunnel.v1.EmbeddingResponse.usage:type_name -> tunnel.v1.Usage
-	147, // 120: tunnel.v1.WorkflowRun.submitted_at:type_name -> google.protobuf.Timestamp
-	147, // 121: tunnel.v1.WorkflowEvent.received_at:type_name -> google.protobuf.Timestamp
-	147, // 122: tunnel.v1.WorkflowStatus.started_at:type_name -> google.protobuf.Timestamp
-	147, // 123: tunnel.v1.WorkflowStatus.finished_at:type_name -> google.protobuf.Timestamp
-	122, // 124: tunnel.v1.ArtifactList.artifacts:type_name -> tunnel.v1.ArtifactRef
-	13,  // 125: tunnel.v1.AudioTranscriptionRequest.task:type_name -> tunnel.v1.AudioTask
-	130, // 126: tunnel.v1.RerankResponse.results:type_name -> tunnel.v1.RerankResult
-	14,  // 127: tunnel.v1.RemoteProvidersReport.outcome:type_name -> tunnel.v1.RemoteProvidersOutcome
-	133, // 128: tunnel.v1.RemoteProvidersReport.runtimes:type_name -> tunnel.v1.RemoteRuntimeResult
-	15,  // 129: tunnel.v1.RemoteRuntimeResult.state:type_name -> tunnel.v1.RemoteRuntimeState
-	135, // 130: tunnel.v1.ImageGenerateRequest.images:type_name -> tunnel.v1.ImageGenerateInput
-	137, // 131: tunnel.v1.ImageGenerateEvent.meta:type_name -> tunnel.v1.ImageGenerateMeta
-	113, // 132: tunnel.v1.ImageGenerateMeta.usage:type_name -> tunnel.v1.Usage
-	91,  // 133: tunnel.v1.Discovery.CapabilitiesEntry.value:type_name -> tunnel.v1.CapabilityEvidence
-	91,  // 134: tunnel.v1.Model.CapabilitiesEntry.value:type_name -> tunnel.v1.CapabilityEvidence
-	55,  // 135: tunnel.v1.Tunnel.Control:input_type -> tunnel.v1.AgentControl
-	40,  // 136: tunnel.v1.Tunnel.Serve:input_type -> tunnel.v1.AgentFrame
-	16,  // 137: tunnel.v1.NodeIdentity.Register:input_type -> tunnel.v1.RegisterRequest
-	18,  // 138: tunnel.v1.NodeIdentity.RenewCertificate:input_type -> tunnel.v1.RenewRequest
-	68,  // 139: tunnel.v1.GatewayDirectory.Join:input_type -> tunnel.v1.JoinRequest
-	20,  // 140: tunnel.v1.TokenAdmin.MintToken:input_type -> tunnel.v1.MintTokenRequest
-	22,  // 141: tunnel.v1.TokenAdmin.RevokeToken:input_type -> tunnel.v1.RevokeTokenRequest
-	24,  // 142: tunnel.v1.TokenAdmin.DisableNode:input_type -> tunnel.v1.DisableNodeRequest
-	26,  // 143: tunnel.v1.TokenAdmin.EnableNode:input_type -> tunnel.v1.EnableNodeRequest
-	28,  // 144: tunnel.v1.TokenAdmin.DeleteNode:input_type -> tunnel.v1.DeleteNodeRequest
-	30,  // 145: tunnel.v1.TokenAdmin.ApproveNode:input_type -> tunnel.v1.ApproveNodeRequest
-	32,  // 146: tunnel.v1.TokenAdmin.SetMaintenance:input_type -> tunnel.v1.SetMaintenanceRequest
-	34,  // 147: tunnel.v1.TokenAdmin.ClearMaintenance:input_type -> tunnel.v1.ClearMaintenanceRequest
-	36,  // 148: tunnel.v1.TokenAdmin.ListNodeStates:input_type -> tunnel.v1.ListNodeStatesRequest
-	56,  // 149: tunnel.v1.Tunnel.Control:output_type -> tunnel.v1.GatewayControl
-	39,  // 150: tunnel.v1.Tunnel.Serve:output_type -> tunnel.v1.GatewayFrame
-	17,  // 151: tunnel.v1.NodeIdentity.Register:output_type -> tunnel.v1.RegisterResponse
-	19,  // 152: tunnel.v1.NodeIdentity.RenewCertificate:output_type -> tunnel.v1.RenewResponse
-	66,  // 153: tunnel.v1.GatewayDirectory.Join:output_type -> tunnel.v1.GatewayRoster
-	21,  // 154: tunnel.v1.TokenAdmin.MintToken:output_type -> tunnel.v1.MintTokenResponse
-	23,  // 155: tunnel.v1.TokenAdmin.RevokeToken:output_type -> tunnel.v1.RevokeTokenResponse
-	25,  // 156: tunnel.v1.TokenAdmin.DisableNode:output_type -> tunnel.v1.DisableNodeResponse
-	27,  // 157: tunnel.v1.TokenAdmin.EnableNode:output_type -> tunnel.v1.EnableNodeResponse
-	29,  // 158: tunnel.v1.TokenAdmin.DeleteNode:output_type -> tunnel.v1.DeleteNodeResponse
-	31,  // 159: tunnel.v1.TokenAdmin.ApproveNode:output_type -> tunnel.v1.ApproveNodeResponse
-	33,  // 160: tunnel.v1.TokenAdmin.SetMaintenance:output_type -> tunnel.v1.SetMaintenanceResponse
-	35,  // 161: tunnel.v1.TokenAdmin.ClearMaintenance:output_type -> tunnel.v1.ClearMaintenanceResponse
-	37,  // 162: tunnel.v1.TokenAdmin.ListNodeStates:output_type -> tunnel.v1.ListNodeStatesResponse
-	149, // [149:163] is the sub-list for method output_type
-	135, // [135:149] is the sub-list for method input_type
-	135, // [135:135] is the sub-list for extension type_name
-	135, // [135:135] is the sub-list for extension extendee
-	0,   // [0:135] is the sub-list for field type_name
+	45,  // 22: tunnel.v1.MessagesRequest.anthropic_headers:type_name -> tunnel.v1.UpstreamHeader
+	45,  // 23: tunnel.v1.MessagesEvent.upstream_headers:type_name -> tunnel.v1.UpstreamHeader
+	45,  // 24: tunnel.v1.UpstreamResponse.headers:type_name -> tunnel.v1.UpstreamHeader
+	54,  // 25: tunnel.v1.ResponseEnd.error:type_name -> tunnel.v1.TunnelError
+	149, // 26: tunnel.v1.TunnelError.retry_after:type_name -> google.protobuf.Duration
+	46,  // 27: tunnel.v1.TunnelError.upstream:type_name -> tunnel.v1.UpstreamResponse
+	57,  // 28: tunnel.v1.AgentControl.hello:type_name -> tunnel.v1.Hello
+	60,  // 29: tunnel.v1.AgentControl.heartbeat:type_name -> tunnel.v1.Heartbeat
+	69,  // 30: tunnel.v1.AgentControl.status:type_name -> tunnel.v1.RuntimeStatus
+	63,  // 31: tunnel.v1.AgentControl.draining:type_name -> tunnel.v1.Draining
+	50,  // 32: tunnel.v1.AgentControl.pong:type_name -> tunnel.v1.Pong
+	72,  // 33: tunnel.v1.AgentControl.model_pull:type_name -> tunnel.v1.ModelPullReport
+	75,  // 34: tunnel.v1.AgentControl.comfyui_managed:type_name -> tunnel.v1.ComfyUIManagedReport
+	79,  // 35: tunnel.v1.AgentControl.agent_upgrade:type_name -> tunnel.v1.AgentUpgradeReport
+	80,  // 36: tunnel.v1.AgentControl.cli_usage:type_name -> tunnel.v1.CLIUsageReport
+	132, // 37: tunnel.v1.AgentControl.remote_providers:type_name -> tunnel.v1.RemoteProvidersReport
+	59,  // 38: tunnel.v1.GatewayControl.ack:type_name -> tunnel.v1.HelloAck
+	62,  // 39: tunnel.v1.GatewayControl.hb_ack:type_name -> tunnel.v1.HeartbeatAck
+	70,  // 40: tunnel.v1.GatewayControl.config:type_name -> tunnel.v1.RuntimeConfig
+	65,  // 41: tunnel.v1.GatewayControl.slot_hint:type_name -> tunnel.v1.SlotHint
+	66,  // 42: tunnel.v1.GatewayControl.roster:type_name -> tunnel.v1.GatewayRoster
+	64,  // 43: tunnel.v1.GatewayControl.shutdown:type_name -> tunnel.v1.Shutdown
+	49,  // 44: tunnel.v1.GatewayControl.ping:type_name -> tunnel.v1.Ping
+	71,  // 45: tunnel.v1.GatewayControl.model_pull_trigger:type_name -> tunnel.v1.ModelPullTrigger
+	74,  // 46: tunnel.v1.GatewayControl.comfyui_managed_action:type_name -> tunnel.v1.ComfyUIManagedAction
+	77,  // 47: tunnel.v1.GatewayControl.comfyui_managed_custom_node_install:type_name -> tunnel.v1.ComfyUIManagedCustomNodeInstallTrigger
+	78,  // 48: tunnel.v1.GatewayControl.agent_upgrade_action:type_name -> tunnel.v1.AgentUpgradeAction
+	131, // 49: tunnel.v1.GatewayControl.remote_providers:type_name -> tunnel.v1.RemoteProviders
+	58,  // 50: tunnel.v1.Hello.resources:type_name -> tunnel.v1.NodeResources
+	140, // 51: tunnel.v1.Hello.labels:type_name -> tunnel.v1.Hello.LabelsEntry
+	61,  // 52: tunnel.v1.Heartbeat.load:type_name -> tunnel.v1.NodeLoad
+	3,   // 53: tunnel.v1.NodeLoad.pressure_reasons:type_name -> tunnel.v1.LoadPressureReason
+	149, // 54: tunnel.v1.Shutdown.grace_period:type_name -> google.protobuf.Duration
+	67,  // 55: tunnel.v1.GatewayRoster.replicas:type_name -> tunnel.v1.GatewayReplica
+	4,   // 56: tunnel.v1.GatewayReplica.state:type_name -> tunnel.v1.ReplicaState
+	4,   // 57: tunnel.v1.JoinRequest.state:type_name -> tunnel.v1.ReplicaState
+	86,  // 58: tunnel.v1.RuntimeStatus.snapshots:type_name -> tunnel.v1.RuntimeSnapshot
+	148, // 59: tunnel.v1.RuntimeStatus.reported_at:type_name -> google.protobuf.Timestamp
+	5,   // 60: tunnel.v1.RuntimeConfig.action:type_name -> tunnel.v1.ConfigAction
+	84,  // 61: tunnel.v1.RuntimeConfig.spec:type_name -> tunnel.v1.RuntimeSpec
+	73,  // 62: tunnel.v1.ModelPullReport.pulls:type_name -> tunnel.v1.ModelPullStatus
+	6,   // 63: tunnel.v1.ModelPullStatus.state:type_name -> tunnel.v1.ModelPullState
+	7,   // 64: tunnel.v1.ModelPullStatus.reason:type_name -> tunnel.v1.ModelPullFailureReason
+	8,   // 65: tunnel.v1.ComfyUIManagedAction.action:type_name -> tunnel.v1.ComfyUIManagedActionType
+	76,  // 66: tunnel.v1.ComfyUIManagedReport.instances:type_name -> tunnel.v1.ComfyUIManagedStatus
+	9,   // 67: tunnel.v1.ComfyUIManagedStatus.state:type_name -> tunnel.v1.ComfyUIManagedState
+	83,  // 68: tunnel.v1.ComfyUIManagedStatus.custom_nodes:type_name -> tunnel.v1.ComfyUIManagedCustomNode
+	10,  // 69: tunnel.v1.AgentUpgradeAction.action:type_name -> tunnel.v1.AgentUpgradeActionType
+	11,  // 70: tunnel.v1.AgentUpgradeReport.state:type_name -> tunnel.v1.AgentUpgradeState
+	12,  // 71: tunnel.v1.AgentUpgradeReport.reason:type_name -> tunnel.v1.AgentUpgradeFailureReason
+	81,  // 72: tunnel.v1.CLIUsageReport.accounts:type_name -> tunnel.v1.CLIUsageAccount
+	82,  // 73: tunnel.v1.CLIUsageAccount.windows:type_name -> tunnel.v1.CLIUsageWindow
+	141, // 74: tunnel.v1.RuntimeSpec.headers:type_name -> tunnel.v1.RuntimeSpec.HeadersEntry
+	149, // 75: tunnel.v1.RuntimeSpec.probe_timeout:type_name -> google.protobuf.Duration
+	149, // 76: tunnel.v1.RuntimeSpec.request_timeout:type_name -> google.protobuf.Duration
+	149, // 77: tunnel.v1.RuntimeSpec.stream_idle_timeout:type_name -> google.protobuf.Duration
+	149, // 78: tunnel.v1.RuntimeSpec.health_interval:type_name -> google.protobuf.Duration
+	149, // 79: tunnel.v1.RuntimeSpec.discovery_interval:type_name -> google.protobuf.Duration
+	85,  // 80: tunnel.v1.RuntimeSpec.tls:type_name -> tunnel.v1.TLSSpec
+	142, // 81: tunnel.v1.RuntimeSpec.capability_overrides:type_name -> tunnel.v1.RuntimeSpec.CapabilityOverridesEntry
+	87,  // 82: tunnel.v1.RuntimeSnapshot.descriptor:type_name -> tunnel.v1.RuntimeDescriptor
+	88,  // 83: tunnel.v1.RuntimeSnapshot.probe:type_name -> tunnel.v1.ProbeResult
+	89,  // 84: tunnel.v1.RuntimeSnapshot.health:type_name -> tunnel.v1.HealthReport
+	90,  // 85: tunnel.v1.RuntimeSnapshot.discovery:type_name -> tunnel.v1.Discovery
+	148, // 86: tunnel.v1.RuntimeSnapshot.updated_at:type_name -> google.protobuf.Timestamp
+	148, // 87: tunnel.v1.ProbeResult.probed_at:type_name -> google.protobuf.Timestamp
+	149, // 88: tunnel.v1.HealthReport.latency:type_name -> google.protobuf.Duration
+	148, // 89: tunnel.v1.HealthReport.checked_at:type_name -> google.protobuf.Timestamp
+	92,  // 90: tunnel.v1.Discovery.models:type_name -> tunnel.v1.Model
+	143, // 91: tunnel.v1.Discovery.capabilities:type_name -> tunnel.v1.Discovery.CapabilitiesEntry
+	148, // 92: tunnel.v1.Discovery.discovered_at:type_name -> google.protobuf.Timestamp
+	144, // 93: tunnel.v1.Model.capabilities:type_name -> tunnel.v1.Model.CapabilitiesEntry
+	92,  // 94: tunnel.v1.ModelList.models:type_name -> tunnel.v1.Model
+	95,  // 95: tunnel.v1.ChatRequest.messages:type_name -> tunnel.v1.ChatMessage
+	104, // 96: tunnel.v1.ChatRequest.tools:type_name -> tunnel.v1.Tool
+	106, // 97: tunnel.v1.ChatRequest.response_format:type_name -> tunnel.v1.ResponseFormat
+	145, // 98: tunnel.v1.ChatRequest.extra:type_name -> tunnel.v1.ChatRequest.ExtraEntry
+	97,  // 99: tunnel.v1.ChatRequest.reasoning:type_name -> tunnel.v1.ReasoningConfig
+	102, // 100: tunnel.v1.ChatMessage.tool_calls:type_name -> tunnel.v1.ToolCall
+	98,  // 101: tunnel.v1.ChatMessage.content_parts:type_name -> tunnel.v1.ContentPart
+	96,  // 102: tunnel.v1.ChatMessage.reasoning_blocks:type_name -> tunnel.v1.ReasoningBlock
+	99,  // 103: tunnel.v1.ContentPart.image_url:type_name -> tunnel.v1.ContentImageURL
+	100, // 104: tunnel.v1.ContentPart.input_audio:type_name -> tunnel.v1.ContentAudio
+	101, // 105: tunnel.v1.ContentPart.file:type_name -> tunnel.v1.ContentFile
+	103, // 106: tunnel.v1.ToolCall.function:type_name -> tunnel.v1.FunctionCall
+	105, // 107: tunnel.v1.Tool.function:type_name -> tunnel.v1.FunctionDefinition
+	107, // 108: tunnel.v1.ResponseFormat.json_schema:type_name -> tunnel.v1.JSONSchemaFormat
+	95,  // 109: tunnel.v1.ChatResponse.message:type_name -> tunnel.v1.ChatMessage
+	113, // 110: tunnel.v1.ChatResponse.usage:type_name -> tunnel.v1.Usage
+	148, // 111: tunnel.v1.ChatResponse.created_at:type_name -> google.protobuf.Timestamp
+	110, // 112: tunnel.v1.ChatEvent.delta:type_name -> tunnel.v1.ChatMessageDelta
+	113, // 113: tunnel.v1.ChatEvent.usage:type_name -> tunnel.v1.Usage
+	111, // 114: tunnel.v1.ChatMessageDelta.tool_calls:type_name -> tunnel.v1.ToolCallDelta
+	96,  // 115: tunnel.v1.ChatMessageDelta.reasoning_block:type_name -> tunnel.v1.ReasoningBlock
+	112, // 116: tunnel.v1.ToolCallDelta.function:type_name -> tunnel.v1.FunctionCallDelta
+	146, // 117: tunnel.v1.Usage.details:type_name -> tunnel.v1.Usage.DetailsEntry
+	147, // 118: tunnel.v1.Usage.attributes:type_name -> tunnel.v1.Usage.AttributesEntry
+	116, // 119: tunnel.v1.EmbeddingResponse.data:type_name -> tunnel.v1.Embedding
+	113, // 120: tunnel.v1.EmbeddingResponse.usage:type_name -> tunnel.v1.Usage
+	148, // 121: tunnel.v1.WorkflowRun.submitted_at:type_name -> google.protobuf.Timestamp
+	148, // 122: tunnel.v1.WorkflowEvent.received_at:type_name -> google.protobuf.Timestamp
+	148, // 123: tunnel.v1.WorkflowStatus.started_at:type_name -> google.protobuf.Timestamp
+	148, // 124: tunnel.v1.WorkflowStatus.finished_at:type_name -> google.protobuf.Timestamp
+	122, // 125: tunnel.v1.ArtifactList.artifacts:type_name -> tunnel.v1.ArtifactRef
+	13,  // 126: tunnel.v1.AudioTranscriptionRequest.task:type_name -> tunnel.v1.AudioTask
+	130, // 127: tunnel.v1.RerankResponse.results:type_name -> tunnel.v1.RerankResult
+	14,  // 128: tunnel.v1.RemoteProvidersReport.outcome:type_name -> tunnel.v1.RemoteProvidersOutcome
+	133, // 129: tunnel.v1.RemoteProvidersReport.runtimes:type_name -> tunnel.v1.RemoteRuntimeResult
+	15,  // 130: tunnel.v1.RemoteRuntimeResult.state:type_name -> tunnel.v1.RemoteRuntimeState
+	135, // 131: tunnel.v1.ImageGenerateRequest.images:type_name -> tunnel.v1.ImageGenerateInput
+	137, // 132: tunnel.v1.ImageGenerateEvent.meta:type_name -> tunnel.v1.ImageGenerateMeta
+	113, // 133: tunnel.v1.ImageGenerateMeta.usage:type_name -> tunnel.v1.Usage
+	45,  // 134: tunnel.v1.MessagesTokenCount.upstream_headers:type_name -> tunnel.v1.UpstreamHeader
+	91,  // 135: tunnel.v1.Discovery.CapabilitiesEntry.value:type_name -> tunnel.v1.CapabilityEvidence
+	91,  // 136: tunnel.v1.Model.CapabilitiesEntry.value:type_name -> tunnel.v1.CapabilityEvidence
+	55,  // 137: tunnel.v1.Tunnel.Control:input_type -> tunnel.v1.AgentControl
+	40,  // 138: tunnel.v1.Tunnel.Serve:input_type -> tunnel.v1.AgentFrame
+	16,  // 139: tunnel.v1.NodeIdentity.Register:input_type -> tunnel.v1.RegisterRequest
+	18,  // 140: tunnel.v1.NodeIdentity.RenewCertificate:input_type -> tunnel.v1.RenewRequest
+	68,  // 141: tunnel.v1.GatewayDirectory.Join:input_type -> tunnel.v1.JoinRequest
+	20,  // 142: tunnel.v1.TokenAdmin.MintToken:input_type -> tunnel.v1.MintTokenRequest
+	22,  // 143: tunnel.v1.TokenAdmin.RevokeToken:input_type -> tunnel.v1.RevokeTokenRequest
+	24,  // 144: tunnel.v1.TokenAdmin.DisableNode:input_type -> tunnel.v1.DisableNodeRequest
+	26,  // 145: tunnel.v1.TokenAdmin.EnableNode:input_type -> tunnel.v1.EnableNodeRequest
+	28,  // 146: tunnel.v1.TokenAdmin.DeleteNode:input_type -> tunnel.v1.DeleteNodeRequest
+	30,  // 147: tunnel.v1.TokenAdmin.ApproveNode:input_type -> tunnel.v1.ApproveNodeRequest
+	32,  // 148: tunnel.v1.TokenAdmin.SetMaintenance:input_type -> tunnel.v1.SetMaintenanceRequest
+	34,  // 149: tunnel.v1.TokenAdmin.ClearMaintenance:input_type -> tunnel.v1.ClearMaintenanceRequest
+	36,  // 150: tunnel.v1.TokenAdmin.ListNodeStates:input_type -> tunnel.v1.ListNodeStatesRequest
+	56,  // 151: tunnel.v1.Tunnel.Control:output_type -> tunnel.v1.GatewayControl
+	39,  // 152: tunnel.v1.Tunnel.Serve:output_type -> tunnel.v1.GatewayFrame
+	17,  // 153: tunnel.v1.NodeIdentity.Register:output_type -> tunnel.v1.RegisterResponse
+	19,  // 154: tunnel.v1.NodeIdentity.RenewCertificate:output_type -> tunnel.v1.RenewResponse
+	66,  // 155: tunnel.v1.GatewayDirectory.Join:output_type -> tunnel.v1.GatewayRoster
+	21,  // 156: tunnel.v1.TokenAdmin.MintToken:output_type -> tunnel.v1.MintTokenResponse
+	23,  // 157: tunnel.v1.TokenAdmin.RevokeToken:output_type -> tunnel.v1.RevokeTokenResponse
+	25,  // 158: tunnel.v1.TokenAdmin.DisableNode:output_type -> tunnel.v1.DisableNodeResponse
+	27,  // 159: tunnel.v1.TokenAdmin.EnableNode:output_type -> tunnel.v1.EnableNodeResponse
+	29,  // 160: tunnel.v1.TokenAdmin.DeleteNode:output_type -> tunnel.v1.DeleteNodeResponse
+	31,  // 161: tunnel.v1.TokenAdmin.ApproveNode:output_type -> tunnel.v1.ApproveNodeResponse
+	33,  // 162: tunnel.v1.TokenAdmin.SetMaintenance:output_type -> tunnel.v1.SetMaintenanceResponse
+	35,  // 163: tunnel.v1.TokenAdmin.ClearMaintenance:output_type -> tunnel.v1.ClearMaintenanceResponse
+	37,  // 164: tunnel.v1.TokenAdmin.ListNodeStates:output_type -> tunnel.v1.ListNodeStatesResponse
+	151, // [151:165] is the sub-list for method output_type
+	137, // [137:151] is the sub-list for method input_type
+	137, // [137:137] is the sub-list for extension type_name
+	137, // [137:137] is the sub-list for extension extendee
+	0,   // [0:137] is the sub-list for field type_name
 }
 
 func init() { file_api_proto_tunnel_v1_tunnel_proto_init() }
@@ -10484,13 +10557,14 @@ func file_api_proto_tunnel_v1_tunnel_proto_init() {
 		(*ImageGenerateEvent_Meta)(nil),
 		(*ImageGenerateEvent_Data)(nil),
 	}
+	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[122].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_proto_tunnel_v1_tunnel_proto_rawDesc), len(file_api_proto_tunnel_v1_tunnel_proto_rawDesc)),
 			NumEnums:      16,
-			NumMessages:   131,
+			NumMessages:   132,
 			NumExtensions: 0,
 			NumServices:   4,
 		},

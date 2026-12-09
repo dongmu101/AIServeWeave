@@ -18,7 +18,10 @@ export async function legalMetadata(kind: LegalKind): Promise<Metadata> {
   return { title: `${document.title} · ${legalEntity().serviceName}`, robots: { index: true, follow: true } };
 }
 
-function Block({ block }: { block: LegalBlock }) {
+/** Block renders one paragraph or bulleted list; the data-security page shares it.
+ *
+ * Block 渲染一段文字或一个项目列表；「数据安全」页面也使用它。 */
+export function Block({ block }: { block: LegalBlock }) {
   if (typeof block === "string") return <p>{block}</p>;
   return (
     <ul className="list-disc space-y-1 pl-5">

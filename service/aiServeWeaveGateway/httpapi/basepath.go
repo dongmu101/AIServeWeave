@@ -10,7 +10,7 @@ import "net/http"
 func withAnthropicBasePath(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/v1/v1/messages", "/v1/v1/models":
+		case "/v1/v1/messages", "/v1/v1/models", "/v1" + anthropicCountPath:
 			r = r.Clone(r.Context())
 			r.URL.Path = r.URL.Path[len("/v1"):]
 			r.URL.RawPath = ""

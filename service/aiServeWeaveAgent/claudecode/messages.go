@@ -65,10 +65,12 @@ type bridgeTool struct {
 }
 
 type messagesRequest struct {
-	cliModel       string
-	apiVersion     string
-	betaFeatures   string
-	nativeDocument map[string]json.RawMessage
+	cliModel        string
+	apiVersion      string
+	betaFeatures    string
+	protocolHeaders http.Header
+	count           *upstreamTokenCount
+	nativeDocument  map[string]json.RawMessage
 	// native is set for a document forwarded unchanged (see
 	// decodeMessagesRequest): safeguarded, or marked native by the Gateway.
 	// native 表示原样转发的文档（见 decodeMessagesRequest）：带 safeguards，或由 Gateway 标记为原生。
@@ -811,7 +813,7 @@ func (b *messagesBridge) acquire(owner principal, req messagesRequest) (*message
 			return nil, rejectAdmission(errMessages, "unsupported_last_content")
 		}
 	}
-	if b.liveLocked() >= b.capacity && !b.evictIdleLocked() {
+	if b.liveLocked() >= b.capacity && (req.count != nil || !b.evictIdleLocked()) {
 		return nil, errCapacity
 	}
 	ctx, cancelCause := context.WithCancelCause(context.Background())
@@ -819,7 +821,7 @@ func (b *messagesBridge) acquire(owner principal, req messagesRequest) (*message
 	s := &messagesSession{processor: b.processor, quotaNotice: b.quotaNotice, quotaRefused: b.quotaRefused, owner: owner, request: req, messages: req.Messages, ctx: ctx, cancel: cancel, cancelCause: cancelCause, done: make(chan struct{}), events: make(chan bridgeEvent), busy: true, pending: make(map[string]*pendingTool), changed: make(chan struct{}), activity: make(chan bool, 1)}
 	if req.isNative() {
 		s.phases = cliphase.New(b.clock)
-		s.upstream = &upstreamCapture{phases: s.phases}
+		s.upstream = &upstreamCapture{phases: s.phases, requestHeaders: req.protocolHeaders, apiVersion: req.apiVersion, betaFeatures: req.betaFeatures, count: req.count}
 	}
 	b.sessions[s] = true
 	b.wg.Add(1)

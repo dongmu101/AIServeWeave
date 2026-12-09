@@ -706,6 +706,7 @@ func New(sched *scheduler.Scheduler, cfg Config) *Server {
 	mux.HandleFunc("POST /v1/images/generations", h.imagesGenerations)
 	mux.HandleFunc("POST /v1/images/edits", h.imagesEdits)
 	mux.HandleFunc("POST /v1/messages", h.anthropicMessages)
+	mux.HandleFunc("POST "+anthropicCountPath, h.anthropicCountTokens)
 	mux.HandleFunc("POST /v1/audio/transcriptions", h.audioTranscriptions)
 	mux.HandleFunc("POST /v1/audio/translations", h.audioTranslations)
 	mux.HandleFunc("POST /v1/rerank", h.rerank)

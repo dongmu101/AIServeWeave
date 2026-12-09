@@ -20,3 +20,15 @@ func (r *NodeRuntime) Messages(ctx context.Context, req runtime.MessagesRequest)
 	}
 	return newResponseStream(resp, tunnelwire.UnmarshalMessagesEvent), nil
 }
+
+func (r *NodeRuntime) CountMessagesTokens(ctx context.Context, req runtime.MessagesRequest) (runtime.MessagesTokenCount, error) {
+	payload, err := tunnelwire.MarshalMessagesRequest(req)
+	if err != nil {
+		return runtime.MessagesTokenCount{}, err
+	}
+	body, err := r.single(ctx, tunnelv1.Operation_OPERATION_MESSAGES_COUNT_TOKENS, payload, nil)
+	if err != nil {
+		return runtime.MessagesTokenCount{}, err
+	}
+	return tunnelwire.UnmarshalMessagesTokenCount(body)
+}

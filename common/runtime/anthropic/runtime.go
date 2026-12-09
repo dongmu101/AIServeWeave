@@ -4,14 +4,14 @@
 // front door that dispatches through Chat (OpenAI Chat Completions,
 // Responses and Anthropic Messages) can therefore use it.
 //
-// The adapter touches two endpoints: GET /v1/models and POST /v1/messages.
+// The adapter uses GET /v1/models, POST /v1/messages and model token counting.
 //
 // Package anthropic 把 Anthropic Messages API 以及实现该 API 的端点适配为
 // runtime.InferenceRuntime 契约：把协议无关的聊天请求翻译成 Messages 文档。
 // 因此 Gateway 所有经 Chat 分派的前门（OpenAI Chat Completions、Responses 与
 // Anthropic Messages）都能使用它。
 //
-// 适配器只访问两个端点：GET /v1/models 与 POST /v1/messages。
+// 适配器访问 GET /v1/models、POST /v1/messages 与模型 token 计数端点。
 package anthropic
 
 import (
@@ -150,7 +150,7 @@ func (r *Runtime) profile() runtime.CapabilitySet {
 	set := runtime.CapabilitySet{}
 	caps := []runtime.Capability{runtime.CapabilityChat, runtime.CapabilityChatStream, runtime.CapabilityTools}
 	if r.official {
-		caps = append(caps, runtime.CapabilityVision)
+		caps = append(caps, runtime.CapabilityVision, runtime.CapabilityMessagesTokenCount)
 	}
 	for _, c := range caps {
 		set[c] = runtime.CapabilityEvidence{Capability: c, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "Anthropic Messages API"}

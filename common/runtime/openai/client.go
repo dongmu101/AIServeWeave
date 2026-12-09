@@ -246,23 +246,30 @@ func (c *Client) DoStream(ctx context.Context, operation, method, path string, r
 // *runtime.RuntimeError with Message already redacted of the configured API
 // key.
 func (c *Client) Do(ctx context.Context, operation, method, path string, reqBody, out any) error {
-	resp, err := c.doRaw(ctx, operation, method, path, reqBody)
+	_, err := c.DoWithHeaders(ctx, operation, method, path, nil, reqBody, out)
+	return err
+}
+
+// DoWithHeaders sends a bounded JSON request with already-validated protocol
+// headers and returns the headers of a successful response.
+func (c *Client) DoWithHeaders(ctx context.Context, operation, method, path string, headers http.Header, reqBody, out any) (http.Header, error) {
+	resp, err := c.doRawWithHeaders(ctx, operation, method, path, headers, reqBody)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 
 	respBytes, truncated, err := readLimited(resp.Body, c.maxRespBytes)
 	if err != nil {
-		return c.transportError(ctx, operation, err)
+		return nil, c.transportError(ctx, operation, err)
 	}
 	if truncated {
-		return c.tooLargeError(operation, resp.StatusCode)
+		return nil, c.tooLargeError(operation, resp.StatusCode)
 	}
 
 	if out != nil && len(respBytes) > 0 {
 		if err := json.Unmarshal(respBytes, out); err != nil {
-			return &runtime.RuntimeError{
+			return nil, &runtime.RuntimeError{
 				Code:       runtime.ErrorProtocol,
 				RuntimeID:  c.runtimeID,
 				Kind:       c.kind,
@@ -273,7 +280,7 @@ func (c *Client) Do(ctx context.Context, operation, method, path string, reqBody
 			}
 		}
 	}
-	return nil
+	return resp.Header, nil
 }
 
 // doRaw sends operation as an HTTP request and returns the raw response for
@@ -285,6 +292,10 @@ func (c *Client) Do(ctx context.Context, operation, method, path string, reqBody
 // doRaw is the primitive Do and the streaming chat/workflow paths share, so
 // URL building, auth, and error normalization stay in one place.
 func (c *Client) doRaw(ctx context.Context, operation, method, path string, reqBody any) (*http.Response, error) {
+	return c.doRawWithHeaders(ctx, operation, method, path, nil, reqBody)
+}
+
+func (c *Client) doRawWithHeaders(ctx context.Context, operation, method, path string, headers http.Header, reqBody any) (*http.Response, error) {
 	var bodyBytes []byte
 	if reqBody != nil {
 		b, err := json.Marshal(reqBody)
@@ -297,6 +308,9 @@ func (c *Client) doRaw(ctx context.Context, operation, method, path string, reqB
 	req, err := c.newRequest(ctx, method, path, bodyBytes)
 	if err != nil {
 		return nil, c.localError(operation, runtime.ErrorInvalidConfig, fmt.Sprintf("build request: %v", err))
+	}
+	for name, values := range headers {
+		req.Header[name] = values
 	}
 
 	resp, err := c.httpClient.Do(req)

@@ -208,7 +208,7 @@ func (s *Server) Dispatch(ctx context.Context, req Request) (*Response, error) {
 		slog.String("runtime_id", req.RuntimeID),
 		slog.String("operation", req.Operation.String()))
 	maxFrame := s.cfg.MaxFrameBytes
-	if req.Operation == tunnelv1.Operation_OPERATION_MESSAGES {
+	if req.Operation == tunnelv1.Operation_OPERATION_MESSAGES || req.Operation == tunnelv1.Operation_OPERATION_MESSAGES_COUNT_TOKENS {
 		maxFrame = max(maxFrame, tunnelwire.MaxTunnelMessageBytes)
 	}
 	c := newCall(requestID, maxFrame)

@@ -11,6 +11,8 @@ Gateway 的原生 `/v1/messages` 通道与 Claude Code CLI 会话绑定，依赖
 - `/v1/chat/completions`
 - 转换到 Chat 的 `/v1/responses`
 
+官方 `anthropic` 运行时还声明 `anthropic_messages_count_tokens`。Gateway 的 `/v1/messages/count_tokens` 将调用方文档和 Anthropic 协议头直接交给上游计数端点，使用路由选中的模型和运行时配置的 API Key。第三方 `anthropic_compatible` 可通过能力覆盖启用自己支持的计数端点。
+
 ## 端点与认证
 
 | kind | 默认 base_url | 认证 |

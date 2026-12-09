@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Claude Code 原生协议扩展与计数（2026-12-09）
+
+Gateway 的原生 Messages 支持 SSE 新事件、扩展推理字段与 `anthropic-*` 推理头。`/v1/messages/count_tokens` 使用支持该能力的 Claude CLI 或 Anthropic API 上游计数，返回 `input_tokens`。需先更新 Agent，再更新 Gateway。Claude Code `2.1.340` 加模拟上游及本地隧道回归通过，生产计数待验收。详见 [Gateway](service/aiServeWeaveGateway/STATUS.md#原生协议扩展和-token-计数2026-12-09)。
+
 ## Agent 重连期间的模型可用性（2026-12-08）
 
 Gateway 在 Agent 重连后收到完整运行时清单前保留旧清单，迟到的旧流上报不会清理这份记录。Claude Code 的 Messages 请求沿用同一次节点检查选出的协议，节点在选路后断开时可收到 503 和 `Retry-After`。回归测试覆盖重连、选路时掉线、旧流上报和模型撤下。仅需更新 Gateway，真实环境尚未验收。见 [Gateway](service/aiServeWeaveGateway/STATUS.md#节点暂时不可用返回-5032026-11-13)。

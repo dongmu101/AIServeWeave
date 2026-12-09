@@ -375,10 +375,11 @@ enum Operation {
   OPERATION_RERANK = 13;
   OPERATION_MESSAGES = 14;             // native Anthropic Messages events, not HTTP proxying
   OPERATION_IMAGE_GENERATE = 15;       // one generated image: ImageGenerateEvent meta first, then bounded byte chunks
+  OPERATION_MESSAGES_COUNT_TOKENS = 16;
 }
 
 // MessagesRequest preserves the native inference document, validated by the
-// local Messages adapter. It cannot carry an endpoint, headers or CLI settings.
+// local Messages adapter. It cannot carry an endpoint or CLI settings.
 // tenant_id/key_id are identifiers from Gateway authentication, never credentials.
 message MessagesRequest {
   string model = 1;
@@ -392,6 +393,8 @@ message MessagesRequest {
   // A Gateway sets it only for runtimes advertising anthropic_messages_native;
   // an older Agent ignores it, which is why the Gateway checks first.
   bool native = 7;
+  // Additional Anthropic inference selectors, validated on both ends.
+  repeated UpstreamHeader anthropic_headers = 8;
 }
 
 // MessagesEvent contains exactly one bounded native SSE data document.
@@ -1496,4 +1499,9 @@ message ImageGenerateMeta {
   int64 size = 2;
   string revised_prompt = 3;
   Usage usage = 4;
+}
+
+message MessagesTokenCount {
+  optional int64 input_tokens = 1;
+  repeated UpstreamHeader upstream_headers = 2;
 }

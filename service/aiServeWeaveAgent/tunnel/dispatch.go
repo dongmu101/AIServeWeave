@@ -308,6 +308,25 @@ func (d *Dispatcher) run(ctx context.Context, rt runtime.Runtime, spec tunnelwir
 		}
 		return forwardStream(sink, stream, tunnelwire.MarshalMessagesEvent, d.messagesFrameLimit())
 
+	case tunnelv1.Operation_OPERATION_MESSAGES_COUNT_TOKENS:
+		counter, ok := rt.(runtime.MessagesTokenCounter)
+		if !ok {
+			return &runtime.RuntimeError{Code: runtime.ErrorCapability, RuntimeID: id, Message: "Messages token counting unavailable"}
+		}
+		messageReq, err := tunnelwire.UnmarshalMessagesRequest(reqPayload)
+		if err != nil {
+			return err
+		}
+		count, err := counter.CountMessagesTokens(ctx, messageReq)
+		if err != nil {
+			return err
+		}
+		payload, err := tunnelwire.MarshalMessagesTokenCount(count)
+		if err != nil {
+			return err
+		}
+		return d.sendChunk(sink, payload)
+
 	case tunnelv1.Operation_OPERATION_IMAGE_GENERATE:
 		ir, ok := rt.(runtime.ImageRuntime)
 		if !ok {
@@ -729,7 +748,7 @@ func admissionFor(op tunnelv1.Operation, kind runtime.Kind) (gate bool, class st
 	case tunnelv1.Operation_OPERATION_WORKFLOW_SUBMIT, tunnelv1.Operation_OPERATION_INPUT_UPLOAD:
 		return true, ""
 	case tunnelv1.Operation_OPERATION_CHAT, tunnelv1.Operation_OPERATION_CHAT_STREAM,
-		tunnelv1.Operation_OPERATION_MESSAGES, tunnelv1.Operation_OPERATION_IMAGE_GENERATE,
+		tunnelv1.Operation_OPERATION_MESSAGES, tunnelv1.Operation_OPERATION_MESSAGES_COUNT_TOKENS, tunnelv1.Operation_OPERATION_IMAGE_GENERATE,
 		tunnelv1.Operation_OPERATION_EMBED, tunnelv1.Operation_OPERATION_RERANK,
 		tunnelv1.Operation_OPERATION_AUDIO_TRANSCRIBE:
 		if kind.IsLocalCLI() {

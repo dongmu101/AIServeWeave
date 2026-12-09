@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 /** LEGAL_PATHS are the public pages every footer points to.
  *
  * LEGAL_PATHS 是每个页脚都指向的公开页面。 */
-export const LEGAL_PATHS = { terms: "/terms", privacy: "/privacy", refund: "/refund", pricing: "/pricing" } as const;
+export const LEGAL_PATHS = { terms: "/terms", privacy: "/privacy", refund: "/refund", pricing: "/pricing", trust: "/trust" } as const;
 
 /** FOLKBENCH_BADGE is the third-party listing badge shown next to the legal links.
  *
@@ -23,7 +23,7 @@ const FOLKBENCH_BADGE = {
 /** GITHUB_REPO is the project's open-source repository.
  *
  * GITHUB_REPO 是项目的开源仓库地址。 */
-const GITHUB_REPO = "https://github.com/dongmu101/AIServeWeave";
+export const GITHUB_REPO = "https://github.com/dongmu101/AIServeWeave";
 
 /** GitHubMark is the GitHub logo; lucide-react 1.x no longer ships brand icons.
  *
@@ -60,6 +60,7 @@ export async function SiteFooter({ className }: { className?: string }) {
           <Link href={LEGAL_PATHS.terms} className={link}>{t("site.terms")}</Link>
           <Link href={LEGAL_PATHS.privacy} className={link}>{t("site.privacy")}</Link>
           <Link href={LEGAL_PATHS.refund} className={link}>{t("site.refund")}</Link>
+          <Link href={LEGAL_PATHS.trust} className={link}>{t("site.trust")}</Link>
           <a
             href={FOLKBENCH_BADGE.href}
             target="_blank"

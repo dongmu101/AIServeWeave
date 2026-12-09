@@ -81,7 +81,7 @@ Agent 启动的每个 CLI 进程（推理、认证检查、模型目录与额度
 
 带非空 `safeguards` 的原生 `/v1/messages` 请求使用独立路径，支持一个 `dangerous_tool_use` 与对象形式的 `classifier_context`。依据 [Claude Code classifier billing 协议](https://code.claude.com/docs/en/auto-mode-classifier-billing) 和 [Gateway 兼容指南](https://code.claude.com/docs/en/llm-gateway-protocol)，Gateway 经隧道传递 `anthropic-version`、`anthropic-beta`，Agent 由已登录的 Claude Code CLI 向真实上游提交请求，转发上游的 `safeguard_results`。不生成或猜测安全判定；`unsupported`、`unavailable`、缺少判定及未来扩展状态交由客户端按官方规则处理。是否获得新计费资格取决于上游账户、模型及真实返回，升级不代表所有账户都已获得免费 classifier 资格。
 
-此路径保留原始 `system`、结构化 `messages`、工具名、工具 ID、思考历史、缓存及安全策略上下文，不经过旧路径的历史折叠、工具改名或 adaptive 思考转换。原生推理顶层字段采用允许列表，HTTP 地址、任意请求头、凭据、CLI 命令及设置不属于推理 JSON，明确拒绝。原始工具只作为上游定义：Agent CLI 的本地工具及 MCP 注册表为空，工具由调用方执行。CLI 自行管理本机订阅认证，Agent 在回环代理中覆盖主请求的文档。临时 CLI 设置文件权限为 `0600`，进程结束后清理。
+此路径保留原始 `system`、结构化 `messages`、工具名、工具 ID、思考历史、缓存及安全策略上下文，不经过旧路径的历史折叠、工具改名或 adaptive 思考转换。原生推理顶层字段可随 Anthropic API 扩展，新字段由上游校验。HTTP 地址、请求头、凭据、CLI 命令及设置等控制字段不能放进推理 JSON。原始工具只作为上游定义：Agent CLI 的本地工具及 MCP 注册表为空，工具由调用方执行。CLI 自行管理本机订阅认证，Agent 在回环代理中覆盖主请求的文档。临时 CLI 设置文件权限为 `0600`，进程结束后清理。
 
 原生路径也不运行兼容路径的附件转换、历史渲染、`--effort` / `--thinking-display` 参数映射，或关闭 adaptive、beta 与缓存的环境设置；推理配置直接取自原生请求体。图片、PDF 和文本来源等原生内容由上游校验。Office MIME 与 `video` 是本平台扩展，在此路径不会自动转换；调用方须在生成安全上下文之前准备上游支持的原生内容，不能在策略生成后改写被检查的历史。`model` 按路由选择真实模型，`stream` 在内部设为 `true`，除此之外调用方推理字段保持原始结构。
 
@@ -113,7 +113,7 @@ Agent 启动的每个 CLI 进程（推理、认证检查、模型目录与额度
 - 结构化历史、思考块与签名、上游工具 ID（不再改写成 `toolu_aisw_…`）原样往返；JSON 聚合保留内容块与 delta 扩展、`context_management` 结果。
 - 调用方省略 `context_management` 时，Agent 在转发主 Messages 请求前移除 CLI 自行生成的该字段。CLI 会按自己的思考模式生成 `clear_thinking_20251015`，与调用方关闭思考或使用 `between_tools` 的请求合并时会导致上游返回 400。调用方显式设置的策略由上游执行和校验。
 - 每轮独立：本地工具与 MCP 注册表为空，遇到 `tool_use` 即停止本轮 CLI，下一轮请求携带完整历史，可跨副本、可重试，不需要 Redis 续接记录，也没有每回合 64 个工具 ID 的限制。代价是每个工具回合都新开一次 CLI 进程。
-- 顶层字段采用与安全检查路径相同的允许列表，HTTP 地址、请求头、凭据、CLI 命令和设置明确拒绝；`safeguards: null` 或 `[]` 不转发上游。权限模式保持 `dontAsk`，不设置 `CLAUDE_CODE_AUTO_MODE_SERVER`，也不追加 `dangerous-tool-use` beta。
+- 顶层字段采用与安全检查路径相同的推理文档校验，`safeguards: null` 或 `[]` 不转发上游。权限模式保持 `dontAsk`，不设置 `CLAUDE_CODE_AUTO_MODE_SERVER`，也不追加 `dangerous-tool-use` beta。
 - 请求不带 `tools` 时向上游发送空数组。2026-11-05 修复前发送的是 `null`，上游以 `tools: Input should be a valid array` 拒绝，真实 CLI 下不带工具的原生请求因此失败。使用订阅登录时，上游要求 `system` 带 Claude Code 身份提示词，原版客户端总会携带；自行构造的原生请求缺少它时，上游返回 429 `rate_limit_error`。2026-11-15 起，Agent 在代理合并时补齐：调用方 `system` 中没有 Claude Code 身份块（`You are Claude Code, Anthropic's official CLI for Claude` 或 Agent SDK 身份行）时，把 CLI 自己请求里的计费头与身份块（去掉 `cache_control`，不占调用方缓存断点）放在调用方 system 之前；调用方 `metadata` 未给出 `user_id` 时补上 CLI 的值。调用方已带身份块（原版 Claude Code）或 CLI 未发送身份块时不做改动。为此 `system` 与 `metadata` 不再写入 `CLAUDE_CODE_EXTRA_BODY`，小请求也经每进程代理与 CLI 主流式请求合并（`messages_identity.go`）。同一类调用方（不带 `safeguards`）的自定义工具名也改成 Claude Code 的形式：`read`/`write`/`edit`/`bash`/`grep`/`glob` 改为 `Read` 等拼写，其余加 `mcp__caller__` 前缀；`mcp__` 开头的工具与 `web_search_20250305` 等带类型的工具不变。工具定义、强制 `tool_choice`、历史中的 `tool_use` 与 `tool_reference` 一并改写，上游返回的 `tool_use` 在发给调用方前改回原名，事件其他字段不变（`messages_tool_names.go`）。改名后会与其他工具重名时整轮不改名；加前缀后超过 64 字节的名称保持原样。DeepSeek Harness 等非 Claude Code 客户端因此可不依赖 `@huahao/dsh-llm-claude` 一类插件。离线单元测试覆盖，真实订阅尚未验收。
 - 本平台附件扩展仍可用：视频与 PDF 以外的 base64 文档（Office、文本文件）在发送前由 Agent 按「Messages 文件与视频输入」转换为上游接受的文本、图片或 PDF 内容块，转换只替换这些块本身，其他块保持原始字段；被替换块的 `cache_control` 移到转换结果最后一块上。原生 PDF、`text` 来源文档与图片不经转换。工具结果中的文档同样按顶层内容转换，因为上游接受工具结果里的文档。带 `safeguards` 的请求仍不做任何转换。
 
@@ -130,6 +130,12 @@ Agent 检查最终设置文件的实际字节数。超过 2 MiB 时，设置中�
 CLI 访问官方 API 并管理登录。代理保留 CLI 生成的认证头与请求合并所需的元数据。只有主 `POST /v1/messages` 的流式请求会覆盖文档。代理识别 gzip 种子请求（编码名不区分大小写），覆盖后更新长度并移除原压缩头。无法识别种子请求时明确失败，避免发出 CLI 的占位历史。调用方原生 JSON 最多 32 MiB，代理合并后的转发保护上限为 64 MiB。
 
 本地缺少 CLI 结果、进程异常退出现在按后端错误报告（`upstream_error`，无已捕获上游错误时 HTTP 502）；已捕获的真实上游错误仍按原有规则透传。回合开始日志另带 `request_bytes`，只记录原始 JSON 字节数。默认测试覆盖设置大小边界、转义膨胀、代理字段与认证头保留、gzip 和旁路请求；真实 CLI `2.1.319` 已通过 2、4、16、31 MiB 历史、4 MiB safeguards 及转义密集请求的逐字段回环契约，见 [验收记录](../../../docs/acceptance/claude-settings-limit-2026-11-09/README.md)。这些测试使用真实 CLI 和模拟上游，不消耗真实模型额度；生产任务、其他系统与 CLI 版本仍待验收。现有运行节点需更新并重启 Agent；平台分发安装包时还需更新 Gateway 镜像内置制品，推理协议无需修改。
+
+## 上游 token 计数
+
+Gateway 的 `POST /v1/messages/count_tokens` 使用独立隧道操作。Claude Agent 启动隔离 CLI 获得该运行时的上游认证，由回环代理将固定种子请求替换为调用方计数文档，发往官方 `/v1/messages/count_tokens`。目标模型由 Gateway 路由决定，计数文档不进入生成请求。成功返回上游的 `input_tokens`，真实账户是否开通计数取决于上游。
+
+计数和原生推理可接受额外的 `anthropic-*` 推理头。它们仅写入对应推理或计数请求，Agent 认证头、代理地址和 CLI 配置由运行时决定。CLI 所需的 beta 追加在调用方 beta 之后。请求经现有并发与超时限制，计数结束后回收 CLI。
 
 ## 上游响应头与错误透传
 

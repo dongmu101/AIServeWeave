@@ -177,6 +177,12 @@ func TestSafeguardsNativeDocument(t *testing.T) {
 	if !reflect.DeepEqual(req.nativeDocument, want) {
 		t.Fatal("structured native request or policy provenance was rewritten")
 	}
+	want["inference_geo"] = json.RawMessage(`"us"`)
+	want["future_native_option"] = json.RawMessage(`{"opaque":true}`)
+	extended, _ := json.Marshal(want)
+	if err := decodeMessagesRequest(extended, false, &req); err != nil || !reflect.DeepEqual(req.nativeDocument, want) {
+		t.Fatalf("inference extensions changed or rejected: %v", err)
+	}
 	for _, key := range []string{"headers", "base_url", "env", "command", "api_key"} {
 		doc := map[string]any{}
 		_ = json.Unmarshal(raw, &doc)

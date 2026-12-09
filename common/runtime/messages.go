@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 )
 
 // MaxMessagesSafeguardsBytes shares the native Messages document bound.
@@ -50,6 +51,8 @@ type MessagesRequest struct {
 	// APIVersion 与 BetaFeatures 是原生推理协议选择，不是任意 HTTP 请求头。
 	APIVersion   string
 	BetaFeatures string
+	// Headers carries additional Anthropic inference headers on native calls.
+	Headers http.Header
 	// Native asks the adapter to forward the document unchanged instead of
 	// through its compatibility bridge: no history folding, thinking rewrite
 	// or tool renaming, and every round is stateless. Callers set it only for
@@ -76,10 +79,84 @@ func (r MessagesRequest) ValidateProtocol() error {
 		}
 		return true
 	}
-	if !valid(r.APIVersion, 128) || !valid(r.BetaFeatures, 16<<10) {
-		return &RuntimeError{Code: ErrorProtocol, Message: "invalid Messages protocol selectors"}
+	failure := &RuntimeError{Code: ErrorProtocol, Message: "invalid Messages protocol selectors"}
+	if !valid(r.APIVersion, 128) || !valid(r.BetaFeatures, 16<<10) || len(r.Headers) > 32 {
+		return failure
+	}
+	total := 0
+	for name, values := range r.Headers {
+		if !IsMessagesExtensionHeader(name) || name != http.CanonicalHeaderKey(name) || len(values) == 0 || len(values) > 16 {
+			return failure
+		}
+		total += len(name)
+		for _, value := range values {
+			if !valid(value, 8<<10) {
+				return failure
+			}
+			total += len(value)
+		}
+	}
+	if total > 16<<10 {
+		return failure
 	}
 	return nil
+}
+
+// IsMessagesExtensionHeader identifies Anthropic headers that may reach the
+// model request without replacing the node's authentication selectors.
+func IsMessagesExtensionHeader(name string) bool {
+	name = strings.ToLower(name)
+	if !strings.HasPrefix(name, "anthropic-") || !upstreamHeaderName(name) {
+		return false
+	}
+	switch name {
+	case "anthropic-", "anthropic-version", "anthropic-beta", "anthropic-authorization", "anthropic-proxy-authorization",
+		"anthropic-api-key", "anthropic-auth-token", "anthropic-oauth-token", "anthropic-cookie":
+		return false
+	default:
+		return true
+	}
+}
+
+// DecodeMessagesDocument keeps extension fields in the inference document while
+// reserving transport, credential and local process controls for the runtime.
+func DecodeMessagesDocument(raw json.RawMessage) (map[string]json.RawMessage, error) {
+	failure := &RuntimeError{Code: ErrorCapability, Message: "invalid or unsupported Messages request"}
+	var doc map[string]json.RawMessage
+	if json.Unmarshal(raw, &doc) != nil || doc["messages"] == nil {
+		return nil, failure
+	}
+	for key := range doc {
+		switch strings.ToLower(key) {
+		case "url", "base_url", "endpoint", "headers", "authorization", "api_key", "auth_token", "access_token", "credentials",
+			"cli", "command", "args", "env", "settings", "betas", "extra_body":
+			return nil, failure
+		}
+	}
+	return doc, nil
+}
+
+// MessagesTokenCount is the upstream's result, independent of generation usage.
+type MessagesTokenCount struct {
+	InputTokens int64       `json:"input_tokens"`
+	Header      http.Header `json:"-"`
+}
+
+// DecodeMessagesTokenCount validates the provider's count without accepting a
+// missing value as zero.
+func DecodeMessagesTokenCount(raw []byte) (MessagesTokenCount, error) {
+	var response struct {
+		InputTokens *int64 `json:"input_tokens"`
+	}
+	if json.Unmarshal(raw, &response) != nil || response.InputTokens == nil || *response.InputTokens < 0 {
+		return MessagesTokenCount{}, &RuntimeError{Code: ErrorProtocol, Message: "invalid upstream Messages token count"}
+	}
+	return MessagesTokenCount{InputTokens: *response.InputTokens}, nil
+}
+
+// MessagesTokenCounter performs Anthropic's count-only operation.
+type MessagesTokenCounter interface {
+	CountMessagesTokens(context.Context, MessagesRequest) (MessagesTokenCount, error)
 }
 
 // MessagesEvent is one validated Anthropic SSE data document, without HTTP framing.

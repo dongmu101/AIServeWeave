@@ -797,20 +797,12 @@ func writeMessagesJSONError(w http.ResponseWriter, r *http.Request, err error) {
 func (h *handlers) anthropicMessages(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	var req anthropicMessagesRequest
-	var raw json.RawMessage
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxMessagesRequestBytes))
-	if err := decoder.Decode(&raw); err != nil {
+	raw, err := readAnthropicDocument(w, r)
+	if err != nil {
 		writeMessagesJSONError(w, r, err)
 		return
 	}
-	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
-		if err == nil {
-			err = errMessagesTrailingJSON
-		}
-		writeMessagesJSONError(w, r, err)
-		return
-	}
-	r, raw, err := prepareRequest(r, raw, dialectAnthropic)
+	r, raw, err = prepareRequest(r, raw, dialectAnthropic)
 	if err != nil {
 		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return

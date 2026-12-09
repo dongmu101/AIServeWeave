@@ -108,7 +108,8 @@ const (
 	// PayloadRerankRequest carries a marshalled runtime.RerankRequest.
 	PayloadRerankRequest PayloadKind = "rerank_request"
 	// PayloadRerankResponse carries a marshalled runtime.RerankResponse.
-	PayloadRerankResponse PayloadKind = "rerank_response"
+	PayloadRerankResponse     PayloadKind = "rerank_response"
+	PayloadMessagesTokenCount PayloadKind = "messages_token_count"
 )
 
 // ResponseShape describes how many DataChunks an Operation's response uses,
@@ -165,6 +166,10 @@ var operationSpecs = map[tunnelv1.Operation]OperationSpec{
 	tunnelv1.Operation_OPERATION_MESSAGES: {
 		Operation: tunnelv1.Operation_OPERATION_MESSAGES,
 		Request:   PayloadMessagesRequest, Response: PayloadMessagesEvent, Shape: ShapeStream,
+	},
+	tunnelv1.Operation_OPERATION_MESSAGES_COUNT_TOKENS: {
+		Operation: tunnelv1.Operation_OPERATION_MESSAGES_COUNT_TOKENS,
+		Request:   PayloadMessagesRequest, Response: PayloadMessagesTokenCount, Shape: ShapeSingle,
 	},
 	// Image generation is a stream of one meta event then bounded byte
 	// chunks, on an inference slot: one image is capped at
