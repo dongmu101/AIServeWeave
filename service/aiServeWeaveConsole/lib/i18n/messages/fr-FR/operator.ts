@@ -462,7 +462,7 @@ const operator = {
   "operator.modelAccessDescription": "Contrôle, par alias de route de modèle, les modèles que les locataires peuvent voir et appeler. La liste de la plateforme est le plafond et une liste de locataire ne peut que la restreindre ; une liste vide signifie aucune restriction à ce niveau. Les modifications s’appliquent à toutes les Gateways dès l’enregistrement.",
   "operator.platformModelAccess": "Modèles disponibles sur toute la plateforme",
   "operator.tenantModelAccess": "Modèles disponibles par locataire",
-  "operator.searchTenants": "Rechercher un locataire par ID ou nom",
+  "operator.searchTenants": "Rechercher un locataire par ID, nom, nom d’utilisateur ou e-mail",
   "operator.loadingTenants": "Chargement des locataires…",
   "operator.noTenants": "Aucun locataire ne correspond.",
   "operator.selectedTenant": "Locataire : {name} ({id})",

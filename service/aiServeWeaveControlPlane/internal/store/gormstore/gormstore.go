@@ -136,8 +136,12 @@ func (s *Store) ListTenants(ctx context.Context, query store.ListQuery, filter s
 		db = db.Where("status = ?", filter.Status)
 	}
 	if filter.Query != "" {
+		// The subquery qualifies every column: unqualified, id and name would
+		// resolve to the users table inside it.
+		//
+		// 子查询里的列全部带表名：不带的话，其中的 id 与 name 会解析到 users 表。
 		like := likePattern(filter.Query)
-		db = db.Where("LOWER(id) LIKE ? OR LOWER(name) LIKE ?", like, like)
+		db = db.Where("LOWER(tenants.id) LIKE ? OR LOWER(tenants.name) LIKE ? OR EXISTS (SELECT 1 FROM users WHERE users.tenant_id = tenants.id AND (LOWER(users.email) LIKE ? OR LOWER(users.name) LIKE ?))", like, like, like, like)
 	}
 	return readPage(db, query, func(t model.Tenant) (time.Time, string) { return t.CreatedAt, t.ID })
 }
@@ -175,6 +179,25 @@ func (s *Store) ListUsers(ctx context.Context, tenantID string, query store.List
 		db = db.Where("LOWER(email) LIKE ? OR LOWER(name) LIKE ?", like, like)
 	}
 	return readPage(db, query, func(u model.User) (time.Time, string) { return u.CreatedAt, u.ID })
+}
+
+// TenantOwnerEmails implements store.Users.
+//
+// TenantOwnerEmails 实现 store.Users。
+func (s *Store) TenantOwnerEmails(ctx context.Context, tenantIDs []string) (map[string]string, error) {
+	if len(tenantIDs) == 0 {
+		return map[string]string{}, nil
+	}
+	var owners []model.User
+	err := s.db.WithContext(ctx).
+		Select("id", "tenant_id", "email", "status", "created_at").
+		Where("tenant_id IN ? AND role = ?", tenantIDs, model.RoleOwner).
+		Order("created_at").Order("id").
+		Find(&owners).Error
+	if err != nil {
+		return nil, translate(err)
+	}
+	return store.OwnerEmails(owners), nil
 }
 
 // MarkUserLogin records a successful sign-in.

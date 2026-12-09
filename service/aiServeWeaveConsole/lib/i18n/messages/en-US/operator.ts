@@ -465,7 +465,7 @@ const operator = {
   "operator.modelAccessDescription": "Control which models tenants can see and call, by model route alias. The platform list is the ceiling and a tenant list can only narrow it; an empty list means no restriction at that level. Changes apply to every Gateway as soon as they are saved.",
   "operator.platformModelAccess": "Platform-wide models",
   "operator.tenantModelAccess": "Models per tenant",
-  "operator.searchTenants": "Search tenants by ID or name",
+  "operator.searchTenants": "Search tenants by ID, name, user name or email",
   "operator.loadingTenants": "Loading tenants…",
   "operator.noTenants": "No tenants match.",
   "operator.selectedTenant": "Tenant: {name} ({id})",

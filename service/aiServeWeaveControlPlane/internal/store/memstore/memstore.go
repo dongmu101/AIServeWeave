@@ -163,12 +163,23 @@ func (s *Store) PutTenant(tenant model.Tenant) {
 func (s *Store) ListTenants(_ context.Context, query store.ListQuery, filter store.TenantFilter) (store.Page[model.Tenant], error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// byUser holds the tenants with a user whose email or name matches.
+	//
+	// byUser 是存在邮箱或用户名匹配的用户的那些租户。
+	byUser := map[string]bool{}
+	if filter.Query != "" {
+		for _, user := range s.users {
+			if matches(filter.Query, user.Email, user.Name) {
+				byUser[user.TenantID] = true
+			}
+		}
+	}
 	var out []model.Tenant
 	for _, tenant := range s.tenants {
 		if filter.Status != "" && tenant.Status != filter.Status {
 			continue
 		}
-		if !matches(filter.Query, tenant.ID, tenant.Name) {
+		if !byUser[tenant.ID] && !matches(filter.Query, tenant.ID, tenant.Name) {
 			continue
 		}
 		out = append(out, tenant)
@@ -363,6 +374,31 @@ func (s *Store) ListUsers(_ context.Context, tenantID string, query store.ListQu
 	}
 	sortNewestFirst(out, func(u model.User) (time.Time, string) { return u.CreatedAt, u.ID })
 	return paginate(out, query, func(u model.User) (time.Time, string) { return u.CreatedAt, u.ID })
+}
+
+// TenantOwnerEmails implements store.Users.
+//
+// TenantOwnerEmails 实现 store.Users。
+func (s *Store) TenantOwnerEmails(_ context.Context, tenantIDs []string) (map[string]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	wanted := make(map[string]bool, len(tenantIDs))
+	for _, id := range tenantIDs {
+		wanted[id] = true
+	}
+	var owners []model.User
+	for _, user := range s.users {
+		if wanted[user.TenantID] && user.Role == model.RoleOwner {
+			owners = append(owners, user)
+		}
+	}
+	sort.Slice(owners, func(i, j int) bool {
+		if !owners[i].CreatedAt.Equal(owners[j].CreatedAt) {
+			return owners[i].CreatedAt.Before(owners[j].CreatedAt)
+		}
+		return owners[i].ID < owners[j].ID
+	})
+	return store.OwnerEmails(owners), nil
 }
 
 // MarkUserLogin records a successful sign-in.

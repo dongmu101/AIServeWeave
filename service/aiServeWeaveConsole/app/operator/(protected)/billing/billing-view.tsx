@@ -388,7 +388,7 @@ function TenantsSection() {
   return <Card>
     <CardHeader><CardTitle><Message id="operator.billingTenants" /></CardTitle></CardHeader>
     <CardContent className="grid gap-3">
-      <Input className="max-w-xs" aria-label={t("operator.searchTenants")} placeholder={t("operator.searchTenants")} value={query} onChange={(e) => setQuery(e.target.value)} />
+      <Input className="max-w-sm" aria-label={t("operator.searchTenants")} placeholder={t("operator.searchTenants")} value={query} onChange={(e) => setQuery(e.target.value)} />
       {tenants.error ? <ErrorState message={tenants.error} onRetry={tenants.reload} /> : tenants.loading || !tenants.items ? <LoadingState label={t("operator.loadingTenants")} rows={3} /> : tenants.items.length === 0 ? <EmptyState title={t("operator.noTenants")} /> : <>
         <Table>
           <TableHeader><TableRow>
@@ -402,7 +402,7 @@ function TenantsSection() {
           <TableBody>{tenants.items.map((tenant) => {
             const next: BillingMode = tenant.mode === "exempt" ? "prepaid" : "exempt";
             return <TableRow key={tenant.id}>
-              <TableCell className="max-w-64"><span className="grid gap-0.5"><span className="flex flex-wrap items-center gap-2 break-all">{tenant.name || tenant.id}{tenant.status !== "active" ? <Badge variant="destructive">{tenant.status}</Badge> : null}</span><code className="text-xs text-muted-foreground break-all">{tenant.id}</code></span></TableCell>
+              <TableCell className="max-w-64"><span className="grid gap-0.5"><span className="flex flex-wrap items-center gap-2 break-all">{tenant.name || tenant.id}{tenant.status !== "active" ? <Badge variant="destructive">{tenant.status}</Badge> : null}</span>{tenant.ownerEmail ? <span className="text-xs break-all">{tenant.ownerEmail}</span> : null}<code className="text-xs text-muted-foreground break-all">{tenant.id}</code></span></TableCell>
               <TableCell><span className="flex flex-wrap gap-1"><Badge variant={tenant.mode === "exempt" ? "secondary" : "outline"}>{modeLabel(tenant.mode, t)}</Badge>{tenant.blocked && tenant.mode === "prepaid" ? <Badge variant="destructive"><Message id="operator.billingBlocked" /></Badge> : null}</span></TableCell>
               <TableCell className="text-right font-mono whitespace-nowrap">{formatCredits(tenant.balanceMicro, locale)}<BalanceSplit balanceMicro={tenant.balanceMicro} giftMicro={tenant.giftBalanceMicro} /></TableCell>
               <TableCell className="text-right whitespace-nowrap text-xs">{tenant.pendingUsage ? t("operator.tenantPendingValue", { credits: formatCredits(-tenant.pendingUsage.amountMicro, locale), count: tenant.pendingUsage.requestCount }) : "—"}</TableCell>

@@ -456,7 +456,7 @@ const operator = {
   "operator.modelAccessDescription": "Controla, por alias de ruta de modelo, qué modelos pueden ver y llamar los inquilinos. La lista de la plataforma es el límite superior y la lista de un inquilino solo puede restringirla; una lista vacía significa sin restricción en ese nivel. Los cambios se aplican a todos los Gateways en cuanto se guardan.",
   "operator.platformModelAccess": "Modelos disponibles en toda la plataforma",
   "operator.tenantModelAccess": "Modelos disponibles por inquilino",
-  "operator.searchTenants": "Buscar inquilinos por ID o nombre",
+  "operator.searchTenants": "Buscar inquilinos por ID, nombre, nombre de usuario o correo electrónico",
   "operator.loadingTenants": "Cargando inquilinos…",
   "operator.noTenants": "No hay inquilinos que coincidan.",
   "operator.selectedTenant": "Inquilino: {name} ({id})",

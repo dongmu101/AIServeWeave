@@ -456,7 +456,7 @@ const operator = {
   "operator.modelAccessDescription": "控制商戶能看到和呼叫哪些模型（依模型路由別名）。全平台清單是上限，商戶清單只能在其範圍內收窄；任一清單為空表示該層不限制。儲存後立即對所有 Gateway 生效。",
   "operator.platformModelAccess": "全平台可用模型",
   "operator.tenantModelAccess": "依商戶設定可用模型",
-  "operator.searchTenants": "依商戶 ID 或名稱搜尋",
+  "operator.searchTenants": "依商戶 ID、名稱、使用者名稱或電子郵件搜尋",
   "operator.loadingTenants": "正在載入商戶…",
   "operator.noTenants": "沒有符合的商戶。",
   "operator.selectedTenant": "商戶：{name}（{id}）",

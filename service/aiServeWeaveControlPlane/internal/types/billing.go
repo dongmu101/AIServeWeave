@@ -271,9 +271,15 @@ type CreditPackageListResponse struct {
 //
 // BillingTenant 是一个租户及其计费状态。
 type BillingTenant struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Status       string `json:"status"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	// OwnerEmail is the sign-in email of the tenant's oldest active owner (the
+	// oldest owner when none is active), omitted when it has no owner.
+	//
+	// OwnerEmail 是租户最早的有效 owner 的登录邮箱（没有有效 owner 时取最早的
+	// owner）；没有 owner 时省略。
+	OwnerEmail   string `json:"owner_email,omitempty"`
 	Mode         string `json:"mode"`
 	BalanceMicro int64  `json:"balance_micro"`
 	// PurchasedBalanceMicro and GiftBalanceMicro split BalanceMicro.

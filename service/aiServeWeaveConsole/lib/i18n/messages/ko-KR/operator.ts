@@ -456,7 +456,7 @@ const operator = {
   "operator.modelAccessDescription": "테넌트가 보고 호출할 수 있는 모델을 모델 라우트 별칭 단위로 제어합니다. 플랫폼 목록이 상한이며 테넌트 목록은 그 범위 안에서만 좁힐 수 있습니다. 목록이 비어 있으면 해당 단계는 제한하지 않습니다. 저장하면 모든 Gateway에 즉시 적용됩니다.",
   "operator.platformModelAccess": "플랫폼 전체 사용 가능 모델",
   "operator.tenantModelAccess": "테넌트별 사용 가능 모델",
-  "operator.searchTenants": "테넌트 ID 또는 이름으로 검색",
+  "operator.searchTenants": "테넌트 ID, 이름, 사용자 이름 또는 이메일로 검색",
   "operator.loadingTenants": "테넌트를 불러오는 중…",
   "operator.noTenants": "일치하는 테넌트가 없습니다.",
   "operator.selectedTenant": "테넌트: {name} ({id})",

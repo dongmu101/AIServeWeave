@@ -303,10 +303,12 @@ func saveCreditPackage(ctx *svc.ServiceContext, create bool) http.HandlerFunc {
 }
 
 // listBillingTenants handles GET /operator/v1/billing/tenants, accepting the
-// same status and q filters as GET /operator/v1/tenants.
+// same status and q filters as GET /operator/v1/tenants (q also matches the
+// tenant's users by email or name), and showing each tenant's owner email.
 //
 // listBillingTenants 处理 GET /operator/v1/billing/tenants，接受与
-// GET /operator/v1/tenants 相同的 status 与 q 筛选。
+// GET /operator/v1/tenants 相同的 status 与 q 筛选（q 也按邮箱或用户名匹配该租户
+// 的用户），并给出每个租户的 owner 邮箱。
 func listBillingTenants(ctx *svc.ServiceContext) http.HandlerFunc {
 	return withActorHandler(func(w http.ResponseWriter, r *http.Request, actor logic.Actor) {
 		query := r.URL.Query()
@@ -320,7 +322,7 @@ func listBillingTenants(ctx *svc.ServiceContext) http.HandlerFunc {
 		items := make([]types.BillingTenant, len(page.Items))
 		for i, v := range page.Items {
 			items[i] = types.BillingTenant{
-				ID: v.Tenant.ID, Name: v.Tenant.Name, Status: v.Tenant.Status, Mode: v.Billing.Mode,
+				ID: v.Tenant.ID, Name: v.Tenant.Name, Status: v.Tenant.Status, OwnerEmail: v.OwnerEmail, Mode: v.Billing.Mode,
 				BalanceMicro: v.Billing.BalanceMicro, Blocked: v.Billing.Blocked(), CreatedAt: v.Tenant.CreatedAt,
 				PurchasedBalanceMicro: v.Billing.PurchasedBalanceMicro(), GiftBalanceMicro: v.Billing.GiftBalanceMicro,
 				PricePlanID: v.PricePlanID,

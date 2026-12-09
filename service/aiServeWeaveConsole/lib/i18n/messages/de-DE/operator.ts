@@ -462,7 +462,7 @@ const operator = {
   "operator.modelAccessDescription": "Legt nach Modellrouten-Alias fest, welche Modelle Mandanten sehen und aufrufen können. Die Plattformliste ist die Obergrenze, eine Mandantenliste kann sie nur einschränken; eine leere Liste bedeutet keine Einschränkung auf dieser Ebene. Änderungen gelten sofort nach dem Speichern für alle Gateways.",
   "operator.platformModelAccess": "Plattformweit verfügbare Modelle",
   "operator.tenantModelAccess": "Verfügbare Modelle pro Mandant",
-  "operator.searchTenants": "Mandanten nach ID oder Name suchen",
+  "operator.searchTenants": "Mandanten nach ID, Name, Benutzername oder E-Mail suchen",
   "operator.loadingTenants": "Mandanten werden geladen…",
   "operator.noTenants": "Keine passenden Mandanten.",
   "operator.selectedTenant": "Mandant: {name} ({id})",

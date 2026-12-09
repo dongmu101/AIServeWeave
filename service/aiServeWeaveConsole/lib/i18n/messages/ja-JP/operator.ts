@@ -456,7 +456,7 @@ const operator = {
   "operator.modelAccessDescription": "テナントが参照・呼び出しできるモデルをモデルルートのエイリアス単位で制御します。プラットフォームの一覧が上限で、テナントの一覧はその範囲内で絞り込むことしかできません。一覧が空の場合、その階層では制限しません。保存するとすべての Gateway に直ちに反映されます。",
   "operator.platformModelAccess": "プラットフォーム全体で利用可能なモデル",
   "operator.tenantModelAccess": "テナントごとの利用可能なモデル",
-  "operator.searchTenants": "テナント ID または名前で検索",
+  "operator.searchTenants": "テナント ID、名前、ユーザー名またはメールアドレスで検索",
   "operator.loadingTenants": "テナントを読み込んでいます…",
   "operator.noTenants": "一致するテナントはありません。",
   "operator.selectedTenant": "テナント: {name}（{id}）",

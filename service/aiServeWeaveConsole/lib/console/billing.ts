@@ -325,6 +325,12 @@ export interface BillingTenant {
   id: string;
   name: string;
   status: string;
+  /** ownerEmail is the owner's sign-in email; "" when the control plane
+   * omits it (no owner, or an older control plane).
+   *
+   * ownerEmail 是 owner 的登录邮箱；控制面省略时（没有 owner 或控制面版本较旧）
+   * 为 ""。 */
+  ownerEmail: string;
   mode: BillingMode;
   balanceMicro: number;
   purchasedBalanceMicro: number;
@@ -817,6 +823,7 @@ function parseBillingTenant(value: unknown): BillingTenant {
     id: required(source, "id"),
     name: text(source, "name"),
     status: required(source, "status"),
+    ownerEmail: optionalText(source, "owner_email"),
     mode: mode(source, "mode"),
     balanceMicro,
     purchasedBalanceMicro: optionalInteger(source, "purchased_balance_micro", balanceMicro),

@@ -280,9 +280,12 @@ type Tenants interface {
 // TenantFilter 收窄租户列表。
 type TenantFilter struct {
 	Status string
-	// Query matches a tenant id or name, case-insensitively, as a substring.
+	// Query matches, case-insensitively, as a substring, a tenant id or name,
+	// or the email or name of any user in the tenant, so an operator can find
+	// a tenant from a person's sign-in email.
 	//
-	// Query 以不区分大小写的子串匹配租户 id 或名称。
+	// Query 以不区分大小写的子串匹配租户 id、租户名称，或该租户下任一用户的邮箱或
+	// 用户名，好让运维能从一个人的登录邮箱找到其租户。
 	Query string
 }
 
@@ -585,6 +588,15 @@ type Users interface {
 	// 还没有人说明自己属于哪个租户，而这正是这次调用要确定的事。
 	GetUserByEmail(ctx context.Context, email string) (model.User, error)
 	ListUsers(ctx context.Context, tenantID string, query ListQuery, filter UserFilter) (Page[model.User], error)
+	// TenantOwnerEmails reads one owner email per given tenant, keyed by
+	// tenant id, chosen by OwnerEmails; a tenant with no owner is absent.
+	// Like ListTenants, it crosses tenants because its only caller is a
+	// platform operator's tenant list.
+	//
+	// TenantOwnerEmails 为给定的每个租户读取一个 owner 邮箱，以租户 id 为键，按
+	// OwnerEmails 的规则挑选；没有 owner 的租户不出现。与 ListTenants 一样它跨租户
+	// 读取，因为它唯一的调用方是平台运维的租户列表。
+	TenantOwnerEmails(ctx context.Context, tenantIDs []string) (map[string]string, error)
 	MarkUserLogin(ctx context.Context, id string, at time.Time) error
 	UpdateUserPassword(ctx context.Context, tenantID, id, passwordHash string, audit model.AuditLog) (model.User, error)
 	UpdateUserRole(ctx context.Context, tenantID, id, role string, at time.Time, audit model.AuditLog) (UserLifecycleResult, error)
@@ -595,6 +607,27 @@ type Users interface {
 	// DeleteUser 在一个事务中删除限定范围的用户并吊销其有效 API Key；会导致没有
 	// 有效 owner 时返回 ErrConflict。
 	DeleteUser(ctx context.Context, tenantID, id string, at time.Time, audit model.AuditLog) error
+}
+
+// OwnerEmails picks one email per tenant from owners, which must be owner
+// rows sorted oldest first by (CreatedAt, ID): the oldest active owner, or
+// the oldest owner when none is active. Both stores share it so the choice
+// is made in one place.
+//
+// OwnerEmails 从 owners 中为每个租户挑出一个邮箱；owners 必须是 owner 行，并按
+// (CreatedAt, ID) 从旧到新排好：取最早的有效 owner，没有有效 owner 时取最早的
+// owner。两个 store 共用它，好让这条规则只有一处。
+func OwnerEmails(owners []model.User) map[string]string {
+	out := make(map[string]string)
+	active := make(map[string]bool)
+	for _, user := range owners {
+		isActive := user.Status == model.StatusActive
+		if _, seen := out[user.TenantID]; !seen || (isActive && !active[user.TenantID]) {
+			out[user.TenantID] = user.Email
+			active[user.TenantID] = isActive
+		}
+	}
+	return out
 }
 
 // UserLifecycleResult reports the stored user and whether a state mutation

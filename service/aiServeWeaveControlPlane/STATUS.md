@@ -348,7 +348,7 @@ go run ./service/aiServeWeaveGateway \
 
 | 接口 | 说明 |
 | --- | --- |
-| `GET /operator/v1/tenants` | 全部租户（`limit`、`cursor`、`status`、`q` 按 id/名称子串），供运维挑选；游标分页信封同其他列表 |
+| `GET /operator/v1/tenants` | 全部租户（`limit`、`cursor`、`status`、`q` 不区分大小写地按租户 id/名称或该租户任一用户的邮箱/用户名子串匹配），供运维挑选；游标分页信封同其他列表 |
 | `GET /operator/v1/model-access/:scope` | 读一份列表。`scope` 为 `platform` 或租户 id；未知租户 `404`；从未设置时返回 `models: []` 且不带 `updated_*` |
 | `PUT /operator/v1/model-access/:scope` | 整体替换，请求体 `{"models": [...]}`（`null` 或缺字段为 `400`）；空数组解除这一级限制。单独路由组，请求体上限 `modelaccess.MaxDocumentBytes`（同路由文档 1 MiB + 64 KiB） |
 
@@ -1202,7 +1202,7 @@ Dodo 控制台里要把 webhook 指向 `<控制面地址>/billing/v1/dodo/webhoo
 | `GET /operator/v1/billing/effective-prices` | 平台会话 | 路由别名 ∪ 已配置别名的价格来源、参照条目、基础价与售价，可选 `plan_id`（不存在 `404`）；另带 `unpriced_aliases`、`unpriced_requests_24h` |
 | `GET /operator/v1/billing/catalog`、`.../catalog/pending`；`POST .../catalog/sync`、`.../catalog/pending/approve`、`.../reject` | 平台会话 | 价目表查询（`q` 前缀）与同步状态、待审核变动、立即同步（路由超时 60 秒）、批准或拒绝 |
 | `GET`、`POST /operator/v1/billing/catalog/pending/approve-all` | 平台会话 | `GET` 返回整个队列的 `{revision, count, removals}`。`POST {revision}` 在同一事务中批准确认过的整批提案，返回 `{approved}`，队列变化时返回 `409`。成功的提案逐条记录审核历史，写入路由超时为 30 秒 |
-| `GET /operator/v1/billing/tenants` | 平台会话 | 租户及其模式、余额（另带购买与赠送两部分）、方案与尚未封账的累计 |
+| `GET /operator/v1/billing/tenants` | 平台会话 | 租户及其 owner 邮箱（`owner_email`：最早的有效 owner，无有效 owner 时取最早的 owner；无 owner 时省略）、模式、余额（另带购买与赠送两部分）、方案与尚未封账的累计；`status`、`q` 筛选同 `GET /operator/v1/tenants` |
 | `PUT /operator/v1/billing/tenants/:id/mode` | 平台会话 | `{mode}`，`204` |
 | `POST /operator/v1/billing/tenants/:id/adjust` | 平台会话 | `{amount_micro, credit_type?, reason}`，写 `adjust` 账目；`credit_type` 为 `gift`（省略时的默认值）或 `purchased`，其他值 `400`；扣减的赠送点数多于租户现有时 `400` |
 | `GET`、`PUT /operator/v1/billing/settings` | 平台会话 | 计费设置：`{signup_grant_micro, saved, updated_by?, updated_at?}`。`PUT {signup_grant_micro}` 须 ≥ 0（缺失或负数 `400`），对此后注册的租户生效；`saved` 为 false 表示仍取配置文件默认值。仅 `Billing.Enabled` 且配置了服务商时挂载 |
