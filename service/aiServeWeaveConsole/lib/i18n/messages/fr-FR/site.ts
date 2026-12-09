@@ -13,7 +13,6 @@ const site = {
   "site.viewPricing": "Voir les tarifs",
   "site.getStarted": "Commencer",
   "site.openConsole": "Ouvrir la console",
-  "site.offerTitle": "Notre offre",
   "site.offerApiTitle": "API d’IA unifiée",
   "site.offerApiBody": "Une clé API et un point d’accès pour de nombreux modèles, avec l’usage, les quotas et les journaux de requêtes dans la console.",
   "site.offerCreditsTitle": "Crédits prépayés",

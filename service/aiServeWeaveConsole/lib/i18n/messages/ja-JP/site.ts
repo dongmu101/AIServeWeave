@@ -13,7 +13,6 @@ const site = {
   "site.viewPricing": "料金を見る",
   "site.getStarted": "はじめる",
   "site.openConsole": "コンソールを開く",
-  "site.offerTitle": "提供サービス",
   "site.offerApiTitle": "統合 AI API",
   "site.offerApiBody": "ひとつの API キーとエンドポイントで多数のモデルを利用でき、使用量・クォータ・リクエストログはコンソールで確認できます。",
   "site.offerCreditsTitle": "プリペイドクレジット",

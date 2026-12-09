@@ -13,7 +13,6 @@ const site = {
   "site.viewPricing": "查看價格",
   "site.getStarted": "立即開始",
   "site.openConsole": "進入控制台",
-  "site.offerTitle": "我們提供",
   "site.offerApiTitle": "統一的 AI API",
   "site.offerApiBody": "一把 API Key、一個端點即可呼叫多種模型，用量、配額與請求日誌都在控制台中查看。",
   "site.offerCreditsTitle": "預付點數",

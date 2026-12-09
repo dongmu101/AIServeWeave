@@ -13,7 +13,6 @@ const site = {
   "site.viewPricing": "Preise ansehen",
   "site.getStarted": "Jetzt starten",
   "site.openConsole": "Konsole öffnen",
-  "site.offerTitle": "Unser Angebot",
   "site.offerApiTitle": "Einheitliche KI-API",
   "site.offerApiBody": "Ein API-Schlüssel und ein Endpunkt für viele Modelle – Nutzung, Kontingente und Anfrageprotokolle sehen Sie in der Konsole.",
   "site.offerCreditsTitle": "Prepaid-Guthaben",

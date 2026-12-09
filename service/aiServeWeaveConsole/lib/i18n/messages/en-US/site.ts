@@ -13,7 +13,6 @@ const site = {
   "site.viewPricing": "View pricing",
   "site.getStarted": "Get started",
   "site.openConsole": "Open console",
-  "site.offerTitle": "What we offer",
   "site.offerApiTitle": "Unified AI API",
   "site.offerApiBody": "One API key and one endpoint for many models, with usage, quotas and request logs in the console.",
   "site.offerCreditsTitle": "Prepaid credits",

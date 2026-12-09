@@ -13,7 +13,6 @@ const site = {
   "site.viewPricing": "요금 보기",
   "site.getStarted": "시작하기",
   "site.openConsole": "콘솔 열기",
-  "site.offerTitle": "제공 서비스",
   "site.offerApiTitle": "통합 AI API",
   "site.offerApiBody": "하나의 API 키와 엔드포인트로 여러 모델을 사용하고, 사용량·할당량·요청 로그는 콘솔에서 확인할 수 있습니다.",
   "site.offerCreditsTitle": "선불 크레딧",

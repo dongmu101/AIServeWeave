@@ -61,7 +61,6 @@ export default async function Home() {
         </section>
 
         <section className="grid gap-4">
-          <h2 className="text-xl font-semibold">{t("site.offerTitle")}</h2>
           <div className="grid gap-4 sm:grid-cols-3">
             {offers.map(offer => (
               <Card key={offer.title}>
