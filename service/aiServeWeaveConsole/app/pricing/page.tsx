@@ -2,24 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { SiteFooter } from "@/components/site/site-footer";
+import { ModelPriceTable } from "@/components/site/model-price-table";
 import { SiteHeader } from "@/components/site/site-header";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import {
-  DEFAULT_PRICE_MODEL,
-  formatCredits,
-  formatMoney,
-  parseCatalog,
-  TENANT_ACCOUNT_SALES_VISIBLE,
-  type Catalog,
-} from "@/lib/console/billing";
+import { formatCredits, formatMoney, TENANT_ACCOUNT_SALES_VISIBLE } from "@/lib/console/billing";
 import { accountKindLabel } from "@/lib/console/account-sales";
-import { createTtlCache } from "@/lib/console/ttl-cache";
 import { loginPath, signupPath } from "@/lib/console/internal-path";
 import { loadMessages } from "@/lib/i18n/messages";
 import { createTranslator } from "@/lib/i18n/translate";
-import { callControlPlane } from "@/lib/server/control-plane";
+import { loadCatalog } from "@/lib/server/catalog";
 import { serverConfig } from "@/lib/server/config";
 import { readLocale } from "@/lib/server/locale";
 import { readSession } from "@/lib/server/session";
@@ -37,35 +29,6 @@ export async function generateMetadata(): Promise<Metadata> {
   // 根布局把所有页面标为 noindex；这一页是希望被找到的。
   return { title: t("pricing.title"), robots: { index: true, follow: true } };
 }
-
-/**
- * The control plane uses 404 for billing disabled. A transient failure must
- * not look like an empty catalog. This request needs no session.
- */
-async function fetchCatalog(): Promise<Catalog | "disabled" | "failed"> {
-  const result = await callControlPlane({ method: "GET", path: "/billing/v1/catalog" });
-  if (result.kind !== "response") return "failed";
-  if (result.status === 404) return "disabled";
-  if (result.status !== 200) return "failed";
-  try {
-    return parseCatalog(JSON.parse(result.text));
-  } catch {
-    return "failed";
-  }
-}
-
-/**
- * The catalog is the same for every visitor and this is the page anonymous
- * traffic lands on, so each Console process reuses it for CATALOG_TTL_MS
- * instead of calling the control plane per visit. A price change shows up
- * within that window. A failure is not kept: the next visit asks again.
- *
- * 目录对每个访客都一样，而匿名流量正落在这一页，因此每个 Console 进程在 CATALOG_TTL_MS 内
- * 复用它，而不是每次访问都调用控制面。价格变更在这段时间内生效。失败不缓存：下一次访问会
- * 重新请求。
- */
-const CATALOG_TTL_MS = 30_000;
-const loadCatalog = createTtlCache(fetchCatalog, { ttlMs: CATALOG_TTL_MS, keep: catalog => catalog !== "failed" });
 
 /**
  * The public pricing page. It needs no session: it only reads the catalog. The
@@ -192,32 +155,7 @@ export default async function PricingPage() {
               <p className="text-sm text-muted-foreground">{t("pricing.pricesHint")}</p>
               <Link href="/console/docs/clients" className="text-sm font-medium underline underline-offset-4">{t("tenant.docsClientsTitle")}</Link>
             </div>
-            {catalog.prices.length === 0 ? (
-              <p className="rounded-lg border p-6 text-sm text-muted-foreground">{t("pricing.noModelPrices")}</p>
-            ) : (
-              <div className="rounded-lg border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t("pricing.model")}</TableHead>
-                      <TableHead className="h-auto py-2 text-right whitespace-normal">{t("pricing.input")}</TableHead>
-                      <TableHead className="h-auto py-2 text-right whitespace-normal">{t("pricing.output")}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {catalog.prices.map(price => (
-                      <TableRow key={price.model}>
-                        <TableCell className="whitespace-normal wrap-anywhere">
-                          {price.model === DEFAULT_PRICE_MODEL ? t("pricing.defaultModel") : price.model}
-                        </TableCell>
-                        <TableCell className="text-right">{formatCredits(price.inputMicroPerMTok, locale)}</TableCell>
-                        <TableCell className="text-right">{formatCredits(price.outputMicroPerMTok, locale)}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            )}
+            <ModelPriceTable prices={catalog.prices} locale={locale} t={t} />
           </section>
         </>
       )}

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { ModelPriceTable } from "@/components/site/model-price-table";
 import { SiteFooter } from "@/components/site/site-footer";
 import { SITE_CONTAINER, SiteHeader } from "@/components/site/site-header";
 import { buttonVariants } from "@/components/ui/button";
@@ -9,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DEFAULT_LANDING, loginPath } from "@/lib/console/internal-path";
 import { loadMessages } from "@/lib/i18n/messages";
 import { createTranslator } from "@/lib/i18n/translate";
+import { loadCatalog } from "@/lib/server/catalog";
 import { serverConfig } from "@/lib/server/config";
 import { legalEntity } from "@/lib/server/legal";
 import { readLocale } from "@/lib/server/locale";
@@ -40,7 +42,8 @@ export default async function Home() {
   if (session) redirect(DEFAULT_LANDING);
 
   const locale = await readLocale();
-  const t = createTranslator(locale, await loadMessages(locale));
+  const [messages, catalog] = await Promise.all([loadMessages(locale), loadCatalog()]);
+  const t = createTranslator(locale, messages);
   const startHref = serverConfig().signupEnabled ? "/signup" : loginPath(DEFAULT_LANDING);
   const offers = [
     { title: t("site.offerApiTitle"), body: t("site.offerApiBody") },
@@ -56,7 +59,7 @@ export default async function Home() {
           <div className="flex flex-wrap gap-3">
             <Link href="/pricing" className={cn(buttonVariants({ size: "lg" }))}>{t("site.viewPricing")}</Link>
             <Link href={startHref} className={cn(buttonVariants({ variant: "outline", size: "lg" }))}>{t("site.getStarted")}</Link>
-            <Link href="/pricing#models" className={cn(buttonVariants({ variant: "ghost", size: "lg" }))}>{t("pricing.prices")}</Link>
+            <Link href="#models" className={cn(buttonVariants({ variant: "ghost", size: "lg" }))}>{t("pricing.prices")}</Link>
           </div>
         </section>
 
@@ -69,6 +72,18 @@ export default async function Home() {
               </Card>
             ))}
           </div>
+        </section>
+
+        <section id="models" className="grid scroll-mt-4 grid-cols-1 gap-3">
+          <div className="space-y-1">
+            <h2 className="text-lg font-medium">{t("pricing.prices")}</h2>
+            <p className="text-sm text-muted-foreground">{t("pricing.pricesHint")}</p>
+          </div>
+          {typeof catalog === "string" ? (
+            <p className="rounded-lg border p-6 text-sm text-muted-foreground">{t(catalog === "disabled" ? "pricing.unavailable" : "pricing.catalogLoadFailed")}</p>
+          ) : (
+            <ModelPriceTable prices={catalog.prices} locale={locale} t={t} />
+          )}
         </section>
       </main>
       <SiteFooter />

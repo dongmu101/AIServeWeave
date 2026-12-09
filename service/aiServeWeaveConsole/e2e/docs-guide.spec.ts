@@ -8,7 +8,8 @@ import { test as visitor } from "@playwright/test";
 visitor("visitors can find the model prices and API docs from the homepage", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 760 });
   await page.goto("/");
-  await expect(page.getByRole("link", { name: "模型单价" })).toHaveAttribute("href", "/pricing#models");
+  await expect(page.getByRole("link", { name: "模型单价" })).toHaveAttribute("href", "#models");
+  await expect(page.locator("#models").getByRole("heading", { name: "模型单价" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
   await page.getByRole("banner").getByRole("link", { name: "API 文档" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "API 文档" })).toBeVisible();
