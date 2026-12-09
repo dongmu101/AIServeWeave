@@ -9,7 +9,6 @@ const site = {
   "site.lastUpdated": "Dernière mise à jour : {date}",
   "site.englishOnly": "Ce document est disponible uniquement en anglais.",
   "site.signupConsent": "En créant un compte, vous acceptez nos {terms} et notre {privacy}.",
-  "site.purchaseNote": "Les achats sont soumis à nos {terms} et à notre {refund}.",
   "site.heroSubtitle": "Appelez des modèles de chat, d’embeddings, de reranking et de génération d’images via une seule API. Payez à l’usage avec des crédits prépayés ou réservez une capacité dédiée au mois.",
   "site.viewPricing": "Voir les tarifs",
   "site.getStarted": "Commencer",

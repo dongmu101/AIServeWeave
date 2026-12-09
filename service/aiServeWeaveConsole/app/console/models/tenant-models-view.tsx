@@ -20,7 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatCredits } from "@/lib/console/billing";
 import { parseTenantModels, type ServiceScope, type TenantModelCatalog } from "@/lib/console/fleet";
-import { formatDateTime, matchesQuery } from "@/lib/console/format";
+import { matchesQuery } from "@/lib/console/format";
 import { basePrice, parseTenantPrices } from "@/lib/console/tenant-prices";
 
 type Service = TenantModelCatalog["services"][number];
@@ -37,7 +37,7 @@ const agentHelper = createColumnHelper<typeof features, AgentGroup>();
 /** TenantModelsView groups Agent reports into parent rows with service subtables.
  * TenantModelsView 按 Agent 主行和服务子表分组展示上报清单。 */
 export function TenantModelsView() {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const catalog = useResource({ method: "GET", path: "/admin/v1/models", parse: parseTenantModels });
   const [query, setQuery] = React.useState("");
   const [onlineOnly, setOnlineOnly] = React.useState(false);
@@ -83,14 +83,12 @@ export function TenantModelsView() {
 
   return <div className="grid gap-4">
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><h1 className="font-heading text-xl font-semibold tracking-tight"><Message id="tenant.agentAiServicesModels" /></h1><p className="text-sm text-muted-foreground"><Message id="tenant.oneRecordPerAgentWithAiServicesAnd" /></p></div>
+      <div><h1 className="font-heading text-xl font-semibold tracking-tight"><Message id="tenant.agentAiServicesModels" /></h1></div>
       <Button variant="outline" disabled={loading} onClick={refresh}><Message id="tenant.refreshServicesModels" /></Button>
     </div>
-    <p className="text-xs text-muted-foreground"><Message id="tenant.refreshesEvery15SecondsPausingInBackgroundTabs_e8c2ce" /></p>
     {catalog.error ? <ErrorState message={catalog.error} onRetry={refresh} /> : loading || !catalog.data ?
       <LoadingState label={t("tenant.loadingAgentAiServicesAndModels")} rows={3} /> : catalog.data.partial ?
       <ErrorState message={t("tenant.unableToLoadAgentAiServicesAndModels")} onRetry={refresh} /> : <>
-      <p className="text-xs text-muted-foreground"><Message id="tenant.collectedAtAgentsReportingServicesAiServicesModels" values={{ value: formatDateTime(catalog.data.collectedAt, undefined, locale), size: new Set(services.map(service => service.agentId)).size, count: services.length, size2: new Set(services.flatMap(service => service.models.map(model => model.id))).size }} /></p>
       <Tabs value={scope} onValueChange={next => { if (next === "all" || next === "cloud" || next === "dedicated") { setScope(next); setPage(0); } }}>
         <TabsList className="h-auto! w-full flex-wrap justify-start sm:w-fit">
           <TabsTrigger value="all" className="flex-none px-3">{t("tenant.modelScopeAll")} · {services.length}</TabsTrigger>
@@ -98,7 +96,6 @@ export function TenantModelsView() {
           <TabsTrigger value="dedicated" className="flex-none px-3">{t("tenant.modelScopeDedicated")} · {services.filter(service => service.scope === "dedicated").length}</TabsTrigger>
         </TabsList>
       </Tabs>
-      <p className="text-xs text-muted-foreground">{t("tenant.modelScopeHint")}</p>
       <div className="flex flex-wrap items-center gap-3">
         <Input className="max-w-sm" aria-label={t("tenant.searchAiServicesOrModels")} placeholder={t("tenant.searchAgentsServiceIdsTypesOrModels")} value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} />
         <label className="flex items-center gap-2 text-sm"><Message id="tenant.showOnlineAgentsOnly_56e957" values={{ content: <input type="checkbox" checked={onlineOnly} onChange={event => { setOnlineOnly(event.target.checked); setPage(0); }} /> }} /></label>

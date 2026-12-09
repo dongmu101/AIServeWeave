@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AccountSales } from "@/components/console/account-sales";
 import { PresaleSales } from "@/components/console/account-presales";
@@ -277,11 +276,6 @@ export function BillingView({ role, returning, alipayReturning = false, ezfpRetu
     {accountTab && !portal ? null : <div className={`flex flex-wrap items-start gap-3 ${accountTab ? "justify-end" : "justify-between"}`}>
       {accountTab ? null : <div className="min-w-0">
         <h1 className="font-heading text-xl font-semibold tracking-tight"><Message id="tenant.billing" /></h1>
-        <p className="text-sm text-muted-foreground"><Message id="tenant.billingDescription" /></p>
-        <p className="text-sm text-muted-foreground"><Message id="site.purchaseNote" values={{
-          terms: <Link href="/terms" target="_blank" className="font-medium text-accent-foreground underline underline-offset-4"><Message id="site.terms" /></Link>,
-          refund: <Link href="/refund" target="_blank" className="font-medium text-accent-foreground underline underline-offset-4"><Message id="site.refund" /></Link>,
-        }} /></p>
       </div>}
       {portal ? <PortalButton /> : null}
     </div>}

@@ -9,7 +9,6 @@ const site = {
   "site.lastUpdated": "最後更新：{date}",
   "site.englishOnly": "本文件目前僅提供英文版本。",
   "site.signupConsent": "建立帳號即表示您同意我們的{terms}與{privacy}。",
-  "site.purchaseNote": "購買須遵守我們的{terms}與{refund}。",
   "site.heroSubtitle": "透過同一個 API 呼叫對話、向量嵌入、重新排序與影像生成模型。可用預付點數依用量付費，也可按月預留獨享容量。",
   "site.viewPricing": "查看價格",
   "site.getStarted": "立即開始",

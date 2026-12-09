@@ -9,7 +9,6 @@ const site = {
   "site.lastUpdated": "最終更新日：{date}",
   "site.englishOnly": "この文書は英語版のみ提供しています。",
   "site.signupConsent": "アカウントを作成すると、{terms}と{privacy}に同意したものとみなされます。",
-  "site.purchaseNote": "ご購入には{terms}と{refund}が適用されます。",
   "site.heroSubtitle": "チャット、埋め込み、リランク、画像生成モデルをひとつの API で呼び出せます。プリペイドクレジットの従量課金のほか、専用容量を月単位で確保することもできます。",
   "site.viewPricing": "料金を見る",
   "site.getStarted": "はじめる",

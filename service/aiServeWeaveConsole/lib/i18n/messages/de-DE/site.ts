@@ -9,7 +9,6 @@ const site = {
   "site.lastUpdated": "Zuletzt aktualisiert: {date}",
   "site.englishOnly": "Dieses Dokument ist nur auf Englisch verfügbar.",
   "site.signupConsent": "Mit dem Erstellen eines Kontos stimmen Sie unseren {terms} und unserer {privacy} zu.",
-  "site.purchaseNote": "Für Käufe gelten unsere {terms} und unsere {refund}.",
   "site.heroSubtitle": "Rufen Sie Chat-, Embedding-, Rerank- und Bildgenerierungsmodelle über eine einzige API auf. Zahlen Sie nutzungsbasiert mit Prepaid-Guthaben oder reservieren Sie dedizierte Kapazität pro Monat.",
   "site.viewPricing": "Preise ansehen",
   "site.getStarted": "Jetzt starten",
