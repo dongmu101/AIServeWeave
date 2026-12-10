@@ -181,3 +181,14 @@ export function formatTokens(count: number): string {
  * system prompt, in UTF-8 bytes.
  * SYSTEM_PROMPT_MAX_BYTES 是控制面对对话系统提示词的上限，按 UTF-8 字节计。 */
 export const SYSTEM_PROMPT_MAX_BYTES = 16 * 1024;
+
+/** thinkingLabel names a finished thinking phase by how long it took, in
+ * whole seconds (at least 1): "思考了 8 秒", "思考了 1 分 5 秒".
+ * thinkingLabel 按用时描述已结束的思考阶段，取整秒（至少 1 秒）：「思考了 8 秒」「思考了 1 分 5 秒」。 */
+export function thinkingLabel(ms: number): string {
+  const total = Math.max(1, Math.round(Number.isFinite(ms) ? ms / 1000 : 0));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  if (minutes === 0) return `思考了 ${seconds} 秒`;
+  return seconds === 0 ? `思考了 ${minutes} 分` : `思考了 ${minutes} 分 ${seconds} 秒`;
+}

@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { cn } from "cn";
 
 import { BrandMark } from "@/components/studio/brand";
-import { ConversationSearch, isSearchShortcut, useSearchShortcutLabel } from "@/components/studio/conversation-search";
+import { ConversationSearch, isSearchShortcut, useNewConversationShortcutLabel, useSearchShortcutLabel } from "@/components/studio/conversation-search";
 import { useStoredValue } from "@/components/studio/use-stored-value";
 import {
   DropdownMenu,
@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { sendToSignIn } from "@/components/studio/session-expired";
 import { errorMessage } from "@/lib/studio/contract";
+import { isNewConversationShortcut } from "@/lib/studio/shortcuts";
 import type { Conversation } from "@/lib/studio/conversations";
 
 export interface ShellUser {
@@ -44,9 +45,15 @@ export interface ShellConversations {
   error: string;
 }
 
+/** isFlowEditorPath reports the flow editor's page, /flows/{id}.
+ * isFlowEditorPath 判断是否为编排编辑器页面 /flows/{id}。 */
+function isFlowEditorPath(pathname: string): boolean {
+  return /^\/flows\/[^/]+\/?$/.test(pathname);
+}
+
 export function StudioShell({ user, conversations, children }: { user: ShellUser; conversations: ShellConversations; children: React.ReactNode }) {
   const pathname = usePathname();
-  const isFlowEditor = /^\/flows\/[^/]+\/?$/.test(pathname);
+  const isFlowEditor = isFlowEditorPath(pathname);
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [searchOpen, setSearchOpen] = React.useState(false);
 
@@ -55,16 +62,27 @@ export function StudioShell({ user, conversations, children }: { user: ShellUser
     setSearchOpen(true);
   }
 
+  const router = useRouter();
   React.useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (!isSearchShortcut(event)) return;
-      event.preventDefault();
-      setDrawerOpen(false);
-      setSearchOpen((open) => !open);
+      if (isSearchShortcut(event)) {
+        event.preventDefault();
+        setDrawerOpen(false);
+        setSearchOpen((open) => !open);
+        return;
+      }
+      // The flow editor keeps ⌘⇧O for its automatic layout.
+      // 编排编辑器把 ⌘⇧O 留给自动排布。
+      if (isNewConversationShortcut(event) && !isFlowEditor) {
+        event.preventDefault();
+        setDrawerOpen(false);
+        setSearchOpen(false);
+        router.push("/");
+      }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [isFlowEditor, router]);
 
   return (
     <div className="flex h-svh shrink-0 overflow-hidden">
@@ -132,6 +150,8 @@ function SidebarContent({
   onNavigate?: () => void;
 }) {
   const shortcut = useSearchShortcutLabel();
+  const newShortcut = useNewConversationShortcutLabel();
+  const inFlowEditor = isFlowEditorPath(usePathname());
   return (
     <>
       <div className={cn("flex h-14 items-center gap-2 px-3", collapsed && "justify-center px-0")}>
@@ -148,7 +168,7 @@ function SidebarContent({
       </div>
 
       <nav className="grid gap-0.5 px-2" aria-label="主导航">
-        <NavItem href="/" icon={<PlusIcon />} label="新建对话" collapsed={collapsed} onNavigate={onNavigate} prominent />
+        <NavItem href="/" icon={<PlusIcon />} label="新建对话" collapsed={collapsed} onNavigate={onNavigate} prominent hint={inFlowEditor ? undefined : newShortcut} />
         <NavItem icon={<SearchIcon />} label="搜索" collapsed={collapsed} onClick={onSearch} hint={shortcut} />
         <NavItem href="/flows" icon={<WorkflowIcon />} label="编排" collapsed={collapsed} onNavigate={onNavigate} />
         <NavItem href="/media/image" icon={<ImageIcon />} label="图像" collapsed={collapsed} onNavigate={onNavigate} nested />

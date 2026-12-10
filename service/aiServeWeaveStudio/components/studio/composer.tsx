@@ -1,16 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUpIcon, CheckIcon, SquareIcon, ChevronDownIcon, FileTextIcon, ImageIcon, PaperclipIcon, PlusIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, SquareIcon, FileTextIcon, ImageIcon, PaperclipIcon, PlusIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
 
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -18,6 +16,7 @@ import { ACCEPT, admit, checkAttachment, displayName, formatSize } from "@/lib/s
 import type { StudioModel } from "@/lib/studio/contract";
 import { chooseModel, MODEL_PREFERENCE_KEY } from "@/lib/studio/model-preference";
 import { MAX_MESSAGE_CHARS } from "@/lib/studio/send-request";
+import { ModelPicker } from "@/components/studio/model-picker";
 import { useStoredValue } from "@/components/studio/use-stored-value";
 
 interface Attachment {
@@ -28,11 +27,13 @@ interface Attachment {
 
 const MAX_INPUT_HEIGHT = 240;
 
-/** ComposerHandle lets the page put a refused message back for editing, and
- * read the chosen model.
- * ComposerHandle 让页面把被拒绝的消息放回输入框以便修改，并读取所选模型。 */
+/** ComposerHandle lets the page put a refused message back for editing,
+ * fill in an example, and read the chosen model.
+ * ComposerHandle 让页面把被拒绝的消息放回输入框以便修改、填入示例，并读取所选模型。 */
 export interface ComposerHandle {
   restore(text: string): void;
+  /** fill replaces the input with text and puts the caret at its end. / fill 用 text 替换输入内容，并把光标放在末尾。 */
+  fill(text: string): void;
   /** model is the model the picker shows. / model 是选择器当前显示的模型。 */
   model(): string;
 }
@@ -79,6 +80,16 @@ export function Composer({ models, modelsError, onSubmit, conversationModel, str
       setText((current) => (current.trim() === "" ? value : current));
       inputRef.current?.focus();
     },
+    fill(value: string) {
+      setText(value);
+      requestAnimationFrame(() => {
+        const input = inputRef.current;
+        if (!input) return;
+        input.focus();
+        input.setSelectionRange(value.length, value.length);
+        input.scrollTop = input.scrollHeight;
+      });
+    },
     model: () => model,
   }), [model]);
 
@@ -118,7 +129,6 @@ export function Composer({ models, modelsError, onSubmit, conversationModel, str
     ]);
   }
 
-  const selected = models.find((candidate) => candidate.id === model);
   const canSend = text.trim() !== "" && model !== "" && !streaming && !sending;
 
   async function send() {
@@ -235,7 +245,7 @@ export function Composer({ models, modelsError, onSubmit, conversationModel, str
           <div className="flex-1" />
 
           {streaming ? (
-            <button type="button" onClick={onStop} aria-label="停止生成"
+            <button type="button" onClick={onStop} aria-label="停止生成" title="停止生成（Esc）"
               className="inline-flex size-9 items-center justify-center rounded-xl bg-foreground text-background">
               <SquareIcon className="size-3.5 fill-current" />
             </button>
@@ -254,30 +264,7 @@ export function Composer({ models, modelsError, onSubmit, conversationModel, str
         ) : models.length === 0 ? (
           <span className="text-muted-foreground">当前没有可用的模型</span>
         ) : (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <button type="button" className="inline-flex max-w-72 items-center gap-1.5 rounded-lg px-2 py-1 font-medium hover:bg-muted data-popup-open:bg-muted" />
-              }
-            >
-              <span className="truncate">{selected?.name ?? "选择模型"}</span>
-              <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent side={menuSide} align="end" sideOffset={6} className="max-h-80 w-72 rounded-xl p-1.5">
-              <DropdownMenuGroup>
-              <DropdownMenuLabel>模型</DropdownMenuLabel>
-              {models.map((candidate) => (
-                <DropdownMenuItem key={candidate.id} onClick={() => selectModel(candidate.id)} className="min-h-9 gap-2 px-2.5 py-1.5">
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate">{candidate.name}</span>
-                    {candidate.name !== candidate.id ? <span className="block truncate text-xs text-muted-foreground">{candidate.id}</span> : null}
-                  </span>
-                  {candidate.id === model ? <CheckIcon className="text-brand" /> : null}
-                </DropdownMenuItem>
-              ))}
-              </DropdownMenuGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <ModelPicker models={models} value={model} onChange={selectModel} side={menuSide} />
         )}
       </div>
     </div>

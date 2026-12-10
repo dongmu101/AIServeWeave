@@ -16,8 +16,13 @@ import { Markdown } from "@/components/studio/markdown";
 import { sendToSignIn } from "@/components/studio/session-expired";
 import { StudioChatTransport } from "@/lib/studio/chat-transport";
 import { errorMessage, type StudioModel } from "@/lib/studio/contract";
-import { formatTokens, messageText, storedQuestionId, type Conversation, type StudioUIMessage } from "@/lib/studio/conversations";
+import { formatTokens, messageText, storedQuestionId, thinkingLabel, type Conversation, type StudioUIMessage } from "@/lib/studio/conversations";
 import { buildSendBody, MAX_MESSAGE_CHARS } from "@/lib/studio/send-request";
+import { isStopShortcut } from "@/lib/studio/shortcuts";
+
+// Open popups own Esc: dialogs (settings, search), menus and the model picker.
+// 打开的弹层自己处理 Esc：对话框（设置、搜索）、菜单与模型选择器。
+const POPUP_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"]';
 
 /** An edit in flight: what to put back if the Gateway refuses it before
  * storing anything. / 进行中的编辑：Gateway 在写入前拒绝时要恢复的内容。 */
@@ -171,10 +176,26 @@ export function ChatView({
 
   function retry() {
     clearError();
+    setEditing(null);
     // Regenerate with the model the picker shows now.
     // 使用选择器当前显示的模型重新生成。
     void regenerate({ body: { model: composer.current?.model() ?? conversation.model } });
   }
+
+  // Esc stops the reply from anywhere on the page. It listens in the capture
+  // phase so that a popup Esc is about to close still counts as open.
+  // Esc 在页面任意位置停止回复。在捕获阶段监听，使即将被 Esc 关闭的弹层仍被视为打开。
+  const onStopKey = React.useEffectEvent((event: KeyboardEvent) => {
+    if (!isStopShortcut(event, document.querySelector(POPUP_SELECTOR) !== null)) return;
+    event.preventDefault();
+    stopReply();
+  });
+  React.useEffect(() => {
+    if (!streaming) return;
+    const listener = (event: KeyboardEvent) => onStopKey(event);
+    window.addEventListener("keydown", listener, true);
+    return () => window.removeEventListener("keydown", listener, true);
+  }, [streaming]);
 
   const lastAssistant = messages.findLast((message) => message.role === "assistant");
   const modelName = (id: string) => models.find((candidate) => candidate.id === id)?.name ?? id;
@@ -472,18 +493,55 @@ function AssistantMessage({
   );
 }
 
+/** Reasoning shows the model's thinking: open while it streams, folded
+ * away once the answer starts (unless the reader toggled it), then labelled
+ * with how long it took. Stored history has no timing, so it just says
+ * 「思考过程」.
+ *
+ * Reasoning 展示模型的思考：流式进行时展开，回答开始后自动收起（读者手动切换过则保持），
+ * 并标注用时。已存储的历史没有计时，只显示「思考过程」。 */
 function Reasoning({ text, active }: { text: string; active: boolean }) {
-  const [open, setOpen] = React.useState(false);
+  const [toggled, setToggled] = React.useState<boolean | null>(null);
+  const [took, setTook] = React.useState<number | null>(null);
+  const startedAt = React.useRef<number | null>(null);
+  const bodyRef = React.useRef<HTMLDivElement>(null);
+  const open = toggled ?? active;
+
+  React.useEffect(() => {
+    if (active) {
+      startedAt.current ??= performance.now();
+      return;
+    }
+    const started = startedAt.current;
+    if (started === null) return;
+    startedAt.current = null;
+    const elapsed = performance.now() - started;
+    // Reported after the frame, not synchronously inside the effect.
+    // 在下一帧报告用时，而不是在 effect 中同步更新状态。
+    const frame = requestAnimationFrame(() => setTook(elapsed));
+    return () => cancelAnimationFrame(frame);
+  }, [active]);
+
+  // Follow the newest thinking while it streams.
+  // 流式进行时跟随最新的思考内容。
+  React.useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (body && active) body.scrollTop = body.scrollHeight;
+  }, [text, active]);
+
   return (
     <div className="mb-3">
-      <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open}
+      <button type="button" onClick={() => setToggled(!open)} aria-expanded={open}
         className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <BrainIcon className={cn("size-4", active && "animate-pulse")} />
-        {active ? "思考中…" : "思考过程"}
+        {active ? "思考中…" : took !== null ? thinkingLabel(took) : "思考过程"}
         <ChevronRightIcon className={cn("size-3.5 transition-transform", open && "rotate-90")} />
       </button>
       {open ? (
-        <div className="mt-2 whitespace-pre-wrap border-l-2 pl-3 text-sm leading-relaxed text-muted-foreground">{text}</div>
+        <div ref={bodyRef}
+          className={cn("mt-2 whitespace-pre-wrap border-l-2 pl-3 text-sm leading-relaxed text-muted-foreground", active && "max-h-48 overflow-y-auto")}>
+          {text}
+        </div>
       ) : null}
     </div>
   );
