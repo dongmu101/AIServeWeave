@@ -47,6 +47,10 @@ export interface StudioMetadata {
   usage?: { promptTokens: number; completionTokens: number };
   errorCode?: string;
   title?: string;
+  /** questionId is the stored id of the user message a streamed reply
+   * answers; the browser only knows its own id for that message.
+   * questionId 是流式回复所回答的那条用户消息的已存储 id；浏览器只知道自己给它的 id。 */
+  questionId?: string;
 }
 
 export type StudioUIMessage = UIMessage<StudioMetadata>;
@@ -148,3 +152,32 @@ export function messageText(message: { parts: Array<{ type: string; text?: strin
     .map((part) => part.text ?? "")
     .join("");
 }
+
+/** storedQuestionId is the stored id of the user message at index, which an
+ * edit replaces from, or "" while it has none yet. A message read from
+ * history carries its stored id (and a status); one sent from this tab
+ * learns it from the reply that answers it.
+ *
+ * storedQuestionId 是 index 处用户消息的已存储 id（编辑从它开始替换），尚无时为 ""。从
+ * 历史读出的消息带着已存储 id（以及状态）；本标签页发出的消息从回答它的回复得知。 */
+export function storedQuestionId(messages: StudioUIMessage[], index: number): string {
+  const message = messages[index];
+  if (!message || message.role !== "user") return "";
+  const reply = messages[index + 1];
+  if (reply?.role === "assistant" && reply.metadata?.questionId) return reply.metadata.questionId;
+  return message.metadata?.status ? message.id : "";
+}
+
+/** formatTokens shortens a token count for the reply footer: 856, 1.2k, 3.4M.
+ * formatTokens 为回复底栏缩写 token 数：856、1.2k、3.4M。 */
+export function formatTokens(count: number): string {
+  const short = (value: number, unit: string) => `${Number(value.toFixed(1))}${unit}`;
+  if (count < 1000) return String(Math.round(count));
+  if (count < 999_950) return short(count / 1000, "k");
+  return short(count / 1_000_000, "M");
+}
+
+/** SYSTEM_PROMPT_MAX_BYTES is the control plane's bound on a conversation's
+ * system prompt, in UTF-8 bytes.
+ * SYSTEM_PROMPT_MAX_BYTES 是控制面对对话系统提示词的上限，按 UTF-8 字节计。 */
+export const SYSTEM_PROMPT_MAX_BYTES = 16 * 1024;

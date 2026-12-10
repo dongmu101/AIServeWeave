@@ -9,6 +9,7 @@ import { PayChoiceButtons } from "@/components/console/pay-choice-buttons";
 
 import { BillingDisabled, LedgerTable, OrdersTable } from "@/components/console/billing-tables";
 import { TenantPrices } from "@/components/console/tenant-prices";
+import { TrustSummary } from "@/components/site/trust-summary";
 import { ErrorMessage } from "@/components/i18n/error-message";
 import { Message } from "@/components/i18n/message";
 import { useI18n } from "@/components/i18n/provider";
@@ -300,8 +301,9 @@ export function BillingView({ role, returning, alipayReturning = false, ezfpRetu
         <TabsContent value="presales" className="mt-2">
           <PresaleSales resource={presales} canPurchase={canPurchase} methods={methods} resume={alipayReturning} />
         </TabsContent>
-        <TabsContent value="prices" className="mt-2">
+        <TabsContent value="prices" className="mt-2 grid gap-4">
           <TenantPrices />
+          <TrustSummary t={t} />
         </TabsContent>
         <TabsContent value="orders" className="mt-2">
           <OrdersTable key={historyKey} canDelete={canPurchaseCredits(role)} />

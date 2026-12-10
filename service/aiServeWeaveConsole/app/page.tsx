@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowRightIcon, BrainCircuitIcon, CodeXmlIcon, EyeOffIcon, LockIcon, ShieldCheckIcon } from "lucide-react";
 
 import { ModelPriceTable } from "@/components/site/model-price-table";
-import { LEGAL_PATHS, SiteFooter } from "@/components/site/site-footer";
+import { SiteFooter } from "@/components/site/site-footer";
 import { SITE_CONTAINER, SiteHeader } from "@/components/site/site-header";
+import { TrustSummary } from "@/components/site/trust-summary";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DEFAULT_LANDING, loginPath } from "@/lib/console/internal-path";
@@ -51,12 +51,6 @@ export default async function Home() {
     { title: t("site.offerCreditsTitle"), body: t("site.offerCreditsBody") },
     { title: t("site.offerPlansTitle"), body: t("site.offerPlansBody") },
   ];
-  const assurances = [
-    { icon: EyeOffIcon, title: t("site.trustNoContentTitle"), body: t("site.trustNoContentBody") },
-    { icon: BrainCircuitIcon, title: t("site.trustNoTrainingTitle"), body: t("site.trustNoTrainingBody") },
-    { icon: LockIcon, title: t("site.trustHashedTitle"), body: t("site.trustHashedBody") },
-    { icon: CodeXmlIcon, title: t("site.trustOpenTitle"), body: t("site.trustOpenBody") },
-  ];
 
   return (
     <>
@@ -81,29 +75,7 @@ export default async function Home() {
           </div>
         </section>
 
-        <section aria-labelledby="trust-heading" className="grid gap-6 rounded-xl border bg-muted/30 p-5 sm:p-8">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-            <div className="max-w-2xl space-y-1">
-              <h2 id="trust-heading" className="flex items-center gap-2 text-lg font-medium">
-                <ShieldCheckIcon aria-hidden="true" className="size-5 shrink-0" />
-                {t("site.trustHeading")}
-              </h2>
-              <p className="text-sm text-muted-foreground">{t("site.trustSubtitle")}</p>
-            </div>
-            <Link href={LEGAL_PATHS.trust} className={cn(buttonVariants({ variant: "outline" }), "self-start sm:self-auto")}>
-              {t("site.trustLearnMore")}
-              <ArrowRightIcon aria-hidden="true" />
-            </Link>
-          </div>
-          <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {assurances.map(item => (
-              <li key={item.title} className="space-y-1">
-                <p className="flex items-center gap-2 text-sm font-medium"><item.icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />{item.title}</p>
-                <p className="text-sm text-muted-foreground">{item.body}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <TrustSummary t={t} />
 
         <section id="models" className="grid scroll-mt-4 grid-cols-1 gap-3">
           <div className="space-y-1">

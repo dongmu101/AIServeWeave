@@ -51,6 +51,13 @@
 }
 
 :root {
+  --code-keyword: #cf222e;
+  --code-string: #0a3069;
+  --code-comment: #6e7781;
+  --code-constant: #0550ae;
+  --code-title: #8250df;
+  --code-builtin: #953800;
+  --code-tag: #116329;
   --background: oklch(1 0 0);
   --foreground: oklch(0.216 0.006 56.043);
   --card: oklch(1 0 0);
@@ -88,6 +95,13 @@
 }
 
 .dark {
+  --code-keyword: #ff7b72;
+  --code-string: #a5d6ff;
+  --code-comment: #8b949e;
+  --code-constant: #79c0ff;
+  --code-title: #d2a8ff;
+  --code-builtin: #ffa657;
+  --code-tag: #7ee787;
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
@@ -157,6 +171,24 @@
   padding: 0.1em 0.35em;
   font-size: 0.875em;
 }
+.studio-markdown .studio-code {
+  margin: 0.75em 0;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border);
+  background: var(--muted);
+}
+.studio-markdown .studio-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  padding: 0.25rem 0.5rem 0.25rem 1rem;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
 .studio-markdown pre {
   overflow-x: auto;
   border-radius: 0.75rem;
@@ -166,6 +198,22 @@
   font-size: 0.85em;
   line-height: 1.6;
 }
+.studio-markdown .studio-code pre { margin: 0; border: 0; border-radius: 0; background: transparent; }
+
+/* Code highlighting (highlight.js classes from rehype-highlight).
+   代码高亮（rehype-highlight 产生的 highlight.js 类名）。 */
+.studio-markdown :is(.hljs-keyword, .hljs-selector-tag, .hljs-doctag, .hljs-template-tag) { color: var(--code-keyword); }
+.studio-markdown :is(.hljs-string, .hljs-regexp, .hljs-meta .hljs-string) { color: var(--code-string); }
+.studio-markdown :is(.hljs-comment, .hljs-quote) { color: var(--code-comment); font-style: italic; }
+.studio-markdown :is(.hljs-number, .hljs-literal, .hljs-attr, .hljs-attribute, .hljs-variable.language_, .hljs-selector-attr, .hljs-selector-class, .hljs-selector-id, .hljs-operator) { color: var(--code-constant); }
+.studio-markdown :is(.hljs-title, .hljs-title.function_, .hljs-title.class_) { color: var(--code-title); }
+.studio-markdown :is(.hljs-built_in, .hljs-type, .hljs-variable, .hljs-template-variable, .hljs-params) { color: var(--code-builtin); }
+.studio-markdown :is(.hljs-name, .hljs-tag, .hljs-symbol, .hljs-bullet, .hljs-selector-pseudo) { color: var(--code-tag); }
+.studio-markdown :is(.hljs-meta, .hljs-section) { color: var(--code-constant); font-weight: 600; }
+.studio-markdown .hljs-addition { color: var(--code-tag); background: color-mix(in oklab, var(--code-tag) 12%, transparent); }
+.studio-markdown .hljs-deletion { color: var(--code-keyword); background: color-mix(in oklab, var(--code-keyword) 12%, transparent); }
+.studio-markdown .hljs-emphasis { font-style: italic; }
+.studio-markdown .hljs-strong { font-weight: 600; }
 .studio-markdown table { display: block; overflow-x: auto; border-collapse: collapse; font-size: 0.9em; }
 .studio-markdown :where(th, td) { border: 1px solid var(--border); padding: 0.4em 0.75em; text-align: left; }
 .studio-markdown th { background: var(--muted); font-weight: 600; }
