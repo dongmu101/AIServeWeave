@@ -1,4 +1,6 @@
 const docs = {
+  "docs.messagesTenantCacheHighlight": "Las solicitudes nativas de Claude sin safeguards usan la duración de la caché de prompts definida en Cuotas para el inquilino. El valor predeterminado es 5 minutos. Elegir 1 hora activa la caché automática para solicitudes sin puntos de caché. Las escrituras efectivas de una hora cuestan el doble de la tarifa de entrada estándar. El límite de 32 MiB sigue aplicándose después de aplicar el ajuste.",
+  "docs.messagesTenantCacheControl": "Control de caché automática de nivel superior para Claude Messages nativo. Un punto de caché ephemeral admite 5m o 1h. Las solicitudes reenviadas de forma nativa sin safeguards usan el ajuste del inquilino. Las solicitudes con safeguards conservan el ajuste del cliente.",
   "docs.d0000": "Flujos de trabajo y tareas",
   "docs.d0001": "Descargar artefacto",
   "docs.d0002": "Descarga un archivo generado por un flujo de trabajo mediante artifact_id. El cuerpo contiene los bytes originales del archivo.",

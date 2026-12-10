@@ -65,6 +65,8 @@ test("the allowlist admits exactly the calls the Console makes", () => {
       path: "/admin/v1/tenants/limits",
       want: "/admin/v1/tenants/limits",
     },
+    { name: "set Claude cache", method: "PUT", path: "/admin/v1/tenants/claude-prompt-cache", want: "/admin/v1/tenants/claude-prompt-cache" },
+    { name: "wrong method on Claude cache", method: "POST", path: "/admin/v1/tenants/claude-prompt-cache", want: null },
     { name: "read audit", method: "GET", path: "/admin/v1/audit", want: "/admin/v1/audit" },
     {
       name: "read the current tenant and its quota",

@@ -1,4 +1,10 @@
 const tenant = {
+  "tenant.claudePromptCache": "Claude 提示词缓存",
+  "tenant.claudePromptCacheDuration": "缓存时长",
+  "tenant.claudePromptCacheFiveMinutes": "5 分钟（默认）",
+  "tenant.claudePromptCacheOneHour": "1 小时",
+  "tenant.claudePromptCacheHelp": "适用于此租户不带 safeguards 的原生 Claude Messages 请求。1 小时缓存写入按普通输入单价的 2 倍计费，命中仍按缓存读取单价计费。",
+  "tenant.claudePromptCacheSaved": "Claude 缓存时长已保存",
   "tenant.accountMonthly": "账号现货",
   "tenant.accountMonthlyNote": "以法币经在线支付购买 Agent 中指定 Claude Code 或 Codex 账号的独享使用权，不使用点数余额。付款确认后切换为账号包月，仅可使用已购买的账号，不再按 token 扣费。每次购买或续费延长一个自然月（月末按目标月最后一天计算），到期后需手动续费。",
   "tenant.accountOperatorNote": "同一个 Agent 中的 Claude Code 与 Codex 账号可分别独享售卖，每个商品绑定各自的运行时，以法币标价并经 Dodo 结账收款。请确保不同商品对应不同的实际登录账号，避免通过其他运行时重复共享同一登录。上架后该运行时退出共享池，下架不影响已购买期限。",

@@ -18,8 +18,10 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
+  parseClaudePromptCacheSetting,
   parseTenantLimits,
   parseTenantProfile,
+  type ClaudePromptCacheTTL,
   type TenantLimits,
   type TenantProfile,
 } from "@/lib/console/contract";
@@ -65,37 +67,24 @@ export function QuotaView({ role }: { role: string }) {
 
   return (
     <QuotaEditor
-      key={keyFor(profile.data.limits)}
       profile={profile.data}
       editable={canEditTenantLimits(role)}
-      onSaved={profile.reload}
       run={run}
     />
   );
 }
 
-/** keyFor remounts the editor when the server's values change, so a reload
- * after a save starts from what was actually stored rather than from what was
- * typed.
- *
- * keyFor 在服务端的值发生变化时重挂载编辑器，这样一次保存后的重新读取，是从实际存储的
- * 内容开始，而不是从当时输入的内容开始。 */
-function keyFor(limits: TenantLimits): string {
-  return `${limits.requestsPerMinute}/${limits.tokensPerMinute}/${limits.maxConcurrent}`;
-}
-
 function QuotaEditor({
   profile,
   editable,
-  onSaved,
   run,
 }: {
   profile: TenantProfile;
   editable: boolean;
-  onSaved: () => void;
   run: ReturnType<typeof useConsoleRequest>;
 }) {
   const { locale, t } = useI18n();
+  const [savedLimits, setSavedLimits] = React.useState<TenantLimits>(profile.limits);
   const [draft, setDraft] = React.useState<Record<string, string>>(() =>
     Object.fromEntries(
       quotaDimensions(locale).map((dimension) => [
@@ -142,11 +131,9 @@ function QuotaEditor({
         parse: parseTenantLimits,
       });
       toast.success(<Message id={"tenant.quotasSaved"} />);
-      // The server's answer is what gets shown, and the profile is re-read so
-      // the page reflects the stored row rather than the request that was sent.
-      //
-      // 展示的是服务端的回答，并重新读取租户资料，好让页面反映的是存储中的那一行，
-      // 而不是刚刚发出的那个请求。
+      // Use the saved values returned by PUT and keep the cache draft mounted.
+      // 使用 PUT 返回的已保存值，同时保留缓存设置草稿。
+      setSavedLimits(saved);
       setDraft(
         Object.fromEntries(
           quotaDimensions(locale).map((dimension) => [
@@ -155,7 +142,6 @@ function QuotaEditor({
           ])
         )
       );
-      onSaved();
     } catch (failure) {
       setError(<ErrorMessage error={failure} />);
     } finally {
@@ -230,7 +216,7 @@ function QuotaEditor({
                     disabled={!editable || pending}
                     aria-describedby={`quota-${dimension.field}-help`}
                   />
-                  <span className="text-xs text-muted-foreground"><Message id="tenant.currentServerValue_6ec373" values={{ value: formatLimit(profile.limits[dimension.field], locale) }} /></span>
+                  <span className="text-xs text-muted-foreground"><Message id="tenant.currentServerValue_6ec373" values={{ value: formatLimit(savedLimits[dimension.field], locale) }} /></span>
                 </div>
                 <p
                   id={`quota-${dimension.field}-help`}
@@ -255,9 +241,86 @@ function QuotaEditor({
         </CardContent>
       </Card>
 
+      <ClaudePromptCacheEditor
+        initialTTL={profile.claudePromptCacheTTL}
+        editable={editable}
+        run={run}
+      />
+
       <p className="text-xs text-muted-foreground">
         <Message id="tenant.limitsAreEnforcedByTheGatewayWhichCaches" /></p>
     </div>
+  );
+}
+
+function ClaudePromptCacheEditor({
+  initialTTL,
+  editable,
+  run,
+}: {
+  initialTTL: ClaudePromptCacheTTL;
+  editable: boolean;
+  run: ReturnType<typeof useConsoleRequest>;
+}) {
+  const { t } = useI18n();
+  const [saved, setSaved] = React.useState(initialTTL);
+  const [draft, setDraft] = React.useState(initialTTL);
+  const [pending, setPending] = React.useState(false);
+  const [error, setError] = React.useState<React.ReactNode>(null);
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editable || pending || draft === saved) return;
+    setPending(true);
+    setError(null);
+    try {
+      const ttl = await run({
+        method: "PUT",
+        path: "/admin/v1/tenants/claude-prompt-cache",
+        body: { ttl: draft },
+        parse: parseClaudePromptCacheSetting,
+      });
+      setSaved(ttl);
+      setDraft(ttl);
+      toast.success(<Message id="tenant.claudePromptCacheSaved" />);
+    } catch (failure) {
+      setError(<ErrorMessage error={failure} />);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle><Message id="tenant.claudePromptCache" /></CardTitle>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={submit} className="grid justify-items-start gap-3">
+          <label htmlFor="claude-prompt-cache-ttl" className="text-sm font-medium">
+            <Message id="tenant.claudePromptCacheDuration" />
+          </label>
+          <select
+            id="claude-prompt-cache-ttl"
+            className="h-9 max-w-full rounded-md border bg-background px-3"
+            value={draft}
+            disabled={!editable || pending}
+            aria-describedby="claude-prompt-cache-help"
+            onChange={(event) => setDraft(event.target.value === "1h" ? "1h" : "5m")}
+          >
+            <option value="5m">{t("tenant.claudePromptCacheFiveMinutes")}</option>
+            <option value="1h">{t("tenant.claudePromptCacheOneHour")}</option>
+          </select>
+          <p id="claude-prompt-cache-help" className="text-sm text-muted-foreground">
+            <Message id="tenant.claudePromptCacheHelp" />
+          </p>
+          <FormError message={error} />
+          {editable && (
+            <SubmitButton pending={pending} disabled={pending || draft === saved}><Message id="common.save" /></SubmitButton>
+          )}
+        </form>
+      </CardContent>
+    </Card>
   );
 }
 

@@ -163,6 +163,44 @@ func TestClaudeMessagesAndCodexChatUseSeparateExclusiveAccountsOnOneAgent(t *tes
 	}
 }
 
+func TestOversizedClaudeCacheBodyDoesNotBlockOtherNativeCandidates(t *testing.T) {
+	claudeJSON := make([]byte, tunnelwire.MaxMessagesJSONBytes+1)
+	req := runtime.MessagesRequest{Model: "model", TenantID: "tenant", KeyID: "key", Native: true, JSON: []byte(`{"model":"model"}`)}
+	for _, tc := range []struct {
+		kind runtime.Kind
+		err  error
+	}{
+		{runtime.KindClaude, scheduler.ErrClaudeCacheBodyTooLarge},
+		{runtime.KindOllama, nil},
+	} {
+		t.Run(string(tc.kind), func(t *testing.T) {
+			h := gatewaytest.NewHarness(t, tunnelserver.Config{})
+			snap := runtime.Snapshot{
+				Descriptor: runtime.Descriptor{ID: "backend", Kind: tc.kind},
+				State:      runtime.StateHealthy,
+				Discovery: runtime.Discovery{Models: []runtime.Model{{ID: req.Model, Capabilities: runtime.CapabilitySet{
+					runtime.CapabilityMessagesNative: {Level: runtime.SupportSupported},
+				}}}},
+			}
+			connectNode(t, h, "agent", "backend", snap, func(headers *tunnelv1.RequestHeaders, _ [][]byte, _ func(*tunnelv1.AgentFrame) error) error {
+				target, err := tunnelwire.UnmarshalMessagesRequest(headers.Payload)
+				if err != nil || string(target.JSON) != string(req.JSON) {
+					return errors.New("did not receive the original document")
+				}
+				return nil
+			})
+			sched := scheduler.New(h.Srv, scheduler.Config{Clock: h.Clock})
+			stream, _, err := sched.MessagesStartWithAntigravity(t.Context(), req, nil, claudeJSON)
+			if stream != nil {
+				defer stream.Close()
+			}
+			if !errors.Is(err, tc.err) {
+				t.Fatalf("dispatch error = %v, want %v", err, tc.err)
+			}
+		})
+	}
+}
+
 func TestAgentDefaultPrivateSharedAndPinnedDispatch(t *testing.T) {
 	h := gatewaytest.NewHarness(t, tunnelserver.Config{})
 	connectNode(t, h, "agent", "cli", chatCapableSnapshot("cli", "model"), chatHandler("private", nil))

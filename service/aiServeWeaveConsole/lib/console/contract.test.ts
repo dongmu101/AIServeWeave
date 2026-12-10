@@ -6,6 +6,7 @@ import {
   parseAlertRules,
   parseApiKeys,
   parseCreatedApiKey,
+  parseClaudePromptCacheSetting,
   parseAuditEntries,
   parseJobHistoryDetail,
   parseJobHistoryEntries,
@@ -50,6 +51,15 @@ test("a user page is read from the envelope the API returns", () => {
     createdAt: "2026-09-01T09:00:00Z",
   });
   assert.deepEqual(parseUsers({ items: [] }), { items: [], nextCursor: null });
+});
+
+test("the cache setting write returns one supported TTL", () => {
+  for (const ttl of ["5m", "1h"]) {
+    assert.equal(parseClaudePromptCacheSetting({ ttl }), ttl);
+  }
+  for (const value of [{}, { ttl: null }, { ttl: "30m" }, null]) {
+    assert.throws(() => parseClaudePromptCacheSetting(value), ApiError);
+  }
 });
 
 test("a platform operator page keeps status without inventing a tenant role", () => {
@@ -485,6 +495,10 @@ test("a tenant profile carries the tenant and its quota, and refuses half of one
     limits: {},
   });
   assert.equal(profile.tenant.name, "Acme");
+  assert.equal(profile.claudePromptCacheTTL, "5m");
+  const updated = { tenant: { id: "t", name: "n", status: "active", created_at: "2026-09-01T09:00:00Z" }, limits: {}, claude_prompt_cache_ttl: "1h" };
+  assert.equal(parseTenantProfile(updated).claudePromptCacheTTL, "1h");
+  assert.throws(() => parseTenantProfile({ ...updated, claude_prompt_cache_ttl: "30m" }), ApiError);
   assert.deepEqual(profile.limits, {
     requestsPerMinute: 0,
     tokensPerMinute: 0,

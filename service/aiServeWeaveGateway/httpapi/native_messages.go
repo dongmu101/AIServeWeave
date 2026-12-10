@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"AIServeWeave/common/pricing"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/common/tunnelwire"
 	"AIServeWeave/service/aiServeWeaveGateway/messagesession"
@@ -118,14 +119,12 @@ func nativePrincipal(identity Identity) string {
 	}
 }
 
-// nativeMessages forwards the document unchanged when passthrough is true,
-// exactly as for a safeguarded request: the original thinking, cache
-// markers, context_management and tools reach the upstream, and every round
-// is stateless. Otherwise it falls back to the compatibility bridge below.
+// nativeMessages relays guarded documents as received. With passthrough, a
+// Claude candidate may receive a copy with the tenant's prompt cache policy.
+// Both paths are stateless. Other requests use the compatibility bridge.
 //
-// nativeMessages 在 passthrough 为真时原样转发文档，与带 safeguards 的请求相同：
-// 原始思考、缓存标记、context_management 与工具都交给上游，每一回合都无状态。否则回退
-// 到下面的兼容桥接。
+// nativeMessages 原样转发带 safeguards 的文档。passthrough 为真时，可给 Claude
+// 候选发送应用了租户缓存策略的副本。两条路径都无状态，其他请求走兼容桥接。
 //
 // On the bridge, nativeMessages preserves native block order and authenticates every
 // continuation. A client "thinking" object is read as a reasoning hint and
@@ -163,11 +162,15 @@ func (h *handlers) nativeMessages(w http.ResponseWriter, r *http.Request, req an
 		return
 	}
 	if len(req.Safeguards) > 0 {
-		h.nativeMessagesOutput(w, r, req, raw, start, nil, false)
+		h.nativeMessagesOutput(w, r, req, raw, start, nil, false, nil)
 		return
 	}
 	if passthrough {
-		h.nativeMessagesOutput(w, r, req, raw, start, nil, true)
+		var claudeJSON json.RawMessage
+		if identity, ok := IdentityFrom(r.Context()); ok && applyClaudePromptCache(document, identity.ClaudePromptCacheTTL) {
+			claudeJSON = encodePromptCacheJSON(document)
+		}
+		h.nativeMessagesOutput(w, r, req, raw, start, nil, true, claudeJSON)
 		return
 	}
 	if len(req.Thinking) > 0 {
@@ -188,7 +191,7 @@ func (h *handlers) nativeMessages(w http.ResponseWriter, r *http.Request, req an
 		return
 	}
 	raw, _ = json.Marshal(document)
-	h.nativeMessagesOutput(w, r, req, raw, start, nil, false)
+	h.nativeMessagesOutput(w, r, req, raw, start, nil, false, nil)
 }
 
 // nativeThinking maps a reasoning hint onto the Messages "thinking" object
@@ -234,12 +237,12 @@ type nativeOutput interface {
 }
 
 // nativeMessagesOutput shares ownership, affinity and limits between public
-// protocols. passthrough marks an unguarded document sent unchanged; it and a
-// safeguarded one are both stateless and keep the upstream's own blocks.
+// protocols. passthrough marks an unguarded native document. It and a
+// safeguarded document are both stateless and retain the upstream's own blocks.
 //
 // nativeMessagesOutput 在不同公开协议之间共用归属校验、节点绑定和容量限制。passthrough
-// 表示原样发送的不带 safeguards 的文档；它与带 safeguards 的文档都无状态，并保留上游自己的内容块。
-func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, req anthropicMessagesRequest, raw json.RawMessage, start time.Time, out nativeOutput, passthrough bool) {
+// 表示不带 safeguards 的原生文档。两类文档都无状态，并保留上游自己的内容块。
+func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, req anthropicMessagesRequest, raw json.RawMessage, start time.Time, out nativeOutput, passthrough bool, claudeJSON json.RawMessage) {
 	// The upstream stream is opened with ctx rather than the request context,
 	// so stopping the relay can cancel it to unblock the goroutine reading the
 	// stream before that goroutine closes it (see streamReceiver).
@@ -308,18 +311,22 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		return true
 	}
 	ids := nativeResultIDs(req)
-	unchanged := len(req.Safeguards) > 0 || passthrough
+	nativeProtocol := len(req.Safeguards) > 0 || passthrough
 	statelessToolResults := len(ids) > 0
 	for _, id := range ids {
 		statelessToolResults = statelessToolResults && strings.HasPrefix(id, antigravityToolIDPrefix)
 	}
-	if unchanged || statelessToolResults {
+	if nativeProtocol || statelessToolResults {
 		ids = nil
 	} // no live CLI consumes these results; this is a stateless native request / 无存活 CLI 接收结果，按无状态原生请求处理
 	continuationUnavailable := func() {
 		fail(409, "invalid_request_error", "continuation_unavailable", "Messages continuation unavailable")
 	}
 	dispatchError := func(err error) {
+		if errors.Is(err, scheduler.ErrClaudeCacheBodyTooLarge) {
+			fail(413, "request_too_large", "request_too_large", "the request exceeds the size limit with the configured Claude prompt cache")
+			return
+		}
 		// A continuation whose node no longer holds the CLI cannot resume
 		// anywhere, so it reads as an expired lease, not a node outage.
 		// 节点已不再持有 CLI 的续接在哪里都无法恢复，因此按租约失效报告，而不是节点故障。
@@ -343,7 +350,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		fail(401, "authentication_error", "authentication_error", "native Messages requires an authenticated API key or Studio session")
 		return
 	}
-	if h.messagesSessions == nil && !unchanged {
+	if h.messagesSessions == nil && !nativeProtocol {
 		fail(503, "api_error", "session_unavailable", "native Messages requires shared Redis session coordination")
 		return
 	}
@@ -351,7 +358,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		fail(413, "invalid_request_error", "request_too_large", "native Messages request size limit exceeded")
 		return
 	}
-	native := anthropicProtocolRequest(r.Header, unchanged)
+	native := anthropicProtocolRequest(r.Header, nativeProtocol)
 	native.Model, native.TenantID, native.KeyID, native.JSON, native.Native = req.Model, identity.TenantID, principal, raw, passthrough
 	if err := native.ValidateProtocol(); err != nil {
 		fail(400, "invalid_request_error", "invalid_request_error", err.Error())
@@ -455,7 +462,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			chat = antigravityMessagesChat(req, raw)
 		}
 		d := awaitAlive(h.clock, ping, func() dispatched {
-			stream, candidate, err := h.sched.MessagesStartWithAntigravity(ctx, native, chat)
+			stream, candidate, err := h.sched.MessagesStartWithAntigravity(ctx, native, chat, claudeJSON)
 			return dispatched{stream, candidate, err}
 		})
 		stream, err = d.stream, d.err
@@ -545,6 +552,10 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 					w.Header().Set("Content-Type", "application/json")
 					_ = json.NewEncoder(w).Encode(response)
 				}
+				if passthrough && record.Candidate.Kind == runtime.KindClaude && identity.ClaudePromptCacheTTL == pricing.PromptCacheTTL1h &&
+					usage.Details[pricing.MeterCacheWrite1h] > 0 {
+					usage.Attributes = map[string]string{pricing.AttrClaudePromptCacheTTL: pricing.PromptCacheTTL1h}
+				}
 				h.recordUsageOn(r.Context(), record.Candidate.NodeID, usage, time.Since(start), endpoint, req.Model)
 				return
 			}
@@ -623,7 +634,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			if !req.Stream {
 				pending = append(pending, newBlockText(event.Block))
 			}
-			if unchanged {
+			if nativeProtocol {
 				var raw struct {
 					Block map[string]json.RawMessage `json:"content_block"`
 				}
@@ -645,11 +656,11 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			// calls are made only for the types they act on.
 			//
 			// 两个合并函数都会忽略其他增量类型，因此只对它们处理的类型才调用（它们会重新解析文档）。
-			if unchanged && event.Delta.Type == "citations_delta" && runtime.MergeMessagesCitation(originalContent[event.Index], item.JSON) != nil {
+			if nativeProtocol && event.Delta.Type == "citations_delta" && runtime.MergeMessagesCitation(originalContent[event.Index], item.JSON) != nil {
 				protocolError("invalid native Messages citation")
 				return
 			}
-			if unchanged && event.Delta.Type == "compaction_delta" && runtime.MergeMessagesCompaction(originalContent[event.Index], item.JSON) != nil {
+			if nativeProtocol && event.Delta.Type == "compaction_delta" && runtime.MergeMessagesCompaction(originalContent[event.Index], item.JSON) != nil {
 				protocolError("invalid native Messages compaction")
 				return
 			}
@@ -660,7 +671,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			openIndex, openType = -1, ""
 		case "message_delta":
 			response["stop_reason"] = event.Delta.StopReason
-			if unchanged && runtime.MergeMessagesResponseDelta(response, item.JSON) != nil {
+			if nativeProtocol && runtime.MergeMessagesResponseDelta(response, item.JSON) != nil {
 				protocolError("invalid native Messages delta")
 				return
 			}
@@ -683,7 +694,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 				usage.CompletionTokens = int(n)
 			}
 			usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
-			if unchanged {
+			if nativeProtocol {
 				usage, err = nativeMessagesBilledUsage(prior)
 				if err != nil {
 					protocolError("invalid native Messages usage")
@@ -704,7 +715,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 					}
 				}
 			}
-			if len(calls) > 0 && !unchanged && record.Candidate.Kind != runtime.KindAntigravity {
+			if len(calls) > 0 && !nativeProtocol && record.Candidate.Kind != runtime.KindAntigravity {
 				record.IDs = calls
 				if h.messagesSessions.Publish(r.Context(), record) != nil {
 					fail(503, "api_error", "session_unavailable", "Messages continuation storage unavailable")
@@ -713,7 +724,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			}
 			stopped = true
 			response["content"] = content
-			if unchanged && !req.Stream {
+			if nativeProtocol && !req.Stream {
 				for i, block := range content {
 					data, _ := json.Marshal(block)
 					var accumulated map[string]json.RawMessage
@@ -749,7 +760,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			return
 		default:
 			known = false
-			if !validAnthropicEventName(event.Type) || (!unchanged && event.Type != "ping") {
+			if !validAnthropicEventName(event.Type) || (!nativeProtocol && event.Type != "ping") {
 				protocolError("unsupported native Messages event")
 				return
 			}

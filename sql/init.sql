@@ -449,6 +449,10 @@ ALTER TABLE node_providers
     MODIFY COLUMN key_ciphertext TEXT NOT NULL COMMENT '加密后的 API Key，没有 Key 的运行时为空',
     COMMENT = '经控制面下发到节点的运行时配置';
 
+-- base/mysql/0027_claude_prompt_cache_ttl.sql
+ALTER TABLE tenants
+    ADD COLUMN claude_prompt_cache_ttl VARCHAR(2) NOT NULL DEFAULT '5m' COMMENT 'Claude 原生 Messages 提示词缓存时长';
+
 -- ============================================================
 -- routes
 -- ============================================================

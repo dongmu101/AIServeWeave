@@ -77,7 +77,10 @@ export interface Page<T> {
 export interface TenantProfile {
   tenant: Tenant;
   limits: TenantLimits;
+  claudePromptCacheTTL: ClaudePromptCacheTTL;
 }
+
+export type ClaudePromptCacheTTL = "5m" | "1h";
 
 /**
  * Tenant mirrors types.Tenant.
@@ -786,7 +789,19 @@ export function parseTenantProfile(value: unknown): TenantProfile {
     limits: parseTenantLimits(
       source.limits === undefined ? fail() : source.limits
     ),
+    claudePromptCacheTTL: source.claude_prompt_cache_ttl === undefined
+      ? "5m"
+      : parseClaudePromptCacheTTL(source.claude_prompt_cache_ttl),
   };
+}
+
+function parseClaudePromptCacheTTL(value: unknown): ClaudePromptCacheTTL {
+  if (value === "5m" || value === "1h") return value;
+  return fail();
+}
+
+export function parseClaudePromptCacheSetting(value: unknown): ClaudePromptCacheTTL {
+  return parseClaudePromptCacheTTL(record(value).ttl);
 }
 
 /**

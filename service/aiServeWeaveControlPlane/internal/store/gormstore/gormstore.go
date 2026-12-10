@@ -127,6 +127,25 @@ func (s *Store) UpdateTenantLimits(ctx context.Context, id string, limits quota.
 	return nil
 }
 
+// UpdateClaudePromptCacheTTL saves a change and enqueues verification invalidation atomically.
+// UpdateClaudePromptCacheTTL 在同一事务中保存更改并登记校验缓存失效。
+func (s *Store) UpdateClaudePromptCacheTTL(ctx context.Context, tenantID, ttl string) error {
+	return translate(s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var tenant model.Tenant
+		if err := tx.Select("id", "claude_prompt_cache_ttl").Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ?", tenantID).Take(&tenant).Error; err != nil {
+			return err
+		}
+		if tenant.ClaudePromptCacheTTL == ttl {
+			return nil
+		}
+		if err := tx.Model(&tenant).Update("claude_prompt_cache_ttl", ttl).Error; err != nil {
+			return err
+		}
+		return enqueueRevocation(tx)
+	}))
+}
+
 // ListTenants reads every tenant, newest first.
 //
 // ListTenants 读取全部租户，最新的在前。

@@ -8512,7 +8512,8 @@ export const DOC_SOURCES: readonly DocSource[] = [
           "认证支持 x-api-key 请求头，也支持 Authorization: Bearer",
           "支持 text、image、document、tool_use、tool_result 内容块，回复中可带 thinking 块",
           "stream=true 时按 Anthropic 事件序列（message_start → … → message_stop）推送",
-          "Anthropic SDK 的 base_url 带 /v1 时（请求路径变为 /v1/v1/messages）同样可用"
+          "Anthropic SDK 的 base_url 带 /v1 时（请求路径变为 /v1/v1/messages）同样可用",
+          "不带 safeguards 的 Claude 原生直通请求使用租户配额页的提示词缓存时长，默认为 5 分钟。选择 1 小时后，无断点的请求会启用自动缓存，实际 1 小时写入按普通输入单价的 2 倍计费。应用设置后的请求仍限 32 MiB"
         ],
         "notice": "max_tokens 为必填且必须大于 0。请求体上限 32 MiB（与 Anthropic Messages API 一致），超出返回 413。认证失败、余额不足、配额超限与密钥校验不可用返回 OpenAI 格式错误体，其余错误返回 Anthropic 格式错误体 {\"type\":\"error\",\"error\":{...}}。",
         "auth": "bearer",
@@ -8793,6 +8794,12 @@ export const DOC_SOURCES: readonly DocSource[] = [
                 "description": "type 为 tool 时必填。"
               }
             ]
+          },
+          {
+            "name": "cache_control",
+            "type": "object | null",
+            "required": false,
+            "description": "Claude 原生 Messages 的顶层自动缓存标记。ephemeral 标记的有效时长可以是 5m 或 1h。不带 safeguards 的原生直通请求使用租户配置，带 safeguards 的请求保留客户端设置。"
           }
         ],
         "response_fields": [
@@ -9037,7 +9044,7 @@ export const DOC_SOURCES: readonly DocSource[] = [
         ]
       }
     },
-    "fingerprint": "b9dbbf14b4d973664854e077aa49ee3dee0c144196d4fd271fa623943dfa5722",
+    "fingerprint": "26f40f81203abbd24ca77e64ae6b1d17b6a808375d3f0cb0c0fcdea9ca5f92d2",
     "fields": [
       {
         "path": [
@@ -9096,6 +9103,14 @@ export const DOC_SOURCES: readonly DocSource[] = [
           4
         ],
         "key": "docs.d0624"
+      },
+      {
+        "path": [
+          "content",
+          "highlights",
+          5
+        ],
+        "key": "docs.messagesTenantCacheHighlight"
       },
       {
         "path": [
@@ -9539,6 +9554,15 @@ export const DOC_SOURCES: readonly DocSource[] = [
           "description"
         ],
         "key": "docs.d0332"
+      },
+      {
+        "path": [
+          "content",
+          "body_params",
+          13,
+          "description"
+        ],
+        "key": "docs.messagesTenantCacheControl"
       },
       {
         "path": [

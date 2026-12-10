@@ -1,4 +1,10 @@
 const tenant = {
+  "tenant.claudePromptCache": "Claude prompt cache",
+  "tenant.claudePromptCacheDuration": "Cache duration",
+  "tenant.claudePromptCacheFiveMinutes": "5 minutes (default)",
+  "tenant.claudePromptCacheOneHour": "1 hour",
+  "tenant.claudePromptCacheHelp": "Applies to this tenant’s native Claude Messages requests without safeguards. One-hour cache writes cost twice the standard input rate. Cache hits use the cache read rate.",
+  "tenant.claudePromptCacheSaved": "Claude cache duration saved",
   "tenant.accountMonthly": "Monthly accounts",
   "tenant.accountMonthlyNote": "Buy exclusive access to a specific Claude Code or Codex account on an Agent, paid online in fiat currency — your credit balance is not used. Once payment is confirmed, billing switches to monthly accounts: only purchased accounts are available, with no token charges. Each purchase or renewal adds one calendar month, clamped to the last day of the target month. Renew manually before expiry.",
   "tenant.accountOperatorNote": "Claude Code and Codex accounts on the same Agent can be sold separately, each bound to its own runtime, priced in fiat and paid through Dodo checkout. Use a distinct actual login for each offer; do not share the same login through other runtimes. Listing removes the runtime from the shared pool. Archiving preserves paid access.",

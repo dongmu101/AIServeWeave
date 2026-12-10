@@ -51,7 +51,7 @@ func (h *handlers) nativeGemini(w http.ResponseWriter, r *http.Request, conv gem
 		stream: &geminiStreamWriter{w: w, sse: r.URL.Query().Get("alt") == "sse"},
 		calls:  make(map[int]int),
 	}
-	h.nativeMessagesOutput(w, r, native, document, start, output, false)
+	h.nativeMessagesOutput(w, r, native, document, start, output, false, nil)
 }
 
 // geminiNativeChat refuses, in Gemini's field names, what Claude CLI cannot

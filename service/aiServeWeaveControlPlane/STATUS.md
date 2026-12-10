@@ -1,3 +1,9 @@
+## Claude 提示词缓存设置（2026-12-10）
+
+`GET /admin/v1/tenants/current` 返回 `claude_prompt_cache_ttl`。租户 owner/admin 可用 `PUT /admin/v1/tenants/claude-prompt-cache` 提交 `{"ttl":"5m"}` 或 `{"ttl":"1h"}`，成功返回保存值并记审计。迁移 `base/0027` 为 MySQL 和 PostgreSQL 的租户表加列，默认 `5m`。API Key 与 Studio 会话校验一并下发此值，保存时推动现有校验缓存失效机制。按用量计费规则见 [计费说明](../../docs/billing-token-pricing.md#计量项)。
+
+已在临时 MySQL 9.7 和 PostgreSQL 18 上验证基础迁移、既有租户的默认值、来回切换设置及重复保存的失效代际。
+
 ## PostgreSQL 文件分区注释与吊销恢复检查（2026-12-03）
 
 增量迁移 `base/0025_files_partition_comments.sql` 将 `files` 父表及其列的注释同步到现有分区。升级 PostgreSQL 部署时执行 `-migrate up`。之后新建的分区由定时维护同步注释。见 [数据库升级说明](../../deploy/database-recovery.md#表和字段的中文注释)。

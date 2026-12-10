@@ -2,6 +2,48 @@ import { test, expect, LONG_TEXT } from "./fixtures.ts";
 import type { Locator, Page } from "@playwright/test";
 import { formatDateTime } from "../lib/console/format.ts";
 
+test("quota saves the Claude prompt cache separately from the limits", async ({ page }) => {
+  let saved = "5m";
+  let requestsPerMinute = 60;
+  await page.route("**/api/admin/admin/v1/tenants/current", async (route) => {
+    await route.fulfill({ json: {
+      tenant: { id: "tnt_p10", name: "Cache test", status: "active", created_at: "2026-09-12T00:00:00Z" },
+      limits: { requests_per_minute: requestsPerMinute },
+      claude_prompt_cache_ttl: saved,
+    } });
+  });
+  await page.route("**/api/admin/admin/v1/tenants/claude-prompt-cache", async (route) => {
+    expect(route.request().method()).toBe("PUT");
+    const body = route.request().postDataJSON();
+    expect(body).toEqual({ ttl: "1h" });
+    saved = body.ttl;
+    await route.fulfill({ json: body });
+  });
+  await page.route("**/api/admin/admin/v1/tenants/limits", async (route) => {
+    expect(route.request().method()).toBe("PUT");
+    const body = route.request().postDataJSON();
+    expect(body.requests_per_minute).toBe(75);
+    requestsPerMinute = body.requests_per_minute;
+    await route.fulfill({ json: body });
+  });
+  await page.goto("/console/quota");
+  const duration = page.getByLabel("缓存时长");
+  await expect(duration).toHaveValue("5m");
+  const quota = page.locator("#quota-requestsPerMinute");
+  await quota.fill("75");
+  await duration.selectOption("1h");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByText("Claude 缓存时长已保存")).toBeVisible();
+  await expect(quota).toHaveValue("75");
+  await duration.selectOption("5m");
+  await page.getByRole("button", { name: "保存全部三项" }).click();
+  await expect(page.getByText("配额已保存")).toBeVisible();
+  await expect(duration).toHaveValue("5m");
+  await page.reload();
+  await expect(duration).toHaveValue("1h");
+  await expect(quota).toHaveValue("75");
+});
+
 /** tabTo reaches a control through the real tab order, with a finite bound.
  * tabTo 按真实 Tab 顺序抵达控件，并限制尝试次数。 */
 async function tabTo(page: Page, target: Locator) {

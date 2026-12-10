@@ -158,6 +158,7 @@ const ROUTES: readonly UpstreamRoute[] = [
     ],
     query: [],
   },
+  { method: "PUT", segments: [literal("admin"), literal("v1"), literal("tenants"), literal("claude-prompt-cache")], query: [] },
   {
     method: "GET",
     segments: [literal("admin"), literal("v1"), literal("audit")],

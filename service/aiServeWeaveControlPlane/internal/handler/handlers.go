@@ -266,7 +266,8 @@ func currentTenant(ctx *svc.ServiceContext) http.HandlerFunc {
 				Status:    tenant.Status,
 				CreatedAt: tenant.CreatedAt,
 			},
-			Limits: tenant.Limits(),
+			Limits:               tenant.Limits(),
+			ClaudePromptCacheTTL: tenant.PromptCacheTTL(),
 		})
 	}
 }
@@ -1774,7 +1775,7 @@ func verifySession(ctx *svc.ServiceContext) http.HandlerFunc {
 // renderVerification 把一次校验结果写成 Gateway 的线上形式：不受限制的模型授权表现
 // 为两份缺席的列表，而不是 null。
 func renderVerification(verification logic.Verification) types.VerifyResponse {
-	out := types.VerifyResponse{TenantID: verification.TenantID, KeyID: verification.KeyID, Limits: verification.Limits, BillingBlocked: verification.BillingBlocked}
+	out := types.VerifyResponse{TenantID: verification.TenantID, KeyID: verification.KeyID, Limits: verification.Limits, BillingBlocked: verification.BillingBlocked, ClaudePromptCacheTTL: verification.ClaudePromptCacheTTL}
 	if verification.Models != nil {
 		out.Models = *verification.Models
 	}
@@ -2618,6 +2619,25 @@ func setTenantLimits(ctx *svc.ServiceContext) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, limits)
+	}
+}
+
+func setClaudePromptCache(ctx *svc.ServiceContext) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, ok := actorFrom(r.Context())
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		var req types.ClaudePromptCacheSetting
+		if !decode(w, r, &req) {
+			return
+		}
+		if err := ctx.Logic.SetClaudePromptCacheTTL(r.Context(), actor, req.TTL); err != nil {
+			respondErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, req)
 	}
 }
 

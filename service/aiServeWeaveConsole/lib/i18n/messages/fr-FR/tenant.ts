@@ -1,4 +1,10 @@
 const tenant = {
+  "tenant.claudePromptCache": "Cache de prompts Claude",
+  "tenant.claudePromptCacheDuration": "Durée du cache",
+  "tenant.claudePromptCacheFiveMinutes": "5 minutes (par défaut)",
+  "tenant.claudePromptCacheOneHour": "1 heure",
+  "tenant.claudePromptCacheHelp": "S’applique aux requêtes Claude Messages natives de ce locataire dépourvues de safeguards. Une écriture en cache pour une heure coûte deux fois le tarif d’entrée standard. Les lectures du cache restent facturées au tarif de lecture du cache.",
+  "tenant.claudePromptCacheSaved": "Durée du cache Claude enregistrée",
   "tenant.accountMonthly": "Comptes mensuels",
   "tenant.accountMonthlyNote": "Achetez l’accès exclusif à un compte Claude Code ou Codex précis d’un Agent, payé en ligne en monnaie légale — votre solde de crédits n’est pas utilisé. Une fois le paiement confirmé, la facturation passe aux comptes mensuels : seuls les comptes achetés sont disponibles, sans facturation au token. Chaque achat ou renouvellement ajoute un mois calendaire, ramené au dernier jour du mois cible. Renouvelez manuellement avant l’expiration.",
   "tenant.accountOperatorNote": "Les comptes Claude Code et Codex d’un même Agent peuvent être vendus séparément, chacun lié à son propre runtime, tarifés en monnaie légale et payés via le paiement Dodo. Utilisez une connexion réelle distincte pour chaque offre et ne la partagez pas via d’autres runtimes. La mise en vente retire le runtime du pool partagé. L’archivage conserve l’accès payé.",

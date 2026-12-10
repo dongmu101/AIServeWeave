@@ -1,4 +1,10 @@
 const tenant = {
+  "tenant.claudePromptCache": "Claude プロンプトキャッシュ",
+  "tenant.claudePromptCacheDuration": "キャッシュ期間",
+  "tenant.claudePromptCacheFiveMinutes": "5 分（既定）",
+  "tenant.claudePromptCacheOneHour": "1 時間",
+  "tenant.claudePromptCacheHelp": "safeguards を含まない、このテナントのネイティブ Claude Messages リクエストに適用されます。1 時間のキャッシュ書き込みは通常の入力単価の 2 倍です。キャッシュヒットには読み取り単価が適用されます。",
+  "tenant.claudePromptCacheSaved": "Claude のキャッシュ期間を保存しました",
   "tenant.accountMonthly": "月額アカウント",
   "tenant.accountMonthlyNote": "Agent 上の特定の Claude Code または Codex アカウントの専有利用権を、法定通貨のオンライン決済で購入します（クレジット残高は使いません）。支払いが確認されると月額アカウント課金に切り替わり、購入済みアカウントのみ利用でき、トークン課金はなくなります。購入・更新ごとに暦月で 1 か月延長され（月末は対象月の末日に調整）、期限前に手動で更新してください。",
   "tenant.accountOperatorNote": "同じ Agent 上の Claude Code と Codex のアカウントは個別に専有販売でき、各商品はそれぞれのランタイムに紐づき、法定通貨で価格設定して Dodo のチェックアウトで決済します。商品ごとに別の実ログインを使い、同じログインを他のランタイムで共有しないでください。出品するとそのランタイムは共有プールから外れます。出品停止しても支払い済みの期間は維持されます。",

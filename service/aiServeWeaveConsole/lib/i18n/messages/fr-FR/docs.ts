@@ -1,4 +1,6 @@
 const docs = {
+  "docs.messagesTenantCacheHighlight": "Les requêtes Claude natives sans safeguards utilisent la durée du cache de prompts définie sur la page Quotas du locataire. La durée par défaut est de 5 minutes. Choisir 1 heure active le cache automatique pour les requêtes sans point de cache. Les écritures effectives d’une heure coûtent deux fois le tarif d’entrée standard. La limite de 32 MiB s’applique aussi après application du réglage.",
+  "docs.messagesTenantCacheControl": "Contrôle du cache automatique au niveau supérieur des requêtes Claude Messages natives. Un point de cache ephemeral peut utiliser 5m ou 1h. Les requêtes relayées en mode natif sans safeguards utilisent le réglage du locataire. Les requêtes avec safeguards conservent le réglage du client.",
   "docs.d0000": "Workflows et tâches",
   "docs.d0001": "Télécharger un artefact",
   "docs.d0002": "Télécharge un fichier généré par un workflow via artifact_id. Le corps de la réponse contient les octets bruts du fichier.",

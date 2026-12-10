@@ -15,6 +15,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
+	"AIServeWeave/common/pricing"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/model"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/store/gormstore"
 )
@@ -107,6 +108,11 @@ func TestLiveDatabaseUpgradePreservesExistingData(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		// The fixture uses today's models. Remove the new column to exercise
+		// the migration against a tenant row created before this setting existed.
+		if err := db.Migrator().DropColumn("tenants", "claude_prompt_cache_ttl"); err != nil {
+			t.Fatal(err)
+		}
 		st := gormstore.New(db)
 		ctx := context.Background()
 		if err := st.CheckSchema(ctx); err == nil {
@@ -123,6 +129,31 @@ func TestLiveDatabaseUpgradePreservesExistingData(t *testing.T) {
 		gotTenant, err := st.GetTenant(ctx, tenant.ID)
 		if err != nil || gotTenant.Name != tenant.Name || gotTenant.Limits() != tenant.Limits() {
 			t.Fatalf("tenant limits = %v, err = %v; want %v", gotTenant.Limits(), err, tenant.Limits())
+		}
+		if gotTenant.ClaudePromptCacheTTL != pricing.PromptCacheTTL5m {
+			t.Fatalf("existing tenant stored TTL = %q, want 5m", gotTenant.ClaudePromptCacheTTL)
+		}
+		generation, _, err := st.RevocationOutboxLag(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, ttl := range []string{pricing.PromptCacheTTL1h, pricing.PromptCacheTTL1h, pricing.PromptCacheTTL5m} {
+			if err := st.UpdateClaudePromptCacheTTL(ctx, tenant.ID, ttl); err != nil {
+				t.Fatal(err)
+			}
+			next, _, err := st.RevocationOutboxLag(ctx)
+			want := generation + 1
+			if i == 1 {
+				want = generation
+			}
+			if err != nil || next != want {
+				t.Fatalf("after saving %q, outbox generation = %d, err = %v, want %d", ttl, next, err, want)
+			}
+			generation = next
+			gotTenant, err = st.GetTenant(ctx, tenant.ID)
+			if err != nil || gotTenant.ClaudePromptCacheTTL != ttl || gotTenant.Limits() != tenant.Limits() {
+				t.Fatalf("saved TTL = %q, limits = %v, err = %v", gotTenant.ClaudePromptCacheTTL, gotTenant.Limits(), err)
+			}
 		}
 		gotUser, err := st.GetUserByEmail(ctx, user.Email)
 		if err != nil || gotUser.PasswordHash != user.PasswordHash || gotUser.LastLoginAt == nil || !gotUser.LastLoginAt.Equal(at) {

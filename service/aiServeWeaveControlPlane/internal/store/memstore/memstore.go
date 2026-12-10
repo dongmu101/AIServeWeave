@@ -309,6 +309,21 @@ func (s *Store) UpdateTenantLimits(_ context.Context, id string, limits quota.Li
 	return nil
 }
 
+// UpdateClaudePromptCacheTTL updates one tenant's cache setting.
+// UpdateClaudePromptCacheTTL 修改指定租户的缓存设置。
+func (s *Store) UpdateClaudePromptCacheTTL(_ context.Context, tenantID, ttl string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tenant, ok := s.tenants[tenantID]
+	if !ok {
+		return store.ErrNotFound
+	}
+	tenant.ClaudePromptCacheTTL = ttl
+	stamp(&tenant.CreatedAt, &tenant.UpdatedAt)
+	s.tenants[tenantID] = tenant
+	return nil
+}
+
 // CreateUser inserts one user, rejecting a duplicate email the way the unique
 // index does.
 //

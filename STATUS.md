@@ -2,6 +2,12 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Claude 提示词缓存设置（2026-12-10）
+
+租户所有者和管理员可在 Console「配额」页为不带 `safeguards` 的原生 Claude Messages 选择 5 分钟（默认）或 1 小时。实际报告的 1 小时写入按普通输入单价的 2 倍计费，命中沿用缓存读取单价。先确认 Claude Agent 包含 2026-12-04 的原生缓存断点保真修复，再迁移并升级控制面，最后依次升级 Gateway 和 Console。生产部署与真实 Claude 上游待验收。见 [计费说明](docs/billing-token-pricing.md#计量项)。
+
+本地已在 MySQL 9.7 与 PostgreSQL 18 验证迁移、旧租户默认值、切换与重复保存。Gateway 回归覆盖空缓存标记、大请求、带 `safeguards` 的请求与其他运行时。已安装的 Claude CLI 对本机模拟上游通过 8 轮带 `safeguards` 的原生请求测试。
+
 ## Claude Code 原生协议扩展与计数（2026-12-09）
 
 Gateway 的原生 Messages 支持 SSE 新事件、扩展推理字段与 `anthropic-*` 推理头。`/v1/messages/count_tokens` 使用支持该能力的 Claude CLI 或 Anthropic API 上游计数，返回 `input_tokens`。需先更新 Agent，再更新 Gateway。Claude Code `2.1.340` 加模拟上游及本地隧道回归通过，生产计数待验收。详见 [Gateway](service/aiServeWeaveGateway/STATUS.md#原生协议扩展和-token-计数2026-12-09)。

@@ -311,8 +311,15 @@ type Tenant struct {
 // 契约，在这里再声明一遍，就是多了一处需要保持同步的地方。它每个字段都带 omitempty，
 // 因此一个未配置的租户其 limits 编码为 `{}`——缺席即为零，而零表示不限制。
 type TenantProfileResponse struct {
-	Tenant Tenant       `json:"tenant"`
-	Limits quota.Limits `json:"limits"`
+	Tenant               Tenant       `json:"tenant"`
+	Limits               quota.Limits `json:"limits"`
+	ClaudePromptCacheTTL string       `json:"claude_prompt_cache_ttl"`
+}
+
+// ClaudePromptCacheSetting is the cache preference independently saved from quota limits.
+// ClaudePromptCacheSetting 是与配额限制分开保存的缓存设置。
+type ClaudePromptCacheSetting struct {
+	TTL string `json:"ttl"`
 }
 
 // CreateUserRequest adds a user to the caller's tenant.
@@ -464,11 +471,12 @@ type VerifyRequest struct {
 // Models 出于同样的理由：Gateway 逐个请求判断一个模型能否被列出或调用，因此它据以
 // 判断的列表也随这里下发。
 type VerifyResponse struct {
-	Accounts accountaccess.Policy `json:"accounts"`
-	TenantID string               `json:"tenant_id"`
-	KeyID    string               `json:"key_id"`
-	Limits   quota.Limits         `json:"limits"`
-	Models   modelaccess.Policy   `json:"models"`
+	ClaudePromptCacheTTL string               `json:"claude_prompt_cache_ttl,omitempty"`
+	Accounts             accountaccess.Policy `json:"accounts"`
+	TenantID             string               `json:"tenant_id"`
+	KeyID                string               `json:"key_id"`
+	Limits               quota.Limits         `json:"limits"`
+	Models               modelaccess.Policy   `json:"models"`
 	// Nodes lists the dedicated nodes closed to the tenant; an empty object
 	// means none is. A Gateway that predates it ignores the field, which is
 	// why Gateways are upgraded before any node is dedicated.

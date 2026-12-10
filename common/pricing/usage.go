@@ -35,6 +35,18 @@ const (
 	CredentialPlatform = "platform"
 )
 
+const (
+	// AttrClaudePromptCacheTTL records the Claude cache TTL selected for billing.
+	// AttrClaudePromptCacheTTL 记录此笔计费用量选用的 Claude 缓存时长。
+	AttrClaudePromptCacheTTL = "claude_prompt_cache_ttl"
+	// PromptCacheTTL5m is the default tenant TTL.
+	// PromptCacheTTL5m 是租户默认的缓存时长。
+	PromptCacheTTL5m = "5m"
+	// PromptCacheTTL1h selects extended caching.
+	// PromptCacheTTL1h 表示选用一小时缓存。
+	PromptCacheTTL1h = "1h"
+)
+
 // ValidAttributeKey reports whether key is a well-formed attribute key: one
 // meter-name segment starting with a letter, at most MaxAttributeKeyLen bytes.
 //

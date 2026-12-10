@@ -64,6 +64,7 @@ Next.js 服务端负责会话 Cookie 与受限的接口转发，控制面负责�
 | 平台运维账户 | `/operator/v1/operators*`、`/operator/v1/auth/*` | `/operator/operators`、`/operator/account` | 平台会话独立；不能禁用自己或最后一名有效运维 |
 | API Key | `GET/POST /admin/v1/apikeys`、`DELETE /admin/v1/apikeys/:id` | `/console/keys` | 列表支持 `status`、`q` 筛选；owner/admin 可创建、吊销；member 只能吊销自己创建的 Key。吊销不幂等：重复吊销返回 `404` |
 | 配额 | `GET /admin/v1/tenants/current`、`PUT /admin/v1/tenants/limits` | `/console/quota` | 任何登录角色可读租户资料与配额；仅 owner/admin 可整组写入。零表示不限制 |
+| Claude 提示词缓存 | `GET /admin/v1/tenants/current`、`PUT /admin/v1/tenants/claude-prompt-cache` | `/console/quota` | 所有登录角色可查看。owner/admin 可单独保存 5 分钟（默认）或 1 小时，适用于不带 `safeguards` 的原生 Claude Messages。1 小时缓存写入按普通输入单价的 2 倍计费 |
 | 模型授权 | `GET /operator/v1/tenants`、`GET/PUT /operator/v1/model-access/:scope` | `/operator/model-access` | **平台运维接口**：编辑全平台与按商户的模型别名白名单。平台列表是上限、商户列表只能收窄，空列表不限制；写请求体上限与路由发布相同（1 MiB + 64 KiB），不自动重试 |
 | Agent 共享设置 | `GET /operator/v1/nodes`、`GET /operator/v1/tenants`、`GET /operator/v1/node-access`、`PUT /operator/v1/node-access/:node_id` | `/operator/node-access` | **平台运维接口**：查看当前访问方式，按节点配置不共享、共享、共享（排除指定商户）或指定租户；机群页每个节点的「访问设置」以 `?node=` 预选节点。写入显式发送模式及完整商户列表，失败时可保留草稿，不自动重试。商户自有节点（`tnode.` 开头）只读显示。操作见 [Agent 共享设置](../../docs/agent-sharing.md) |
 | 我的节点 | `GET/POST /admin/v1/nodes`、`DELETE /admin/v1/nodes/:node_id` | `/console/nodes` | 商户自带机器，只供本商户使用。控制面 `TenantNodes` 默认开启，配齐对外地址与 Registry 后生效，每商户最多同时 10 台；未生效时 `404`，页面显示「未开启」。任何角色可看列表与在线状态（全部/在线/离线页签；有副本报告时显示硬件、实时负载、运行时与模型、CLI 订阅额度）；owner/admin 可生成接入包（ZIP 只返回一次，不自动重试）和删除节点（Registry 停用并断开连接）。跑在自有节点上的请求不扣点数 |

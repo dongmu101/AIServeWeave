@@ -1,4 +1,6 @@
 const docs = {
+  "docs.messagesTenantCacheHighlight": "Native Claude-Anfragen ohne safeguards verwenden die auf der Kontingentseite eingestellte Prompt-Cache-Dauer des Mandanten. Der Standardwert beträgt 5 Minuten. Bei 1 Stunde wird für Anfragen ohne Cache-Punkte automatisches Caching aktiviert. Tatsächliche Schreibvorgänge mit einer Stunde kosten das Doppelte des normalen Eingabetarifs. Das Limit von 32 MiB gilt auch nach Anwendung der Einstellung.",
+  "docs.messagesTenantCacheControl": "Steuert den automatischen Cache auf oberster Ebene für native Claude-Messages-Anfragen. Ein ephemeral-Cache-Punkt kann 5m oder 1h verwenden. Native Weiterleitungen ohne safeguards verwenden die Mandanteneinstellung. Anfragen mit safeguards behalten die Clienteinstellung.",
   "docs.d0000": "Workflows und Jobs",
   "docs.d0001": "Artefakt herunterladen",
   "docs.d0002": "Lädt eine vom Workflow erzeugte Datei anhand der artifact_id herunter. Der Antwortkörper enthält die unveränderten Dateibytes.",

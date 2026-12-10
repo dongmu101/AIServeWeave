@@ -1,4 +1,10 @@
 const tenant = {
+  "tenant.claudePromptCache": "Claude-Prompt-Cache",
+  "tenant.claudePromptCacheDuration": "Cache-Dauer",
+  "tenant.claudePromptCacheFiveMinutes": "5 Minuten (Standard)",
+  "tenant.claudePromptCacheOneHour": "1 Stunde",
+  "tenant.claudePromptCacheHelp": "Gilt für native Claude-Messages-Anfragen dieses Mandanten ohne safeguards. Schreibvorgänge mit einer Stunde Cache-Dauer kosten das Doppelte des normalen Eingabetarifs. Cache-Treffer werden zum Lesetarif abgerechnet.",
+  "tenant.claudePromptCacheSaved": "Claude-Cache-Dauer gespeichert",
   "tenant.accountMonthly": "Monatliche Konten",
   "tenant.accountMonthlyNote": "Kaufen Sie exklusiven Zugriff auf ein bestimmtes Claude-Code- oder Codex-Konto eines Agents, online bezahlt in Landeswährung – Ihr Guthaben wird nicht verwendet. Nach bestätigter Zahlung wechselt die Abrechnung zu Monatskonten: Nur gekaufte Konten sind nutzbar, ohne Token-Abrechnung. Jeder Kauf oder jede Verlängerung fügt einen Kalendermonat hinzu, begrenzt auf den letzten Tag des Zielmonats. Verlängern Sie vor Ablauf manuell.",
   "tenant.accountOperatorNote": "Claude-Code- und Codex-Konten desselben Agents können getrennt verkauft werden, jeweils an eine eigene Laufzeit gebunden, in Landeswährung bepreist und über den Dodo-Checkout bezahlt. Verwenden Sie für jedes Angebot eine eigene tatsächliche Anmeldung und teilen Sie sie nicht über andere Laufzeiten. Das Einstellen entfernt die Laufzeit aus dem gemeinsamen Pool. Archivieren erhält bezahlten Zugriff.",

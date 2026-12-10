@@ -1,4 +1,6 @@
 const docs = {
+  "docs.messagesTenantCacheHighlight": "不含 safeguards 的 Claude 原生直通請求使用租戶配額頁的提示詞快取時長，預設為 5 分鐘。選擇 1 小時後，沒有快取斷點的請求會啟用自動快取，實際 1 小時寫入按一般輸入單價的 2 倍計費。套用設定後的請求仍限 32 MiB",
+  "docs.messagesTenantCacheControl": "Claude 原生 Messages 的頂層自動快取標記。ephemeral 標記的有效時長可以是 5m 或 1h。不含 safeguards 的原生直通請求使用租戶設定，含 safeguards 的請求保留客戶端設定。",
   "docs.d0000": "工作流程與任務",
   "docs.d0001": "下載產物",
   "docs.d0002": "依 artifact_id 下載工作流程產生的檔案，回應主體為檔案的原始位元組。",
