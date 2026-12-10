@@ -1211,6 +1211,10 @@ Harness 自动发送的正数 `max_tokens` / `max_completion_tokens`，以及 Re
 
 ## Claude Code 原生 Messages
 
+### DeepSeek Harness 的浏览器访问头兼容（2026-12-10）
+
+Gateway 在原生 Messages 和 token 计数请求中忽略 pi-ai 等客户端附带的 `anthropic-dangerous-direct-browser-access`。原生 Messages 可以继续派给只声明 `anthropic_messages_native` 的 Agent，其余扩展推理头仍要求对应能力。回归覆盖旧 Agent 的流式工具调用和新 Agent 的推理头透传。这项兼容修复只需更新 Gateway，生产请求待验收。
+
 ### 原生协议扩展和 token 计数（2026-12-09）
 
 - 原生 SSE 保留上游新增的事件和 `ping`，JSON 聚合跳过未知事件，已知事件和结束帧仍按原规则校验。上游 `Retry-After` 的 HTTP 日期按剩余时间向上取整为秒。

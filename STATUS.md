@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## DeepSeek Harness 与旧版 Claude Agent 兼容（2026-12-10）
+
+Gateway 忽略浏览器访问头，使 DeepSeek Harness 的 Claude Messages 工具调用可继续使用旧版原生 Agent。流式工具调用和推理扩展头选路回归通过。这项修复只需更新 Gateway，生产请求待验收。详见 [Gateway](service/aiServeWeaveGateway/STATUS.md#deepseek-harness-的浏览器访问头兼容2026-12-10)。
+
 ## Claude Code 原生协议扩展与计数（2026-12-09）
 
 Gateway 的原生 Messages 支持 SSE 新事件、扩展推理字段与 `anthropic-*` 推理头。`/v1/messages/count_tokens` 使用支持该能力的 Claude CLI 或 Anthropic API 上游计数，返回 `input_tokens`。需先更新 Agent，再更新 Gateway。Claude Code `2.1.340` 加模拟上游及本地隧道回归通过，生产计数待验收。详见 [Gateway](service/aiServeWeaveGateway/STATUS.md#原生协议扩展和-token-计数2026-12-09)。

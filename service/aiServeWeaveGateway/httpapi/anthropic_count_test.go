@@ -28,7 +28,8 @@ func TestAnthropicCountTokensThroughTunnel(t *testing.T) {
 		}
 		got, err := tunnelwire.UnmarshalMessagesRequest(req.Payload)
 		if err != nil || got.Model != "claude-x" || got.TenantID == "" || got.KeyID == "" || string(got.JSON) != input ||
-			got.APIVersion != "2023-06-01" || got.BetaFeatures != "new-capability" || got.Headers.Get("Anthropic-New-Capability") != "first" || got.Headers.Get("Anthropic-Api-Key") != "" {
+			got.APIVersion != "2023-06-01" || got.BetaFeatures != "new-capability" ||
+			len(got.Headers) != 1 || got.Headers.Get("Anthropic-New-Capability") != "first" {
 			return errors.New("count request changed or lost protocol information")
 		}
 		payload, err := tunnelwire.MarshalMessagesTokenCount(runtime.MessagesTokenCount{InputTokens: 173, Header: http.Header{
@@ -43,6 +44,7 @@ func TestAnthropicCountTokensThroughTunnel(t *testing.T) {
 		req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+path+"?beta=true", strings.NewReader(input))
 		req.Header.Set("X-Api-Key", goodKey)
 		req.Header.Set("Anthropic-Api-Key", "not-an-upstream-credential")
+		req.Header.Set("Anthropic-Dangerous-Direct-Browser-Access", "true")
 		req.Header.Set("Anthropic-Version", "2023-06-01")
 		req.Header.Set("Anthropic-Beta", "new-capability")
 		req.Header.Add("Anthropic-New-Capability", "first")
