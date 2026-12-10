@@ -113,6 +113,8 @@ test("model prices list base-tier sale prices and expand to every tier", async (
   }] } }));
   await page.goto("/console/billing?tab=prices");
   await expect(page.getByRole("tab", { name: "模型价格", exact: true })).toHaveAttribute("aria-selected", "true");
+  const priceNote = page.getByText(/^你的方案下各模型的售价/);
+  await expect(priceNote).toBeVisible();
   await expect(page.getByRole("columnheader").filter({ hasText: /^(输入|输出|缓存读取|缓存写入（5 分钟）)$/ })).toHaveText([
     "输入", "输出", "缓存读取", "缓存写入（5 分钟）",
   ]);
@@ -123,6 +125,10 @@ test("model prices list base-tier sale prices and expand to every tier", async (
   await page.getByRole("button", { name: "查看全部档位" }).click();
   await expect(page.getByText("输入超过 200,000 token", { exact: true })).toBeVisible();
   await expect(page.getByText("4.8", { exact: true })).toBeVisible();
+
+  await page.goto("/console");
+  await expect(modelRow.getByRole("cell").nth(1)).toHaveText("2.4");
+  await expect(priceNote).toHaveCount(0);
 });
 
 test("usage, prices and the ledger fit a 320px screen without scrolling sideways", async ({ page }) => {

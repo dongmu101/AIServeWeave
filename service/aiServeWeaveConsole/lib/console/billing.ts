@@ -908,13 +908,23 @@ export function formatCredits(micro: number, locale: string): string {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 6 }).format(micro / MICRO_PER_CREDIT);
 }
 
-/** formatCreditsUsd shows the model usage credits pay for, in US dollars: 1
- * credit buys 1 dollar of usage. It is not a cash value.
+/** formatCreditsUsd displays credits at one dollar of model usage per credit.
+ * Primary amounts use the narrow currency symbol and omit fractional padding.
  *
- * formatCreditsUsd 以美元展示美元可抵的模型用量：1 点抵 1 美元用量。它不是现金价值。 */
-export function formatCreditsUsd(micro: number, locale: string): string {
+ * formatCreditsUsd 按 1 点可抵 1 美元模型用量展示点数。主金额使用简短货币符号，小数不补零。 */
+export function formatCreditsUsd(
+  micro: number,
+  locale: string,
+  display: "usage" | "amount" = "usage",
+): string {
   const whole = micro % MICRO_PER_CREDIT === 0;
-  return new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 6 }).format(micro / MICRO_PER_CREDIT);
+  return new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency: "USD",
+    currencyDisplay: display === "amount" ? "narrowSymbol" : "symbol",
+    minimumFractionDigits: display === "amount" || whole ? 0 : 2,
+    maximumFractionDigits: 6,
+  }).format(micro / MICRO_PER_CREDIT);
 }
 
 /** formatSignedCredits is formatCredits with an explicit sign, for ledger

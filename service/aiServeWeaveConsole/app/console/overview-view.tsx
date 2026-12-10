@@ -34,7 +34,7 @@ export function OverviewView({ user }: { user: SessionUser }) {
         </CardContent>
       </Card>
 
-      <TenantPrices optional />
+      <TenantPrices optional hideNote />
     </div>
   );
 }
@@ -58,7 +58,9 @@ function BalanceCard() {
           <dl className="grid min-w-0 gap-1">
             <dt className="text-xs text-muted-foreground"><Message id="tenant.billingBalance" /></dt>
             <dd className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <span className="font-heading text-2xl font-semibold break-all">{t("tenant.billingCreditsValue", { credits: formatCredits(data.balanceMicro, locale) })}</span>
+              <span className="font-heading text-2xl font-semibold break-all">
+                {formatCreditsUsd(data.balanceMicro, locale, "amount")}
+              </span>
               {/* Usage, not cash: the terms say credits have no cash value. A zero
                   or overdrawn balance covers nothing, so it says nothing.
                   说的是用量而不是现金：服务条款写明美元不具现金价值。余额为零或透支时抵不了用量，不显示。 */}

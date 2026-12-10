@@ -595,7 +595,7 @@ function PlanOffer({ plan, overview, deal, enabled }: { plan: AlipayPlan; overvi
   return <div className={cn("flex h-full flex-col gap-4 rounded-xl border p-5 transition-[border-color,box-shadow] hover:border-brand/60 hover:shadow-sm", best && "border-brand bg-brand/5")}>
     <div className="grid gap-1">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        {credits !== null ? <p className="font-heading text-3xl font-semibold tracking-tight tabular-nums">{t("tenant.billingCreditsValue", { credits: formatCredits(credits, locale) })}</p>
+        {credits !== null ? <p className="font-heading text-3xl font-semibold tracking-tight tabular-nums">{formatCreditsUsd(credits, locale, "amount")}</p>
           : <p className="line-clamp-2 min-w-0 text-lg font-semibold break-all" title={plan.name}>{plan.name || plan.skuId}</p>}
         {best ? <Badge className="bg-brand text-brand-foreground"><Message id="tenant.alipayBestValue" /></Badge> : null}
       </div>

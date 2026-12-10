@@ -9,6 +9,21 @@ const ALIPAY_OVERVIEW = {
   access: { total: 100, used: 40, remaining: 60 }, credits_per_unit_micro: 2_000_000, max_amount: 99_999_999, pending: null,
 };
 
+test("the console overview and billing page show the balance with a dollar symbol and micro-credit precision", async ({ page }) => {
+  const balance = 99_804_115_004;
+  await page.route("**/api/admin/admin/v1/billing", route => route.fulfill({ json: {
+    ...BILLING_OVERVIEW, balance_micro: balance, purchased_balance_micro: balance, gift_balance_micro: 0,
+  } }));
+  await page.goto("/console");
+  await expect(page.getByText("$99,804.115004", { exact: true })).toBeVisible();
+  await expect(page.getByText("可抵 US$99,804.115004 模型用量", { exact: true })).toBeVisible();
+  await expect(page.getByText("购买 99,804.115004 · 赠送 0", { exact: true })).toBeVisible();
+
+  await page.goto("/console/billing");
+  await expect(page.getByText("$99,804.115004", { exact: true })).toBeVisible();
+  await expect(page.getByText("可抵 US$99,804.115004 模型用量", { exact: true })).toBeVisible();
+});
+
 test("deleting an order requires confirmation, keeps failures open, and persists after reload", async ({ page }) => {
   let deletes = 0;
   let removed = false;
@@ -273,6 +288,7 @@ test("billing defaults to Alipay with other purchase tabs available", async ({ p
   await page.goto("/console/billing");
   await expect(page.getByRole("tab", { name: "账号购买", exact: true })).toBeVisible();
   await expect(page.getByRole("tab", { name: "支付宝", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText("$200", { exact: true })).toBeVisible();
 
   await page.goto("/console/billing?tab=presales");
   await expect(page.getByRole("tab", { name: "账号购买", exact: true })).toHaveAttribute("aria-selected", "true");
@@ -514,7 +530,7 @@ test("Alipay shows credits only, books unclaimed quota with one action id across
   await page.goto("/console/billing");
   await expect(page.getByRole("tab", { name: "支付宝", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tab", { name: "充值包", exact: true })).toHaveCount(0);
-  await expect(page.getByText("200 点", { exact: true })).toBeVisible();
+  await expect(page.getByText("$200", { exact: true })).toBeVisible();
   await expect(page.locator("main")).not.toContainText("积分");
   await expect(page.getByText("有 120 点已付款、尚未入账。", { exact: true })).toBeVisible();
   const claim = page.getByRole("button", { name: "入账", exact: true });
@@ -579,7 +595,7 @@ test("back from buying a plan, the page shows the control plane's automatic rede
   expect(redeems).toHaveLength(0);
   expect(await page.evaluate(() => localStorage.getItem("aisw.alipay.topup-intent"))).toBeNull();
   await page.reload();
-  await expect(page.getByText("10 点", { exact: true })).toBeVisible();
+  await expect(page.getByText("$10", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "入账", exact: true })).toHaveCount(0);
   expect(redeems).toHaveLength(0);
 });
