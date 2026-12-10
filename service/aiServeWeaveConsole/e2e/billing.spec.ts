@@ -4,7 +4,7 @@ import { TENANT_ACCOUNT_SALES_VISIBLE } from "../lib/console/billing.ts";
 
 const CHECKOUT_URL = "https://checkout.example.invalid/session/p10";
 const ALIPAY_OVERVIEW = {
-  capability_status: "ENABLED", product_name: "点数包", billing_mode: "QUANTITY", quota_unit: "POINT", supported: true, can_purchase: true, can_redeem: true,
+  capability_status: "ENABLED", product_name: "美元包", billing_mode: "QUANTITY", quota_unit: "POINT", supported: true, can_purchase: true, can_redeem: true,
   plans: [{ sku_id: "sku_100", name: "100 积分", price: "9.90", currency: "CNY", quota_unit: "POINT", quota_amount: 100 }],
   access: { total: 100, used: 40, remaining: 60 }, credits_per_unit_micro: 2_000_000, max_amount: 99_999_999, pending: null,
 };
@@ -312,7 +312,7 @@ test("operator billing edits send micro-credit and minor-unit integers", async (
   await dialog.getByLabel("名称", { exact: true }).fill("JPY pack");
   await dialog.getByLabel("货币（ISO 4217，如 USD）", { exact: true }).selectOption("JPY");
   await dialog.getByLabel("Dodo 产品 ID", { exact: true }).fill("pdt_jpy");
-  await dialog.getByLabel("点数", { exact: true }).fill("1");
+  await dialog.getByLabel("美元", { exact: true }).fill("1");
   await dialog.getByLabel("价格（主货币单位）", { exact: true }).fill("10.5");
   await dialog.getByRole("button", { name: "创建", exact: true }).click();
   await expect(dialog.getByRole("alert")).toHaveText("价格须大于 0，小数位不超过该货币的最小单位。");
@@ -329,7 +329,7 @@ test("operator billing edits send micro-credit and minor-unit integers", async (
 
   await page.getByRole("tab", { name: "商户", exact: true }).click();
   await page.getByRole("button", { name: "调整余额", exact: true }).click();
-  await page.getByRole("dialog").getByLabel("调整点数（负数为扣减）", { exact: true }).fill("-2.5");
+  await page.getByRole("dialog").getByLabel("调整美元（负数为扣减）", { exact: true }).fill("-2.5");
   await page.getByRole("dialog").getByLabel("原因（记入账目，最多 128 个字符）", { exact: true }).fill("chargeback");
   await page.getByRole("dialog").getByRole("button", { name: "调整余额", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -541,7 +541,7 @@ test("Alipay shows credits only, books unclaimed quota with one action id across
 test("back from buying a plan, the page shows the control plane's automatic redemption and never redeems itself", async ({ page }) => {
   let reads = 0;
   const overview = (remaining: number) => ({
-    capability_status: "ENABLED", product_name: "点数包", billing_mode: "QUANTITY", quota_unit: "POINT", supported: true, can_purchase: true, can_redeem: true,
+    capability_status: "ENABLED", product_name: "美元包", billing_mode: "QUANTITY", quota_unit: "POINT", supported: true, can_purchase: true, can_redeem: true,
     plans: [{ sku_id: "sku_10", name: "10", price: "75.00", currency: "CNY", quota_unit: "POINT", quota_amount: 10 }],
     access: { total: remaining, used: 0, remaining }, credits_per_unit_micro: 1_000_000, max_amount: 99_999_999, pending: null, auto_redeem: true,
   });
@@ -759,7 +759,7 @@ test("operators can save a CNY package without a Dodo product id, but no other c
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("币种为 CNY 时可留空，仅能经易支付购买。");
   await dialog.getByLabel("名称", { exact: true }).fill("CNY pack");
-  await dialog.getByLabel("点数", { exact: true }).fill("10");
+  await dialog.getByLabel("美元", { exact: true }).fill("10");
   await dialog.getByLabel("价格（主货币单位）", { exact: true }).fill("68");
   await dialog.getByRole("button", { name: "创建", exact: true }).click();
   await expect(dialog.getByRole("alert")).toContainText("Dodo 产品 ID");

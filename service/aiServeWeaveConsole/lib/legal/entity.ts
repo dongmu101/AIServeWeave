@@ -6,7 +6,7 @@
  * reader can see is unfinished, rather than as an invented value.
  *
  * entity.ts 解析公开法律页面关于营运方的事实：谁营运本服务、如何联系、适用哪里的法律、
- * 点数充值在多少天内可退款。它们属于部署事实，所以来自环境变量；未设置的项目以方括号
+ * 美元充值在多少天内可退款。它们属于部署事实，所以来自环境变量；未设置的项目以方括号
  * 占位符呈现，读者能一眼看出尚未完成，而不是一个编造出来的值。
  */
 
@@ -72,7 +72,7 @@ export interface LegalEntity {
   jurisdiction: string;
   /** refundWindowDays is 0 when tenants cannot ask for credit refunds.
    *
-   * refundWindowDays 为 0 表示租户不能申请点数退款。 */
+   * refundWindowDays 为 0 表示租户不能申请美元退款。 */
   refundWindowDays: number;
   missing: string[];
 }

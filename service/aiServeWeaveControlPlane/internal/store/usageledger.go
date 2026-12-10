@@ -69,7 +69,7 @@ func NextLedgerTime(last *time.Time, now time.Time) time.Time {
 //
 // AccrueUsage 把一个已扣费的批次加入租户的累计：在 now 扣费、涵盖 count 个请求、金额
 // amount micro 点。新开的累计在 sealAt 到期封账。调用方已经从余额中扣掉 amount；
-// AccrueUsage 先从赠送部分扣，使用量先花赠送点数、再花购买点数。
+// AccrueUsage 先从赠送部分扣，使用量先花赠送美元、再花购买美元。
 func AccrueUsage(row *model.TenantBilling, amount int64, count int, now, sealAt time.Time) {
 	now = now.UTC()
 	if row.UsageAccCount == 0 {
@@ -153,9 +153,9 @@ func UsageAccumulationColumns(row model.TenantBilling) map[string]any {
 //
 // CreditGift 把 entry 的赠送部分作用到 row 上（row 的余额正变为 after），返回新的赠送
 // 余额。entry 的 GiftAmountMicro 会改写为赠送余额的实际变动——只有 NormalizeGift 在两
-// 部分之间挪动点数时（扣回的点数多于购买部分，超出的从赠送点数中扣），它才与写入方的要求
+// 部分之间挪动美元时（扣回的美元多于购买部分，超出的从赠送美元中扣），它才与写入方的要求
 // 不同——并设置其 GiftBalanceAfterMicro，使赠送余额链与余额链一样成立。赠送部分与金额
-// 符号不同或大于金额时返回 ErrInvalidGift；扣除的赠送点数多于租户现有时返回
+// 符号不同或大于金额时返回 ErrInvalidGift；扣除的赠送美元多于租户现有时返回
 // ErrInsufficientGift。
 func CreditGift(row model.TenantBilling, entry *model.CreditLedgerEntry, after int64) (int64, error) {
 	gift := entry.GiftAmountMicro

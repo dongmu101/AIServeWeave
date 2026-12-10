@@ -10,7 +10,7 @@
 // refunds.go 实现充值的退款：租户在退款期限内申请、运维批准或驳回，运维直接对订单
 // 退款，以及两者最终都要走到的服务商调用。
 //
-// 租户只能拿回其未用点数所对应的金额。批准时按当时的余额重新核定，并把相应点数从余额中
+// 租户只能拿回其未用美元所对应的金额。批准时按当时的余额重新核定，并把相应美元从余额中
 // 冻结，使其在服务商处理期间无法被花掉；之后由服务商的退款事件结算这笔冻结
 // （store.ApplyBillingEventRules）。
 package logic
@@ -55,7 +55,7 @@ const (
 // to actor's tenant.
 //
 // RefundableOrders 为 orders 中的每一个返回其租户此刻可申请退款的金额：在退款期限内、
-// 没有进行中的退款、且不超过其未用点数所对应的金额。不能退款的订单不出现在结果中。它只
+// 没有进行中的退款、且不超过其未用美元所对应的金额。不能退款的订单不出现在结果中。它只
 // 供计费页面参考；申请本身会在一个事务中重新判断。所有订单都必须属于 actor 的租户。
 func (s *Service) RefundableOrders(ctx context.Context, actor Actor, orders []model.CheckoutOrder) (map[string]int64, error) {
 	out := map[string]int64{}
@@ -89,7 +89,7 @@ func (s *Service) RefundableOrders(ctx context.Context, actor Actor, orders []mo
 // may buy; self-service refunds are off when the refund window is zero.
 //
 // RequestRefund 记录租户对其某个订单的退款申请，等待运维审核。amountMinor 为零表示
-// 申请「只退未用点数」规则所允许的全部金额。只有 owner 或 admin 可以申请，与只有他们
+// 申请「只退未用美元」规则所允许的全部金额。只有 owner 或 admin 可以申请，与只有他们
 // 能购买一致；退款期限为零时关闭自助退款。
 func (s *Service) RequestRefund(ctx context.Context, actor Actor, orderID string, amountMinor int64, reason string) (model.RefundRequest, error) {
 	if !s.fiatEnabled() {
@@ -162,7 +162,7 @@ func (s *Service) ListRefundRequests(ctx context.Context, actor Actor, query sto
 // the provider works or when its answer was lost, and failed when it refused.
 //
 // ApproveRefundRequest 批准租户的一个待审核申请，并向服务商发起退款。金额按「只退未用
-// 点数」规则以当前余额重新核定，可能低于申请金额；amountMinor 不为零时可进一步调低。
+// 美元」规则以当前余额重新核定，可能低于申请金额；amountMinor 不为零时可进一步调低。
 // 服务商处理中或其答复丢失时，返回的申请为 processing；服务商拒绝时为 failed。
 func (s *Service) ApproveRefundRequest(ctx context.Context, actor Actor, id string, amountMinor int64, note string) (model.RefundRequest, error) {
 	if !s.fiatEnabled() {
@@ -192,7 +192,7 @@ func (s *Service) ApproveRefundRequest(ctx context.Context, actor Actor, id stri
 // spent and leave the balance negative. amountMinor zero refunds the rest.
 //
 // CreateOperatorRefund 按运维自己的决定对一个订单退款，用于租户规则覆盖不到的售后
-// 情形。它只受付款中尚未退款的金额限制，因此可能扣回已经花掉的点数、使余额为负。
+// 情形。它只受付款中尚未退款的金额限制，因此可能扣回已经花掉的美元、使余额为负。
 // amountMinor 为零时退回剩余全部。
 func (s *Service) CreateOperatorRefund(ctx context.Context, actor Actor, orderID string, amountMinor int64, reason string) (model.RefundRequest, error) {
 	if !s.fiatEnabled() {
@@ -248,9 +248,9 @@ func (s *Service) RejectRefundRequest(ctx context.Context, actor Actor, id, note
 // should the provider report it succeeded after all, its event still takes
 // the credits back.
 //
-// MarkRefundFailed 把一个处理中的退款结算为失败并退回其冻结的点数。它用于服务商答复
+// MarkRefundFailed 把一个处理中的退款结算为失败并退回其冻结的美元。它用于服务商答复
 // 丢失的退款：运维在服务商后台核实其中确实没有这笔退款之后使用。即便服务商之后仍报告
-// 退款成功，其事件照样会扣回点数。
+// 退款成功，其事件照样会扣回美元。
 func (s *Service) MarkRefundFailed(ctx context.Context, actor Actor, id, note string) (model.RefundRequest, error) {
 	if err := s.requireBillingOperator(actor); err != nil {
 		return model.RefundRequest{}, err
@@ -278,7 +278,7 @@ func (s *Service) MarkRefundFailed(ctx context.Context, actor Actor, id, note st
 // the request, so an impatient client cannot drop it.
 //
 // submitRefund 向服务商发起一笔已批准的退款并记录答复。被拒绝时把申请标记为失败并
-// 退回点数；答复丢失时保持 processing（退款可能已经存在），交由退款事件或运维结算。
+// 退回美元；答复丢失时保持 processing（退款可能已经存在），交由退款事件或运维结算。
 // 答复在脱离请求的 context 上记录，使不耐烦的客户端无法把它丢掉。
 func (s *Service) submitRefund(ctx context.Context, req model.RefundRequest, order model.CheckoutOrder) (model.RefundRequest, error) {
 	switch order.PaymentProvider() {
@@ -340,7 +340,7 @@ func (s *Service) submitRefund(ctx context.Context, req model.RefundRequest, ord
 // failSubmittedRefund fails a processing request the provider will not
 // refund, returning its held credits.
 //
-// failSubmittedRefund 把服务商不会退款的处理中申请标记为失败，并退回其冻结的点数。
+// failSubmittedRefund 把服务商不会退款的处理中申请标记为失败，并退回其冻结的美元。
 func (s *Service) failSubmittedRefund(ctx context.Context, req model.RefundRequest, failure string) (model.RefundRequest, error) {
 	failed, changed, err := s.store.TransitionRefundRequest(ctx, store.RefundTransition{
 		ID: req.ID, To: model.RefundStatusFailed, Note: failure,

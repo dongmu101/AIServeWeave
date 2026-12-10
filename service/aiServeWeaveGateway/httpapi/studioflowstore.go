@@ -148,7 +148,7 @@ type StudioRunStart struct {
 
 // StudioPriceItem is the sale price of one meter of a model, in
 // micro-credits per million units.
-// StudioPriceItem 是模型一个计量项的售价，单位为每百万单位的微点数。
+// StudioPriceItem 是模型一个计量项的售价，单位为每百万单位的微美元。
 type StudioPriceItem struct {
 	Meter            string
 	Variant          string

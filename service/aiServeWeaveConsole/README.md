@@ -66,10 +66,10 @@ Next.js 服务端负责会话 Cookie 与受限的接口转发，控制面负责�
 | 配额 | `GET /admin/v1/tenants/current`、`PUT /admin/v1/tenants/limits` | `/console/quota` | 任何登录角色可读租户资料与配额；仅 owner/admin 可整组写入。零表示不限制 |
 | 模型授权 | `GET /operator/v1/tenants`、`GET/PUT /operator/v1/model-access/:scope` | `/operator/model-access` | **平台运维接口**：编辑全平台与按商户的模型别名白名单。平台列表是上限、商户列表只能收窄，空列表不限制；写请求体上限与路由发布相同（1 MiB + 64 KiB），不自动重试 |
 | Agent 共享设置 | `GET /operator/v1/nodes`、`GET /operator/v1/tenants`、`GET /operator/v1/node-access`、`PUT /operator/v1/node-access/:node_id` | `/operator/node-access` | **平台运维接口**：查看当前访问方式，按节点配置不共享、共享、共享（排除指定商户）或指定租户；机群页每个节点的「访问设置」以 `?node=` 预选节点。写入显式发送模式及完整商户列表，失败时可保留草稿，不自动重试。商户自有节点（`tnode.` 开头）只读显示。操作见 [Agent 共享设置](../../docs/agent-sharing.md) |
-| 我的节点 | `GET/POST /admin/v1/nodes`、`DELETE /admin/v1/nodes/:node_id` | `/console/nodes` | 商户自带机器，只供本商户使用。控制面 `TenantNodes` 默认开启，配齐对外地址与 Registry 后生效，每商户最多同时 10 台；未生效时 `404`，页面显示「未开启」。任何角色可看列表与在线状态（全部/在线/离线页签；有副本报告时显示硬件、实时负载、运行时与模型、CLI 订阅额度）；owner/admin 可生成接入包（ZIP 只返回一次，不自动重试）和删除节点（Registry 停用并断开连接）。跑在自有节点上的请求不扣点数 |
-| 用量 | `GET /admin/v1/usage/summary`、`GET /admin/v1/usage/records` | `/console/usage` | 按模型 / 用户 / Key 汇总 token、缓存读写与消耗点数（计费开启时），以及逐笔明细（各计量项的数量、单价与费用）。明细的时间参数是 `since` / `until`，与汇总一致 |
+| 我的节点 | `GET/POST /admin/v1/nodes`、`DELETE /admin/v1/nodes/:node_id` | `/console/nodes` | 商户自带机器，只供本商户使用。控制面 `TenantNodes` 默认开启，配齐对外地址与 Registry 后生效，每商户最多同时 10 台；未生效时 `404`，页面显示「未开启」。任何角色可看列表与在线状态（全部/在线/离线页签；有副本报告时显示硬件、实时负载、运行时与模型、CLI 订阅额度）；owner/admin 可生成接入包（ZIP 只返回一次，不自动重试）和删除节点（Registry 停用并断开连接）。跑在自有节点上的请求不扣美元 |
+| 用量 | `GET /admin/v1/usage/summary`、`GET /admin/v1/usage/records` | `/console/usage` | 按模型 / 用户 / Key 汇总 token、缓存读写与消耗美元（计费开启时），以及逐笔明细（各计量项的数量、单价与费用）。明细的时间参数是 `since` / `until`，与汇总一致 |
 | 预充值计费 | `GET /admin/v1/billing`、`POST /admin/v1/billing/{checkout,portal}`、`GET /admin/v1/billing/{ledger,orders,prices}` | `/console/billing` | 仅在控制面 `Billing.Enabled` 时存在，否则全部 `404`，页面显示「计费未开启」。任何角色可看余额、账目与订单；仅 owner/admin 可购买与打开客户门户。结账与门户链接由控制面向 Dodo Payments 申请，Console 只校验其为 https 后跳转 |
-| 计费管理 | `/operator/v1/billing/{packages,pricing,plans,catalog,effective-prices,tenants,orders,ledger,settings}` | `/operator/billing` | **平台运维接口**：充值包新建/编辑（无删除，下架即 `active:false`）、模型定价（参照模型、覆盖价、模型倍率、默认价）、价目表审核、价格方案、租户计费模式、方案与余额调整（可选购买或赠送点数，默认赠送）、跨租户订单与账目、「设置」中的注册赠送点数。规则见[按 token 计价](../../docs/billing-token-pricing.md) |
+| 计费管理 | `/operator/v1/billing/{packages,pricing,plans,catalog,effective-prices,tenants,orders,ledger,settings}` | `/operator/billing` | **平台运维接口**：充值包新建/编辑（无删除，下架即 `active:false`）、模型定价（参照模型、覆盖价、模型倍率、默认价）、价目表审核、价格方案、租户计费模式、方案与余额调整（可选购买或赠送美元，默认赠送）、跨租户订单与账目、「设置」中的注册赠送美元。规则见[按 token 计价](../../docs/billing-token-pricing.md) |
 | 审计 | `GET /admin/v1/audit` | `/console/audit` | 支持 `action`、`actor_id`、`since`、`until` 筛选与游标分页 |
 | 机群清单 | `GET /operator/v1/nodes`、`GET /operator/v1/models` | `/operator/fleet`、`/operator/models` | **不是租户接口**：节点是所有租户共用的基础设施，由平台会话守卫；清单依赖控制面 Fleet 配置，节点写操作依赖 Registry 配置 |
 | 工作流菜单 | `GET /admin/v1/workflows` | `/console/workflows` | 租户接口，返回模板与输入声明；**不含工作流的图**。控制面在返回前清空副本 id 与内部 endpoint |
@@ -240,7 +240,7 @@ Playwright 结果、失败截图与 trace 位于 `test-results/`，指定窄屏�
 
 `/operator/audit` 经 `GET /operator/v1/audit` 查询平台范围，支持动作、操作者、时间与游标分页，不依赖 Fleet/Registry 配置。审计沿用控制面现有的尽力写入语义，不是完整事务账本。
 
-`/operator/usage` 经 `GET /operator/v1/usage/summary` 每个时间窗口读取一次跨租户汇总（不带 `tenant_id`），在页面内按租户与按模型折叠：顶部为总 token、输入（含缓存读写）、输出、请求数与开启计费时的消耗点数，下方「按租户 / 按模型」两张表带占比条与合计行。时间窗口提供全部、近 7 天、近 30 天与自定义；点击租户名称或用租户选择器收窄到单个租户，切换时间窗口时保留所选租户。租户名称取自 `GET /operator/v1/tenants` 第一页（200 条），不在其中或读取失败时显示租户 ID。
+`/operator/usage` 经 `GET /operator/v1/usage/summary` 每个时间窗口读取一次跨租户汇总（不带 `tenant_id`），在页面内按租户与按模型折叠：顶部为总 token、输入（含缓存读写）、输出、请求数与开启计费时的消耗美元，下方「按租户 / 按模型」两张表带占比条与合计行。时间窗口提供全部、近 7 天、近 30 天与自定义；点击租户名称或用租户选择器收窄到单个租户，切换时间窗口时保留所选租户。租户名称取自 `GET /operator/v1/tenants` 第一页（200 条），不在其中或读取失败时显示租户 ID。
 
 ## 模型与路由管理（C24 / P02）
 
@@ -277,7 +277,7 @@ Playwright 结果、失败截图与 trace 位于 `test-results/`，指定窄屏�
 
 | 路径 | 内容 |
 | --- | --- |
-| `/` | 未登录时显示产品介绍首页（API、预付点数、独享包月）、「数据安全」区块、公开模型单价表、价格入口与条款链接；已登录成员照旧跳转到概览页 |
+| `/` | 未登录时显示产品介绍首页（API、预付美元、独享包月）、「数据安全」区块、公开模型单价表、价格入口与条款链接；已登录成员照旧跳转到概览页 |
 | `/pricing` | 公开价格目录（读取控制面 `GET /billing/v1/catalog`），各分区附说明，并注明购买须遵守服务条款与退款政策 |
 | `GET /api/pricing` | 公开 JSON：Folkbench 价格格式（schema 1.1），每个价格方案一个分组（读取控制面 `GET /billing/v1/plan-prices`），供比价站点同步；无需会话 |
 | `/terms`、`/privacy`、`/refund` | 服务条款、隐私政策、退款政策 |
@@ -290,16 +290,16 @@ Playwright 结果、失败截图与 trace 位于 `test-results/`，指定窄屏�
 - **正文**写在 `lib/legal/content/`，有英文、简体中文、繁体中文三个版本，以英文为准；其他界面语言显示英文正文并附提示。修改正文时同步三个版本并更新 `lib/legal/types.ts` 的 `LEGAL_UPDATED`；`lib/legal/legal.test.ts` 会检查三个版本的章节结构一致。
 - **数据安全页正文**写在 `lib/trust/content/`，同样是英文、简体、繁体三个版本，其他语言显示英文并提示；`lib/trust/trust.test.ts` 检查结构一致。页面上每条陈述都对应当前代码行为（请求日志字段、`store: true` 才保存的续接轮次、各项默认保留期、Agent 关闭 CLI 会话持久化、第三方凭据加密），依据列在 `lib/trust/types.ts` 的 `TRUST_UPDATED` 注释里。这些行为或控制面 / Gateway 的默认保留期变化时，同步修改三个版本与 `TRUST_UPDATED`；部署改了保留期配置时，页面上的「默认」值也要相应调整。
 - **营运方资讯**从环境变量读取（见 [.env.example](.env.example)）：`AISW_CONSOLE_LEGAL_SERVICE_NAME`（默认 AIServeWeave）、`_COMPANY`、`_ADDRESS`、`_EMAIL`、`_JURISDICTION`、`_REFUND_WINDOW_DAYS`。未设置或格式不对时显示方括号占位符，服务端首次渲染时打印警告，**上线前必须填写**。
-- **退款期限** `AISW_CONSOLE_LEGAL_REFUND_WINDOW_DAYS` 必须与控制面 `Billing.RefundWindowDays` 一致（默认 30；0 时退款政策改为「点数一经入账不予退款」）。Console 不读取控制面配置，两边不一致时页面陈述会与实际规则不符。
-- 退款政策与当前实现一致：点数退款只退未用部分，目前通过邮件申请（Console 尚无租户自助申请界面），由运维在 `/operator/billing` 处理；已开通的账号包月不退；预售未交付可全额退款；支付宝额度支付的订单系统内不可撤销。业务规则变更时须同步修改条款正文。
+- **退款期限** `AISW_CONSOLE_LEGAL_REFUND_WINDOW_DAYS` 必须与控制面 `Billing.RefundWindowDays` 一致（默认 30；0 时退款政策改为「美元一经入账不予退款」）。Console 不读取控制面配置，两边不一致时页面陈述会与实际规则不符。
+- 退款政策与当前实现一致：美元退款只退未用部分，目前通过邮件申请（Console 尚无租户自助申请界面），由运维在 `/operator/billing` 处理；已开通的账号包月不退；预售未交付可全额退款；支付宝额度支付的订单系统内不可撤销。业务规则变更时须同步修改条款正文。
 - `/pricing` 的商品来自控制面目录，计费未开启、目录为空与读取失败分别显示不同提示，提交支付审核前须先上架商品。
 
 ## 预充值计费（Dodo Payments）
 
-计费的业务与支付全部在控制面：点数余额、账目、订单、计价（价目表、定价配置、价格方案）与 Dodo Payments 的 API Key、Webhook 密钥都只在控制面。**Console 不持有任何 Dodo 凭据，不引入 Dodo SDK，也不直连 Dodo**；页面只经 `/api/admin/*`、`/api/operator/*` 白名单调用控制面，Dodo 的 Webhook 直接打到控制面 `POST /billing/v1/dodo/webhook`，不经过 Console、也不在白名单里。
+计费的业务与支付全部在控制面：美元余额、账目、订单、计价（价目表、定价配置、价格方案）与 Dodo Payments 的 API Key、Webhook 密钥都只在控制面。**Console 不持有任何 Dodo 凭据，不引入 Dodo SDK，也不直连 Dodo**；页面只经 `/api/admin/*`、`/api/operator/*` 白名单调用控制面，Dodo 的 Webhook 直接打到控制面 `POST /billing/v1/dodo/webhook`，不经过 Console、也不在白名单里。
 
-- 单位：点数在线上是 micro 点整数（1 点 = 1,000,000 micro），展示与输入都以「点」为单位并按字符串精确换算，最多 6 位小数；金额是货币最小单位整数，按货币的小数位数（Intl 解析，JPY 为 0、USD 为 2）展示与输入。换算与校验集中在 `lib/console/billing.ts`，有单元测试。
-- 租户 `/console/billing`：余额卡片（总余额及其「可抵 US$N 模型用量」（1 点 = 1 美元，说的是用量而不是现金价值；余额不为正时不显示，概览页余额卡片同样显示）、购买点数、赠送点数；有赠送点数时提示用量先扣赠送；预充值且 `blocked` 时醒目提示 API 将返回 HTTP 402；免计费租户不显示计费模式与免计费说明）、充值包（固定包显示点数与价格，自定义包按 `credits_per_minor_unit_micro` 实时换算并校验上下限）、「管理付款与收据」（`has_customer` 且 owner/admin 时显示，首次购买前门户 `404` 显示固定文案）、「模型价格」分区（本租户方案下的各计量项售价，长上下文档位与服务等级可展开）、账目与订单两张游标分页表。账目带「点数类型」列（购买、赠送，或用量跨过赠送点数时两者分列）。账目最上面显示尚未封账的「进行中」一行（预计封账时间）；用量账目显示时间段与请求数，并链接到用量页「明细」的对应时间范围（往前多取 10 分钟以补偿推送延迟）。结账与门户都是只发一次的写请求；`503` 显示「支付服务暂时不可用」，上游错误原文不渲染。
+- 单位：美元在线上是 micro 点整数（1 点 = 1,000,000 micro），展示与输入都以「点」为单位并按字符串精确换算，最多 6 位小数；金额是货币最小单位整数，按货币的小数位数（Intl 解析，JPY 为 0、USD 为 2）展示与输入。换算与校验集中在 `lib/console/billing.ts`，有单元测试。
+- 租户 `/console/billing`：余额卡片（总余额及其「可抵 US$N 模型用量」（1 点 = 1 美元，说的是用量而不是现金价值；余额不为正时不显示，概览页余额卡片同样显示）、购买美元、赠送美元；有赠送美元时提示用量先扣赠送；预充值且 `blocked` 时醒目提示 API 将返回 HTTP 402；免计费租户不显示计费模式与免计费说明）、充值包（固定包显示美元与价格，自定义包按 `credits_per_minor_unit_micro` 实时换算并校验上下限）、「管理付款与收据」（`has_customer` 且 owner/admin 时显示，首次购买前门户 `404` 显示固定文案）、「模型价格」分区（本租户方案下的各计量项售价，长上下文档位与服务等级可展开）、账目与订单两张游标分页表。账目带「美元类型」列（购买、赠送，或用量跨过赠送美元时两者分列）。账目最上面显示尚未封账的「进行中」一行（预计封账时间）；用量账目显示时间段与请求数，并链接到用量页「明细」的对应时间范围（往前多取 10 分钟以补偿推送延迟）。结账与门户都是只发一次的写请求；`503` 显示「支付服务暂时不可用」，上游错误原文不渲染。
 - 「模型价格」列表按输入、输出、缓存读取、缓存写入的顺序展示基础档售价，并包含已单独定价、当前在服且商户有权使用的同名直连模型。模型按系列分组（Claude、GPT、Gemini、DeepSeek、Qwen 等），每组标题带品牌色图标、厂商名与模型数，组内按模型名自然序排列，匹配不上的归入「其他模型」放最后；系列只由别名推断（`lib/console/model-family.ts`），仅用于展示，不影响计费。
 - 支付回跳：Dodo 回跳 `return_url` 时附带 `status`、`payment_id`。页面**只把它们当作「开始等待」的提示**，从不据此判定到账；随后每 3 秒读取一次余额与最近一笔订单，最多 10 次，订单不再是 `pending` 即停止，到账一律以服务端记录为准。
 - 运维 `/operator/billing`：充值包、模型定价、价目表审核、价格方案、商户、订单、账目等标签页。
@@ -322,4 +322,4 @@ Playwright 结果、失败截图与 trace 位于 `test-results/`，指定窄屏�
 
 ### 商户订单删除
 
-计费页「订单」中，owner/admin 可以确认删除任意状态的订单。删除从本商户列表移除订单并持久保存，不取消付款或改变点数与账号权益；后台保留交易记录供到账、发货、退款和运维查询。失败时保留确认框，不自动重试。须配合控制面与 `billing/0010_order_deletion.sql` 一起升级，详见[商户订单删除](../../docs/billing-orders.md)。
+计费页「订单」中，owner/admin 可以确认删除任意状态的订单。删除从本商户列表移除订单并持久保存，不取消付款或改变美元与账号权益；后台保留交易记录供到账、发货、退款和运维查询。失败时保留确认框，不自动重试。须配合控制面与 `billing/0010_order_deletion.sql` 一起升级，详见[商户订单删除](../../docs/billing-orders.md)。

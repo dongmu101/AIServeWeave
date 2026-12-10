@@ -24,14 +24,14 @@ export interface ImageModelCatalog {
    * 不指定模型的图像生成节点可以运行：部署有自己的图像生成 */
   defaultAvailable: boolean;
   /** whether generating an image is charged; false today
-   * 生成图片是否扣点；目前为 false */
+   * 生成图片是否扣费；目前为 false */
   billed: boolean;
 }
 
 /** VideoModel is a video model with, when the platform's key is used and a
  * price is set, what the tenant pays per million output tokens, in
  * micro-credits.
- * VideoModel 是一个视频模型；使用平台 Key 且有单价时，附带租户每百万输出 token 支付的微点数。 */
+ * VideoModel 是一个视频模型；使用平台 Key 且有单价时，附带租户每百万输出 token 支付的微美元。 */
 export interface VideoModel extends StudioModel {
   outputMicroPerM?: number;
 }

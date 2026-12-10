@@ -288,7 +288,7 @@ type Config struct {
 	// Optional and off by default: with it off there is no payment route, no
 	// usage is charged and no key is ever refused for its balance.
 	//
-	// Billing 配置经 Dodo Payments 的预充值点数计费。它是可选的，默认关闭：关闭时
+	// Billing 配置经 Dodo Payments 的预充值美元计费。它是可选的，默认关闭：关闭时
 	// 没有支付路由，不对任何用量扣费，也不会因余额拒绝任何 key。
 	Billing BillingConf `json:",optional"`
 
@@ -478,7 +478,7 @@ type AccountSalesConf struct {
 
 // BillingConf configures prepaid-credit billing.
 //
-// BillingConf 配置预充值点数计费。
+// BillingConf 配置预充值美元计费。
 type BillingConf struct {
 	// Enabled mounts the billing routes and the webhook, charges usage
 	// against prepaid balances, and lets key verification refuse an
@@ -508,14 +508,14 @@ type BillingConf struct {
 	// for a refund of the credits it has not used. Zero turns tenant refund
 	// requests off; operators can refund at any time either way.
 	//
-	// RefundWindowDays 是购买后租户可以就其未用点数申请退款的天数。为零时关闭租户退款
+	// RefundWindowDays 是购买后租户可以就其未用美元申请退款的天数。为零时关闭租户退款
 	// 申请；无论如何，运维都可以随时退款。
 	RefundWindowDays int `json:",default=30"`
 	// Alipay sells credits through 一人付 (opcpay): tenants buy count or
 	// point packages in Alipay and redeem them into credits. It may run
 	// with or without Dodo; billing needs at least one of the two.
 	//
-	// Alipay 经一人付（opcpay）出售点数：租户在支付宝购买次数或积分套餐，再兑换为点数。
+	// Alipay 经一人付（opcpay）出售美元：租户在支付宝购买次数或积分套餐，再兑换为美元。
 	// 它可与 Dodo 并存，也可单独使用；计费至少需要两者之一。
 	Alipay AlipayConf `json:",optional"`
 	// Ezfp takes CNY payments through 易支付 (EZFP) for the same checkouts
@@ -716,7 +716,7 @@ type AlipayConf struct {
 	// CreditsPerUnitMicro is how many micro-credits one Alipay unit (one
 	// count, or one point) redeems into; 1 credit = 1,000,000 micro.
 	//
-	// CreditsPerUnitMicro 是一个支付宝单位（一次或一积分）兑换的 micro 点数；1 点 =
+	// CreditsPerUnitMicro 是一个支付宝单位（一次或一积分）兑换的 micro 美元；1 点 =
 	// 1,000,000 micro。
 	CreditsPerUnitMicro int64 `json:",optional"`
 	// ReturnURL is where Alipay sends the buyer back: the Console billing

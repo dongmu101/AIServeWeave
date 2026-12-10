@@ -16,7 +16,7 @@ import { readSession } from "@/lib/server/session";
  * the server's confirmation for a short while; their values are never read
  * as the outcome.
  *
- * 计费页：本租户的预充值点数余额、可购买的充值包，以及账目与订单。任何角色都可以
+ * 计费页：本租户的预充值美元余额、可购买的充值包，以及账目与订单。任何角色都可以
  * 查看；只有 owner 与 admin 可以购买或打开支付门户——这由控制面强制执行，这里从会话
  * 读取的角色只是如实反映。
  *

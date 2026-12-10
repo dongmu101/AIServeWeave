@@ -2093,7 +2093,7 @@ components:
           description: 部署自己的生图工作流是否已配置并注册；为 false 时不指定 model 的 image_generation 节点无法运行
         billed:
           type: boolean
-          description: Studio 生图是否扣点；当前恒为 false
+          description: Studio 生图是否扣费；当前恒为 false
 
     StudioImageModel:
       type: object

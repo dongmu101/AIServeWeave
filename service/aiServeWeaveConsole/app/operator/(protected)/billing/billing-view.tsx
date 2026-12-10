@@ -123,7 +123,7 @@ export function BillingAdminView() {
  * control plane: the credits a self-registered tenant is given. Saving is
  * sent once and followed by a re-read.
  *
- * SettingsSection 展示并编辑保存在控制面的计费设置：自助注册的租户获赠的点数。保存只
+ * SettingsSection 展示并编辑保存在控制面的计费设置：自助注册的租户获赠的美元。保存只
  * 发送一次，之后重新读取。 */
 function SettingsSection() {
   const { t, locale } = useI18n();
@@ -439,7 +439,7 @@ function TenantsSection() {
 /** AdjustDialog adds or deducts credits with a reason that lands on the
  * ledger. It is sent once: a repeat would apply the adjustment twice.
  *
- * AdjustDialog 增加或扣减点数，并附带记入账目的原因。它只发送一次：重发会让调整
+ * AdjustDialog 增加或扣减美元，并附带记入账目的原因。它只发送一次：重发会让调整
  * 生效两次。 */
 function AdjustDialog({ tenant, onClose, onSaved }: { tenant: BillingTenant; onClose: () => void; onSaved: () => void }) {
   const { t, locale } = useI18n();

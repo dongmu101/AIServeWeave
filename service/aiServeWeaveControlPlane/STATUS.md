@@ -1076,7 +1076,7 @@ CREATE INDEX idx_usage_records_tenant_created       ON usage_records (tenant_id,
 
 ## 计费与充值
 
-租户预付购买**点数**（1 点 = 1 美元），用量按「官方价目表 × 倍率」计价后从余额扣减，prepaid 租户余额耗尽后 Gateway 返回 402；计价规则、运维设置与升级步骤见[按 token 计价](../../docs/billing-token-pricing.md)。支付服务商是 Dodo Payments、支付宝（一人付，2026-11-11 新增）与易支付（EZFP，2026-11-12 新增），可任意并存，也可只配一个（`Billing.Enabled` 至少需要其一）。Dodo 与易支付是法币结账通道，服务充值包、账号包月与预售，易支付只收 CNY 标价的商品；支付宝（一人付）兑换额度。规则见下文「支付宝（一人付）」「易支付（EZFP）」、[支付宝说明](../../docs/billing-alipay.md)与[易支付说明](../../docs/billing-ezfp.md)。支付与按用量扣费由 `Billing.Enabled` 开关控制，**默认关闭**：关闭时支付路由不挂载（`404`）、Key 校验不因余额拦截，用量推送仍只写账本。账号包月、余额管理与账目读取可由 `AccountSales.Enabled` 独立开启，无需支付服务商；两个开关都关闭时不挂载任何计费路由。
+租户预付购买**美元**（1 点 = 1 美元），用量按「官方价目表 × 倍率」计价后从余额扣减，prepaid 租户余额耗尽后 Gateway 返回 402；计价规则、运维设置与升级步骤见[按 token 计价](../../docs/billing-token-pricing.md)。支付服务商是 Dodo Payments、支付宝（一人付，2026-11-11 新增）与易支付（EZFP，2026-11-12 新增），可任意并存，也可只配一个（`Billing.Enabled` 至少需要其一）。Dodo 与易支付是法币结账通道，服务充值包、账号包月与预售，易支付只收 CNY 标价的商品；支付宝（一人付）兑换额度。规则见下文「支付宝（一人付）」「易支付（EZFP）」、[支付宝说明](../../docs/billing-alipay.md)与[易支付说明](../../docs/billing-ezfp.md)。支付与按用量扣费由 `Billing.Enabled` 开关控制，**默认关闭**：关闭时支付路由不挂载（`404`）、Key 校验不因余额拦截，用量推送仍只写账本。账号包月、余额管理与账目读取可由 `AccountSales.Enabled` 独立开启，无需支付服务商；两个开关都关闭时不挂载任何计费路由。
 
 ```
 Console ──/admin|/operator 白名单──▶ 控制面 ──SDK──▶ Dodo（结账会话、客户、客户门户）
@@ -1094,9 +1094,9 @@ Gateway ◀──verify 响应带 billing_blocked── prepaid 且余额 ≤ 0 
 | `Billing.Dodo.APIKey` / `WebhookSecret` | 空 | 填了任一项即视为配置 Dodo，此时两项都必填，部署里用 `${AISW_DODO_API_KEY}` / `${AISW_DODO_WEBHOOK_SECRET}` 引用；都不填时充值包、结账、客户门户、webhook 与退款路由不挂载 |
 | `Billing.Dodo.Environment` | `test` | `test` 或 `live`；APIKey 带 `dodo_test_` / `dodo_live_` 前缀时必须与之一致，防止测试 key 配上 live 环境 |
 | `Billing.ReturnURL` | 空 | 配置 Dodo 时必填，绝对 `http(s)` 地址，付款完成或取消后 Dodo 回跳的 Console 计费页 |
-| `Billing.SignupGrantCredits` | `0` | 自助注册租户的期初赠送点数（整点）。运维在 Console 保存过注册赠送点数（`billing_settings`）后以数据库为准，此项只作尚未保存时的默认值 |
+| `Billing.SignupGrantCredits` | `0` | 自助注册租户的期初赠送美元（整点）。运维在 Console 保存过注册赠送美元（`billing_settings`）后以数据库为准，此项只作尚未保存时的默认值 |
 | `Billing.Alipay.Enabled` | `false` | 开启支付宝（一人付）；API Key 只从环境变量 `opcpay_api_key` 读取，缺失时启动失败 |
-| `Billing.Alipay.CreditsPerUnitMicro` | 空 | 开启时必填，每 1 次 / 1 积分兑换的 micro 点数，1 – 10^12 |
+| `Billing.Alipay.CreditsPerUnitMicro` | 空 | 开启时必填，每 1 次 / 1 积分兑换的 micro 美元，1 – 10^12 |
 | `Billing.Alipay.ReturnURL` | 空 | 可选，HTTPS，主机与端口须与一人付项目网址一致；建议带 `?tab=alipay&alipay_return=1` |
 | `Billing.Alipay.BaseURL` | 空 | 可选，覆盖接口基址（默认 `https://ai6666.com/opcpay/api/pay/v1`），须为 HTTPS，供测试替身使用 |
 | `Billing.Ezfp.Enabled` | `false` | 开启易支付；只配易支付时可省略 `Billing.Dodo` 与 `Billing.ReturnURL` |
@@ -1114,10 +1114,10 @@ Dodo 控制台里要把 webhook 指向 `<控制面地址>/billing/v1/dodo/webhoo
 
 ### 单位与模式
 
-- **点数与 micro**：1 点 = 1 美元 = 1,000,000 micro（`model.MicroPerCredit`），余额、账目、订单都以 micro 存 `BIGINT`。单价单位是「micro 点 / 百万单位」（token 计量项即每百万 token），倍率以百万分之一为单位（`pricing.RateOne`）。
+- **美元与 micro**：1 点 = 1 美元 = 1,000,000 micro（`model.MicroPerCredit`），余额、账目、订单都以 micro 存 `BIGINT`。单价单位是「micro 点 / 百万单位」（token 计量项即每百万 token），倍率以百万分之一为单位（`pricing.RateOne`）。
 - **计价**（2026-11-16，取代按别名的输入、输出两价）：`common/pricing.Compute` 是不依赖存储的纯函数，按计量项树计费——每个计量项按「自身数量 − 子项数量」、在所选长上下文档位下查单价（同名逐档 → 默认变体 → 父项），用 `math/big` 精确运算，原价与实扣都向上取整，超出 int64 饱和为最大值。单价来源依次是方案固定售价、覆盖价、价目表条目（参照模型或别名本身，完全一致）、默认价，都没有记为 `none`；总倍率 = 模型倍率 × 方案系数。规则详见[按 token 计价](../../docs/billing-token-pricing.md)。
 - **按请求时间计价**：`logic/usagepricing.go` 缓存「最新定价配置版本」与「当前价目表」，每批先读两个版本号（`pricing_config_state`、`catalog_sync_state`），变化才重新加载；请求时间早于最新配置的生效时间、或早于价目表最后一次变化（所有单价行中最晚的 `valid_from` / `valid_to`）时回数据库按时间查询；租户方案每批只按最早与最晚的请求时间各查一次。请求时间在未来时按当前时间。
-- **计费模式按租户**：新增 `account_monthly` 账号独享包月模式，规则见[账号包月说明](../../docs/billing-accounts.md)；原有 `prepaid` 扣余额、余额 ≤ 0 时拦截；`exempt` 只记录费用、不动余额也不拦截。`tenant_billing` **没有行即视为 exempt**，因此存量租户与 BootstrapToken 创建的租户无需回填即保持原行为；`Billing.Enabled` 时自助注册的租户在租户行写入之后、owner 写入之前写入 prepaid 行与 `grant` 账目（这两行在同一个 store 事务里）。租户行、计费行、owner 之间没有事务，但这个顺序保证失败时留下的是一个没有 owner 的惰性租户，而不是一个能登录、却因缺行而被当作 exempt 的租户。运维可随时切换模式。exempt 租户也能购买点数，点数会入账，但在切换为 prepaid 之前不会被使用。
+- **计费模式按租户**：新增 `account_monthly` 账号独享包月模式，规则见[账号包月说明](../../docs/billing-accounts.md)；原有 `prepaid` 扣余额、余额 ≤ 0 时拦截；`exempt` 只记录费用、不动余额也不拦截。`tenant_billing` **没有行即视为 exempt**，因此存量租户与 BootstrapToken 创建的租户无需回填即保持原行为；`Billing.Enabled` 时自助注册的租户在租户行写入之后、owner 写入之前写入 prepaid 行与 `grant` 账目（这两行在同一个 store 事务里）。租户行、计费行、owner 之间没有事务，但这个顺序保证失败时留下的是一个没有 owner 的惰性租户，而不是一个能登录、却因缺行而被当作 exempt 的租户。运维可随时切换模式。exempt 租户也能购买美元，美元会入账，但在切换为 prepaid 之前不会被使用。
 - **只计 token**：图像生成、工作流 Job 等不按 token 计量的前门只受准入约束，不扣费。
 
 ### 数据
@@ -1126,12 +1126,12 @@ Dodo 控制台里要把 webhook 指向 `<控制面地址>/billing/v1/dodo/webhoo
 
 | 表 | 作用 |
 | --- | --- |
-| `tenant_billing` | 每租户一行：`mode`、`balance_micro`、`dodo_customer_id`；`0014` 起另有尚未封账的用量累计（`usage_acc_*`）与上一条账目时间 `last_ledger_at`；`0016` 起另有 `gift_balance_micro`（余额中赠送的部分）与 `usage_acc_gift_micro`（待封账用量中从赠送点数扣除的部分） |
-| `credit_packages` | 充值包（`pkg_`）：`fixed` 为固定价格产品对应固定点数；`custom` 为 Dodo Pay What You Want 产品，按 `credits_per_minor_unit_micro` 换算，金额在 `min_amount_minor`–`max_amount_minor` 内 |
+| `tenant_billing` | 每租户一行：`mode`、`balance_micro`、`dodo_customer_id`；`0014` 起另有尚未封账的用量累计（`usage_acc_*`）与上一条账目时间 `last_ledger_at`；`0016` 起另有 `gift_balance_micro`（余额中赠送的部分）与 `usage_acc_gift_micro`（待封账用量中从赠送美元扣除的部分） |
+| `credit_packages` | 充值包（`pkg_`）：`fixed` 为固定价格产品对应固定美元；`custom` 为 Dodo Pay What You Want 产品，按 `credits_per_minor_unit_micro` 换算，金额在 `min_amount_minor`–`max_amount_minor` 内 |
 | `model_prices` | 旧的别名单价（`*` 为默认价）。2026-11-16 起只在首次读取定价配置时转换成第一个配置版本，之后不再读写，表保留供回退对照 |
 | `catalog_models` / `catalog_prices` / `catalog_pending` / `catalog_sync_state` | 价目表（`0012`）：条目与上游原始 JSON、按计量项 / 变体 / 档位的单价（带 `valid_from` / `valid_to`）、待审核变动、同步状态与价目表版本号 |
 | `pricing_revisions` / `tenant_price_plans` / `pricing_config_state` | 定价配置（`0013`）：每次修改追加的完整 JSON 文档（参照模型、覆盖价、模型倍率、默认价、价格方案）、租户所属方案历史、配置版本号。首个版本由 `EnsurePricingConfig` 在 `pricing_config_state` 行锁下从 `model_prices` 转换，多副本只写一次 |
-| `checkout_orders` | 结账订单（`ord_`）：点数在**创建订单时**算定，webhook 只核对不重算；`dodo_payment_id` 唯一；付款成功后记下实付金额与币种（`paid_amount_minor`/`paid_currency`，`0002_checkout_paid.sql`），退款以它为基准。`provider`（`dodo`/`ezfp`/`opcpay`）与 `pay_type`（易支付的 `alipay`/`wxpay`/`usdt`）见 `0009_ezfp.sql`，旧行为空，空值按 `alipay_amount` 推断为一人付或 Dodo。易支付订单的 `dodo_session_id`/`dodo_payment_id` 存 `ezfp:<trade_no>`，前缀使不同服务商的 id 在唯一索引下不冲突 |
+| `checkout_orders` | 结账订单（`ord_`）：美元在**创建订单时**算定，webhook 只核对不重算；`dodo_payment_id` 唯一；付款成功后记下实付金额与币种（`paid_amount_minor`/`paid_currency`，`0002_checkout_paid.sql`），退款以它为基准。`provider`（`dodo`/`ezfp`/`opcpay`）与 `pay_type`（易支付的 `alipay`/`wxpay`/`usdt`）见 `0009_ezfp.sql`，旧行为空，空值按 `alipay_amount` 推断为一人付或 Dodo。易支付订单的 `dodo_session_id`/`dodo_payment_id` 存 `ezfp:<trade_no>`，前缀使不同服务商的 id 在唯一索引下不冲突 |
 | `credit_ledger` | 余额的全部变动（`led_`）：`grant`/`topup`/`alipay_topup`/`usage`/`refund`/`refund_reversal`/`dispute`/`dispute_reversal`/`adjust`（`account_purchase` 已定义但未使用），带 `balance_after`；`idempotency_key` 唯一。只追加：除存量压缩命令外，控制面不 UPDATE 或 DELETE 这张表。`0014` 起用量账目带 `period_start`、`period_end`、`request_count`；`0016` 起每条账目带 `gift_amount_micro`（本条金额中赠送的部分）与 `gift_balance_after_micro` |
 | `billing_settings` | 运维在 Console 保存的计费设置（`0016`），单行 `id = 1`：`signup_grant_micro`、`updated_by`、`updated_at`。没有这一行时注册赠送取 `Billing.SignupGrantCredits` |
 | `usage_charges` | 2026-11-16 起不再写入：扣费防重与费用都移到 `usage_records`。保留供 `-migrate backfill-usage-cost` 回填，下一个版本删除 |
@@ -1145,13 +1145,13 @@ Dodo 控制台里要把 webhook 指向 `<控制面地址>/billing/v1/dodo/webhoo
 
 **余额账目**（2026-11-16）：累计在三个时机封成一条 `usage` 账目——扣费时发现已过 `Billing.LedgerTimezone` 的午夜（`sealAt`）、`applyCredit` 写入任何其他账目之前（同一事务）、`RunUsageLedgerSeal` 每分钟扫描 `usage_acc_until` 到期的租户（每轮最多 500 个，每个租户一个事务并在锁内复查）。共用规则在 `store/usageledger.go`。账目时间经 `NextLedgerTime` 严格递增（至少比上一条晚 1 微秒；`last_ledger_at` 为空的旧租户先从账目读最新时间）。余额链由共享场景 `storetest.UsageLedger` / `CheckLedgerChain` 守护。只有注册赠送、`applyCredit` 与封账三处写账目，退款、争议、支付宝入账、调整都经过 `applyCredit`。
 
-**购买与赠送点数**（2026-11-24）：余额分为购买点数与赠送点数，`balance_micro` 仍是总余额（拦截只看它），`gift_balance_micro` 是其中赠送的部分，购买部分 = 总余额 − 赠送部分。不变式 `0 ≤ gift ≤ max(balance, 0)` 由 `model.NormalizeGift` 在每次写余额后维持。
+**购买与赠送美元**（2026-11-24）：余额分为购买美元与赠送美元，`balance_micro` 仍是总余额（拦截只看它），`gift_balance_micro` 是其中赠送的部分，购买部分 = 总余额 − 赠送部分。不变式 `0 ≤ gift ≤ max(balance, 0)` 由 `model.NormalizeGift` 在每次写余额后维持。
 
-- **入账**：写入方在账目上填 `gift_amount_micro`。注册赠送（`grant`）全部为赠送；运维调整按所选类型；充值、支付宝入账、退款、争议及其撤销为 0，只动购买部分。`store.CreditGift` 计算新的赠送余额，并把账目的 `gift_amount_micro` 改写为赠送余额的实际变动：退款或争议扣回的点数多于购买部分时，超出部分从赠送点数中扣，因此赠送余额也是一条余额链（`CheckLedgerChain` 校验）。
-- **扣费先扣赠送**：`AccrueUsage` 从赠送部分扣到 0 再扣购买部分，扣掉的赠送点数累计在 `usage_acc_gift_micro`，封账时写进用量账目。
-- **负数赠送调整**：要扣的赠送点数多于租户现有时拒绝（`store.ErrInsufficientGift` → `400`），不从购买点数补扣。
-- **退款上限**：「只退未用点数」的上限与租户侧可退金额预估只看购买部分（`refundLimit`、`RefundableOrders`），赠送点数不会抬高可退金额。
-- **历史数据**：迁移前的余额全部算购买点数，迁移前的账目 `gift_amount_micro` 为 0。
+- **入账**：写入方在账目上填 `gift_amount_micro`。注册赠送（`grant`）全部为赠送；运维调整按所选类型；充值、支付宝入账、退款、争议及其撤销为 0，只动购买部分。`store.CreditGift` 计算新的赠送余额，并把账目的 `gift_amount_micro` 改写为赠送余额的实际变动：退款或争议扣回的美元多于购买部分时，超出部分从赠送美元中扣，因此赠送余额也是一条余额链（`CheckLedgerChain` 校验）。
+- **扣费先扣赠送**：`AccrueUsage` 从赠送部分扣到 0 再扣购买部分，扣掉的赠送美元累计在 `usage_acc_gift_micro`，封账时写进用量账目。
+- **负数赠送调整**：要扣的赠送美元多于租户现有时拒绝（`store.ErrInsufficientGift` → `400`），不从购买美元补扣。
+- **退款上限**：「只退未用美元」的上限与租户侧可退金额预估只看购买部分（`refundLimit`、`RefundableOrders`），赠送美元不会抬高可退金额。
+- **历史数据**：迁移前的余额全部算购买美元，迁移前的账目 `gift_amount_micro` 为 0。
 
 **维护命令**：`-migrate backfill-usage-cost` 把 `usage_charges` 的费用写回没有价格来源的记录（`price_source = legacy`，倍率 1）；`-migrate compact-usage-ledger` 按账目时区合并升级前同一天、中间没有其他账目的连续用量账目，设置了 `Database.MaintenanceDSN` 时用它执行。两者都先检查表结构、可重复执行、以 JSON 行输出进度；`-migrate` 为此同时读取配置文件的 `Billing` 段。
 
@@ -1171,14 +1171,14 @@ Dodo 控制台里要把 webhook 指向 `<控制面地址>/billing/v1/dodo/webhoo
 
 | 事件 | 处理 |
 | --- | --- |
-| `payment.succeeded` | 按 metadata 的 `aisw_order_id`/`aisw_tenant_id` 找订单，核对租户、结账会话，**以及币种与订单一致、实付金额（含税）不低于订单金额**；`pending`/`failed` → `paid`，记下实付金额与币种，记入订单点数（幂等键 `topup:<payment_id>`）。核对不符时不入账，结果 `mismatch` 并记错误日志，需要运维介入 |
+| `payment.succeeded` | 按 metadata 的 `aisw_order_id`/`aisw_tenant_id` 找订单，核对租户、结账会话，**以及币种与订单一致、实付金额（含税）不低于订单金额**；`pending`/`failed` → `paid`，记下实付金额与币种，记入订单美元（幂等键 `topup:<payment_id>`）。核对不符时不入账，结果 `mismatch` 并记错误日志，需要运维介入 |
 | `payment.failed` / `payment.cancelled` | `pending` 订单 → `failed` |
-| `refund.succeeded` | 按累计退款占**实付金额**的比例扣回点数（向上取整，累计不超过订单点数），幂等键 `refund:<refund_id>`；退款币种与付款不同为 `mismatch`；Dodo 未给出金额时，全额退款按剩余金额处理，部分退款为 `mismatch`；全额退完订单 → `refunded` |
-| `dispute.opened` | 扣回订单剩余点数，订单 → `disputed`，幂等键 `dispute:<dispute_id>` |
-| `dispute.won` / `dispute.cancelled` | 商户保住款项，退回争议时扣的点数，幂等键 `dispute_won:<dispute_id>` |
-| 其他（含 `dispute.lost`、`dispute.accepted`、`dispute.expired`） | `200`，`ignored`；争议开启时扣回的点数保持扣回 |
+| `refund.succeeded` | 按累计退款占**实付金额**的比例扣回美元（向上取整，累计不超过订单美元），幂等键 `refund:<refund_id>`；退款币种与付款不同为 `mismatch`；Dodo 未给出金额时，全额退款按剩余金额处理，部分退款为 `mismatch`；全额退完订单 → `refunded` |
+| `dispute.opened` | 扣回订单剩余美元，订单 → `disputed`，幂等键 `dispute:<dispute_id>` |
+| `dispute.won` / `dispute.cancelled` | 商户保住款项，退回争议时扣的美元，幂等键 `dispute_won:<dispute_id>` |
+| 其他（含 `dispute.lost`、`dispute.accepted`、`dispute.expired`） | `200`，`ignored`；争议开启时扣回的美元保持扣回 |
 
-结账时控制面把 `billing_currency` 固定为充值包币种，并关闭折扣码与币种切换（`allow_discount_code`、`allow_currency_selection` 均为 `false`）。上面的金额核对是第二道防线，针对充值包配错产品的情况，例如自定义金额包配到了固定价格产品上：Dodo 会忽略传入的金额、按产品价收款，订单却已按租户所选金额算好了点数。在 Dodo 测试环境实测：未关闭币种切换时，从日本访问会把 $12.34 本地化为 ¥2,025。
+结账时控制面把 `billing_currency` 固定为充值包币种，并关闭折扣码与币种切换（`allow_discount_code`、`allow_currency_selection` 均为 `false`）。上面的金额核对是第二道防线，针对充值包配错产品的情况，例如自定义金额包配到了固定价格产品上：Dodo 会忽略传入的金额、按产品价收款，订单却已按租户所选金额算好了美元。在 Dodo 测试环境实测：未关闭币种切换时，从日本访问会把 $12.34 本地化为 ¥2,025。
 
 **币种清单（2026-11-11）**：充值包、包月账号与预售的保存和结账只接受 `model.SupportedCurrencies`（与 Dodo SDK `Currency` 枚举一致，`internal/billing/dodo` 测试守护；Console `lib/console/currencies.ts` 镜像并有同步测试），取代原先只检查三位大写字母的正则。起因是一个预售被存成币种 `ISO`：保存通过，结账时 Dodo 拒绝 `billing_currency`，商户只看到 `503`。清单出现前已存的不合法币种不会自动修改：结账返回 `400`，Console 选单保留显示原值，须改选后才能保存。默认测试通过；Playwright 计费 e2e 本机缺浏览器未跑。
 
@@ -1204,7 +1204,7 @@ Dodo 控制台里要把 webhook 指向 `<控制面地址>/billing/v1/dodo/webhoo
 | `GET`、`POST /operator/v1/billing/catalog/pending/approve-all` | 平台会话 | `GET` 返回整个队列的 `{revision, count, removals}`。`POST {revision}` 在同一事务中批准确认过的整批提案，返回 `{approved}`，队列变化时返回 `409`。成功的提案逐条记录审核历史，写入路由超时为 30 秒 |
 | `GET /operator/v1/billing/tenants` | 平台会话 | 租户及其 owner 邮箱（`owner_email`：最早的有效 owner，无有效 owner 时取最早的 owner；无 owner 时省略）、模式、余额（另带购买与赠送两部分）、方案与尚未封账的累计；`status`、`q` 筛选同 `GET /operator/v1/tenants` |
 | `PUT /operator/v1/billing/tenants/:id/mode` | 平台会话 | `{mode}`，`204` |
-| `POST /operator/v1/billing/tenants/:id/adjust` | 平台会话 | `{amount_micro, credit_type?, reason}`，写 `adjust` 账目；`credit_type` 为 `gift`（省略时的默认值）或 `purchased`，其他值 `400`；扣减的赠送点数多于租户现有时 `400` |
+| `POST /operator/v1/billing/tenants/:id/adjust` | 平台会话 | `{amount_micro, credit_type?, reason}`，写 `adjust` 账目；`credit_type` 为 `gift`（省略时的默认值）或 `purchased`，其他值 `400`；扣减的赠送美元多于租户现有时 `400` |
 | `GET`、`PUT /operator/v1/billing/settings` | 平台会话 | 计费设置：`{signup_grant_micro, saved, updated_by?, updated_at?}`。`PUT {signup_grant_micro}` 须 ≥ 0（缺失或负数 `400`），对此后注册的租户生效；`saved` 为 false 表示仍取配置文件默认值。仅 `Billing.Enabled` 且配置了服务商时挂载 |
 | `GET /operator/v1/billing/orders`、`/ledger` | 平台会话 | 跨租户，可选 `tenant_id`；带 `tenant_id` 时账目响应带 `pending_usage` |
 
@@ -1220,9 +1220,9 @@ Dodo 控制台里要把 webhook 指向 `<控制面地址>/billing/v1/dodo/webhoo
 
 ### 支付宝（一人付）
 
-额度在支付宝，点数在本服务。租户在支付宝购买次数或积分（`QUANTITY` + `COUNT`/`POINT`）套餐，额度留在支付宝；在 Console 兑换时控制面先持久化兑换记录（`apr_` id 即一人付幂等编号，数量与点数在创建时按配置比例算定），再调用 `/consume`，只有 `SUCCEEDED`、`confirmed=true` 且编号、数量、单位一致时，才在同一事务里把记录标为成功并以 `alipay:<id>` 幂等键记入 `alipay_topup` 账目。`FAILED`（或 `/consume` 本身被 `400`/`409 CONFLICT` 拒绝）标为失败；`PROCESSING`/`UNKNOWN`/超时/5xx 保持 `pending`，之后用原编号查 `/consumption`，`404` 时以原参数重发 `/consume`，绝不换号再扣。确认成功但字段不符的答复记错误日志并保持待确认，等运维介入。每个租户同时只能有一笔待确认兑换；后台每分钟恢复一批（≤10 笔、创建满 30 秒的）待确认记录，覆盖进程重启。同一兑换两次恢复至少间隔 5 秒，避免共享的 120 次/分钟限流被刷光。
+额度在支付宝，美元在本服务。租户在支付宝购买次数或积分（`QUANTITY` + `COUNT`/`POINT`）套餐，额度留在支付宝；在 Console 兑换时控制面先持久化兑换记录（`apr_` id 即一人付幂等编号，数量与美元在创建时按配置比例算定），再调用 `/consume`，只有 `SUCCEEDED`、`confirmed=true` 且编号、数量、单位一致时，才在同一事务里把记录标为成功并以 `alipay:<id>` 幂等键记入 `alipay_topup` 账目。`FAILED`（或 `/consume` 本身被 `400`/`409 CONFLICT` 拒绝）标为失败；`PROCESSING`/`UNKNOWN`/超时/5xx 保持 `pending`，之后用原编号查 `/consumption`，`404` 时以原参数重发 `/consume`，绝不换号再扣。确认成功但字段不符的答复记错误日志并保持待确认，等运维介入。每个租户同时只能有一笔待确认兑换；后台每分钟恢复一批（≤10 笔、创建满 30 秒的）待确认记录，覆盖进程重启。同一兑换两次恢复至少间隔 5 秒，避免共享的 120 次/分钟限流被刷光。
 
-**自动兑换（2026-12-07）。** 支付宝常在自己的 App 内回跳，那里没有 Console 登录态，原先靠浏览器回跳后兑换的点数因此不入账。现在购买意图记录用途 `purpose`（`credits`、`presale`，旧版 Console 为空），由 `RunAlipayAutoRedeem` 每 20 秒运行一轮 `AutoRedeemAlipay`：列出近 24 小时内用途为 `credits`、状态为 `ready`/`unknown` 的购买（`ListAlipayPurchases`，至多 500 条），按租户取最新一条。购买后 30 分钟内每轮都读，之后每 5 分钟读一次；每轮至多 10 个租户，从未读过和最久之前读过的优先。概览读到待入账额度时清掉该租户的读取时间，下一轮就读。读取时跳过以下租户：1 小时内为预售购买过的，以及有待确认兑换的（交给恢复流程）。剩余额度大于 0 时，取 `min(剩余, max_amount)`，以新 `apr_` id 同时作 `action_id` 与幂等编号，先保存再 `/consume`，创建人记为购买者，结算与审计和手动兑换相同。读取时间只存在内存里，重启后最多多读一次。每轮一人付调用至多为 2 次目录调用（缓存 60 秒）加 10 次 `/access`，有额度时再加 `/consume`。概览新增 `auto_redeem`：租户可兑换、近 24 小时内为点数购买过、且不在预售保留期内时为 true，Console 此时不显示「入账」按钮。迁移 `billing/0017_alipay_purchase_purpose.sql` 新增 `alipay_purchases.purpose` 与索引 `idx_alipay_purchases_purpose_created (purpose, created_at)`。
+**自动兑换（2026-12-07）。** 支付宝常在自己的 App 内回跳，那里没有 Console 登录态，原先靠浏览器回跳后兑换的美元因此不入账。现在购买意图记录用途 `purpose`（`credits`、`presale`，旧版 Console 为空），由 `RunAlipayAutoRedeem` 每 20 秒运行一轮 `AutoRedeemAlipay`：列出近 24 小时内用途为 `credits`、状态为 `ready`/`unknown` 的购买（`ListAlipayPurchases`，至多 500 条），按租户取最新一条。购买后 30 分钟内每轮都读，之后每 5 分钟读一次；每轮至多 10 个租户，从未读过和最久之前读过的优先。概览读到待入账额度时清掉该租户的读取时间，下一轮就读。读取时跳过以下租户：1 小时内为预售购买过的，以及有待确认兑换的（交给恢复流程）。剩余额度大于 0 时，取 `min(剩余, max_amount)`，以新 `apr_` id 同时作 `action_id` 与幂等编号，先保存再 `/consume`，创建人记为购买者，结算与审计和手动兑换相同。读取时间只存在内存里，重启后最多多读一次。每轮一人付调用至多为 2 次目录调用（缓存 60 秒）加 10 次 `/access`，有额度时再加 `/consume`。概览新增 `auto_redeem`：租户可兑换、近 24 小时内为美元购买过、且不在预售保留期内时为 true，Console 此时不显示「入账」按钮。迁移 `billing/0017_alipay_purchase_purpose.sql` 新增 `alipay_purchases.purpose` 与索引 `idx_alipay_purchases_purpose_created (purpose, created_at)`。
 
 一人付不报告逐笔付款，也没有退款（`/refunds` 等返回 501）：购买入口 `READY`、页面回跳、扫码都**不**入账，Console 回跳后只在有限次数内重新读取额度。买断/时长模式或尚未 `ENABLED` 的项目，概览如实返回 `supported`/`can_purchase`/`can_redeem` 为 false，购买与兑换返回 `409`，不调用一人付。能力与套餐缓存 60 秒；每个操作的一人付调用合计受 8 秒期限约束（路由 9 秒，低于 Console 的 10 秒），写操作与请求解绑，客户端离开不会截断要记录的核销。一人付用户 ID 是会话中的租户 id，请求体只接受 `action_id`、`sku_id`、`amount` 与购买的 `purpose`（未知字段 `400`）。
 
@@ -1237,7 +1237,7 @@ Dodo 控制台里要把 webhook 指向 `<控制面地址>/billing/v1/dodo/webhoo
 
 迁移 `billing/0007_alipay.sql` 新增 `alipay_purchases` 与 `alipay_redemptions`；`billing/0017_alipay_purchase_purpose.sql` 给购买加 `purpose`；`billing/0008_alipay_presale.sql` 给预售与订单加 `alipay_amount`，给兑换加 `presale_order_id`。
 
-**账号预售的支付宝支付**：兑换记录带 `presale_order_id` 时，不入点数账目，而是结算预售订单。创建时同一事务保存 `pending` 订单（占名额）与 `pending` 兑换；确认核销成功才把订单标为 `paid`（进入待发货），确定失败标为 `failed` 并释放名额，未知结果保持 `pending`。同一 `action_id` 不能用于另一个预售。`alipay_amount > 0` 的订单在 `refundLimit` 中一律拒绝退款。只配支付宝时，`GET /admin/v1/billing` 的 `payment_methods` 为 `{dodo: false, alipay: true}`，公开目录只返回模型单价。审计动作 `billing.alipay.purchase`、`billing.alipay.redeem`。
+**账号预售的支付宝支付**：兑换记录带 `presale_order_id` 时，不入美元账目，而是结算预售订单。创建时同一事务保存 `pending` 订单（占名额）与 `pending` 兑换；确认核销成功才把订单标为 `paid`（进入待发货），确定失败标为 `failed` 并释放名额，未知结果保持 `pending`。同一 `action_id` 不能用于另一个预售。`alipay_amount > 0` 的订单在 `refundLimit` 中一律拒绝退款。只配支付宝时，`GET /admin/v1/billing` 的 `payment_methods` 为 `{dodo: false, alipay: true}`，公开目录只返回模型单价。审计动作 `billing.alipay.purchase`、`billing.alipay.redeem`。
 
 ### 易支付（EZFP）
 
@@ -1246,7 +1246,7 @@ Dodo 控制台里要把 webhook 指向 `<控制面地址>/billing/v1/dodo/webhoo
 - **下单**：先存 `pending` 订单（`provider=ezfp`、`pay_type`），再以 `method=jump` 调 `api/pay/create`，`out_trade_no` 为订单 id，`param` 为租户 id，`clientip` 为请求来源（控制面只看到 Console 的地址）；把 `ezfp:<trade_no>` 记为会话 id。下单失败（含结果未知）标记订单失败、释放账号占用或预售名额，返回 `503`。请求以商户私钥 SHA256WithRSA 签名；`code=0` 的答复以平台公钥验签并检查时间戳在 ±300 秒内，不通过一律视为结果未知。
 - **结算**：通知（GET 或 POST 表单）只验签、不限时间戳新旧；查询答复同样验签。两者都在核对商户 ID、交易状态与订单服务商后，归约为 `store.BillingEvent`（`Provider: ezfp`，事件 id `ezfp:pay:<trade_no>`，付款与会话 id `ezfp:<trade_no>`，CNY），走 `ApplyBillingEvent` 的同一事务与去重；`paymentSucceeded` 新增服务商核对，Dodo 事件（`Provider` 为空）不能结算易支付订单，反之亦然。租户取自订单，`param` 只作交叉核对。
 - **补救**：`POST /admin/v1/billing/orders/:id/refresh`（Console 回跳时发一次、「再次确认」每次一发）与后台 `RunEzfpRecovery`（每分钟，≤20 笔创建满 30 秒、未满 2 小时的待付款易支付订单；同一订单两次查询至少间隔 5 秒）都调用 `api/pay/query`。易支付报告已退款或冻结的待付款订单记错误日志，留给运维。
-- **退款**：`submitRefund` 先按订单服务商分派。易支付以 `rfd_` id 为 `out_refund_no` 调 `api/pay/refund`，答复成功即 `RecordRefundSubmitted(ezfp:<refund_no>)` 并合成带 `RefundRequestID` 的 `refund_succeeded` 事件立即结算；`code≠0` 为拒绝（失败并退回冻结点数）；其他错误保持 `processing`，恢复循环以 `api/pay/refundquery` 查询：1 成功、0 失败，查不到时留给运维 `fail`，不自动重发。退款申请、审批与运维退款在 Dodo 或易支付之一配置时可用；订单所属服务商未配置时，租户申请返回 `409 order_state`，已批准的退款以 `the order has no payment or product to refund` 失败。
+- **退款**：`submitRefund` 先按订单服务商分派。易支付以 `rfd_` id 为 `out_refund_no` 调 `api/pay/refund`，答复成功即 `RecordRefundSubmitted(ezfp:<refund_no>)` 并合成带 `RefundRequestID` 的 `refund_succeeded` 事件立即结算；`code≠0` 为拒绝（失败并退回冻结美元）；其他错误保持 `processing`，恢复循环以 `api/pay/refundquery` 查询：1 成功、0 失败，查不到时留给运维 `fail`，不自动重发。退款申请、审批与运维退款在 Dodo 或易支付之一配置时可用；订单所属服务商未配置时，租户申请返回 `409 order_state`，已批准的退款以 `the order has no payment or product to refund` 失败。
 
 迁移 `billing/0009_ezfp.sql` 为 `checkout_orders` 增加 `provider`、`pay_type` 与索引 `idx_checkout_orders_provider (provider, status, created_at)`。新建的 Dodo 与一人付预售订单也会写明 `provider`。控制面与 Console 须一起升级，Gateway 与 Agent 不需要升级。
 
@@ -1265,7 +1265,7 @@ Dodo 控制台里要把 webhook 指向 `<控制面地址>/billing/v1/dodo/webhoo
 - `billing_webhook_events` 还没有保留期清理，会随事件持续增长。`usage_charges` 已停止写入，下一个版本删除。
 - 手工调整余额（`/adjust`）没有幂等键，重复提交会记两次；Console 只发送一次、不自动重试。
 - 易支付只用模拟接口验证（签名向量、客户端、logic、handler、真实客户端经 HTTPS 的 e2e，临时 PostgreSQL 16 / MySQL 8.0 上的 0009 迁移与 `storetest.EzfpOrders`）：未用真实商户号联调；手机微信 jump 页面、`out_refund_no` 是否真正防重复、通知重投是否重新签名都未实测。`clientip` 是 Console 的地址，微信手机 H5 支付可能因此受限。易支付后台手工发起的退款不会同步进系统；多副本各自运行恢复，查询量随副本数增加。
-- 支付宝（一人付）只用模拟接口验证：未配置真实 `opcpay_api_key`，没有只读查询过真实 `/capabilities`、`/product`，没有真实购买与核销。只支持次数/积分套餐；一人付通知（webhook）未接入，到账靠读取额度；一人付无退款，已兑换的点数如需退回只能运维手工调整，支付宝侧额度不返还；支付宝支付的预售订单同样不能在系统内退款。次数包每次核销只能扣 1，预售的支付宝额度数量大于 1 须使用积分包。
+- 支付宝（一人付）只用模拟接口验证：未配置真实 `opcpay_api_key`，没有只读查询过真实 `/capabilities`、`/product`，没有真实购买与核销。只支持次数/积分套餐；一人付通知（webhook）未接入，到账靠读取额度；一人付无退款，已兑换的美元如需退回只能运维手工调整，支付宝侧额度不返还；支付宝支付的预售订单同样不能在系统内退款。次数包每次核销只能扣 1，预售的支付宝额度数量大于 1 须使用积分包。
 
 ## 告警评估与通知（P09/C29）
 
@@ -1386,10 +1386,10 @@ api_docs(
 
 Claude Code 与 Codex 均按账号独立售卖；同一 Agent 可分别把两种账号售给不同商户，不把整台 Agent 绑定给单一商户。补充默认测试及竞态检查，覆盖两种账号分别购买、库存可见性和互相拒绝访问；真实上游账号联调尚未验收。
 
-新增 `AccountSales` store 边界及内存/SQL 实现、`account_sales` 库存、`account_purchases` 不可变收据和独立的 `account_sales_lock` 容量锁（billing 命名空间 `0004_account_sales.sql`，PostgreSQL/MySQL）。购买在单个事务中扣点数、绑定唯一商户、延长一个自然月、切换为 `account_monthly`、写 `account_purchase` 账目并提交吊销 outbox；重复 `request_id` 返回原收据。账号目标不可修改，下架仍保留已付款权限，库存不恢复共享。
+新增 `AccountSales` store 边界及内存/SQL 实现、`account_sales` 库存、`account_purchases` 不可变收据和独立的 `account_sales_lock` 容量锁（billing 命名空间 `0004_account_sales.sql`，PostgreSQL/MySQL）。购买在单个事务中扣美元、绑定唯一商户、延长一个自然月、切换为 `account_monthly`、写 `account_purchase` 账目并提交吊销 outbox；重复 `request_id` 返回原收据。账号目标不可修改，下架仍保留已付款权限，库存不恢复共享。
 
-新增平台账号商品 GET/POST/PUT 与商户库存 GET、购买/续费 POST；`AccountSales.Enabled` 可在无 Dodo 配置时独立开启，`Billing.Enabled` 也继续启用这部分能力。仅开启账号包月时可由运维调整余额，支付端点不挂载、用量不扣点数；Key 校验下发 `accounts` 运行时级授权，商户模型清单同步过滤。完整契约与[升级顺序](../../docs/billing-accounts.md#数据授权与升级)见账号包月说明。必须先更新全部 Gateway，再迁移控制面并启用库存；旧 Gateway 不执行该授权。
+新增平台账号商品 GET/POST/PUT 与商户库存 GET、购买/续费 POST；`AccountSales.Enabled` 可在无 Dodo 配置时独立开启，`Billing.Enabled` 也继续启用这部分能力。仅开启账号包月时可由运维调整余额，支付端点不挂载、用量不扣美元；Key 校验下发 `accounts` 运行时级授权，商户模型清单同步过滤。完整契约与[升级顺序](../../docs/billing-accounts.md#数据授权与升级)见账号包月说明。必须先更新全部 Gateway，再迁移控制面并启用库存；旧 Gateway 不执行该授权。
 
-**法币标价（2026-11-11）**：账号商品改存 `price_minor`/`currency`/`dodo_product_id`（`billing/0005_account_fiat.sql`，迁移下架现有商品并清零价格、保留已售期限），点数购买 `POST /admin/v1/billing/accounts/:id/purchase`、`store.BuyAccount` 与 `account_purchases` 写入已移除。新增 `POST /admin/v1/billing/accounts/:id/checkout`（仅 `Billing.Enabled`）：锁定账号复核价格与持有者，30 分钟内其他商户的待付款订单视为占用，插入带 `account_id` 的结账订单并以订单金额打开 Dodo「按意愿付费」产品结账；结账未能发起时订单标为失败以释放占用。`ApplyBillingEventRules` 对账号订单在付款成功后经 `BillingTx.AccountSaleByID`/`GrantAccount` 开通一个月、切换 `account_monthly`、写 `account_expires_at` 并提交吊销 outbox，不写点数账目；无法开通时订单保持已付款并返回 `mismatch`。商户自助退款因无点数而被拒，运维退款不缩短期限。内存与 SQL store 共用 `internal/store/storetest` 场景；`billing` 迁移命名空间恢复执行时跳过已生效的加列、删列与建索引。默认与竞态测试通过，临时 MySQL 8.0 实测通过，PostgreSQL live 与真实 Dodo 付款未验收。
+**法币标价（2026-11-11）**：账号商品改存 `price_minor`/`currency`/`dodo_product_id`（`billing/0005_account_fiat.sql`，迁移下架现有商品并清零价格、保留已售期限），美元购买 `POST /admin/v1/billing/accounts/:id/purchase`、`store.BuyAccount` 与 `account_purchases` 写入已移除。新增 `POST /admin/v1/billing/accounts/:id/checkout`（仅 `Billing.Enabled`）：锁定账号复核价格与持有者，30 分钟内其他商户的待付款订单视为占用，插入带 `account_id` 的结账订单并以订单金额打开 Dodo「按意愿付费」产品结账；结账未能发起时订单标为失败以释放占用。`ApplyBillingEventRules` 对账号订单在付款成功后经 `BillingTx.AccountSaleByID`/`GrantAccount` 开通一个月、切换 `account_monthly`、写 `account_expires_at` 并提交吊销 outbox，不写美元账目；无法开通时订单保持已付款并返回 `mismatch`。商户自助退款因无美元而被拒，运维退款不缩短期限。内存与 SQL store 共用 `internal/store/storetest` 场景；`billing` 迁移命名空间恢复执行时跳过已生效的加列、删列与建索引。默认与竞态测试通过，临时 MySQL 8.0 实测通过，PostgreSQL live 与真实 Dodo 付款未验收。
 
 **账号预售（2026-11-11）**：新增 `AccountPresales` store 边界及内存/SQL 实现、`account_presales` 表，`account_sales.kind` 与 `checkout_orders.presale_id`（billing 命名空间 `0006_account_presale.sql`，PostgreSQL/MySQL，schema 校验覆盖新表）。预售只定义类型、法币月价、Dodo 产品与名额（1–10000，最多 100 个），类型不可更改；名额统计 30 分钟内的待付款结账与已付款未分配订单。`POST /admin/v1/billing/presales/:id/checkout` 锁定预售行复核价格与名额后建单，结账未能发起时释放名额。`ApplyBillingEventRules` 对预售订单只标记已付款，不开通、不切模式、不写账目。`POST /operator/v1/billing/orders/:id/assign` 经共享规则 `store.AssignPresaleRules` 在 READ COMMITTED 事务中按订单 → 计费行 → 账号的顺序加锁，校验待发货、无进行中退款、类型一致、无其他商户持有或结账占用，然后复用 `GrantAccount`；logic 层另外校验节点专属，成功后使校验缓存失效并记 `billing.presale.assign` 审计。平台订单列表支持 `fulfillment=awaiting`。账号商品创建须带 `kind`，下架商品可以不标价。内存与 SQL store 共用 `storetest.PresaleCheckouts`；在临时 PostgreSQL 16 与 MySQL 8.0 上，gormstore 的迁移、升级保留数据、账号结账与预售等 live 用例通过；原生备份恢复与 Redis 相关 live 用例需要额外环境，未运行。同时修正了既有 `AccountCheckouts` 在非 UTC 时区比较到期时间的断言。真实 Dodo 付款与部署尚未验收。

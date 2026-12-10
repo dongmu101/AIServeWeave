@@ -845,7 +845,7 @@ const alipayRecoveryInterval = time.Minute
 // alipayAutoRedeemInterval is how often quota bought for credits is looked
 // for and redeemed. A round reads at most a handful of tenants.
 //
-// alipayAutoRedeemInterval 是查找并自动兑换为点数购买的额度的间隔。每轮至多读取少数几个租户。
+// alipayAutoRedeemInterval 是查找并自动兑换为美元购买的额度的间隔。每轮至多读取少数几个租户。
 const alipayAutoRedeemInterval = 20 * time.Second
 
 // ezfpRecoveryInterval is how often pending 易支付 orders and processing

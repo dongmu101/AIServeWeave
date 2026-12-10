@@ -267,7 +267,7 @@ export function BillingView({ role, returning, alipayReturning = false, ezfpRetu
 
   // Account purchases are paid directly, not from the credit balance, so the
   // credit heading and balance are left out there to avoid suggesting they are.
-  // 账号购买直接付款、不扣点数余额，因此这些分区不显示点数说明与余额，以免造成误解。
+  // 账号购买直接付款、不扣美元余额，因此这些分区不显示美元说明与余额，以免造成误解。
   const accountTab = tab === "presales" || tab === "accounts";
 
   const portal = Boolean(data?.hasCustomer && canPurchase);
@@ -377,7 +377,7 @@ function BalanceSummary({ overview, canPurchase }: { overview: BillingOverview; 
           <dd className="font-heading text-2xl font-semibold break-all">{t("tenant.billingCreditsValue", { credits: formatCredits(overview.balanceMicro, locale) })}</dd>
           {/* Usage, not cash: the terms say credits have no cash value. A zero
               or overdrawn balance covers nothing, so it says nothing.
-              说的是用量而不是现金：服务条款写明点数不具现金价值。余额为零或透支时抵不了用量，不显示。 */}
+              说的是用量而不是现金：服务条款写明美元不具现金价值。余额为零或透支时抵不了用量，不显示。 */}
           {overview.balanceMicro > 0 ? <dd className="text-xs text-muted-foreground break-all">{t("tenant.billingBalanceUsage", { amount: formatCreditsUsd(overview.balanceMicro, locale) })}</dd> : null}
         </div>
         <div className="grid min-w-0 gap-1">
@@ -421,7 +421,7 @@ function PackagesCard({ packages, methods, canPurchase }: { packages: CreditPack
  * the server applies, so a refused amount is explained before it is sent.
  *
  * PackageOffer 是一个充值包及其购买按钮。自定义充值包在购买者输入时就把金额换算成
- * 点数，并做与服务端相同的范围检查，这样一个会被拒绝的金额在发送前就已说明原因。
+ * 美元，并做与服务端相同的范围检查，这样一个会被拒绝的金额在发送前就已说明原因。
  */
 function PackageOffer({ pkg, methods, canPurchase }: { pkg: CreditPackage; methods: PaymentMethods; canPurchase: boolean }) {
   const { t, locale } = useI18n();

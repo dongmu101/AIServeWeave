@@ -207,7 +207,7 @@ func RegisterHandlers(server *rest.Server, ctx *svc.ServiceContext) {
 		})
 		// Billing settings an operator saves: the signup grant.
 		//
-		// 运维保存的计费设置：注册赠送点数。
+		// 运维保存的计费设置：注册赠送美元。
 		server.AddRoutes([]rest.Route{
 			billingRoute(http.MethodGet, "/operator/v1/billing/settings", requirePlatformSession, getBillingSettings(ctx)),
 			billingRoute(http.MethodPut, "/operator/v1/billing/settings", requirePlatformSession, putBillingSettings(ctx)),
@@ -244,7 +244,7 @@ func RegisterHandlers(server *rest.Server, ctx *svc.ServiceContext) {
 	// Alipay (一人付) redeems quota bought in Alipay into credits. Its routes
 	// call 一人付, so they get the provider-call bound.
 	//
-	// 支付宝（一人付）把在支付宝购买的额度兑换为点数。这些路由会调用一人付，因此使用
+	// 支付宝（一人付）把在支付宝购买的额度兑换为美元。这些路由会调用一人付，因此使用
 	// 服务商调用的时限。
 	if ctx.Config.Billing.Enabled && ctx.Config.Billing.Alipay.Enabled {
 		server.AddRoutes([]rest.Route{

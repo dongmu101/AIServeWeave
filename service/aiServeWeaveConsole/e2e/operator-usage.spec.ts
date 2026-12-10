@@ -23,7 +23,7 @@ test("operator usage ranks tenants by name, drills into one, and keeps it across
   await expect(rows.nth(0)).toContainText("55.6%");
   await expect(rows.nth(1)).toContainText("Alpha Studio");
   await expect(page.locator("tfoot")).toContainText("9,000");
-  await expect(page.getByText("消耗点数", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("消耗美元", { exact: true }).first()).toBeVisible();
 
   await page.getByRole("button", { name: /Alpha Studio/ }).click();
   await expect(page.getByRole("tab")).toHaveCount(1);
@@ -49,7 +49,7 @@ test("operator usage hides credits with billing off and says when a window is em
   await page.route(/\/api\/operator\/operator\/v1\/tenants(\?|$)/, route => route.fulfill({ status: 503, json: { error: "unavailable" } }));
   await page.goto("/operator/usage");
   await expect(page.locator("tbody tr").first()).toContainText("tnt_b");
-  await expect(page.getByText("消耗点数")).toHaveCount(0);
+  await expect(page.getByText("消耗美元")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /tnt_a/ })).toBeVisible();
   items = [];
   await page.getByRole("button", { name: "近 30 天", exact: true }).click();

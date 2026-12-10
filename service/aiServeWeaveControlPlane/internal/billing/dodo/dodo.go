@@ -136,7 +136,7 @@ func (p *Provider) CreateCustomer(ctx context.Context, email, name, tenantID str
 // that again before anything is credited.
 //
 // CreateCheckout 实现 billing.Provider。结账以订单币种收款且不接受折扣码，因此租户支付
-// 的正是订单点数的定价；入账前还会依据付款事件再核对一次。
+// 的正是订单美元的定价；入账前还会依据付款事件再核对一次。
 func (p *Provider) CreateCheckout(ctx context.Context, req billing.CheckoutRequest) (billing.Checkout, error) {
 	item := dodopayments.ProductItemReqParam{
 		ProductID: dodopayments.F(req.ProductID),

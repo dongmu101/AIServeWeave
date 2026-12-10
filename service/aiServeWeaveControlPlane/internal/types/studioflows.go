@@ -185,7 +185,7 @@ type FinishStudioRunRequest struct {
 // million units.
 //
 // StudioPricesResponse 是 GET /internal/v1/studio/prices 的应答：按租户方案，所请求的
-// 每个模型各计量项的售价，单位为每百万单位的微点数。
+// 每个模型各计量项的售价，单位为每百万单位的微美元。
 type StudioPricesResponse struct {
 	Data []StudioModelPrice `json:"data"`
 }

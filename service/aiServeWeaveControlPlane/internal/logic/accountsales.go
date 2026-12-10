@@ -150,7 +150,7 @@ func (s *Service) SaveAccountSale(ctx context.Context, actor Actor, in model.Acc
 //
 // CreateAccountCheckout 经 pay 的服务商（零值 Payment 即 Dodo）为一个账号的一个月发起
 // 法币结账。只有 owner 或 admin 可以购买。只有服务商确认付款后才开通这一个月；这里不变动
-// 任何点数。expectedMinor 与 currency 必须与标价一致，读取与购买之间的改价视为冲突。经
+// 任何美元。expectedMinor 与 currency 必须与标价一致，读取与购买之间的改价视为冲突。经
 // Dodo 时账号须使用「按意愿付费」产品：订单金额会传给结账；经易支付时须以 CNY 标价。
 func (s *Service) CreateAccountCheckout(ctx context.Context, actor Actor, accountID string, expectedMinor int64, currency string, pay Payment) (CheckoutResult, error) {
 	provider, err := s.resolvePayment(pay)

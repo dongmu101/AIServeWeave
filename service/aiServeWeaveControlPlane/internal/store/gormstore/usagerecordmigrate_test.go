@@ -37,12 +37,12 @@ func TestLoadUsageRecordsMigrationsParsesEmbeddedSQL(t *testing.T) {
 			// adds key_id and user_id; 0004 widens the id columns to hold UUIDv7
 			// ids; 0005 adds the meter breakdown and pricing columns; 0006 adds
 			// the (tenant_id, created_at, id) index the per-request list walks;
-			// 0007 adds schema comments.
+			// 0007 adds schema comments; 0008 renames the credit unit in those comments to USD.
 			// 0001 建表；0002 把它转换为按时间分区；0003 新增 key_id 与 user_id；0004
 			// 加宽 id 列以容纳 UUIDv7 id；0005 新增计量项细分与计价列；0006 新增逐笔列表所用的
-			// (tenant_id, created_at, id) 索引；0007 添加表和字段注释。
-			if len(files) != 7 {
-				t.Fatalf("loadMigrations(usage_records, %s) returned %d files, want 7", dialect, len(files))
+			// (tenant_id, created_at, id) 索引；0007 添加表和字段注释；0008 把注释中的计费单位改为美元。
+			if len(files) != 8 {
+				t.Fatalf("loadMigrations(usage_records, %s) returned %d files, want 8", dialect, len(files))
 			}
 		})
 	}

@@ -114,9 +114,9 @@ Gateway 按剩余额度与重置时间调度 Claude Code 和 Codex 账户，Agen
 
 画布编辑、版本保存、执行、实时事件和运行记录已交付。默认测试通过，数据库与浏览器验证见 11 月 30 日记录。先迁移并升级控制面（`studio/0004`–`0007`），再升级 Gateway。详见 [Gateway](service/aiServeWeaveGateway/STATUS.md#studio-编排与运行2026-11-26) 和 [控制面](service/aiServeWeaveControlPlane/STATUS.md#studio-编排存储2026-11-25)。
 
-## 购买与赠送点数、注册赠送入库（2026-11-24）
+## 购买与赠送美元、注册赠送入库（2026-11-24）
 
-余额已区分购买与赠送点数，注册赠送由运维配置。默认测试和 Console 浏览器专项通过，`billing/0016` 的实库用例与真实控制面、Console 的端到端联调尚未验收。先迁移并升级控制面，再升级 Console。已有余额全部计为购买点数，回退需恢复迁移前备份。详见 [计价说明](docs/billing-token-pricing.md#购买点数与赠送点数) 和 [Console](service/aiServeWeaveConsole/STATUS.md#购买与赠送点数注册赠送设置2026-11-24)。
+余额已区分购买与赠送美元，注册赠送由运维配置。默认测试和 Console 浏览器专项通过，`billing/0016` 的实库用例与真实控制面、Console 的端到端联调尚未验收。先迁移并升级控制面，再升级 Console。已有余额全部计为购买美元，回退需恢复迁移前备份。详见 [计价说明](docs/billing-token-pricing.md#购买美元与赠送美元) 和 [Console](service/aiServeWeaveConsole/STATUS.md#购买与赠送美元注册赠送设置2026-11-24)。
 
 ## Studio 对话（2026-11-16）
 
@@ -124,7 +124,7 @@ Gateway 按剩余额度与重置时间调度 Claude Code 和 Codex 账户，Agen
 
 ## 按 token 计价：官方价 × 倍率（2026-11-16）
 
-点数按基础价、模型倍率与方案系数计价。默认测试、两种数据库的 live 用例和 Console 计费专项通过。真实计价全链路、CLI 实际缓存字段、上游价目表同步和生产规模索引耗时尚未验收。
+美元按基础价、模型倍率与方案系数计价。默认测试、两种数据库的 live 用例和 Console 计费专项通过。真实计价全链路、CLI 实际缓存字段、上游价目表同步和生产规模索引耗时尚未验收。
 
 先升级控制面与 Console，再升级 Gateway，最后升级 Agent。PostgreSQL 的 `usage_records/0006` 建索引期间会阻塞用量写入。Claude CLI 桥接开始计入缓存用量，回退控制面需恢复备份。详见 [按 token 计价](docs/billing-token-pricing.md#升级)。
 
@@ -152,9 +152,9 @@ Gateway 按剩余额度与重置时间调度 Claude Code 和 Codex 账户，Agen
 
 公开首页与条款页已交付，Console 检查与本机浏览器验证通过。营运方信息仍待配置，条款尚未审阅，正式部署和 Antom 审核尚未完成。详见 [Console README](service/aiServeWeaveConsole/README.md#公开首页与法律条款)。
 
-## 支付宝（一人付）点数兑换（2026-11-11）
+## 支付宝（一人付）美元兑换（2026-11-11）
 
-点数兑换已交付，默认测试、实库用例与 Console 浏览器专项通过。真实套餐查询、购买、核销与部署尚未验收。详见 [支付宝说明](docs/billing-alipay.md)。
+美元兑换已交付，默认测试、实库用例与 Console 浏览器专项通过。真实套餐查询、购买、核销与部署尚未验收。详见 [支付宝说明](docs/billing-alipay.md)。
 
 ## 账号预售（2026-11-11）
 

@@ -115,9 +115,9 @@ type BillingTx interface {
 //
 // ApplyBillingEventRules 通过 tx 应用一个服务商事件。付款按付款 id 为键，为其订单
 // 入账一次，且仅当它以订单币种收取了不少于订单金额的款项时才入账；退款按退款 id 为键，
-// 按退款占实付金额的比例扣回点数；争议扣回订单仍持有的点数，争议胜诉时原样退回。先于
+// 按退款占实付金额的比例扣回美元；争议扣回订单仍持有的美元，争议胜诉时原样退回。先于
 // 前置事件到达的退款或争议返回 ErrBillingEventEarly，让服务商重新投递。余额可以为负：
-// 已经用掉的点数无法从用量中收回，因此负余额就是下一次充值首先要还上的欠款。
+// 已经用掉的美元无法从用量中收回，因此负余额就是下一次充值首先要还上的欠款。
 func ApplyBillingEventRules(tx BillingTx, event BillingEvent, now time.Time) (BillingEventResult, error) {
 	switch event.Kind {
 	case BillingEventPaymentSucceeded:
@@ -162,8 +162,8 @@ func paymentSucceeded(tx BillingTx, event BillingEvent, now time.Time) (BillingE
 	// The order's credits were priced in its own currency and amount, so a
 	// payment in another currency or for less — a discount code, a product
 	// misconfigured for the package — does not earn them.
-	// 订单点数按订单自身的币种与金额定价，因此币种不同或金额更少的付款（折扣码、与
-	// 充值包配置不符的产品）拿不到这些点数。
+	// 订单美元按订单自身的币种与金额定价，因此币种不同或金额更少的付款（折扣码、与
+	// 充值包配置不符的产品）拿不到这些美元。
 	if !strings.EqualFold(event.Currency, order.Currency) || event.AmountMinor < order.AmountMinor {
 		result.Outcome = BillingOutcomeMismatch
 		return result, nil
@@ -187,7 +187,7 @@ func paymentSucceeded(tx BillingTx, event BillingEvent, now time.Time) (BillingE
 		return result, nil
 	}
 	// A fiat account order buys a month, not credits.
-	// 法币账号订单购买的是一个月期限，而不是点数。
+	// 法币账号订单购买的是一个月期限，而不是美元。
 	if order.AccountID != "" {
 		return grantAccount(tx, result, order, now)
 	}
@@ -271,7 +271,7 @@ func refundSucceeded(tx BillingTx, event BillingEvent, now time.Time) (BillingEv
 	// A refund this service approved already holds its credits off the
 	// balance; only the difference between what was held and what the
 	// refund actually takes back moves the balance now.
-	// 本服务批准的退款在批准时已冻结了点数；此刻只按冻结量与实际扣回量之差变动余额。
+	// 本服务批准的退款在批准时已冻结了美元；此刻只按冻结量与实际扣回量之差变动余额。
 	var held int64
 	if linked {
 		if req.Status == model.RefundStatusProcessing {
@@ -299,7 +299,7 @@ func refundSucceeded(tx BillingTx, event BillingEvent, now time.Time) (BillingEv
 // the credits its approval held. A failed refund this service did not ask
 // for changes nothing.
 //
-// refundFailed 把本服务发起的退款结算为失败，并退回批准时冻结的点数。不是本服务发起
+// refundFailed 把本服务发起的退款结算为失败，并退回批准时冻结的美元。不是本服务发起
 // 的失败退款不改变任何东西。
 func refundFailed(tx BillingTx, event BillingEvent, now time.Time) (BillingEventResult, error) {
 	if event.PaymentID == "" {
@@ -526,7 +526,7 @@ func refundLimit(tx BillingTx, order model.CheckoutOrder, policy RefundPolicy, e
 		}
 		// Gift credits are not the order's: only the purchased part counts
 		// as the order's credits left unused.
-		// 赠送点数不属于订单：只有购买部分算作订单未用掉的点数。
+		// 赠送美元不属于订单：只有购买部分算作订单未用掉的美元。
 		limit = order.UnusedRefundMinor(row.PurchasedBalanceMicro())
 	}
 	if limit <= 0 {
@@ -545,8 +545,8 @@ func refundCurrency(order model.CheckoutOrder) string {
 // holdRefund takes an approved refund's credits off the balance until the
 // provider settles it, so the tenant cannot spend what is being refunded.
 //
-// holdRefund 在服务商结算之前把已批准退款的点数从余额中扣下，使租户无法花掉正在退款的
-// 点数。
+// holdRefund 在服务商结算之前把已批准退款的美元从余额中扣下，使租户无法花掉正在退款的
+// 美元。
 func holdRefund(tx BillingTx, req model.RefundRequest, now time.Time) (bool, error) {
 	if req.CreditsMicro <= 0 {
 		return false, nil
@@ -558,7 +558,7 @@ func holdRefund(tx BillingTx, req model.RefundRequest, now time.Time) (bool, err
 // saves it, and returns the credits its approval held.
 //
 // failRefund 把一个处理中的申请标记为失败并以 failure 为原因，保存它，并退回批准时冻结
-// 的点数。
+// 的美元。
 func failRefund(tx BillingTx, req *model.RefundRequest, failure string, now time.Time) (bool, error) {
 	req.Status, req.Failure, req.UpdatedAt = model.RefundStatusFailed, failure, now
 	if err := tx.SaveRefundRequest(*req); err != nil {

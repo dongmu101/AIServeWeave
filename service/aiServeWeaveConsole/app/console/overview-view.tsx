@@ -43,7 +43,7 @@ export function OverviewView({ user }: { user: SessionUser }) {
  * loading, when billing is off (404) or when the read fails: the overview
  * should not be blocked by billing.
  *
- * BalanceCard 展示租户剩余点数。加载中、计费未开启（404）或读取失败时不渲染：
+ * BalanceCard 展示租户剩余美元。加载中、计费未开启（404）或读取失败时不渲染：
  * 概览页不应被计费阻塞。 */
 function BalanceCard() {
   const { t, locale } = useI18n();
@@ -61,7 +61,7 @@ function BalanceCard() {
               <span className="font-heading text-2xl font-semibold break-all">{t("tenant.billingCreditsValue", { credits: formatCredits(data.balanceMicro, locale) })}</span>
               {/* Usage, not cash: the terms say credits have no cash value. A zero
                   or overdrawn balance covers nothing, so it says nothing.
-                  说的是用量而不是现金：服务条款写明点数不具现金价值。余额为零或透支时抵不了用量，不显示。 */}
+                  说的是用量而不是现金：服务条款写明美元不具现金价值。余额为零或透支时抵不了用量，不显示。 */}
               {data.balanceMicro > 0 ? <span className="text-sm text-muted-foreground break-all">{t("tenant.billingBalanceUsage", { amount: formatCreditsUsd(data.balanceMicro, locale) })}</span> : null}
             </dd>
             <dd className="text-xs text-muted-foreground break-all">{t("tenant.billingBalanceSplit", { purchased: formatCredits(data.purchasedBalanceMicro, locale), gift: formatCredits(data.giftBalanceMicro, locale) })}</dd>

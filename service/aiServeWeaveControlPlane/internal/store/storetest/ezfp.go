@@ -25,7 +25,7 @@ type EzfpStore interface {
 // a Dodo product can be checked out through 易支付 alone.
 //
 // EzfpOrders 检查易支付订单：服务商与付款方式能持久化并用于筛选；付款只结算其自身服务商的
-// 订单、且只结算结账开出的那笔交易；重放视为重复；带前缀 id 的退款关联到冻结其点数的申请；
+// 订单、且只结算结账开出的那笔交易；重放视为重复；带前缀 id 的退款关联到冻结其美元的申请；
 // 服务商列出现之前的订单仍按 Dodo 处理；没有 Dodo 产品的 CNY 商品只能经易支付结账。
 func EzfpOrders(t *testing.T, st EzfpStore) {
 	t.Helper()

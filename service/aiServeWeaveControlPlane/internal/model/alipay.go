@@ -29,7 +29,7 @@ const (
 // empty purpose comes from a Console older than automatic redemption and is
 // left to the tenant.
 //
-// 支付宝购买用途。为点数购买的额度到账后由控制面自动兑换为点数；为预售购买的额度用于
+// 支付宝购买用途。为美元购买的额度到账后由控制面自动兑换为美元；为预售购买的额度用于
 // 该预售，从不自动兑换。用途为空表示来自不支持自动兑换的旧版 Console，由租户自行处理。
 const (
 	AlipayPurposeCredits = "credits"
@@ -88,8 +88,8 @@ func (AlipayPurchase) TableName() string { return "alipay_purchases" }
 // consumption's idempotency key; the credits are booked under
 // "alipay:<ID>" in the same transaction that marks it succeeded.
 //
-// AlipayRedemption 把租户支付宝额度中的 Amount 个单位兑换为 CreditsMicro 点数，两者在
-// 创建时确定。ID 是核销的幂等编号；点数以 "alipay:<ID>" 为键，在把它标为成功的同一事务中入账。
+// AlipayRedemption 把租户支付宝额度中的 Amount 个单位兑换为 CreditsMicro 美元，两者在
+// 创建时确定。ID 是核销的幂等编号；美元以 "alipay:<ID>" 为键，在把它标为成功的同一事务中入账。
 type AlipayRedemption struct {
 	ID             string `gorm:"primaryKey;size:40"`
 	TenantID       string `gorm:"size:40;not null;uniqueIndex:idx_alipay_redemptions_action,priority:1"`
@@ -105,7 +105,7 @@ type AlipayRedemption struct {
 	// for a redemption into credits. Such a redemption books no credits: its
 	// success marks the order paid, its failure marks the order failed.
 	//
-	// PresaleOrderID 是这次兑换所支付的预售订单；兑换为点数时为空。这类兑换不入账点数：
+	// PresaleOrderID 是这次兑换所支付的预售订单；兑换为美元时为空。这类兑换不入账美元：
 	// 成功时把订单标为已付款，失败时把订单标为失败。
 	PresaleOrderID string    `gorm:"size:40;not null"`
 	CreatedBy      string    `gorm:"size:40;not null"`
@@ -120,5 +120,5 @@ func (AlipayRedemption) TableName() string { return "alipay_redemptions" }
 
 // LedgerKeyAlipay is the ledger idempotency key of a redemption's credits.
 //
-// LedgerKeyAlipay 是一次兑换所入点数的账目幂等键。
+// LedgerKeyAlipay 是一次兑换所入美元的账目幂等键。
 func LedgerKeyAlipay(redemptionID string) string { return "alipay:" + redemptionID }

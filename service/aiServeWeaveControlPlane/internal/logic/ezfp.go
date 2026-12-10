@@ -346,7 +346,7 @@ func (s *Service) queryEzfpOrder(ctx context.Context, order model.CheckoutOrder,
 // processing for recovery's refund query or an operator.
 //
 // submitEzfpRefund 以退款申请自己的 id 向易支付发起一笔已批准的退款，易支付答复退款完成
-// 时立即结算。被拒绝时把申请标为失败并退回点数；答复丢失时保持 processing，交由恢复流程的
+// 时立即结算。被拒绝时把申请标为失败并退回美元；答复丢失时保持 processing，交由恢复流程的
 // 退款查询或运维处理。
 func (s *Service) submitEzfpRefund(ctx context.Context, req model.RefundRequest, order model.CheckoutOrder) (model.RefundRequest, error) {
 	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), refundRecordTimeout)
@@ -393,7 +393,7 @@ func ezfpTradeNo(order model.CheckoutOrder) (string, bool) {
 // its held credits are what moves.
 //
 // settleEzfpRefund 把易支付完成的退款记在申请上，并像 webhook 携带的退款事件一样应用它，
-// 关联到该申请，使变动的正是其冻结的点数。
+// 关联到该申请，使变动的正是其冻结的美元。
 func (s *Service) settleEzfpRefund(ctx context.Context, req model.RefundRequest, order model.CheckoutOrder, refund billing.EzfpRefund, source string) error {
 	refundID := model.EzfpIDPrefix + refund.RefundNo
 	if err := s.store.RecordRefundSubmitted(ctx, req.ID, refundID, s.clock.Now()); err != nil && !errors.Is(err, store.ErrConflict) {

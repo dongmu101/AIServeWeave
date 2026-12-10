@@ -170,7 +170,7 @@ export function videoSize(resolution: string, ratio: string): [number, number] |
 
 /** Cost is what a generation is expected to cost: nothing (the tenant's own
  * key, or not charged), an estimate in credits, or not known beforehand.
- * Cost 是一次生成预计的花费：不扣点（租户自己的 Key 或本来不计费）、按点数估算，或事先
+ * Cost 是一次生成预计的花费：不扣费（租户自己的 Key 或本来不计费）、按美元估算，或事先
  * 无法得知。 */
 export type Cost = { kind: "free"; reason: "own_key" | "not_billed" } | { kind: "estimate"; credits: number } | { kind: "by_length" } | { kind: "unknown" };
 
@@ -188,7 +188,7 @@ export function videoCost(form: Pick<VideoForm, "duration" | "resolution" | "rat
 }
 
 /** formatCredits shows credits with as many digits as they need.
- * formatCredits 按所需位数显示点数。 */
+ * formatCredits 按所需位数显示美元。 */
 export function formatCredits(credits: number): string {
   if (credits === 0) return "0";
   const digits = credits >= 100 ? 0 : credits >= 1 ? 2 : 4;
@@ -204,7 +204,7 @@ export function costText(cost: Cost): string {
     case "by_length":
       return "按实际时长计";
     case "free":
-      return cost.reason === "own_key" ? "自有 Key，不扣点" : "不扣点";
+      return cost.reason === "own_key" ? "自有 Key，不扣费" : "不扣费";
     default:
       return "";
   }

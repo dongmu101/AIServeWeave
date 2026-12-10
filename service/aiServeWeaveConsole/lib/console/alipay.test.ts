@@ -28,7 +28,7 @@ import { ApiError } from "./errors.ts";
 const at = "2026-11-11T08:00:00Z";
 const redemption = { id: "apr_1", action_id: "a-1234567", amount: 5, quota_unit: "POINT", credits_micro: 10_000_000, status: "pending", reason_code: "", created_at: at, updated_at: at };
 const overviewWire = {
-  capability_status: "ENABLED", product_name: "点数包", billing_mode: "QUANTITY", quota_unit: "POINT",
+  capability_status: "ENABLED", product_name: "美元包", billing_mode: "QUANTITY", quota_unit: "POINT",
   supported: true, can_purchase: true, can_redeem: true,
   plans: [{ sku_id: "sku_1", name: "100 积分", price: "9.90", currency: "CNY", quota_unit: "POINT", quota_amount: 100 }],
   access: { total: 100, used: 40, remaining: 60 }, credits_per_unit_micro: 2_000_000, max_amount: 99_999_999, pending: redemption,

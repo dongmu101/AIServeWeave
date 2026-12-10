@@ -40,7 +40,7 @@ export interface UsageSummaryEntry {
    * billing is off (the field is absent then).
    *
    * cacheReadTokens 与 cacheWriteTokens 是提示缓存的读取与写入，都是 promptTokens 的
-   * 一部分；不支持它们的旧控制面为 0。costMicro 是消耗的点数（micro 点）；计费关闭时
+   * 一部分；不支持它们的旧控制面为 0。costMicro 是消耗的美元（micro 点）；计费关闭时
    * 该字段缺席，为 null。 */
   cacheReadTokens: number;
   cacheWriteTokens: number;
@@ -169,7 +169,7 @@ export interface ModelUsage {
   promptTokens: number;
   completionTokens: number;
   /** costMicro is the credits charged, null when billing is off.
-   * costMicro 是消耗的点数，计费关闭时为 null。 */
+   * costMicro 是消耗的美元，计费关闭时为 null。 */
   costMicro: number | null;
 }
 

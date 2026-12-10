@@ -17,9 +17,9 @@ import { EZFP_PAY_TYPES, withPayChoice, type EzfpPayType, type PayChoice } from 
  * hands back; this module only checks that such a link is an https URL before
  * a page navigates to it.
  *
- * 本模块镜像控制面的预充值点数计费 API（internal/types/billing.go）：租户概览、结账
+ * 本模块镜像控制面的预充值美元计费 API（internal/types/billing.go）：租户概览、结账
  * 与客户门户链接、账目与订单列表，以及运维侧的充值包、模型单价与按租户的计费状态。
- * 页面需要的单位换算也放在这里，因为两种单位在浏览器里都容易算错：点数以 micro 点
+ * 页面需要的单位换算也放在这里，因为两种单位在浏览器里都容易算错：美元以 micro 点
  * 整数传输（一百万为一点），金额以货币最小单位传输，而最小单位的大小取决于货币
  * （JPY 没有小数位，USD 有两位）。
  *
@@ -104,14 +104,14 @@ export const LEDGER_KINDS = ["grant", "topup", "usage", "refund", "refund_revers
  * (model.CreditType*): bought, or given by the platform. Usage spends gift
  * credits first.
  *
- * CreditType 表示点数属于余额的哪一部分（model.CreditType*）：购买的，或平台赠送的。
- * 用量先扣赠送点数。 */
+ * CreditType 表示美元属于余额的哪一部分（model.CreditType*）：购买的，或平台赠送的。
+ * 用量先扣赠送美元。 */
 export type CreditType = "purchased" | "gift";
 
 /** CREDIT_TYPES is the closed set of credit types, gift first as the
  * adjustment default.
  *
- * CREDIT_TYPES 是点数类型的封闭集合，赠送在前，作为调整的默认值。 */
+ * CREDIT_TYPES 是美元类型的封闭集合，赠送在前，作为调整的默认值。 */
 export const CREDIT_TYPES: readonly CreditType[] = ["gift", "purchased"];
 
 /** ORDER_STATUSES is the vocabulary the control plane writes
@@ -159,7 +159,7 @@ export interface BillingOverview {
    * purchased.
    *
    * purchasedBalanceMicro 与 giftBalanceMicro 是 balanceMicro 的两部分；拆分之前的
-   * 控制面两者都不发送，此时视为全部是购买点数。 */
+   * 控制面两者都不发送，此时视为全部是购买美元。 */
   purchasedBalanceMicro: number;
   giftBalanceMicro: number;
   blocked: boolean;
@@ -173,7 +173,7 @@ export interface BillingOverview {
  * EZFP (易支付) takes CNY checkouts through the payment types in `ezfpTypes`.
  *
  * PaymentMethods 镜像 types.PaymentMethods：Dodo 出售充值包与法币结账，Alipay（一人付）
- * 把支付宝额度兑换为点数，EZFP（易支付）经 `ezfpTypes` 中的支付类型接收人民币结账。 */
+ * 把支付宝额度兑换为美元，EZFP（易支付）经 `ezfpTypes` 中的支付类型接收人民币结账。 */
 export interface PaymentMethods {
   dodo: boolean;
   alipay: boolean;
@@ -250,7 +250,7 @@ export interface LedgerEntry {
 export interface PendingUsage {
   amountMicro: number;
   /** giftAmountMicro is the part of amountMicro taken from gift credits.
-   * giftAmountMicro 是 amountMicro 中从赠送点数扣除的部分。 */
+   * giftAmountMicro 是 amountMicro 中从赠送美元扣除的部分。 */
   giftAmountMicro: number;
   requestCount: number;
   since: string | null;
@@ -857,7 +857,7 @@ export function parseBillingSettings(value: unknown): BillingSettings {
  * credits and builds types.BillingSettingsRequest. Zero is allowed: it turns
  * the grant off.
  *
- * settingsRequest 校验以点为单位输入的注册赠送点数（可带小数），并构造
+ * settingsRequest 校验以点为单位输入的注册赠送美元（可带小数），并构造
  * types.BillingSettingsRequest。允许为零：表示关闭赠送。 */
 export function settingsRequest(draft: { signupGrant: string }):
   | { request: { signup_grant_micro: number }; problem: null }
@@ -902,7 +902,7 @@ export function formatMoney(minor: number, currency: string, locale: string): st
 /** formatCredits renders micro-credits as credits with up to six fraction
  * digits, so a sub-credit usage charge is never displayed as zero.
  *
- * formatCredits 把 micro 点渲染为点数，最多六位小数，这样不足一点的用量扣费不会被
+ * formatCredits 把 micro 点渲染为美元，最多六位小数，这样不足一点的用量扣费不会被
  * 显示成零。 */
 export function formatCredits(micro: number, locale: string): string {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 6 }).format(micro / MICRO_PER_CREDIT);
@@ -911,7 +911,7 @@ export function formatCredits(micro: number, locale: string): string {
 /** formatCreditsUsd shows the model usage credits pay for, in US dollars: 1
  * credit buys 1 dollar of usage. It is not a cash value.
  *
- * formatCreditsUsd 以美元展示点数可抵的模型用量：1 点抵 1 美元用量。它不是现金价值。 */
+ * formatCreditsUsd 以美元展示美元可抵的模型用量：1 点抵 1 美元用量。它不是现金价值。 */
 export function formatCreditsUsd(micro: number, locale: string): string {
   const whole = micro % MICRO_PER_CREDIT === 0;
   return new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 6 }).format(micro / MICRO_PER_CREDIT);
@@ -970,7 +970,7 @@ export function formatScaled(value: number, digits: number): string {
 /** parseCreditsInput reads a credit amount typed in credits and returns
  * micro-credits, or null.
  *
- * parseCreditsInput 读取以点为单位输入的点数并返回 micro 点，无效时返回 null。 */
+ * parseCreditsInput 读取以点为单位输入的美元并返回 micro 点，无效时返回 null。 */
 export function parseCreditsInput(raw: string, options: { allowNegative?: boolean } = {}): number | null {
   return parseScaled(raw, 6, options);
 }
@@ -1044,7 +1044,7 @@ export function checkoutBody(pkg: Pick<CreditPackage, "id" | "kind">, amountMino
 /** PackageDraft is the operator's package form, as typed: credits in credits
  * and money in major units.
  *
- * PackageDraft 是运维的充值包表单原样输入：点数以点计，金额以主单位计。 */
+ * PackageDraft 是运维的充值包表单原样输入：美元以点计，金额以主单位计。 */
 export interface PackageDraft {
   name: string;
   kind: PackageKind;
