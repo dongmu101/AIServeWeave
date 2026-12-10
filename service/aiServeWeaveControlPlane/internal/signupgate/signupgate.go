@@ -28,6 +28,12 @@ import (
 // Window 是一个计数窗口的长度。
 const Window = time.Hour
 
+// MaxPerHour is how many sign-up attempts the whole deployment admits per
+// Window. It is not configurable; change it here.
+//
+// MaxPerHour 是整个部署在每个 Window 内允许的注册尝试次数。它不可配置，要调整就改这里。
+const MaxPerHour = 30
+
 // keyPrefix namespaces the window counters in the shared Redis.
 //
 // keyPrefix 为共享 Redis 中的窗口计数器划出命名空间。

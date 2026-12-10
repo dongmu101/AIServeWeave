@@ -224,7 +224,7 @@ func signup(ctx *svc.ServiceContext) http.HandlerFunc {
 			}
 		}
 
-		tenant, owner, err := ctx.Logic.SignUpTenant(r.Context(), req.TenantName, req.Email, req.Password, clientIP(ctx, r), ctx.Config.Signup.Limits())
+		tenant, owner, err := ctx.Logic.SignUpTenant(r.Context(), req.TenantName, req.Email, req.Password, clientIP(ctx, r))
 		if err != nil {
 			respondErr(w, err)
 			return

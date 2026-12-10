@@ -71,9 +71,9 @@ Auth:
 # The Gateway presents this to /internal/v1/apikeys/verify.
 InternalToken: "${AISW_INTERNAL_TOKEN}"
 
-# 授权由运维创建租户。即使开启了下面的 Signup 也必填。
-# Authorizes operator-driven tenant creation. Required even when Signup below
-# is enabled.
+# 授权由运维创建租户。自助注册始终开放，但仍必填。
+# Authorizes operator-driven tenant creation. Required even though
+# self-service sign-up is always open.
 BootstrapToken: "${AISW_BOOTSTRAP_TOKEN}"
 
 # 可信代理：TCP 对端在此清单内（IP 或 CIDR）时才采信 X-Forwarded-For，实际上就是 Console
@@ -86,20 +86,13 @@ BootstrapToken: "${AISW_BOOTSTRAP_TOKEN}"
 # TrustedProxies:
 #   - 127.0.0.1
 
-# 租户自助注册（POST /admin/v1/auth/signup）。默认关闭；开启后完全开放，新租户立即
-# 可用。MaxPerHour 是全部署每小时的尝试上限（0 不设上限），其余三项是新租户的起步
-# 配额（0 为不限制）。Console 需同时设置 AISW_CONSOLE_SIGNUP_ENABLED=true。
-# Self-service tenant sign-up. Off by default; once on it is fully open and a
-# new tenant is usable immediately. MaxPerHour bounds attempts per hour across
-# the deployment (0 removes the bound); the other three are a new tenant's
-# starting quota (0 is unlimited). The Console also needs
-# AISW_CONSOLE_SIGNUP_ENABLED=true.
-# Signup:
-#   Enabled: true
-#   MaxPerHour: 30
-#   RequestsPerMinute: 1200   # 0 = 不限制
-#   TokensPerMinute: 100000000   # 0 = 不限制
-#   MaxConcurrent: 50
+# 租户自助注册（POST /admin/v1/auth/signup）始终开放，不可配置：每小时尝试上限为
+# signupgate.MaxPerHour，新租户起步配额为 logic.DefaultTenantLimits。Console 是否展示
+# 注册页仍由 AISW_CONSOLE_SIGNUP_ENABLED 决定。
+# Self-service tenant sign-up is always open and not configurable: attempts per
+# hour are bounded by signupgate.MaxPerHour and a new tenant starts with
+# logic.DefaultTenantLimits. Whether the Console shows the sign-up page is
+# still AISW_CONSOLE_SIGNUP_ENABLED.
 
 # Monthly exclusive Agent accounts, priced in fiat; buying needs Billing with Dodo.
 # 账号独享包月以法币标价；库存可独立开启，商户购买需要 Billing 与 Dodo。

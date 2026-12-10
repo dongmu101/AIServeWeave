@@ -59,7 +59,7 @@ Next.js 服务端负责会话 Cookie 与受限的接口转发，控制面负责�
 | 功能 | 接口 | Console 页面 | 当前边界 |
 | --- | --- | --- | --- |
 | 登录与账户安全 | `POST /admin/v1/auth/login`、`DELETE /admin/v1/auth/session`、`POST /admin/v1/auth/{password,sessions/revoke}` | `/login`、`/console/account` | 退出会先撤销服务端会话；改密与撤销全部会话后重新登录。`AISW_CONSOLE_CAPTCHA_ENABLED=true` 时需先通过人机验证，见[人机验证](#人机验证) |
-| 租户自助注册 | `POST /admin/v1/auth/signup`，随后 `POST /admin/v1/auth/login` | `/signup` | 需同时开启控制面 `Signup.Enabled` 与 Console `AISW_CONSOLE_SIGNUP_ENABLED`；未开启时页面与 `/api/signup` 均为 404。经 Console 自己的 `/api/signup` 路由，不在转发白名单内；成功后自动以新 owner 登录；人机验证开启时同样需先通过 |
+| 租户自助注册 | `POST /admin/v1/auth/signup`，随后 `POST /admin/v1/auth/login` | `/signup` | 控制面注册接口始终开放，需开启 Console `AISW_CONSOLE_SIGNUP_ENABLED`；未开启时页面与 `/api/signup` 均为 404。经 Console 自己的 `/api/signup` 路由，不在转发白名单内；成功后自动以新 owner 登录；人机验证开启时同样需先通过 |
 | 用户 | `GET/POST /admin/v1/users`、`PUT/POST /admin/v1/users/:id/*` | `/console/users` | owner 可重置密码、改角色、禁用/启用和撤销会话；禁用永久吊销该用户创建的 Key |
 | 平台运维账户 | `/operator/v1/operators*`、`/operator/v1/auth/*` | `/operator/operators`、`/operator/account` | 平台会话独立；不能禁用自己或最后一名有效运维 |
 | API Key | `GET/POST /admin/v1/apikeys`、`DELETE /admin/v1/apikeys/:id` | `/console/keys` | 列表支持 `status`、`q` 筛选；owner/admin 可创建、吊销；member 只能吊销自己创建的 Key。吊销不幂等：重复吊销返回 `404` |
@@ -89,7 +89,7 @@ API 的字段与状态码以控制面的 [请求响应结构](../aiServeWeaveCon
 ### 准备后端联调环境
 
 1. 按 [ControlPlane STATUS](../aiServeWeaveControlPlane/STATUS.md) 启动数据库、启用 AOF 持久化的 Redis 与控制面，或按 [部署说明](../../deploy/README.md) 启动完整后端编排。
-2. 由运维按部署说明创建第一个租户及 owner。租户引导使用 BootstrapToken，常规 Console 会话不持有它。若控制面开启了 `Signup.Enabled` 且 Console 设置了 `AISW_CONSOLE_SIGNUP_ENABLED=true`，也可以直接在 `/signup` 自助注册。
+2. 由运维按部署说明创建第一个租户及 owner。租户引导使用 BootstrapToken，常规 Console 会话不持有它。若 Console 设置了 `AISW_CONSOLE_SIGNUP_ENABLED=true`，也可以直接在 `/signup` 自助注册。
 3. 以该 owner 登录 Console，走完「创建用户 → 创建 Key → 关闭一次性明文 → 吊销 → 查询审计 → 退出」。
 
 一次可复制的本地联调必须包含 Redis；P05 后控制面不会退回只验 JWT：
@@ -265,7 +265,7 @@ Playwright 结果、失败截图与 trace 位于 `test-results/`，指定窄屏�
 租户登录页 `/login` 与注册页 `/signup` 可启用 [ALTCHA](https://altcha.org)（MIT，npm `altcha`，版本锁定）人机验证：浏览器组件求解 Console 签发的工作量证明挑战，不调用任何第三方服务。默认关闭，设置 `AISW_CONSOLE_CAPTCHA_ENABLED=true` 开启（Compose 读取 `deploy/.env` 中的同名变量）。
 
 - `GET /api/captcha` 签发挑战（PBKDF2/SHA-256，5 分钟有效，`no-store`）；开关关闭时返回 404。签名密钥由 `AISW_CONSOLE_SESSION_SECRET` 按独立用途派生，无需另配。
-- `/api/session` 与 `/api/signup` 在请求控制面**之前**校验请求体中的 `captcha`。缺少或不通过时返回 `428 captcha_failed`，页面显示固定文案。注册的校验发生在控制面 `Signup.MaxPerHour` 计数之前，失败的尝试不占用配额。注册成功后的自动登录在服务端完成，不再校验。
+- `/api/session` 与 `/api/signup` 在请求控制面**之前**校验请求体中的 `captcha`。缺少或不通过时返回 `428 captcha_failed`，页面显示固定文案。注册的校验发生在控制面每小时注册上限（`signupgate.MaxPerHour`）计数之前，失败的尝试不占用配额。注册成功后的自动登录在服务端完成，不再校验。
 - 一个解只能用一次：校验通过的挑战签名记在进程内直到过期，重放返回 428。记录是**单实例**的，多副本部署时同一个解最多在每个副本各用一次。
 - 表单在验证通过前禁用提交，每次提交后（无论成败）重置组件。组件在挂载后动态加载，隐藏 ALTCHA 署名页脚与图标，以与输入框同高（40px）的单行呈现，颜色、边框、圆角与焦点环跟随 Console 主题与 Input 组件，语言随界面切换（八种语言）。表单任一字段获得焦点即开始后台求解，通常用户填完密码时已自动勾选。
 - 平台运维登录 `/operator/login`、Studio 登录与控制面 API 不受影响。

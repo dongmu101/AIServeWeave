@@ -357,7 +357,7 @@ go run ./service/aiServeWeaveGateway \
 
 | 守卫 | 路由 |
 | --- | --- |
-| 公开 | `POST /admin/v1/auth/login`、`POST /admin/v1/platform/auth/login`、只读 `GET /admin/v1/api-docs*`（仅已发布页面）；`Signup.Enabled` 时另有 `POST /admin/v1/auth/signup`（见「租户自助注册」）；`Billing.Enabled` 且配置了 Dodo 时另有 `POST /billing/v1/dodo/webhook`（靠 Standard Webhooks 签名而不是会话鉴权，见「计费与充值」）；`Billing.Enabled` 时另有只读 `GET /billing/v1/plan-prices`（无需会话，全部价格方案的名称与售价，见「计费与充值 / 接口」）；`Billing.Enabled` 或 `AccountSales.Enabled` 时另有只读 `GET /billing/v1/catalog`（无需会话，返回上架充值包、模型售价（默认方案下，见「计费与充值 / 接口」）、当前可买的包月账号与上架的账号预售，只含名称与价格（账号为 `price_minor` + `currency` 法币月价，未设法币价格的旧商品不列出；预售另带 `kind`、`available` 与剩余名额数 `remaining`），不含 `dodo_product_id`、节点与租户信息；`Cache-Control: public, max-age=60`；只开账号包月时因无法结账，三个列表都为空） |
+| 公开 | `POST /admin/v1/auth/login`、`POST /admin/v1/platform/auth/login`、只读 `GET /admin/v1/api-docs*`（仅已发布页面）；始终另有 `POST /admin/v1/auth/signup`（见「租户自助注册」）；`Billing.Enabled` 且配置了 Dodo 时另有 `POST /billing/v1/dodo/webhook`（靠 Standard Webhooks 签名而不是会话鉴权，见「计费与充值」）；`Billing.Enabled` 时另有只读 `GET /billing/v1/plan-prices`（无需会话，全部价格方案的名称与售价，见「计费与充值 / 接口」）；`Billing.Enabled` 或 `AccountSales.Enabled` 时另有只读 `GET /billing/v1/catalog`（无需会话，返回上架充值包、模型售价（默认方案下，见「计费与充值 / 接口」）、当前可买的包月账号与上架的账号预售，只含名称与价格（账号为 `price_minor` + `currency` 法币月价，未设法币价格的旧商品不列出；预售另带 `kind`、`available` 与剩余名额数 `remaining`），不含 `dodo_product_id`、节点与租户信息；`Cache-Control: public, max-age=60`；只开账号包月时因无法结账，三个列表都为空） |
 | 会话（JWT，租户） | `/admin/v1/users`、`/admin/v1/apikeys`、`/admin/v1/audit`、`/admin/v1/tenants/current`、`/admin/v1/tenants/limits`、`/admin/v1/workflows`、`/admin/v1/jobs*`；`Billing.Enabled` 时另有全部 `/admin/v1/billing*`（含账号法币结账；结账、门户、退款只在配置 Dodo 时挂载，`/admin/v1/billing/alipay*` 只在 `Billing.Alipay.Enabled` 时挂载），`AccountSales.Enabled` 可独立开启账号、概览与账目读取 |
 | 会话（JWT，平台运维，STATUS.md 的 P01） | `/operator/v1/*`（机群清单只读 + 节点写路径 + 租户列表与模型授权；`Billing.Enabled` 时另有全部 `/operator/v1/billing/*`，`AccountSales.Enabled` 可独立开启账号、商户余额管理与账目读取），见「机群清单」「节点写路径」「模型授权」「计费与充值」各节 |
 | BootstrapToken | `POST /admin/v1/tenants`、`POST /admin/v1/platform/operators`（P01 引导创建平台运维账户，复用同一把密钥，理由见「平台运维身份」一节） |
@@ -468,14 +468,14 @@ go run ./service/aiServeWeaveGateway \
 
 ### 租户自助注册
 
-`POST /admin/v1/auth/signup` 让任何人创建一个租户及其 owner，请求体 `{"tenant_name","email","password"}`，成功返回 `201` 与 `CreateTenantResponse`（不含会话，调用方随后用同一组凭据登录）。它只在配置 `Signup.Enabled: true` 时挂载；默认关闭，关闭时路由不存在、回答 `404`。开启后完全开放：新租户立即为 active，没有审批也没有邀请码。
+`POST /admin/v1/auth/signup` 让任何人创建一个租户及其 owner，请求体 `{"tenant_name","email","password"}`，成功返回 `201` 与 `CreateTenantResponse`（不含会话，调用方随后用同一组凭据登录）。该路由始终挂载、完全开放：新租户立即为 active，没有审批也没有邀请码。注册相关的取值都写在代码里，不可配置：
 
-| 配置 | 默认 | 含义 |
+| 常量 | 值 | 含义 |
 | --- | --- | --- |
-| `Signup.Enabled` | `false` | 是否挂载注册路由 |
-| `TrustedProxies` | 空 | 可采信其 `X-Forwarded-For` 的对端（IP 或 CIDR），见「注册 IP」 |
-| `Signup.MaxPerHour` | `30` | 全部署每个整点小时的注册尝试上限，在共享 Redis 中计数（`aisw:signup:window:<小时序号>`），成功与否都计入；`0` 不设上限 |
-| `Signup.RequestsPerMinute` / `TokensPerMinute` / `MaxConcurrent` | `1200` / `100000000` / `50` | 新租户的起步配额，含义同 `common/quota`（零为不限制）；之后 owner/admin 可自行调整 |
+| `signupgate.MaxPerHour` | `30` | 全部署每个整点小时的注册尝试上限，在共享 Redis 中计数（`aisw:signup:window:<小时序号>`），成功与否都计入 |
+| `logic.DefaultTenantLimits` | `1200` / `100000000` / `50` | 新租户的起步配额（请求/分钟、token/分钟、并发，含义同 `common/quota`），与 BootstrapToken 路径相同；之后 owner/admin 可自行调整 |
+
+可配置的只有 `TrustedProxies`（默认空）：可采信其 `X-Forwarded-For` 的对端（IP 或 CIDR），见「注册 IP」。
 
 比 BootstrapToken 路径多出的校验：租户名 1–128 字符；邮箱必须是不带显示名的单个地址（`net/mail`），不超过 255 字节；密码至少 8 个字符（`logic.MinSignupPasswordLength`，只约束自助注册）。邮箱已被占用时在写租户行**之前**返回 `409`，陌生人无法靠重放别人的地址堆出无 owner 的租户；检查与插入不是原子的，同一地址的并发注册仍可能留下一个惰性的孤立租户。审计动作为 `tenant.signup`，行为人是新 owner。
 
@@ -483,7 +483,7 @@ go run ./service/aiServeWeaveGateway \
 
 **注册 IP。** 自助注册的来源 IP 写入 `users.signup_ip`（base `0024`），注册审计 `tenant.signup` 的 `ip` 是同一个值；BootstrapToken 与 owner 添加的用户、以及升级前的用户为空。该列只存库，任何接口都不返回。Console 的 `/api/signup` 把收到的 `X-Forwarded-For` 原样带给控制面，控制面只在 TCP 对端属于 `TrustedProxies` 时采信：从链的右端往左，取第一个不属于可信代理的地址。未配置 `TrustedProxies` 时行为不变，经 Console 注册记下的是 Console 的地址。Console 直接暴露（前面没有会追加该头的反向代理）时，访客可以伪造它。
 
-**已知取舍。** 上限是全部署范围而不是按来源地址：未配置 `TrustedProxies` 时，经 Console 注册的对端永远是 Console 自己，按地址限流只会是同一个全局上限换个名字。代价是攻击者可以用垃圾注册耗尽当小时的额度，让真实用户暂时注册不了。`409` 会告诉调用方该邮箱已注册，这是注册表单说明失败原因的代价，用它枚举账户的速度同样受每小时上限约束。BootstrapToken 路径（`POST /admin/v1/tenants`）不受上限影响，起步配额固定为 `logic.DefaultTenantLimits`（`1200` / `100000000` / `50`，与注册默认值相同、不随 `Signup` 配置变化）。
+**已知取舍。** 上限是全部署范围而不是按来源地址：未配置 `TrustedProxies` 时，经 Console 注册的对端永远是 Console 自己，按地址限流只会是同一个全局上限换个名字。代价是攻击者可以用垃圾注册耗尽当小时的额度，让真实用户暂时注册不了。`409` 会告诉调用方该邮箱已注册，这是注册表单说明失败原因的代价，用它枚举账户的速度同样受每小时上限约束。BootstrapToken 路径（`POST /admin/v1/tenants`）不受上限影响，起步配额同样是 `logic.DefaultTenantLimits`。
 
 ### 角色能做什么
 

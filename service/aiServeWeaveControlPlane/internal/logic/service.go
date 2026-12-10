@@ -368,13 +368,12 @@ func (a Actor) canManageKeys() bool {
 	return a.Role == model.RoleOwner || a.Role == model.RoleAdmin
 }
 
-// DefaultTenantLimits is the quota a tenant created through CreateTenant
-// starts with. config.SignupConf's defaults carry the same numbers, so a
-// bootstrap tenant and a self-registered one start alike unless the operator
-// configures sign-up otherwise.
+// DefaultTenantLimits is the quota every new tenant starts with, whether
+// created through CreateTenant or SignUpTenant. It is not configurable; change
+// it here. An owner or admin can change a tenant's quota afterwards.
 //
-// DefaultTenantLimits 是经 CreateTenant 创建的租户的起步配额。config.SignupConf 的
-// 默认值与它相同，因此除非运维另行配置注册，引导租户与自助注册的租户起步一致。
+// DefaultTenantLimits 是每个新租户的起步配额，无论经 CreateTenant 还是 SignUpTenant
+// 创建。它不可配置，要调整就改这里。之后 owner 或 admin 可以修改租户自己的配额。
 var DefaultTenantLimits = quota.Limits{
 	RequestsPerMinute: 1200,
 	TokensPerMinute:   100000000,
@@ -425,8 +424,8 @@ func (s *Service) CreateTenant(ctx context.Context, name, ownerEmail, ownerPassw
 // call it, so it checks what the bootstrap path leaves to a trusted operator.
 // The tenant name must fit its column, the email must be a bare address, and
 // the password must be at least MinSignupPasswordLength characters. The new
-// tenant starts with limits rather than unlimited, because nobody has looked
-// at it yet.
+// tenant starts with DefaultTenantLimits rather than unlimited, because nobody
+// has looked at it yet.
 //
 // An email already in use is refused before the tenant row is written, so a
 // stranger cannot fill the table with ownerless tenants by replaying someone
@@ -440,8 +439,8 @@ func (s *Service) CreateTenant(ctx context.Context, name, ownerEmail, ownerPassw
 //
 // SignUpTenant 是 CreateTenant 的自助版：任何人都能调用，因此它要检查引导路径交给
 // 可信运维把关的东西。租户名必须放得进它的列，邮箱必须是不带显示名的纯地址，密码至少
-// MinSignupPasswordLength 个字符。新租户带着 limits 起步而不是不限制，因为还没有人
-// 看过它。
+// MinSignupPasswordLength 个字符。新租户带着 DefaultTenantLimits 起步而不是不限制，
+// 因为还没有人看过它。
 //
 // 已被占用的邮箱在写租户行之前就被拒绝，这样陌生人无法靠重放别人的地址把表塞满没有
 // owner 的租户。检查与插入不是原子的：同一地址的两次并发注册仍可能留下一个孤立租户，
@@ -449,7 +448,7 @@ func (s *Service) CreateTenant(ctx context.Context, name, ownerEmail, ownerPassw
 //
 // 冲突的回答确实会告诉调用方这个地址已注册。这是注册表单向人说明失败原因的代价，而
 // 把它当作枚举工具使用的上限，由 handler 层的限流来约束。
-func (s *Service) SignUpTenant(ctx context.Context, name, ownerEmail, ownerPassword, ip string, limits quota.Limits) (model.Tenant, model.User, error) {
+func (s *Service) SignUpTenant(ctx context.Context, name, ownerEmail, ownerPassword, ip string) (model.Tenant, model.User, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > maxTenantNameLength {
 		return model.Tenant{}, model.User{}, ErrInvalidInput
@@ -461,15 +460,12 @@ func (s *Service) SignUpTenant(ctx context.Context, name, ownerEmail, ownerPassw
 	if utf8.RuneCountInString(ownerPassword) < MinSignupPasswordLength {
 		return model.Tenant{}, model.User{}, ErrInvalidInput
 	}
-	if err := limits.Validate(); err != nil {
-		return model.Tenant{}, model.User{}, ErrInvalidInput
-	}
 
 	if err := s.ownerEmailFree(ctx, ownerEmail); err != nil {
 		return model.Tenant{}, model.User{}, err
 	}
 
-	tenant, owner, err := s.createTenantWithOwner(ctx, name, ownerEmail, ownerPassword, ip, limits, true)
+	tenant, owner, err := s.createTenantWithOwner(ctx, name, ownerEmail, ownerPassword, ip, DefaultTenantLimits, true)
 	if err != nil {
 		return model.Tenant{}, model.User{}, err
 	}

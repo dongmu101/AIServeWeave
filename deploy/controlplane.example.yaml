@@ -263,13 +263,6 @@ Middlewares:
 TrustedProxies:
   - 172.16.0.0/12
 
-Signup:
-  Enabled: true
-  MaxPerHour: 10
-  RequestsPerMinute: 1200   # 0 = 不限制
-  TokensPerMinute: 100000000   # 0 = 不限制
-  MaxConcurrent: 50
-
 # 商户自有节点：默认开启。商户的 owner/admin 可在 Console「我的节点」生成接入包，把自己的
 # 机器接成只供本商户使用的节点，跑在上面的请求不扣美元。两个地址写进接入包，须与 Registry、
 # Gateway 隧道证书里的域名一致；compose 从 deploy/.env 的 REGISTRY_ADVERTISE_ADDR 与
