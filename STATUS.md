@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Studio 对话附件与对话体验（2026-12-10）
+
+Studio 对话可以发送图片（png、jpg、gif、webp）与文本文件（txt、md、csv、json），每条至多 10 个、单个 20 MiB，先上传到对象存储再随消息发送，之后每一轮随历史重新发给模型；PDF 暂不开放。同日还交付了编辑提问后重发、系统提示词、回复的模型与用量、代码高亮与复制、回到底部、模型搜索、首页示例、思考计时与快捷键。默认测试通过，浏览器与真实视觉模型尚未验收。先迁移并升级控制面（`studio/0011`），再升级 Gateway 与 Studio；需要配置对象存储。Claude CLI、Codex 等只收文本的模型收到图片时提示「当前模型不支持图片」。详见 [Studio](service/aiServeWeaveStudio/STATUS.md#对话附件2026-12-10代码已交付未在浏览器与真实环境验收) 和 [Gateway](service/aiServeWeaveGateway/STATUS.md#studio-对话附件2026-12-10代码已交付未经真实环境验收)。
+
 ## DeepSeek Harness 与旧版 Claude Agent 兼容（2026-12-10）
 
 Gateway 忽略浏览器访问头，使 DeepSeek Harness 的 Claude Messages 工具调用可继续使用旧版原生 Agent。流式工具调用和推理扩展头选路回归通过。这项修复只需更新 Gateway，生产请求待验收。详见 [Gateway](service/aiServeWeaveGateway/STATUS.md#deepseek-harness-的浏览器访问头兼容2026-12-10)。
@@ -120,7 +124,7 @@ Gateway 按剩余额度与重置时间调度 Claude Code 和 Codex 账户，Agen
 
 ## Studio 对话（2026-11-16）
 
-会话鉴权、流式对话、重新生成和历史管理已交付。默认测试、MySQL 与 PostgreSQL 存储用例以及桩上游浏览器验证通过，真实模型全链路尚未验收。附件发送、编辑后重发、服务端停止接口和自动生成标题尚未交付。详见 [Studio](service/aiServeWeaveStudio/STATUS.md#对话2026-11-16) 和 [Gateway](service/aiServeWeaveGateway/STATUS.md#studio-api-与会话鉴权2026-11-16)。
+会话鉴权、流式对话、重新生成和历史管理已交付。默认测试、MySQL 与 PostgreSQL 存储用例以及桩上游浏览器验证通过，真实模型全链路尚未验收。服务端停止接口和自动生成标题尚未交付；附件发送与编辑后重发见上文 2026-12-10。详见 [Studio](service/aiServeWeaveStudio/STATUS.md#对话2026-11-16) 和 [Gateway](service/aiServeWeaveGateway/STATUS.md#studio-api-与会话鉴权2026-11-16)。
 
 ## 按 token 计价：官方价 × 倍率（2026-11-16）
 

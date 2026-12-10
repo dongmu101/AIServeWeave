@@ -38,6 +38,19 @@
 3. **不缓冲。** 响应帧一帧一交给调用方，调用方不读就阻塞，背压顺着 gRPC 流控传回 Agent。没有队列可以涨，也就没有队列需要限长。
 4. **不转发。** 每个副本只服务连到自己身上的节点。请求路径上没有副本间跳转，这是多副本设计的前提，不是优化。
 
+## Studio 对话附件（2026-12-10，代码已交付，未经真实环境验收）
+
+规格：[.scratch/studio-chat-attachments/spec.md](../../.scratch/studio-chat-attachments/spec.md)。实现在 `httpapi/studio_attachments.go` 与 `httpapi/studio_conversations.go`，控制面一侧见 [ControlPlane STATUS](../aiServeWeaveControlPlane/STATUS.md#studio-对话附件2026-12-10)，Studio 一侧见 [Studio STATUS](../aiServeWeaveStudio/STATUS.md#对话附件2026-12-10代码已交付未在浏览器与真实环境验收)。没有新 flag，需要部署或租户对象存储（`-artifact-storage`）。
+
+- **上传** `POST /studio/v1/conversations/{id}/attachments`：multipart 字段 `file`，一次一个，至多 20 MiB（超出 413 `attachment_too_large`，边读边计数，不留对象）。只收 png、jpg/jpeg、gif、webp（开头字节须与扩展名一致）与 txt、md、csv、json（不含 NUL 的 UTF-8），其余 400 `attachment_type_unsupported`。写到 `studio/{租户}/{对话}/satt_…`，登记 `files`（`biz_type = studio_conversation`，`kind = attachment`），应答 `{id, name, content_type, size, kind}`。没有存储时 503 `artifact_storage_unavailable`。
+- **下载** `GET /studio/v1/conversations/{id}/attachments/{attachment_id}`：只给本人对话；图片按嗅探类型内联，其余 `application/octet-stream` 下载；`nosniff`、`sandbox`，`Cache-Control: private, max-age=86400, immutable`。
+- **发送**：`POST .../messages` 多 `attachments: [{id, name}]`（至多 10 个，有附件时 `content` 可为空）。写入前重新读取每个文件开头判定类型，不信任上传时的应答；描述随用户消息存入控制面，消息 JSON 与 `message_start.user_message` 多 `attachments`。派发时带附件的用户消息改为片段数组：附件在前（图片为 data URI 的 `image_url`，文本为带文件名的围栏文字，围栏比内容里最长的反引号串更长），文字在后。**每一轮都随历史重新读取、完整发送**；超过保留期的文件发一段「已过期」说明；存储读不了时本轮以 `storage_unavailable` 失败。不新增请求大小上限。
+- **错误码**：派发被拒且历史里有图片时（Chat 入口 400 或 Agent 的能力拒绝），错误码为 `image_unsupported`；没有图片时 Agent 的能力拒绝新映射为 `capability_unsupported`（原先归入 `upstream_error`）。Claude CLI 的 Chat→原生转换与通用 CLI Agent 只收文本，会落到 `image_unsupported`。
+- **清理**：`fileCleaner` 对部署存储里 `studio_conversation` 的文件套用 `-studio-artifact-retention`（与 `studio_run` 相同），租户存储按租户的保留天数。删除对话不会立即删除附件。
+- **不做**：PDF（运行时 `document_input` 没有适配器开放）与 Chat 前门的 `file` 片段。
+
+验证：`go build ./...`、`go vet`、Gateway 与控制面全部默认测试通过；`openapi.yaml` 已补两个接口、`StudioAttachment` 与新错误码。一次性用例（均已删）覆盖：类型判定（五种图片、大写扩展名、扩展名与字节不符、四种文本、截断的多字节字符、NUL、非 UTF-8、短二进制、末尾坏字节、空、PDF、无扩展名）；文件名（路径、反斜杠、空白、控制字符、非法字节、`.` 与 `/`、255 字符临界）；限流读取器（未满、恰好、超一字节、空、零上限）；围栏（纯文本无语言、加长围栏、空内容、非法字节替换）；上传处理器 14 种情形（含恰好 20 MiB、超一字节、非 multipart、字段名不对、他人对话、无存储、存储故障）；下载处理器（图片内联与头、文本按下载、`name` 中的引号被去掉、未知 id、前缀错误、他人、无存储、存储故障）；发送前校验（改名、重复、超 10 个、前缀错误、空名称、文件不存在、改名为另一类型、无存储、存储故障）；片段构造（图、文本、过期、未知种类、文字在后、只有附件、无附件、存储故障、取消的 context）；经测试隧道端到端：只带附件发送、派发的 `ContentParts`、下一轮随历史重发、四种发送前拒绝、无存储时上传与发送；`capability_unsupported` 有图时为 `image_unsupported`、无图时保持、其他错误不变；控制面客户端在请求与历史中往返附件、无附件时不发该字段。发送用例在 `-race` 下通过。用例发现并修正了一个缺陷：文本判定原先会从末尾任意截掉至多 4 个字节，使短二进制文件或末尾有坏字节的文件被当成文本；现只容许末尾一个被截断的合法字符。**未接真实视觉模型与对象存储验收。**
+
 ## 修复：Studio 对话与编排无法使用 Claude Code 原生模型（2026-12-07）
 
 现象：Studio 里选任何只经 Claude Code CLI 提供的模型（如 `claude-opus-5-5`），对话都在约 0.4 s 内以 `upstream_error` 失败，节点上没有任何调用记录；Gemini 等走普通聊天的模型正常。原因：Studio 的对话一轮与编排 llm 节点经进程内 Chat Completions 落到原生 Messages（`nativeMessagesOutput`），那里要求 `Identity.KeyID` 非空，而控制面对会话身份的 `KeyID` 恒为空，于是在派发前回 401，Studio 把它归为 `upstream_error`。
@@ -249,7 +262,7 @@ Gateway 写进对象存储的每个文件（job 产物、Studio 运行输入的�
 - **job 产物**：`CreateJobArtifact` 带上 `file_id`（与产物 id 相同），只有登记成功时才发送，值为空时字段省略。
 - **清理**（`httpapi/filecleanup.go` 的 `fileCleaner`，替代原来的 `studio_cleanup.go` 与 `tenantstorage_cleanup.go`）：
   - 每 `-artifact-cleanup-interval`（默认 1 小时）运行一次，每轮以间隔为期限，Gateway 关闭时中止。按 `created_at` 分页（每页 500）读取记录，逐个先删对象、再删 job_artifacts 行（job 文件）、最后删 files 行。
-  - 部署存储：job `output` 按 `-artifact-retention`，job `temp` 按 `-artifact-preview-retention`，其他类型的 job 产物不删；`studio_run` 按 `-studio-artifact-retention`。部署存储的保留期规则与以前相同。
+  - 部署存储：job `output` 按 `-artifact-retention`，job `temp` 按 `-artifact-preview-retention`，其他类型的 job 产物不删；`studio_run` 与对话附件 `studio_conversation`（2026-12-10 起）按 `-studio-artifact-retention`。部署存储的保留期规则与以前相同。
   - 租户存储：按租户的 `retention_days`，0 表示不删。
   - `pending` 超过 24 小时：不论存储与保留期，一律删除。
   - 租户已不再有自有存储时，只删记录，文件按既有约定留在旧存储里。本副本没有部署存储时，部署存储的行不动。
@@ -405,7 +418,7 @@ Gateway 写进对象存储的每个文件（job 产物、Studio 运行输入的�
   - `POST /studio/v1/conversations/{id}/messages`：body 为 `{content, model}` 或 `{regenerate: true, model}`。先校验模型在本租户可用、写入轮次，再以 SSE 返回帧 `message_start`、`thinking_delta`、`text_delta`、`usage`、`error`、`message_stop`。生成在进程内走 `/v1/chat/completions` 的同一调度路径，`X-Session-Id` 取对话 id。结束后 Gateway 用独立 context 写回回答（最多 3 次），状态为 `complete`、`incomplete`（客户端断开）或 `error`。错误帧只带固定文案，不转发上游原文。
   - 只有发送会触发计费判断（402），读写对话不受余额影响。用量以会话的 `user_id` 归属，不带 `key_id`。
   - 未配置存储时不挂载对话端点。`-studio` 下 `main.go` 用 `-control-plane-token`（或 `AISW_CONTROL_PLANE_TOKEN`）构建客户端。
-- **请求检索**（2026-11-30）：见「Studio 的指标与请求检索」。**尚未接入**：没有服务端停止接口（停止靠断开连接）；附件不发送。编排端点见上一节「Studio 编排与运行」。
+- **请求检索**（2026-11-30）：见「Studio 的指标与请求检索」。**尚未接入**：没有服务端停止接口（停止靠断开连接）。附件见「Studio 对话附件（2026-12-10）」。编排端点见上一节「Studio 编排与运行」。
 
 升级顺序：先迁移并升级控制面（新增内部接口与 `studio` 表），再以 `-studio` 启动 Gateway。
 

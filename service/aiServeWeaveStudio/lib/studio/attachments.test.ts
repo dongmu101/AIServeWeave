@@ -5,11 +5,12 @@ import { admit, checkAttachment, displayName, formatSize, MAX_ATTACHMENT_BYTES, 
 
 test("checkAttachment accepts known types case-insensitively", () => {
   assert.deepEqual(checkAttachment({ name: "a.PNG", size: 10 }), { ok: true, kind: "image" });
-  assert.deepEqual(checkAttachment({ name: "spec.pdf", size: 10 }), { ok: true, kind: "document" });
+  assert.deepEqual(checkAttachment({ name: "notes.md", size: 10 }), { ok: true, kind: "document" });
 });
 
 test("checkAttachment refuses unknown, empty and oversized files", () => {
   assert.equal(checkAttachment({ name: "run.exe", size: 10 }).ok, false);
+  assert.equal(checkAttachment({ name: "spec.pdf", size: 10 }).ok, false);
   assert.equal(checkAttachment({ name: "png", size: 10 }).ok, false);
   assert.equal(checkAttachment({ name: "a.txt", size: 0 }).ok, false);
   assert.equal(checkAttachment({ name: "a.txt", size: MAX_ATTACHMENT_BYTES + 1 }).ok, false);

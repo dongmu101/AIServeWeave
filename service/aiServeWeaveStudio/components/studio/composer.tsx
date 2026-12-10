@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUpIcon, SquareIcon, FileTextIcon, ImageIcon, PaperclipIcon, PlusIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, SquareIcon, FileTextIcon, Loader2Icon, PaperclipIcon, PlusIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
 
@@ -27,11 +27,32 @@ interface Attachment {
 
 const MAX_INPUT_HEIGHT = 240;
 
+function toAttachment(file: File): Attachment {
+  const verdict = checkAttachment(file);
+  return { id: crypto.randomUUID(), file, kind: verdict.ok ? verdict.kind : "document" };
+}
+
+/** ImageThumb previews an image the user picked, from memory.
+ * ImageThumb 从内存中预览用户选择的图片。 */
+function ImageThumb({ file }: { file: File }) {
+  // The blob URL lives exactly as long as the <img> it is set on.
+  // blob 地址的生命周期与其所在的 <img> 一致。
+  const attach = React.useCallback((img: HTMLImageElement | null) => {
+    if (!img) return;
+    const url = URL.createObjectURL(file);
+    img.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  // eslint-disable-next-line @next/next/no-img-element -- a local blob, not an optimisable asset / 本地 blob，不是可优化的资源
+  return <img ref={attach} alt="" className="size-8 shrink-0 rounded-md bg-muted object-cover" />;
+}
+
 /** ComposerHandle lets the page put a refused message back for editing,
  * fill in an example, and read the chosen model.
  * ComposerHandle 让页面把被拒绝的消息放回输入框以便修改、填入示例，并读取所选模型。 */
 export interface ComposerHandle {
-  restore(text: string): void;
+  /** restore puts a refused message's text, and its files, back when the input is empty. / restore 在输入框为空时放回被拒绝消息的文字及其文件。 */
+  restore(text: string, files?: File[]): void;
   /** fill replaces the input with text and puts the caret at its end. / fill 用 text 替换输入内容，并把光标放在末尾。 */
   fill(text: string): void;
   /** model is the model the picker shows. / model 是选择器当前显示的模型。 */
@@ -41,8 +62,8 @@ export interface ComposerHandle {
 export interface ComposerProps {
   models: StudioModel[];
   modelsError: string;
-  /** onSubmit sends; returning true clears the input. / onSubmit 执行发送；返回 true 时清空输入框。 */
-  onSubmit: (text: string, model: string) => boolean | Promise<boolean>;
+  /** onSubmit sends the text and files; returning true clears the input. / onSubmit 发送文字与文件；返回 true 时清空输入框。 */
+  onSubmit: (text: string, model: string, files: File[]) => boolean | Promise<boolean>;
   /** The conversation's own model, preferred over the stored choice. / 对话自身的模型，优先于已存的选择。 */
   conversationModel?: string;
   /** While a reply streams, the send button becomes stop. / 回复流式进行时，发送按钮变为停止。 */
@@ -56,11 +77,11 @@ export interface ComposerProps {
 
 /**
  * Composer is the message input: text, attachments, the "+" menu and the
- * model picker. Attachments are checked and listed, but not sent yet; a send
- * with attachments says so instead of dropping them silently.
+ * model picker. Attachments are checked when added and handed to onSubmit,
+ * which uploads them; a message may be files alone.
  *
- * Composer 是消息输入区：文本、附件、「+」菜单与模型选择器。附件会被校验并列出，但暂不
- * 发送；带附件发送时会如实提示，而不是悄悄丢弃。
+ * Composer 是消息输入区：文本、附件、「+」菜单与模型选择器。附件在加入时校验，并交给
+ * onSubmit 上传；一条消息可以只有文件。
  */
 export function Composer({ models, modelsError, onSubmit, conversationModel, streaming = false, onStop, placeholder = "今天我能为您做些什么？", menuSide = "bottom", ref }: ComposerProps) {
   const [text, setText] = React.useState("");
@@ -76,8 +97,11 @@ export function Composer({ models, modelsError, onSubmit, conversationModel, str
   const composing = React.useRef(false);
 
   React.useImperativeHandle(ref, () => ({
-    restore(value: string) {
+    restore(value: string, files?: File[]) {
       setText((current) => (current.trim() === "" ? value : current));
+      if (files && files.length > 0) {
+        setAttachments((current) => (current.length > 0 ? current : files.map(toAttachment)));
+      }
       inputRef.current?.focus();
     },
     fill(value: string) {
@@ -120,30 +144,23 @@ export function Composer({ models, modelsError, onSubmit, conversationModel, str
     const { accepted, rejected } = admit(attachments.length, files);
     for (const reason of rejected) toast.error(reason);
     if (accepted.length === 0) return;
-    setAttachments((current) => [
-      ...current,
-      ...accepted.map((file) => {
-        const verdict = checkAttachment(file);
-        return { id: crypto.randomUUID(), file, kind: verdict.ok ? verdict.kind : "document" } as Attachment;
-      }),
-    ]);
+    setAttachments((current) => [...current, ...accepted.map(toAttachment)]);
   }
 
-  const canSend = text.trim() !== "" && model !== "" && !streaming && !sending;
+  const canSend = (text.trim() !== "" || attachments.length > 0) && model !== "" && !streaming && !sending;
 
   async function send() {
     if (!canSend) return;
-    if (attachments.length > 0) {
-      toast.info("附件发送即将支持，请先移除附件后发送文字消息。");
-      return;
-    }
     if (text.length > MAX_MESSAGE_CHARS) {
       toast.error(`消息太长，请缩短到 ${MAX_MESSAGE_CHARS.toLocaleString()} 字以内。`);
       return;
     }
     setSending(true);
     try {
-      if (await onSubmit(text, model)) setText("");
+      if (await onSubmit(text, model, attachments.map((attachment) => attachment.file))) {
+        setText("");
+        setAttachments([]);
+      }
     } finally {
       setSending(false);
     }
@@ -177,8 +194,8 @@ export function Composer({ models, modelsError, onSubmit, conversationModel, str
         {attachments.length > 0 ? (
           <ul className="flex flex-wrap gap-2 px-4 pt-4" aria-label="附件">
             {attachments.map((attachment) => (
-              <li key={attachment.id} className="flex max-w-60 items-center gap-2 rounded-xl border bg-muted/50 py-1.5 pl-2 pr-1 text-xs">
-                {attachment.kind === "image" ? <ImageIcon className="size-4 shrink-0 text-muted-foreground" /> : <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />}
+              <li key={attachment.id} className="flex max-w-60 items-center gap-2 rounded-xl border bg-muted/50 py-1.5 pl-1.5 pr-1 text-xs">
+                {attachment.kind === "image" ? <ImageThumb file={attachment.file} /> : <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{displayName(attachment.file.name)}</span>
                   <span className="block text-muted-foreground">{formatSize(attachment.file.size)}</span>
@@ -250,9 +267,9 @@ export function Composer({ models, modelsError, onSubmit, conversationModel, str
               <SquareIcon className="size-3.5 fill-current" />
             </button>
           ) : (
-            <button type="button" onClick={() => void send()} disabled={!canSend} aria-label="发送"
-              className="inline-flex size-9 items-center justify-center rounded-xl bg-foreground text-background transition-opacity disabled:opacity-25">
-              <ArrowUpIcon className="size-5" />
+            <button type="button" onClick={() => void send()} disabled={!canSend} aria-label={sending ? "发送中" : "发送"}
+              className={cn("inline-flex size-9 items-center justify-center rounded-xl bg-foreground text-background transition-opacity disabled:opacity-25", sending && "disabled:opacity-60")}>
+              {sending ? <Loader2Icon className="size-5 animate-spin" /> : <ArrowUpIcon className="size-5" />}
             </button>
           )}
         </div>

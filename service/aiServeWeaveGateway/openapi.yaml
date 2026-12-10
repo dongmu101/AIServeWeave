@@ -659,6 +659,14 @@ paths:
         `GET /studio/v1/models` 当前列出的模型，否则 400 `model_unavailable`。
         请求体上限 256 KiB。
 
+        `attachments` 列出已经上传到本对话的文件（见 `POST .../attachments`），至多 10 个；有附件时
+        `content` 可以为空。Gateway 写入前重新读取每个文件的开头字节判定类型：文件不存在为 400
+        `attachment_not_found`，类型与名称不符为 400 `attachment_type_unsupported`，部署没有对象存储为
+        503 `artifact_storage_unavailable`，存储读不了为 503 `storage_unavailable`。派发时带附件的用户
+        消息以片段数组发给模型：先按顺序放附件（图片为 data URI 的 `image_url`，文本文件为带文件名、
+        放在代码围栏里的一段文字，超过保留期的文件为一段「已过期」说明），最后是消息文字；之后每一轮都
+        随历史重新发送。
+
         这是计费请求：账户余额耗尽返回 402 `insufficient_balance`，仅限订阅账户且订阅过期返回
         402 `account_subscription_expired`；管理对话本身不受影响。
 
@@ -671,7 +679,9 @@ paths:
         3. `usage`（仅当有用量时）：`{prompt_tokens, completion_tokens}`
         4. `error`（仅当回复失败时）：`{code, message}`，code 取值为
            `model_unavailable`、`insufficient_balance`、`account_subscription_expired`、
-           `rate_limited`、`timeout`、`invalid_request`、`upstream_error`
+           `rate_limited`、`timeout`、`invalid_request`、`capability_unsupported`（模型不支持
+           请求用到的能力）、`image_unsupported`（历史中有图片时被拒绝，替代前两者）、
+           `storage_unavailable`（读不出历史中的附件）、`upstream_error`
         5. `message_stop`：`{message_id, status, error_code?}`，`status` 为
            `complete` / `incomplete`（客户端中途离开或流被截断）/ `error`
 
@@ -718,6 +728,128 @@ paths:
           $ref: "#/components/responses/StudioRateLimited"
         "503":
           $ref: "#/components/responses/StudioUnavailable"
+
+  /studio/v1/conversations/{id}/attachments:
+    parameters:
+      - $ref: "#/components/parameters/StudioConversationID"
+    post:
+      tags: [studio]
+      summary: 为对话上传一个附件
+      description: |
+        `multipart/form-data`，一个名为 `file` 且带文件名的文件部分，一次一个文件，至多 20 MiB。
+        允许 png、jpg/jpeg、gif、webp 图片（开头字节须与扩展名所指的图片一致）与 txt、md、csv、json
+        文本（须为不含 NUL 的 UTF-8），其余为 400 `attachment_type_unsupported`。
+
+        文件写到对象存储 `studio/{租户}/{对话}/{附件 id}`（租户有自有存储时写到那里），登记到控制面
+        `files` 表（`biz_type = studio_conversation`、`kind = attachment`），按
+        `-studio-artifact-retention`（默认 30 天）从上传时起清理；删除对话不会立即删除。上传后由
+        发送消息的 `attachments` 引用。
+      operationId: studioUploadAttachment
+      security:
+        - studioSession: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: 已保存的附件
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioAttachment"
+        "400":
+          description: 不是带 `file` 部分的 multipart、文件为空或没有名称（`invalid_request`），或类型不允许（`attachment_type_unsupported`）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioErrorBody"
+        "401":
+          $ref: "#/components/responses/StudioUnauthorized"
+        "404":
+          $ref: "#/components/responses/StudioNotFound"
+        "413":
+          description: 文件超过 20 MiB（`attachment_too_large`），不会留下对象
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioErrorBody"
+        "503":
+          description: 部署没有对象存储（`artifact_storage_unavailable`），或存储与登记暂不可用（`storage_unavailable`）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioErrorBody"
+
+  /studio/v1/conversations/{id}/attachments/{attachment_id}:
+    parameters:
+      - $ref: "#/components/parameters/StudioConversationID"
+      - name: attachment_id
+        in: path
+        required: true
+        description: 附件 id，`satt_` 开头，总长不超过 40
+        schema:
+          type: string
+    get:
+      tags: [studio]
+      summary: 下载对话的一个附件
+      description: |
+        只提供本人对话的附件。总带 `X-Content-Type-Options: nosniff` 与
+        `Content-Security-Policy: sandbox`。图片按开头字节嗅探出的图片类型以 `inline` 返回，便于预览；
+        其余一律为 `application/octet-stream` 下载。附件 id 不复用、内容不变，因此
+        `Cache-Control: private, max-age=86400, immutable`。超过保留期或不存在时 404
+        `attachment_not_found`。
+      operationId: studioDownloadAttachment
+      security:
+        - studioSession: []
+      parameters:
+        - name: name
+          in: query
+          required: false
+          description: 下载时使用的文件名；缺省为附件 id
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 附件内容
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+                example: private, max-age=86400, immutable
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+            image/*:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/StudioUnauthorized"
+        "404":
+          description: 对话或附件不存在（`not_found` / `attachment_not_found`）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioErrorBody"
+        "503":
+          description: 存储暂时读不了（`storage_unavailable`）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioErrorBody"
 
   /studio/v1/flows:
     get:
@@ -2268,7 +2400,34 @@ components:
         error_code:
           type: string
           description: status 为 error 时的稳定错误码
+        attachments:
+          type: array
+          description: 用户消息携带的文件，按发送顺序；没有时缺省
+          items:
+            $ref: "#/components/schemas/StudioAttachment"
         created_at: { type: string, format: date-time }
+
+    StudioAttachment:
+      type: object
+      description: 对话附件的描述；字节存放在对象存储，经 `GET .../attachments/{attachment_id}` 下载。
+      required: [id, name, content_type, size, kind]
+      properties:
+        id: { type: string, example: satt_0123456789abcdef }
+        name: { type: string, description: 文件名（去掉路径与控制字符，至多 255 个字符） }
+        content_type: { type: string, example: image/png }
+        size: { type: integer, format: int64 }
+        kind:
+          type: string
+          description: 交给模型的方式：`image` 作为图片，`text` 读入提示
+          enum: [image, text]
+
+    StudioAttachmentRef:
+      type: object
+      description: 发送消息时引用一个已上传的附件。未知字段被拒绝。
+      required: [id, name]
+      properties:
+        id: { type: string, description: 上传应答的 `id` }
+        name: { type: string, description: 在消息中显示的文件名 }
 
     StudioMessageList:
       type: object
@@ -2282,8 +2441,8 @@ components:
     StudioSendMessageRequest:
       type: object
       description: |
-        `content` 与 `regenerate` 二选一（`content` 须含非空白字符）；`regenerate` 不能与
-        `replace_from_message_id` 同用。未知字段被拒绝。
+        `content` 与 `regenerate` 二选一（`content` 须含非空白字符，或带 `attachments`）；`regenerate`
+        不能与 `replace_from_message_id` 同用。未知字段被拒绝。
       required: [model]
       properties:
         model:
@@ -2298,6 +2457,12 @@ components:
         replace_from_message_id:
           type: string
           description: 与 `content` 同用：替换这条用户消息及其之后的所有消息（`msg_` 开头）
+        attachments:
+          type: array
+          maxItems: 10
+          description: 本条消息携带的已上传附件；有附件时 `content` 可以为空
+          items:
+            $ref: "#/components/schemas/StudioAttachmentRef"
 
     StudioMessageStartFrame:
       type: object
@@ -2327,7 +2492,7 @@ components:
       properties:
         code:
           type: string
-          enum: [model_unavailable, insufficient_balance, account_subscription_expired, rate_limited, timeout, invalid_request, upstream_error]
+          enum: [model_unavailable, insufficient_balance, account_subscription_expired, rate_limited, timeout, invalid_request, capability_unsupported, image_unsupported, storage_unavailable, upstream_error]
         message: { type: string }
 
     StudioMessageStopFrame:

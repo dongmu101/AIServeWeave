@@ -77,7 +77,24 @@ type StudioMessage struct {
 	PromptTokens     int64
 	CompletionTokens int64
 	ErrorCode        string
-	CreatedAt        time.Time
+	// Attachments are a user message's files; see StudioAttachment.
+	// Attachments 是用户消息的文件，见 StudioAttachment。
+	Attachments []StudioAttachment
+	CreatedAt   time.Time
+}
+
+// StudioAttachment is one file of a user message, stored in object storage
+// under the conversation. Kind says how it is handed to a model: an image,
+// or text read into the prompt.
+//
+// StudioAttachment 是用户消息的一个文件，存放在对象存储中该对话之下。Kind 说明它如何交给
+// 模型：图片，或读入提示中的文本。
+type StudioAttachment struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	ContentType string `json:"content_type"`
+	Size        int64  `json:"size"`
+	Kind        string `json:"kind"`
 }
 
 // StudioTurn is the user side of one turn: Regenerate, or Content
@@ -90,6 +107,7 @@ type StudioTurn struct {
 	ReplaceFromMessageID string
 	Content              string
 	Model                string
+	Attachments          []StudioAttachment
 }
 
 // StudioReply is the assistant reply written after a stream ends.

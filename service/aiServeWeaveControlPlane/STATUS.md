@@ -1,3 +1,16 @@
+## Studio 对话附件（2026-12-10）
+
+规格：[.scratch/studio-chat-attachments/spec.md](../../.scratch/studio-chat-attachments/spec.md)。Gateway 一侧见 [Gateway STATUS](../aiServeWeaveGateway/STATUS.md#studio-对话附件2026-12-10代码已交付未经真实环境验收)。
+
+- 迁移 `studio/0011`（MySQL 与 PostgreSQL，`sql/init.sql` 已同步）：`studio_messages.attachments`，TEXT，非空，默认空串；内容为附件描述 `{id, name, content_type, size, kind}` 的 JSON 数组（`model.EncodeStudioAttachments`），读到无法解析的值视为没有附件，不让整段历史失败。
+- 发送轮次的内部接口 `POST /internal/v1/studio/conversations/{id}/turns` 接受 `attachments`：至多 10 个；id 以 `satt_` 开头且符合文件 id 格式；名称非空、至多 255 个字符；类型至多 128 字节；大小非负；`kind` 为 `image`、`pdf`（为日后开放预留）或 `text`。有附件时 `content` 可以为空，此时自动标题取第一个附件名的首行。重新生成不能带附件。
+- 消息列表与轮次应答的消息多 `attachments` 字段，没有时省略。
+- `files` 登记与列举接受 `biz_type = studio_conversation`（`model.FileBizStudioConversation`）。
+
+升级须知：先迁移并升级控制面，再升级 Gateway 与 Studio。旧 Gateway 不发送该字段，不受影响。
+
+验证：`go test ./service/aiServeWeaveControlPlane/...` 全部通过，含迁移与 `init.sql` 一致性检查。一次性用例（已删，memstore）覆盖：附件校验的 22 种情形（nil、空、1 个、10 个、11 个、三种 kind、未知与空 kind、前缀错误、非法字符、id 超长、空白名称、名称 255/256 字符、非 UTF-8 名称、类型 128/129 字节、非 UTF-8 类型、空类型、负数与零大小）；编解码往返（含引号与中文）、空串、非 JSON、对象、空数组、null；只带附件的轮次与标题取附件名首行、文字优先作标题、四种拒绝；`studio_conversation` 文件的登记、未知 biz type 被拒与按类型列举。未在 MySQL 与 PostgreSQL 实库上跑这次的一次性用例。
+
 ## PostgreSQL 文件分区注释与吊销恢复检查（2026-12-03）
 
 增量迁移 `base/0025_files_partition_comments.sql` 将 `files` 父表及其列的注释同步到现有分区。升级 PostgreSQL 部署时执行 `-migrate up`。之后新建的分区由定时维护同步注释。见 [数据库升级说明](../../deploy/database-recovery.md#表和字段的中文注释)。

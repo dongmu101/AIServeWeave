@@ -36,10 +36,16 @@ const (
 	MaxStudioReplyContentBytes       = 1 << 20
 	maxStudioModelBytes              = 128
 	maxStudioErrorCodeBytes          = 64
-	studioAutoTitleRunes             = 40
-	defaultStudioListLimit           = 30
-	maxStudioListLimit               = 100
-	maxStudioMessagePage             = MaxStudioMessagesPerConversation
+	// MaxStudioAttachmentsPerMessage bounds the files one user message names.
+	// MaxStudioAttachmentsPerMessage 限定一条用户消息可带的文件数。
+	MaxStudioAttachmentsPerMessage = 10
+	maxStudioAttachmentNameRunes   = 255
+	maxStudioAttachmentTypeBytes   = 128
+	studioAttachmentPrefix         = "satt_"
+	studioAutoTitleRunes           = 40
+	defaultStudioListLimit         = 30
+	maxStudioListLimit             = 100
+	maxStudioMessagePage           = MaxStudioMessagesPerConversation
 )
 
 // StudioConversationPage is one page of a conversation list. Next is empty on
@@ -59,6 +65,10 @@ type StudioTurnParams struct {
 	ReplaceFromID string
 	Content       string
 	Model         string
+	// Attachments are the files the user message carries, already stored by
+	// the Gateway; with any, Content may be empty.
+	// Attachments 是用户消息携带的文件，已由 Gateway 存好；有附件时 Content 可以为空。
+	Attachments []model.StudioAttachment
 }
 
 // StudioReplyParams is the assistant reply the Gateway writes after a
@@ -250,7 +260,8 @@ func (s *Service) BeginStudioTurn(ctx context.Context, owner store.StudioOwner, 
 	if len(p.Model) > maxStudioModelBytes || len(p.Content) > MaxStudioUserContentBytes || (p.ReplaceFromID != "" && !validStudioID(p.ReplaceFromID, model.PrefixMessage)) {
 		return model.StudioConversation{}, nil, ErrInvalidInput
 	}
-	if p.Regenerate == (strings.TrimSpace(p.Content) != "") || (p.Regenerate && p.ReplaceFromID != "") {
+	hasMessage := strings.TrimSpace(p.Content) != "" || len(p.Attachments) > 0
+	if p.Regenerate == hasMessage || (p.Regenerate && p.ReplaceFromID != "") || !validStudioAttachments(p.Attachments) {
 		// Exactly one of: regenerate, or a message to send.
 		// 只能二选一：重新生成，或发送一条消息。
 		return model.StudioConversation{}, nil, ErrInvalidInput
@@ -260,12 +271,39 @@ func (s *Service) BeginStudioTurn(ctx context.Context, owner store.StudioOwner, 
 	if !p.Regenerate {
 		turn.User = &model.StudioMessage{
 			ID: model.NewID(model.PrefixMessage), ConversationID: id, TenantID: owner.TenantID, UserID: owner.UserID,
-			Role: model.StudioRoleUser, Content: p.Content, Status: model.StudioMessageComplete, CreatedAt: now,
+			Role: model.StudioRoleUser, Content: p.Content, Status: model.StudioMessageComplete,
+			Attachments: model.EncodeStudioAttachments(p.Attachments), CreatedAt: now,
 		}
 		turn.Title = autoTitle(p.Content)
+		if turn.Title == "" && len(p.Attachments) > 0 {
+			turn.Title = autoTitle(p.Attachments[0].Name)
+		}
 	}
 	c, history, err := s.store.BeginStudioTurn(ctx, owner, id, turn)
 	return c, history, translate(err)
+}
+
+// validStudioAttachments checks the files a user message names: at most
+// MaxStudioAttachmentsPerMessage, each with a Gateway attachment id, a name
+// and type that fit, a size, and a known kind.
+//
+// validStudioAttachments 检查用户消息列出的文件：至多 MaxStudioAttachmentsPerMessage 个，
+// 每个都有 Gateway 附件 id、长度合适的名称与类型、大小，以及已知的种类。
+func validStudioAttachments(attachments []model.StudioAttachment) bool {
+	if len(attachments) > MaxStudioAttachmentsPerMessage {
+		return false
+	}
+	for _, a := range attachments {
+		switch {
+		case !strings.HasPrefix(a.ID, studioAttachmentPrefix) || !fileIDPattern.MatchString(a.ID),
+			strings.TrimSpace(a.Name) == "" || !fitsColumn(a.Name, maxStudioAttachmentNameRunes),
+			len(a.ContentType) > maxStudioAttachmentTypeBytes || !utf8.ValidString(a.ContentType),
+			a.Size < 0,
+			a.Kind != model.StudioAttachmentImage && a.Kind != model.StudioAttachmentPDF && a.Kind != model.StudioAttachmentText:
+			return false
+		}
+	}
+	return true
 }
 
 // autoTitle is the first non-empty line of content, cut to

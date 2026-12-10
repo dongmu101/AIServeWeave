@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Composer, type ComposerHandle } from "@/components/studio/composer";
 import { holdFirstMessage } from "@/components/studio/first-message";
 import { sendToSignIn } from "@/components/studio/session-expired";
+import { UploadError, uploadAttachments, type AttachmentFilePart } from "@/components/studio/upload-attachments";
 import { errorMessage, type StudioModel } from "@/lib/studio/contract";
 import { parseConversation } from "@/lib/studio/conversations";
 
@@ -35,7 +36,7 @@ export function NewConversation({ models, modelsError }: { models: StudioModel[]
   const router = useRouter();
   const composer = React.useRef<ComposerHandle>(null);
 
-  async function start(text: string, model: string): Promise<boolean> {
+  async function start(text: string, model: string, files: File[]): Promise<boolean> {
     let response: Response;
     try {
       response = await fetch("/api/studio/conversations", {
@@ -63,7 +64,20 @@ export function NewConversation({ models, modelsError }: { models: StudioModel[]
       toast.error(errorMessage("upstream_contract"));
       return false;
     }
-    holdFirstMessage(id, text, model);
+    // Files go to the new conversation before the page changes; a failed
+    // upload takes the empty conversation away again and keeps the input.
+    // 文件在跳转之前上传到新对话；上传失败时删除这个空对话，输入内容保留。
+    let parts: AttachmentFilePart[] = [];
+    if (files.length > 0) {
+      try {
+        parts = await uploadAttachments(id, files, "/");
+      } catch (error) {
+        toast.error(error instanceof UploadError ? error.message : errorMessage(""));
+        void fetch(`/api/studio/conversations/${id}`, { method: "DELETE" }).catch(() => undefined);
+        return false;
+      }
+    }
+    holdFirstMessage(id, { text, model, files: parts });
     router.push(`/c/${id}`);
     return true;
   }

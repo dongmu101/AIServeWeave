@@ -17,7 +17,6 @@ const ALLOWED: Record<string, "image" | "document"> = {
   jpeg: "image",
   gif: "image",
   webp: "image",
-  pdf: "document",
   txt: "document",
   md: "document",
   csv: "document",

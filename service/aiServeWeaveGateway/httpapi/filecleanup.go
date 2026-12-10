@@ -119,7 +119,12 @@ func (c *fileCleaner) sweep() {
 				queries = append(queries, FileQuery{Storage: fileStorageDeployment, BizType: fileBizJob, Kind: kind, Before: now.Add(-retention)})
 			}
 		}
-		queries = append(queries, FileQuery{Storage: fileStorageDeployment, BizType: fileBizStudioRun, Before: now.Add(-c.cfg.StudioRetention)})
+		queries = append(queries,
+			FileQuery{Storage: fileStorageDeployment, BizType: fileBizStudioRun, Before: now.Add(-c.cfg.StudioRetention)},
+			// Conversation attachments keep the same retention, counted from
+			// the upload, not from the conversation's last use.
+			// 对话附件沿用相同的保留期，从上传时算起，而不是从对话最后一次使用算起。
+			FileQuery{Storage: fileStorageDeployment, BizType: fileBizStudioConversation, Before: now.Add(-c.cfg.StudioRetention)})
 	}
 	for _, q := range queries {
 		c.drain(ctx, q)

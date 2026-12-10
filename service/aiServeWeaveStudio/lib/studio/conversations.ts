@@ -26,10 +26,20 @@ export interface ConversationPage {
 
 export type MessageStatus = "complete" | "incomplete" | "error";
 
+/** StoredAttachment is one file of a user message. / StoredAttachment 是用户消息的一个文件。 */
+export interface StoredAttachment {
+  id: string;
+  name: string;
+  contentType: string;
+  size: number;
+  kind: string;
+}
+
 export interface StoredMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
+  attachments: StoredAttachment[];
   reasoning: string;
   status: MessageStatus;
   model: string;
@@ -97,6 +107,20 @@ export function parseConversationPage(value: unknown): ConversationPage {
   return { conversations: data.map(parseConversation), next: str(source, "next") };
 }
 
+/** parseAttachment reads one attachment description, as a message lists it
+ * or the upload answers it.
+ * parseAttachment 读取一个附件描述，即消息所列或上传应答的内容。 */
+export function parseAttachment(value: unknown): StoredAttachment {
+  const source = record(value);
+  return {
+    id: str(source, "id", true),
+    name: str(source, "name", true),
+    contentType: str(source, "content_type"),
+    size: count(source.size),
+    kind: str(source, "kind"),
+  };
+}
+
 /** parseMessage reads one stored message.
  * parseMessage 读取一条已存储的消息。 */
 export function parseMessage(value: unknown): StoredMessage {
@@ -110,6 +134,9 @@ export function parseMessage(value: unknown): StoredMessage {
     id: str(source, "id", true),
     role,
     content: str(source, "content"),
+    attachments: source.attachments === undefined || source.attachments === null
+      ? []
+      : Array.isArray(source.attachments) ? source.attachments.map(parseAttachment) : fail(),
     reasoning: str(source, "reasoning"),
     status,
     model: str(source, "model"),
@@ -127,13 +154,16 @@ export function parseMessages(value: unknown): StoredMessage[] {
 }
 
 /** toUIMessages converts stored messages into the messages useChat starts
- * from. Reasoning comes before the answer, as it streamed.
+ * from. Reasoning comes before the answer, as it streamed; a user message's
+ * files come before its text, each a file part served from
+ * conversationId's attachment route.
  *
  * toUIMessages 把已存储的消息转换为 useChat 的初始消息。思考过程位于回答之前，与流式时
- * 的顺序一致。 */
-export function toUIMessages(messages: StoredMessage[]): StudioUIMessage[] {
+ * 的顺序一致；用户消息的文件位于文字之前，每个都是由 conversationId 的附件路由提供的文件
+ * 片段。 */
+export function toUIMessages(messages: StoredMessage[], conversationId: string): StudioUIMessage[] {
   return messages.map((message) => {
-    const parts: StudioUIMessage["parts"] = [];
+    const parts: StudioUIMessage["parts"] = message.attachments.map((attachment) => attachmentPart(conversationId, attachment));
     if (message.reasoning) parts.push({ type: "reasoning", text: message.reasoning, state: "done" });
     if (message.content) parts.push({ type: "text", text: message.content, state: "done" });
     const metadata: StudioMetadata = { status: message.status };
@@ -191,4 +221,39 @@ export function thinkingLabel(ms: number): string {
   const seconds = total % 60;
   if (minutes === 0) return `思考了 ${seconds} 秒`;
   return seconds === 0 ? `思考了 ${minutes} 分` : `思考了 ${minutes} 分 ${seconds} 秒`;
+}
+
+/** attachmentUrl is where the browser reads an attachment: Studio's own
+ * route, with the name for the download.
+ * attachmentUrl 是浏览器读取附件的地址：Studio 自己的路由，带上下载用的文件名。 */
+export function attachmentUrl(conversationId: string, attachmentId: string, name: string): string {
+  return `/api/studio/conversations/${conversationId}/attachments/${attachmentId}?name=${encodeURIComponent(name)}`;
+}
+
+/** attachmentPart is an attachment as a UIMessage file part.
+ * attachmentPart 是以 UIMessage 文件片段表示的附件。 */
+export function attachmentPart(conversationId: string, attachment: StoredAttachment): { type: "file"; mediaType: string; filename: string; url: string } {
+  return {
+    type: "file",
+    mediaType: attachment.contentType || "application/octet-stream",
+    filename: attachment.name,
+    url: attachmentUrl(conversationId, attachment.id, attachment.name),
+  };
+}
+
+const ATTACHMENT_URL = /^\/api\/studio\/conversations\/cnv_[A-Za-z0-9_-]{1,36}\/attachments\/(satt_[A-Za-z0-9_-]{1,35})(?:\?|$)/;
+
+/** messageAttachments lists a message's uploaded files as the send body
+ * names them: id and name. File parts that are not Studio attachments are
+ * skipped.
+ * messageAttachments 按发送请求体的写法列出消息中已上传的文件：id 与名称。不是 Studio
+ * 附件的文件片段会被跳过。 */
+export function messageAttachments(message: { parts: Array<{ type: string; url?: string; filename?: string }> }): Array<{ id: string; name: string }> {
+  const out: Array<{ id: string; name: string }> = [];
+  for (const part of message.parts) {
+    if (part.type !== "file" || !part.url) continue;
+    const match = ATTACHMENT_URL.exec(part.url);
+    if (match) out.push({ id: match[1], name: part.filename || match[1] });
+  }
+  return out;
 }

@@ -72,6 +72,20 @@ func renderStudioMessages(messages []model.StudioMessage) []types.StudioMessageR
 			ID: m.ID, Seq: m.Seq, Role: m.Role, Content: m.Content, Reasoning: m.Reasoning, Status: m.Status, Model: m.Model,
 			PromptTokens: m.PromptTokens, CompletionTokens: m.CompletionTokens, ErrorCode: m.ErrorCode, CreatedAt: m.CreatedAt,
 		}
+		for _, a := range model.DecodeStudioAttachments(m.Attachments) {
+			out[i].Attachments = append(out[i].Attachments, types.StudioAttachment(a))
+		}
+	}
+	return out
+}
+
+func studioAttachments(in []types.StudioAttachment) []model.StudioAttachment {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]model.StudioAttachment, len(in))
+	for i, a := range in {
+		out[i] = model.StudioAttachment(a)
 	}
 	return out
 }
@@ -182,6 +196,7 @@ func beginStudioTurn(ctx *svc.ServiceContext) http.HandlerFunc {
 		}
 		c, history, err := ctx.Logic.BeginStudioTurn(r.Context(), studioOwner(r), pathvar.Vars(r)["id"], logic.StudioTurnParams{
 			Regenerate: req.Regenerate, ReplaceFromID: req.ReplaceFromMessageID, Content: req.Content, Model: req.Model,
+			Attachments: studioAttachments(req.Attachments),
 		})
 		if err != nil {
 			respondStudioErr(w, err)

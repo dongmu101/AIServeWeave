@@ -24,8 +24,9 @@ const (
 	fileStorageDeployment = "deployment"
 	fileStorageTenant     = "tenant"
 
-	fileBizJob       = "job"
-	fileBizStudioRun = "studio_run"
+	fileBizJob                = "job"
+	fileBizStudioRun          = "studio_run"
+	fileBizStudioConversation = "studio_conversation"
 
 	fileKindUpload = "upload"
 	fileKindCopy   = "copy"

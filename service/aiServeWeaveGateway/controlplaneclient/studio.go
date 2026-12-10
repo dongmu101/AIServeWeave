@@ -83,17 +83,20 @@ func (w studioConversationWire) toConversation() httpapi.StudioConversation {
 }
 
 type studioMessageWire struct {
-	ID               string    `json:"id"`
-	Seq              int64     `json:"seq"`
-	Role             string    `json:"role"`
-	Content          string    `json:"content"`
-	Reasoning        string    `json:"reasoning"`
-	Status           string    `json:"status"`
-	Model            string    `json:"model"`
-	PromptTokens     int64     `json:"prompt_tokens"`
-	CompletionTokens int64     `json:"completion_tokens"`
-	ErrorCode        string    `json:"error_code"`
-	CreatedAt        time.Time `json:"created_at"`
+	ID               string `json:"id"`
+	Seq              int64  `json:"seq"`
+	Role             string `json:"role"`
+	Content          string `json:"content"`
+	Reasoning        string `json:"reasoning"`
+	Status           string `json:"status"`
+	Model            string `json:"model"`
+	PromptTokens     int64  `json:"prompt_tokens"`
+	CompletionTokens int64  `json:"completion_tokens"`
+	ErrorCode        string `json:"error_code"`
+	// Attachments are a user message's files.
+	// Attachments 是用户消息的文件。
+	Attachments []httpapi.StudioAttachment `json:"attachments"`
+	CreatedAt   time.Time                  `json:"created_at"`
 }
 
 func toMessages(wire []studioMessageWire) []httpapi.StudioMessage {
@@ -101,7 +104,8 @@ func toMessages(wire []studioMessageWire) []httpapi.StudioMessage {
 	for i, m := range wire {
 		out[i] = httpapi.StudioMessage{
 			ID: m.ID, Seq: m.Seq, Role: m.Role, Content: m.Content, Reasoning: m.Reasoning, Status: m.Status, Model: m.Model,
-			PromptTokens: m.PromptTokens, CompletionTokens: m.CompletionTokens, ErrorCode: m.ErrorCode, CreatedAt: m.CreatedAt,
+			PromptTokens: m.PromptTokens, CompletionTokens: m.CompletionTokens, ErrorCode: m.ErrorCode,
+			Attachments: m.Attachments, CreatedAt: m.CreatedAt,
 		}
 	}
 	return out
@@ -201,6 +205,9 @@ func (c *StudioClient) ListMessages(ctx context.Context, owner httpapi.StudioOwn
 // BeginTurn implements httpapi.StudioStore.
 func (c *StudioClient) BeginTurn(ctx context.Context, owner httpapi.StudioOwner, id string, turn httpapi.StudioTurn) (httpapi.StudioConversation, []httpapi.StudioMessage, error) {
 	body := map[string]any{"regenerate": turn.Regenerate, "replace_from_message_id": turn.ReplaceFromMessageID, "content": turn.Content, "model": turn.Model}
+	if len(turn.Attachments) > 0 {
+		body["attachments"] = turn.Attachments
+	}
 	var out struct {
 		Conversation studioConversationWire `json:"conversation"`
 		Messages     []studioMessageWire    `json:"messages"`

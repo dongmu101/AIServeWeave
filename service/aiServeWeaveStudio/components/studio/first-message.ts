@@ -9,15 +9,25 @@
  * 刷新页面只会丢失它。
  */
 
-const waiting = new Map<string, { text: string; model: string }>();
+import type { AttachmentFilePart } from "@/components/studio/upload-attachments";
 
-export function holdFirstMessage(conversationId: string, text: string, model: string) {
-  waiting.set(conversationId, { text, model });
+/** FirstMessage is the text, model and already uploaded files of a first send.
+ * FirstMessage 是首次发送的文字、模型与已上传的文件。 */
+export interface FirstMessage {
+  text: string;
+  model: string;
+  files?: AttachmentFilePart[];
+}
+
+const waiting = new Map<string, FirstMessage>();
+
+export function holdFirstMessage(conversationId: string, message: FirstMessage) {
+  waiting.set(conversationId, message);
 }
 
 /** takeFirstMessage returns the waiting message once, then forgets it.
  * takeFirstMessage 只返回一次等待中的消息，随后即忘记。 */
-export function takeFirstMessage(conversationId: string): { text: string; model: string } | undefined {
+export function takeFirstMessage(conversationId: string): FirstMessage | undefined {
   const message = waiting.get(conversationId);
   waiting.delete(conversationId);
   return message;

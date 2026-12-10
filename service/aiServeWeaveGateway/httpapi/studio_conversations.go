@@ -44,6 +44,8 @@ func (h *handlers) mountStudioConversations(mux *http.ServeMux, st StudioStore, 
 	mux.HandleFunc("DELETE /studio/v1/conversations/{id}", s.remove)
 	mux.HandleFunc("GET /studio/v1/conversations/{id}/messages", s.messages)
 	mux.HandleFunc("POST /studio/v1/conversations/{id}/messages", s.send)
+	mux.HandleFunc("POST /studio/v1/conversations/{id}/attachments", s.uploadAttachment)
+	mux.HandleFunc("GET /studio/v1/conversations/{id}/attachments/{attachment_id}", s.attachment)
 }
 
 type studioConversations struct {
@@ -80,11 +82,14 @@ type studioMessageJSON struct {
 	Model     string           `json:"model,omitempty"`
 	Usage     *studioUsageJSON `json:"usage,omitempty"`
 	ErrorCode string           `json:"error_code,omitempty"`
-	CreatedAt time.Time        `json:"created_at"`
+	// Attachments are a user message's files, omitted when it has none.
+	// Attachments 是用户消息的文件，没有时省略。
+	Attachments []StudioAttachment `json:"attachments,omitempty"`
+	CreatedAt   time.Time          `json:"created_at"`
 }
 
 func renderMessage(m StudioMessage) studioMessageJSON {
-	out := studioMessageJSON{ID: m.ID, Seq: m.Seq, Role: m.Role, Content: m.Content, Reasoning: m.Reasoning, Status: m.Status, Model: m.Model, ErrorCode: m.ErrorCode, CreatedAt: m.CreatedAt}
+	out := studioMessageJSON{ID: m.ID, Seq: m.Seq, Role: m.Role, Content: m.Content, Reasoning: m.Reasoning, Status: m.Status, Model: m.Model, ErrorCode: m.ErrorCode, Attachments: m.Attachments, CreatedAt: m.CreatedAt}
 	if m.PromptTokens > 0 || m.CompletionTokens > 0 {
 		out.Usage = &studioUsageJSON{PromptTokens: m.PromptTokens, CompletionTokens: m.CompletionTokens}
 	}
@@ -301,6 +306,10 @@ type studioSendRequest struct {
 	Model                string `json:"model"`
 	Regenerate           bool   `json:"regenerate"`
 	ReplaceFromMessageID string `json:"replace_from_message_id"`
+	// Attachments names files uploaded to this conversation for the message;
+	// with any, Content may be empty.
+	// Attachments 列出为这条消息上传到本对话的文件；有附件时 Content 可以为空。
+	Attachments []studioAttachmentRef `json:"attachments"`
 }
 
 // send implements POST /studio/v1/conversations/{id}/messages. The user side
@@ -330,7 +339,7 @@ func (s *studioConversations) send(w http.ResponseWriter, r *http.Request) {
 	if !decodeStudioBody(w, r, &req) {
 		return
 	}
-	hasContent := strings.TrimSpace(req.Content) != ""
+	hasContent := strings.TrimSpace(req.Content) != "" || len(req.Attachments) > 0
 	if req.Regenerate == hasContent || (req.Regenerate && req.ReplaceFromMessageID != "") ||
 		(req.ReplaceFromMessageID != "" && !validStudioID(req.ReplaceFromMessageID, studioMessagePrefix)) {
 		writeStudioError(w, http.StatusBadRequest, "invalid_request", "send either content or regenerate")
@@ -341,8 +350,14 @@ func (s *studioConversations) send(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner := studioOwnerOf(r)
+	attachments, refusal, refusalCode := s.resolveAttachments(r.Context(), owner, id, req.Attachments)
+	if refusalCode != "" {
+		writeStudioError(w, refusal, refusalCode, "the attachments cannot be sent")
+		return
+	}
 	conversation, history, err := s.store.BeginTurn(r.Context(), owner, id, StudioTurn{
 		Regenerate: req.Regenerate, ReplaceFromMessageID: req.ReplaceFromMessageID, Content: req.Content, Model: req.Model,
+		Attachments: attachments,
 	})
 	if err != nil {
 		s.storeError(w, err)
@@ -369,8 +384,21 @@ func (s *studioConversations) send(w http.ResponseWriter, r *http.Request) {
 	out.emit("message_start", start)
 
 	tap := framesTap(out)
-	s.h.studioLogged(requestLogEndpointStudioChat, s.h.chatCompletions)(tap, studioChatRequest(r, conversation, history, req.Model))
-	status, code := tap.outcome(r.Context().Err() != nil)
+	var status, code string
+	// Every turn sends the history's files again, read from storage now; one
+	// that cannot be read fails the turn instead of answering without it.
+	// 每一轮都重新发送历史中的文件，此刻从存储读取；读不出的文件使本轮失败，而不是在缺少它
+	// 的情况下作答。
+	if parts, err := s.attachmentParts(r.Context(), owner.TenantID, id, history); err != nil {
+		s.logger.Warn("reading studio attachments for a turn failed", slog.String("conversation_id", id), slog.Any("error", err))
+		status, code = studioReplyError, "storage_unavailable"
+	} else {
+		s.h.studioLogged(requestLogEndpointStudioChat, s.h.chatCompletions)(tap, studioChatRequest(r, conversation, history, req.Model, parts))
+		status, code = tap.outcome(r.Context().Err() != nil)
+		if status == studioReplyError && (code == "invalid_request" || code == "capability_unsupported") && historyHasImage(history) {
+			code = codeImageUnsupported
+		}
+	}
 	s.h.metrics.StudioMessage(status)
 
 	reply := StudioReply{
@@ -440,10 +468,14 @@ func (s *studioConversations) saveReply(ctx context.Context, owner StudioOwner, 
 // studioChatRequest 为一轮构造进程内的 Chat Completions 请求：先是系统提示词，然后是历史。
 // 失败的回复不带入，因为它没有答案；中断的回复保留，因为用户看到过它。对话 id 作为会话
 // key，使同一对话的各轮优先落到缓存了其提示的节点。
-func studioChatRequest(r *http.Request, c StudioConversation, history []StudioMessage, model string) *http.Request {
+//
+// parts gives, by message id, the content parts a user message with files is
+// sent as instead of its plain text (see attachmentParts).
+// parts 按消息 id 给出带文件的用户消息要代替纯文本发送的内容片段（见 attachmentParts）。
+func studioChatRequest(r *http.Request, c StudioConversation, history []StudioMessage, model string, parts map[string][]any) *http.Request {
 	type message struct {
 		Role    string `json:"role"`
-		Content string `json:"content"`
+		Content any    `json:"content"`
 	}
 	messages := make([]message, 0, len(history)+1)
 	if strings.TrimSpace(c.SystemPrompt) != "" {
@@ -451,6 +483,10 @@ func studioChatRequest(r *http.Request, c StudioConversation, history []StudioMe
 	}
 	for _, m := range history {
 		if m.Role == studioRoleAssistant && (m.Status == studioReplyError || m.Content == "") {
+			continue
+		}
+		if p, ok := parts[m.ID]; ok && len(p) > 0 {
+			messages = append(messages, message{m.Role, p})
 			continue
 		}
 		messages = append(messages, message{m.Role, m.Content})
@@ -700,6 +736,8 @@ func studioDispatchCode(status int, body []byte) string {
 		return "model_unavailable"
 	case code == "insufficient_balance" || code == "account_subscription_expired":
 		return code
+	case code == string(runtime.ErrorCapability):
+		return "capability_unsupported"
 	case status == http.StatusTooManyRequests:
 		return "rate_limited"
 	case status == http.StatusGatewayTimeout:
@@ -727,6 +765,12 @@ func studioDispatchMessage(code string) string {
 		return "the account balance is exhausted"
 	case "account_subscription_expired":
 		return "renew an account subscription to continue"
+	case "capability_unsupported":
+		return "the model does not support what this conversation needs"
+	case codeImageUnsupported:
+		return "the model does not accept images"
+	case "storage_unavailable":
+		return "the conversation's attachments cannot be read right now"
 	default:
 		return "the model returned an error"
 	}

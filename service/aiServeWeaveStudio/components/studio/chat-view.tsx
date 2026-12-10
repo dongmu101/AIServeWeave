@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
-import { ArrowDownIcon, BrainIcon, ChevronRightIcon, PencilIcon, RotateCcwIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowDownIcon, BrainIcon, ChevronRightIcon, FileTextIcon, ImageOffIcon, PencilIcon, RotateCcwIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
 
@@ -14,6 +14,7 @@ import { CopyButton } from "@/components/studio/copy-button";
 import { takeFirstMessage } from "@/components/studio/first-message";
 import { Markdown } from "@/components/studio/markdown";
 import { sendToSignIn } from "@/components/studio/session-expired";
+import { UploadError, uploadAttachments } from "@/components/studio/upload-attachments";
 import { StudioChatTransport } from "@/lib/studio/chat-transport";
 import { errorMessage, type StudioModel } from "@/lib/studio/contract";
 import { formatTokens, messageText, storedQuestionId, thinkingLabel, type Conversation, type StudioUIMessage } from "@/lib/studio/conversations";
@@ -24,12 +25,29 @@ import { isStopShortcut } from "@/lib/studio/shortcuts";
 // 打开的弹层自己处理 Esc：对话框（设置、搜索）、菜单与模型选择器。
 const POPUP_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"]';
 
+type FilePart = Extract<StudioUIMessage["parts"][number], { type: "file" }>;
+
+/** messageFiles is a message's file parts (its attachments), in order.
+ * messageFiles 是消息的文件片段（即附件），按顺序排列。 */
+function messageFiles(message: StudioUIMessage): FilePart[] {
+  return message.parts.filter((part): part is FilePart => part.type === "file");
+}
+
+/** An edit being written: the draft and the attachments it keeps.
+ * 正在编写的编辑：草稿以及保留的附件。 */
+interface EditDraft {
+  id: string;
+  draft: string;
+  files: FilePart[];
+}
+
 /** An edit in flight: what to put back if the Gateway refuses it before
  * storing anything. / 进行中的编辑：Gateway 在写入前拒绝时要恢复的内容。 */
 interface PendingEdit {
   before: StudioUIMessage[];
   messageId: string;
   text: string;
+  files: FilePart[];
 }
 
 /**
@@ -57,8 +75,11 @@ export function ChatView({
   const [systemPrompt, setSystemPrompt] = React.useState(conversation.systemPrompt);
   // The user message being edited, by its id in this tab, with the draft.
   // 正在编辑的用户消息（按本标签页中的 id）及其草稿。
-  const [editing, setEditing] = React.useState<{ id: string; draft: string } | null>(null);
+  const [editing, setEditing] = React.useState<EditDraft | null>(null);
   const pendingEdit = React.useRef<PendingEdit | null>(null);
+  // The files of the newest send, to hand back to the composer if it is refused.
+  // 最近一次发送的文件；被拒绝时交还给输入框。
+  const lastFiles = React.useRef<File[]>([]);
   const [stopped, setStopped] = React.useState<ReadonlySet<string>>(new Set());
   // A refusal before the turn was stored: retrying would regenerate the
   // previous answer instead, so no retry is offered.
@@ -115,11 +136,11 @@ export function ChatView({
       // 被拒绝的编辑没有改动服务端：恢复本地被截掉的历史，并带着草稿重新打开编辑框。
       if (edit && beforeStored) {
         setMessages(edit.before);
-        setEditing({ id: edit.messageId, draft: edit.text });
+        setEditing({ id: edit.messageId, draft: edit.text, files: edit.files });
         return;
       }
       if (last && beforeStored) {
-        composer.current?.restore(messageText(last));
+        composer.current?.restore(messageText(last), lastFiles.current);
         setMessages((current) => (current.at(-1)?.id === last.id ? current.slice(0, -1) : current));
       }
     },
@@ -134,36 +155,50 @@ export function ChatView({
   React.useEffect(() => {
     const first = takeFirstMessage(conversation.id);
     if (first) {
-      void sendMessage({ text: first.text }, { body: { model: first.model } });
+      void sendMessage(outgoing(first.text, first.files ?? []), { body: { model: first.model } });
     }
   }, [conversation.id, sendMessage]);
 
   const { ref: scroller, atBottom, scrollToBottom } = useStickToBottom(messages);
 
-  function submit(text: string, chosen: string): boolean {
+  // submit uploads the files first, then sends; a failed upload keeps the
+  // text and files in the composer.
+  // submit 先上传文件再发送；上传失败时文字与文件留在输入框中。
+  async function submit(text: string, chosen: string, files: File[]): Promise<boolean> {
     if (streaming) return false;
+    let parts: FilePart[] = [];
+    if (files.length > 0) {
+      try {
+        parts = await uploadAttachments(conversation.id, files, returnTo);
+      } catch (error) {
+        toast.error(error instanceof UploadError ? error.message : errorMessage(""));
+        return false;
+      }
+    }
     clearError();
     setEditing(null);
     pendingEdit.current = null;
-    void sendMessage({ text }, { body: { model: chosen } });
+    lastFiles.current = files;
+    void sendMessage(outgoing(text, parts), { body: { model: chosen } });
     return true;
   }
 
   // edit sends text in place of a stored question, dropping it and every
   // message after it, here and on the server.
   // edit 用 text 替换一条已存储的提问，在本地与服务端都丢弃它及其后的所有消息。
-  function edit(message: StudioUIMessage, storedId: string, text: string) {
+  function edit(message: StudioUIMessage, storedId: string, text: string, files: FilePart[]) {
     if (streaming || !storedId) return;
-    if (text.trim() === "") return;
+    if (text.trim() === "" && files.length === 0) return;
     if (text.length > MAX_MESSAGE_CHARS) {
       toast.error(`消息太长，请缩短到 ${MAX_MESSAGE_CHARS.toLocaleString()} 字以内。`);
       return;
     }
     clearError();
     setEditing(null);
-    pendingEdit.current = { before: messages, messageId: message.id, text };
+    pendingEdit.current = { before: messages, messageId: message.id, text, files };
+    lastFiles.current = [];
     void sendMessage(
-      { text, messageId: message.id },
+      { ...outgoing(text, files), messageId: message.id },
       { body: { model: composer.current?.model() ?? conversation.model, replaceFrom: storedId } }
     );
   }
@@ -218,11 +253,11 @@ export function ChatView({
                   key={message.id}
                   message={message}
                   canEdit={!streaming && storedId !== ""}
-                  draft={editing?.id === message.id ? editing.draft : null}
-                  onStartEdit={() => setEditing({ id: message.id, draft: messageText(message) })}
-                  onDraftChange={(draft) => setEditing({ id: message.id, draft })}
+                  editing={editing?.id === message.id ? editing : null}
+                  onStartEdit={() => setEditing({ id: message.id, draft: messageText(message), files: messageFiles(message) })}
+                  onEditChange={(next) => setEditing(next)}
                   onCancelEdit={() => setEditing(null)}
-                  onSubmitEdit={(text) => edit(message, storedId, text)}
+                  onSubmitEdit={(text, files) => edit(message, storedId, text, files)}
                 />
               );
             }
@@ -332,32 +367,39 @@ const ACTIONS_REVEAL = "opacity-0 transition-opacity group-hover:opacity-100 foc
 function UserMessage({
   message,
   canEdit,
-  draft,
+  editing,
   onStartEdit,
-  onDraftChange,
+  onEditChange,
   onCancelEdit,
   onSubmitEdit,
 }: {
   message: StudioUIMessage;
   canEdit: boolean;
-  /** draft is the edit in progress, or null when not editing. / draft 是进行中的编辑，未编辑时为 null。 */
-  draft: string | null;
+  /** editing is the edit in progress, or null when not editing. / editing 是进行中的编辑，未编辑时为 null。 */
+  editing: EditDraft | null;
   onStartEdit: () => void;
-  onDraftChange: (draft: string) => void;
+  onEditChange: (next: EditDraft) => void;
   onCancelEdit: () => void;
-  onSubmitEdit: (text: string) => void;
+  onSubmitEdit: (text: string, files: FilePart[]) => void;
 }) {
   const text = messageText(message);
-  if (draft !== null) {
-    return <EditMessage original={text} draft={draft} canSend={canEdit} onChange={onDraftChange} onCancel={onCancelEdit} onSubmit={onSubmitEdit} />;
+  const files = messageFiles(message);
+  if (editing !== null) {
+    return (
+      <EditMessage original={text} originalFiles={files} editing={editing} canSend={canEdit}
+        onChange={onEditChange} onCancel={onCancelEdit} onSubmit={onSubmitEdit} />
+    );
   }
   return (
     <div className="group flex flex-col items-end gap-1">
-      <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-muted px-4 py-2.5 text-[15px] leading-relaxed">
-        {text}
-      </div>
+      {files.length > 0 ? <AttachmentList files={files} /> : null}
+      {text ? (
+        <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-muted px-4 py-2.5 text-[15px] leading-relaxed">
+          {text}
+        </div>
+      ) : null}
       <div className={cn("flex items-center gap-1 text-muted-foreground", ACTIONS_REVEAL)}>
-        <CopyButton text={text} />
+        {text ? <CopyButton text={text} /> : null}
         {canEdit ? (
           <button type="button" onClick={onStartEdit} aria-label="编辑" title="编辑"
             className="inline-flex size-7 items-center justify-center rounded-md hover:bg-muted hover:text-foreground">
@@ -369,24 +411,80 @@ function UserMessage({
   );
 }
 
+/** AttachmentList shows a user message's files: images as thumbnails that
+ * open full size, other files as named chips that download. With onRemove,
+ * each has a remove button (while editing).
+ *
+ * AttachmentList 展示用户消息的文件：图片为缩略图，点击打开原图；其他文件为带名称的标签，
+ * 点击下载。传入 onRemove 时每个都有移除按钮（编辑时）。 */
+function AttachmentList({ files, onRemove }: { files: FilePart[]; onRemove?: (url: string) => void }) {
+  return (
+    <ul className="flex max-w-[85%] flex-wrap justify-end gap-2" aria-label="附件">
+      {files.map((file) => (
+        <li key={file.url} className="relative">
+          {file.mediaType.startsWith("image/") ? <ImageAttachment file={file} /> : (
+            <a href={file.url} download={file.filename} title={file.filename}
+              className="flex max-w-60 items-center gap-2 rounded-xl border bg-card px-3 py-2 text-sm hover:bg-muted">
+              <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />
+              <span className="truncate">{file.filename || "附件"}</span>
+            </a>
+          )}
+          {onRemove ? (
+            <button type="button" onClick={() => onRemove(file.url)} aria-label={`移除 ${file.filename ?? "附件"}`}
+              className="absolute -top-1.5 -right-1.5 inline-flex size-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm hover:text-foreground">
+              <XIcon className="size-3" />
+            </button>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** ImageAttachment is a thumbnail; once the file is gone (past the
+ * retention) it says so instead of showing a broken image.
+ * ImageAttachment 是缩略图；文件已不在（超过保留期）时如实说明，而不是显示破损的图片。 */
+function ImageAttachment({ file }: { file: FilePart }) {
+  const [failed, setFailed] = React.useState(false);
+  if (failed) {
+    return (
+      <span title={file.filename} className="flex h-20 max-w-60 items-center gap-2 rounded-xl border bg-muted/50 px-3 text-xs text-muted-foreground">
+        <ImageOffIcon className="size-4 shrink-0" />
+        <span className="truncate">{file.filename || "图片"} 已过期</span>
+      </span>
+    );
+  }
+  return (
+    <a href={file.url} target="_blank" rel="noopener noreferrer" title={file.filename} className="block overflow-hidden rounded-xl border bg-muted">
+      {/* eslint-disable-next-line @next/next/no-img-element -- a private, authenticated file / 需鉴权的私有文件 */}
+      <img src={file.url} alt={file.filename ?? "图片附件"} onError={() => setFailed(true)} loading="lazy"
+        className="block h-28 max-w-56 object-cover" />
+    </a>
+  );
+}
+
 function EditMessage({
   original,
-  draft,
+  originalFiles,
+  editing,
   canSend,
   onChange,
   onCancel,
   onSubmit,
 }: {
   original: string;
-  draft: string;
+  originalFiles: FilePart[];
+  editing: EditDraft;
   canSend: boolean;
-  onChange: (draft: string) => void;
+  onChange: (next: EditDraft) => void;
   onCancel: () => void;
-  onSubmit: (text: string) => void;
+  onSubmit: (text: string, files: FilePart[]) => void;
 }) {
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
   const composing = React.useRef(false);
-  const ready = canSend && draft.trim() !== "" && draft !== original;
+  const { draft, files } = editing;
+  const changed = draft !== original || files.length !== originalFiles.length;
+  const ready = canSend && (draft.trim() !== "" || files.length > 0) && changed;
 
   React.useEffect(() => {
     const input = inputRef.current;
@@ -404,11 +502,16 @@ function EditMessage({
 
   return (
     <div className="ml-auto w-full max-w-[85%] rounded-2xl border bg-card p-3 shadow-sm focus-within:border-foreground/25">
+      {files.length > 0 ? (
+        <div className="mb-2 flex justify-end pt-1.5 pr-1.5">
+          <AttachmentList files={files} onRemove={(url) => onChange({ ...editing, files: files.filter((file) => file.url !== url) })} />
+        </div>
+      ) : null}
       <textarea
         ref={inputRef}
         value={draft}
         aria-label="编辑消息"
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => onChange({ ...editing, draft: event.target.value })}
         onCompositionStart={() => (composing.current = true)}
         onCompositionEnd={() => (composing.current = false)}
         onKeyDown={(event) => {
@@ -417,7 +520,7 @@ function EditMessage({
             onCancel();
           } else if (event.key === "Enter" && !event.shiftKey && !composing.current && !event.nativeEvent.isComposing) {
             event.preventDefault();
-            if (ready) onSubmit(draft);
+            if (ready) onSubmit(draft, files);
           }
         }}
         className="block w-full resize-none bg-transparent px-1 text-[15px] leading-relaxed outline-none"
@@ -425,7 +528,7 @@ function EditMessage({
       <div className="mt-2 flex items-center justify-end gap-2">
         <span className="mr-auto text-xs text-muted-foreground">发送后，这条消息之后的对话将被替换</span>
         <button type="button" onClick={onCancel} className="h-8 rounded-lg px-3 text-sm hover:bg-muted">取消</button>
-        <button type="button" onClick={() => onSubmit(draft)} disabled={!ready}
+        <button type="button" onClick={() => onSubmit(draft, files)} disabled={!ready}
           className="h-8 rounded-lg bg-foreground px-3 text-sm font-medium text-background transition-opacity disabled:opacity-40">
           发送
         </button>
@@ -564,4 +667,13 @@ function Dots() {
       ))}
     </span>
   );
+}
+
+/** outgoing is what useChat's sendMessage takes for a message of text and
+ * uploaded files; a message may be files alone.
+ * outgoing 是 useChat 的 sendMessage 对一条由文字与已上传文件构成的消息所接受的参数；
+ * 一条消息可以只有文件。 */
+function outgoing(text: string, files: FilePart[]): { text: string; files?: FilePart[] } | { files: FilePart[] } {
+  if (files.length === 0) return { text };
+  return text.trim() === "" ? { files } : { text, files };
 }

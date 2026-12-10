@@ -27,7 +27,7 @@ test("stored messages become UIMessages with reasoning before the answer", () =>
       { id: "msg_3", seq: 3, role: "assistant", content: "", status: "error", error_code: "upstream_error" },
     ],
   });
-  const ui = toUIMessages(messages);
+  const ui = toUIMessages(messages, "conv_1");
   assert.deepEqual(ui[0], { id: "msg_1", role: "user", parts: [{ type: "text", text: "你好", state: "done" }], metadata: { status: "complete" } });
   assert.deepEqual(ui[1].parts.map((part) => part.type), ["reasoning", "text"]);
   assert.deepEqual(ui[1].metadata, { status: "incomplete", model: "qwen3:8b", usage: { promptTokens: 3, completionTokens: 2 } });
