@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # One Dockerfile for the three Go services, selected by SERVICE.
 #
 # Nothing is compiled here. scripts/build-go.sh compiles on the host into
@@ -47,9 +48,11 @@ USER aisw
 ARG SERVICE
 ARG TARGETOS
 ARG TARGETARCH
-COPY .image-build/${SERVICE}/${TARGETOS}_${TARGETARCH}/service /usr/local/bin/service
+# BuildKit can reuse these artifact layers when the Alpine layers change.
+# Alpine 层更新时，BuildKit 可以复用这些制品层。
+COPY --link .image-build/${SERVICE}/${TARGETOS}_${TARGETARCH}/service /usr/local/bin/service
 # The Agent artifacts the Gateway serves under /agent/download/<VERSION>/;
 # empty for every other service.
 # Gateway 在 /agent/download/<VERSION>/ 下提供的 Agent 制品；其他服务为空目录。
-COPY .image-build/${SERVICE}/agent-dist/ /opt/aisw/agent-dist/
+COPY --link .image-build/${SERVICE}/agent-dist/ /opt/aisw/agent-dist/
 ENTRYPOINT ["/usr/local/bin/service"]
