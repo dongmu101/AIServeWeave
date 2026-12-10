@@ -1783,6 +1783,10 @@ ALTER TABLE studio_flow_runs
 ALTER TABLE studio_messages
  ADD COLUMN attachments TEXT NOT NULL DEFAULT ('') COMMENT '用户消息的附件 JSON 数组（标识、文件名、类型、大小、种类），没有附件时为空';
 
+-- studio/mysql/0012_add_conversation_generation.sql
+ALTER TABLE studio_conversations
+ ADD COLUMN generation TEXT NOT NULL DEFAULT ('') COMMENT '对话的生成参数 JSON 对象（温度、最大输出长度），未设置时为空，表示用模型默认';
+
 -- ============================================================
 -- jobs
 -- ============================================================

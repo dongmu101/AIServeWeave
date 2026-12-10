@@ -16,7 +16,16 @@ export interface Conversation {
   title: string;
   model: string;
   systemPrompt: string;
+  /** generation is how replies are generated; an unset field is the model's default. / generation 说明回复如何生成；未设置的字段即模型默认。 */
+  generation: Generation;
   updatedAt: string;
+}
+
+/** Generation is a conversation's sampling settings.
+ * Generation 是对话的生成参数。 */
+export interface Generation {
+  temperature?: number;
+  maxTokens?: number;
 }
 
 export interface ConversationPage {
@@ -94,8 +103,101 @@ export function parseConversation(value: unknown): Conversation {
     title: str(source, "title"),
     model: str(source, "model"),
     systemPrompt: str(source, "system_prompt"),
+    generation: parseGeneration(source.generation),
     updatedAt: str(source, "updated_at"),
   };
+}
+
+/** parseGeneration reads a conversation's settings; absent or null is none.
+ * parseGeneration 读取对话的生成参数；缺失或 null 视为未设置。 */
+export function parseGeneration(value: unknown): Generation {
+  if (value === undefined || value === null) return {};
+  const source = record(value);
+  const out: Generation = {};
+  if (source.temperature !== undefined) {
+    if (typeof source.temperature !== "number" || !Number.isFinite(source.temperature)) fail();
+    out.temperature = source.temperature;
+  }
+  if (source.max_tokens !== undefined) {
+    if (typeof source.max_tokens !== "number" || !Number.isSafeInteger(source.max_tokens)) fail();
+    out.maxTokens = source.max_tokens;
+  }
+  return out;
+}
+
+/** TEMPERATURE_MAX matches the control plane; some models take less (Claude: 1).
+ * TEMPERATURE_MAX 与控制面一致；有些模型接受的更小（Claude 为 1）。 */
+export const TEMPERATURE_MAX = 2;
+/** MAX_TOKENS_LIMIT is only the width of the stored integer, not a policy.
+ * MAX_TOKENS_LIMIT 只是存储整数的宽度，不是策略上限。 */
+export const MAX_TOKENS_LIMIT = 2_147_483_647;
+
+/** GenerationDraft is the settings as typed: empty means the model's default.
+ * GenerationDraft 是输入中的生成参数：留空即模型默认。 */
+export interface GenerationDraft {
+  temperature: string;
+  maxTokens: string;
+}
+
+export function generationDraft(generation: Generation): GenerationDraft {
+  return {
+    temperature: generation.temperature === undefined ? "" : String(generation.temperature),
+    maxTokens: generation.maxTokens === undefined ? "" : String(generation.maxTokens),
+  };
+}
+
+const DECIMAL = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
+const WHOLE = /^\d+$/;
+
+/** readGenerationDraft checks typed settings: a temperature from 0 to
+ * TEMPERATURE_MAX and a whole number of at least one output token.
+ * readGenerationDraft 检查输入的生成参数：温度在 0 到 TEMPERATURE_MAX 之间，输出长度为
+ * 至少 1 的整数。 */
+export function readGenerationDraft(draft: GenerationDraft):
+  | { ok: true; generation: Generation }
+  | { ok: false; field: keyof GenerationDraft; reason: string } {
+  const generation: Generation = {};
+  const temperature = draft.temperature.trim();
+  if (temperature !== "") {
+    const value = Number(temperature);
+    if (!DECIMAL.test(temperature) || value > TEMPERATURE_MAX) {
+      return { ok: false, field: "temperature", reason: `温度须在 0 到 ${TEMPERATURE_MAX} 之间` };
+    }
+    generation.temperature = value;
+  }
+  const maxTokens = draft.maxTokens.trim();
+  if (maxTokens !== "") {
+    const value = Number(maxTokens);
+    if (!WHOLE.test(maxTokens) || value < 1 || value > MAX_TOKENS_LIMIT) {
+      return { ok: false, field: "maxTokens", reason: "最大输出长度须为正整数" };
+    }
+    generation.maxTokens = value;
+  }
+  return { ok: true, generation };
+}
+
+export function sameGeneration(a: Generation, b: Generation): boolean {
+  return a.temperature === b.temperature && a.maxTokens === b.maxTokens;
+}
+
+/** generationBody is the settings as the PATCH body names them; {} clears.
+ * generationBody 是 PATCH 请求体中的生成参数写法；{} 即清除。 */
+export function generationBody(generation: Generation): { temperature?: number; max_tokens?: number } {
+  const out: { temperature?: number; max_tokens?: number } = {};
+  if (generation.temperature !== undefined) out.temperature = generation.temperature;
+  if (generation.maxTokens !== undefined) out.max_tokens = generation.maxTokens;
+  return out;
+}
+
+/** settingsSummary lists what a conversation sets, for the settings button;
+ * empty when nothing is set.
+ * settingsSummary 列出对话设置了哪些项，供设置按钮使用；什么都没设置时为空。 */
+export function settingsSummary(systemPrompt: string, generation: Generation): string {
+  const parts: string[] = [];
+  if (systemPrompt.trim() !== "") parts.push("系统提示词");
+  if (generation.temperature !== undefined) parts.push(`温度 ${generation.temperature}`);
+  if (generation.maxTokens !== undefined) parts.push(`最多 ${generation.maxTokens.toLocaleString("en-US")} tokens`);
+  return parts.join(" · ");
 }
 
 /** parseConversationPage reads GET /studio/v1/conversations.

@@ -9,7 +9,7 @@ test("parseConversationPage reads conversations and the next cursor", () => {
     data: [{ id: "cnv_1", title: "Go", model: "qwen3:8b", system_prompt: "", created_at: "2026-11-16T08:00:00Z", updated_at: "2026-11-16T09:00:00Z" }],
     next: "abc",
   });
-  assert.deepEqual(page, { conversations: [{ id: "cnv_1", title: "Go", model: "qwen3:8b", systemPrompt: "", updatedAt: "2026-11-16T09:00:00Z" }], next: "abc" });
+  assert.deepEqual(page, { conversations: [{ id: "cnv_1", title: "Go", model: "qwen3:8b", systemPrompt: "", generation: {}, updatedAt: "2026-11-16T09:00:00Z" }], next: "abc" });
   assert.deepEqual(parseConversationPage({ data: [] }), { conversations: [], next: "" });
 });
 

@@ -62,7 +62,10 @@ func respondStudioErr(w http.ResponseWriter, err error) {
 }
 
 func renderStudioConversation(c model.StudioConversation) types.StudioConversationResponse {
-	return types.StudioConversationResponse{ID: c.ID, Title: c.Title, Model: c.Model, SystemPrompt: c.SystemPrompt, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt}
+	return types.StudioConversationResponse{
+		ID: c.ID, Title: c.Title, Model: c.Model, SystemPrompt: c.SystemPrompt,
+		Generation: types.StudioGeneration(model.DecodeStudioGeneration(c.Generation)), CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
+	}
 }
 
 func renderStudioMessages(messages []model.StudioMessage) []types.StudioMessageResponse {
@@ -144,6 +147,10 @@ func updateStudioConversation(ctx *svc.ServiceContext) http.HandlerFunc {
 			return
 		}
 		patch := store.StudioConversationPatch{Title: req.Title, Model: req.Model, SystemPrompt: req.SystemPrompt}
+		if req.Generation != nil {
+			g := model.StudioGeneration(*req.Generation)
+			patch.Generation = &g
+		}
 		c, err := ctx.Logic.UpdateStudioConversation(r.Context(), studioOwner(r), pathvar.Vars(r)["id"], patch)
 		if err != nil {
 			respondStudioErr(w, err)

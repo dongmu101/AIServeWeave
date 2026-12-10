@@ -70,16 +70,22 @@ func NewStudioClient(cfg StudioClientConfig) (*StudioClient, error) {
 }
 
 type studioConversationWire struct {
-	ID           string    `json:"id"`
-	Title        string    `json:"title"`
-	Model        string    `json:"model"`
-	SystemPrompt string    `json:"system_prompt"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	Model        string `json:"model"`
+	SystemPrompt string `json:"system_prompt"`
+	// Generation is absent from an older control plane, which reads as unset.
+	// 旧版控制面不返回 Generation，视为未设置。
+	Generation httpapi.StudioGeneration `json:"generation"`
+	CreatedAt  time.Time                `json:"created_at"`
+	UpdatedAt  time.Time                `json:"updated_at"`
 }
 
 func (w studioConversationWire) toConversation() httpapi.StudioConversation {
-	return httpapi.StudioConversation{ID: w.ID, Title: w.Title, Model: w.Model, SystemPrompt: w.SystemPrompt, CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt}
+	return httpapi.StudioConversation{
+		ID: w.ID, Title: w.Title, Model: w.Model, SystemPrompt: w.SystemPrompt, Generation: w.Generation,
+		CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
+	}
 }
 
 type studioMessageWire struct {
@@ -170,10 +176,11 @@ func (c *StudioClient) GetConversation(ctx context.Context, owner httpapi.Studio
 // UpdateConversation implements httpapi.StudioStore.
 func (c *StudioClient) UpdateConversation(ctx context.Context, owner httpapi.StudioOwner, id string, patch httpapi.StudioConversationPatch) (httpapi.StudioConversation, error) {
 	body := struct {
-		Title        *string `json:"title,omitempty"`
-		Model        *string `json:"model,omitempty"`
-		SystemPrompt *string `json:"system_prompt,omitempty"`
-	}{patch.Title, patch.Model, patch.SystemPrompt}
+		Title        *string                   `json:"title,omitempty"`
+		Model        *string                   `json:"model,omitempty"`
+		SystemPrompt *string                   `json:"system_prompt,omitempty"`
+		Generation   *httpapi.StudioGeneration `json:"generation,omitempty"`
+	}{patch.Title, patch.Model, patch.SystemPrompt, patch.Generation}
 	var out studioConversationWire
 	err := c.call(ctx, http.MethodPatch, studioPath(owner, id, "", nil), body, &out)
 	return out.toConversation(), err

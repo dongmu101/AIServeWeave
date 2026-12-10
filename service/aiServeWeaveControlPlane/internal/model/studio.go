@@ -12,14 +12,49 @@ import (
 // StudioConversation 是某个租户用户的一个 Studio 对话。所有读写都以
 // (TenantID, UserID) 限定：成员看不到他人的对话，同租户也一样。
 type StudioConversation struct {
-	ID           string    `gorm:"primaryKey;size:40;index:idx_studio_conversations_updated,priority:2"`
-	TenantID     string    `gorm:"size:40;not null;index:idx_studio_conversations_owner,priority:1"`
-	UserID       string    `gorm:"size:40;not null;index:idx_studio_conversations_owner,priority:2"`
-	Title        string    `gorm:"size:200;not null"`
-	Model        string    `gorm:"size:128;not null"`
-	SystemPrompt string    `gorm:"type:text;not null"`
-	CreatedAt    time.Time `gorm:"not null"`
-	UpdatedAt    time.Time `gorm:"not null;index:idx_studio_conversations_owner,priority:3;index:idx_studio_conversations_updated,priority:1"`
+	ID           string `gorm:"primaryKey;size:40;index:idx_studio_conversations_updated,priority:2"`
+	TenantID     string `gorm:"size:40;not null;index:idx_studio_conversations_owner,priority:1"`
+	UserID       string `gorm:"size:40;not null;index:idx_studio_conversations_owner,priority:2"`
+	Title        string `gorm:"size:200;not null"`
+	Model        string `gorm:"size:128;not null"`
+	SystemPrompt string `gorm:"type:text;not null"`
+	// Generation is the conversation's sampling settings as a JSON
+	// StudioGeneration, empty when none is set; see EncodeStudioGeneration.
+	// Generation 是对话的生成参数，为 StudioGeneration 的 JSON，未设置时为空；见
+	// EncodeStudioGeneration。
+	Generation string    `gorm:"type:text;not null"`
+	CreatedAt  time.Time `gorm:"not null"`
+	UpdatedAt  time.Time `gorm:"not null;index:idx_studio_conversations_owner,priority:3;index:idx_studio_conversations_updated,priority:1"`
+}
+
+// StudioGeneration is how a conversation's replies are generated. A nil
+// field leaves the model's own default.
+// StudioGeneration 说明对话的回复如何生成。字段为 nil 时沿用模型自己的默认值。
+type StudioGeneration struct {
+	Temperature *float64 `json:"temperature,omitempty"`
+	MaxTokens   *int     `json:"max_tokens,omitempty"`
+}
+
+// EncodeStudioGeneration renders g for the Generation column: empty when
+// nothing is set.
+// EncodeStudioGeneration 把 g 渲染为 Generation 列的值：什么都没设置时为空。
+func EncodeStudioGeneration(g StudioGeneration) string {
+	if g.Temperature == nil && g.MaxTokens == nil {
+		return ""
+	}
+	raw, _ := json.Marshal(g)
+	return string(raw)
+}
+
+// DecodeStudioGeneration reads the Generation column. A value that does not
+// parse reads as nothing set.
+// DecodeStudioGeneration 读取 Generation 列。无法解析的值视为什么都没设置。
+func DecodeStudioGeneration(raw string) StudioGeneration {
+	var out StudioGeneration
+	if raw == "" || json.Unmarshal([]byte(raw), &out) != nil {
+		return StudioGeneration{}
+	}
+	return out
 }
 
 // TableName pins the table name. See Tenant.TableName in model.go.

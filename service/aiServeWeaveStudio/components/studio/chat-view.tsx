@@ -9,7 +9,7 @@ import { cn } from "cn";
 
 import { BrandMark } from "@/components/studio/brand";
 import { Composer, type ComposerHandle } from "@/components/studio/composer";
-import { ConversationSettings } from "@/components/studio/conversation-settings";
+import { ConversationSettings, type ConversationSettingsValue } from "@/components/studio/conversation-settings";
 import { CopyButton } from "@/components/studio/copy-button";
 import { takeFirstMessage } from "@/components/studio/first-message";
 import { Markdown } from "@/components/studio/markdown";
@@ -72,7 +72,10 @@ export function ChatView({
   const router = useRouter();
   const composer = React.useRef<ComposerHandle>(null);
   const [title, setTitle] = React.useState(conversation.title);
-  const [systemPrompt, setSystemPrompt] = React.useState(conversation.systemPrompt);
+  const [settings, setSettings] = React.useState<ConversationSettingsValue>({
+    systemPrompt: conversation.systemPrompt,
+    generation: conversation.generation,
+  });
   // The user message being edited, by its id in this tab, with the draft.
   // 正在编辑的用户消息（按本标签页中的 id）及其草稿。
   const [editing, setEditing] = React.useState<EditDraft | null>(null);
@@ -239,7 +242,7 @@ export function ChatView({
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-2 px-4 md:px-6">
         <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{title || "新对话"}</h1>
-        <ConversationSettings conversationId={conversation.id} systemPrompt={systemPrompt} onSaved={setSystemPrompt} />
+        <ConversationSettings conversationId={conversation.id} value={settings} onSaved={setSettings} />
       </header>
 
       <div className="relative flex min-h-0 flex-1 flex-col">

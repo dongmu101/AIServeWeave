@@ -44,9 +44,27 @@ type StudioConversation struct {
 	Title        string
 	Model        string
 	SystemPrompt string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// Generation is how replies are generated; see StudioGeneration.
+	// Generation 说明回复如何生成，见 StudioGeneration。
+	Generation StudioGeneration
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
+
+// StudioGeneration is a conversation's sampling settings, sent with every
+// turn as Chat Completions' temperature and max_tokens. A nil field leaves
+// the model's own default.
+//
+// StudioGeneration 是对话的生成参数，每一轮都作为 Chat Completions 的 temperature 与
+// max_tokens 发送。字段为 nil 时沿用模型自己的默认值。
+type StudioGeneration struct {
+	Temperature *float64 `json:"temperature,omitempty"`
+	MaxTokens   *int     `json:"max_tokens,omitempty"`
+}
+
+// set reports whether any setting is set.
+// set 报告是否设置了任何参数。
+func (g StudioGeneration) set() bool { return g.Temperature != nil || g.MaxTokens != nil }
 
 // StudioConversationPage is one page of conversations; Next is empty on the
 // last page.
@@ -62,6 +80,10 @@ type StudioConversationPatch struct {
 	Title        *string
 	Model        *string
 	SystemPrompt *string
+	// Generation, when non-nil, replaces the settings as a whole; an empty
+	// value clears them.
+	// Generation 非 nil 时整体替换生成参数；空值即清除。
+	Generation *StudioGeneration
 }
 
 // StudioMessage is one stored message.

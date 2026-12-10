@@ -4,7 +4,7 @@
 
 ## Studio 对话附件与对话体验（2026-12-10）
 
-Studio 对话可以发送图片（png、jpg、gif、webp）与文本文件（txt、md、csv、json），每条至多 10 个、单个 20 MiB，先上传到对象存储再随消息发送，之后每一轮随历史重新发给模型；PDF 暂不开放。同日还交付了编辑提问后重发、系统提示词、回复的模型与用量、代码高亮与复制、回到底部、模型搜索、首页示例、思考计时与快捷键。默认测试通过，浏览器与真实视觉模型尚未验收。先迁移并升级控制面（`studio/0011`），再升级 Gateway 与 Studio；需要配置对象存储。Claude CLI、Codex 等只收文本的模型收到图片时提示「当前模型不支持图片」。详见 [Studio](service/aiServeWeaveStudio/STATUS.md#对话附件2026-12-10代码已交付未在浏览器与真实环境验收) 和 [Gateway](service/aiServeWeaveGateway/STATUS.md#studio-对话附件2026-12-10代码已交付未经真实环境验收)。
+Studio 对话可以发送图片（png、jpg、gif、webp）与文本文件（txt、md、csv、json），每条至多 10 个、单个 20 MiB，先上传到对象存储再随消息发送，之后每一轮随历史重新发给模型；PDF 暂不开放。同日还交付了按对话设置温度与最大输出长度（`studio/0012`）、编辑提问后重发、系统提示词、回复的模型与用量、代码高亮与复制、回到底部、模型搜索、首页示例、思考计时与快捷键。默认测试通过，浏览器与真实视觉模型尚未验收。先迁移并升级控制面（`studio/0011`、`0012`），再升级 Gateway 与 Studio；需要配置对象存储。Claude CLI、Codex 等只收文本的模型收到图片时提示「当前模型不支持图片」。详见 [Studio](service/aiServeWeaveStudio/STATUS.md#对话附件2026-12-10代码已交付未在浏览器与真实环境验收) 和 [Gateway](service/aiServeWeaveGateway/STATUS.md#studio-对话附件2026-12-10代码已交付未经真实环境验收)。
 
 ## DeepSeek Harness 与旧版 Claude Agent 兼容（2026-12-10）
 

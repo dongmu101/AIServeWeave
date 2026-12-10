@@ -1,3 +1,15 @@
+## Studio 对话的生成参数（2026-12-10）
+
+Studio 规格用户故事 27。Gateway 一侧见 [Gateway STATUS](../aiServeWeaveGateway/STATUS.md#studio-对话的温度与最大输出长度2026-12-10代码已交付未经真实环境验收)。
+
+- 迁移 `studio/0012`（MySQL 与 PostgreSQL，`sql/init.sql` 已同步）：`studio_conversations.generation`，TEXT，非空，默认空串；内容为 `{temperature?, max_tokens?}` 的 JSON（`model.EncodeStudioGeneration`），什么都没设置时为空，读到无法解析的值视为未设置。
+- `PATCH /internal/v1/studio/conversations/{id}` 接受 `generation`，整体替换，空对象即清除；只带 `generation` 的补丁也有效。校验：温度为 0–2 的有限数（`MaxStudioTemperature`），`max_tokens` 为 1 到 int32 上限（只是类型宽度，不是策略上限）。不合法时 400。
+- 对话应答（读取、列表、新建、修改、轮次）总带 `generation` 对象，未设置的字段省略。
+
+升级须知：先迁移并升级控制面，再升级 Gateway 与 Studio。
+
+验证：`go test ./service/aiServeWeaveControlPlane/...` 全部通过，含迁移与 `init.sql` 一致性检查。一次性用例（已删，memstore 与 e2e）覆盖：校验 15 种情形（未设置、温度 0、2、0.7、略超 2、负数、NaN、正无穷、1 token、0、负数、int32 上限与上限加一、两项都有、一好一坏）；编解码（温度 0 保留、只有 token、两项、空），以及非 JSON、数组、null、类型错误；补丁设置、改标题保留设置、整体替换、清除并读回、两种非法值、空补丁、他人对话；e2e 见 Gateway 一节。未在 MySQL 与 PostgreSQL 实库上跑这次的一次性用例。
+
 ## Studio 对话附件（2026-12-10）
 
 规格：[.scratch/studio-chat-attachments/spec.md](../../.scratch/studio-chat-attachments/spec.md)。Gateway 一侧见 [Gateway STATUS](../aiServeWeaveGateway/STATUS.md#studio-对话附件2026-12-10代码已交付未经真实环境验收)。

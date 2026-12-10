@@ -56,6 +56,10 @@ type StudioConversationPatch struct {
 	Title        *string
 	Model        *string
 	SystemPrompt *string
+	// Generation, when non-nil, replaces the stored settings as a whole; an
+	// empty value clears them.
+	// Generation 非 nil 时整体替换已存的生成参数；空值即清除。
+	Generation *model.StudioGeneration
 }
 
 // StudioTurn is the user side of one turn. With Regenerate the last reply is

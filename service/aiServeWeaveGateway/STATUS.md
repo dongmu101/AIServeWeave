@@ -38,6 +38,17 @@
 3. **不缓冲。** 响应帧一帧一交给调用方，调用方不读就阻塞，背压顺着 gRPC 流控传回 Agent。没有队列可以涨，也就没有队列需要限长。
 4. **不转发。** 每个副本只服务连到自己身上的节点。请求路径上没有副本间跳转，这是多副本设计的前提，不是优化。
 
+## Studio 对话的温度与最大输出长度（2026-12-10，代码已交付，未经真实环境验收）
+
+Studio 规格用户故事 27。控制面见 [ControlPlane STATUS](../aiServeWeaveControlPlane/STATUS.md#studio-对话的生成参数2026-12-10)，Studio 见 [Studio STATUS](../aiServeWeaveStudio/STATUS.md#温度与最大输出长度2026-12-10代码已交付未在浏览器与真实环境验收)。
+
+- 对话 JSON 多一个总是存在的 `generation` 对象（`temperature`、`max_tokens`，未设置的省略）。`PATCH /studio/v1/conversations/{id}` 接受 `generation`，整体替换，`{}` 恢复模型默认；内层未知字段 400。范围由控制面校验：温度 0–2，`max_tokens` 至少 1、不设策略上限。
+- 每一轮（含重新生成与编辑重发）把设置作为 Chat Completions 的 `temperature` 与 `max_tokens` 发出，经同一派发路径；未设置时不发送，沿用模型默认（Claude CLI 的 Chat→原生转换默认 4096）。
+- 错误码：对话设置了生成参数、历史里没有图片、而 Chat 入口以 400 拒绝时，`invalid_request` 改为 `generation_unsupported`（典型是 Claude CLI 只接受 0–1 的温度）。有图片时仍为 `image_unsupported`；Agent 的能力拒绝与上游错误不改。
+- `controlplaneclient`：旧版控制面不返回 `generation` 时视为未设置；PATCH 只在设置了 `generation` 时发送该字段。`openapi.yaml` 已补 `StudioGeneration` 与新错误码。
+
+验证：Gateway 与控制面全部默认测试通过。一次性用例（已删）覆盖：派发请求体未设置时不带字段、温度 0 照样发送、两项都发、6 万以上的输出长度，并把请求体交给 Claude CLI 的 Chat→原生转换，确认温度 1 通过、1.5 被拒、未设置时 4096、设置后取设置值；经测试隧道 PATCH 设置、读回、三种非法 PATCH（未知字段、非对象、字符串温度），发送与重新生成都带上设置，`{}` 清除后不再发送；拒绝映射四种情形（有设置的 400 为 `generation_unsupported`，无设置保持 `invalid_request`，能力拒绝与上游错误不变），在 `-race` 下通过；控制面 e2e 用 Gateway 真实客户端往返设置、读取、列表、轮次应答带回、改系统提示词不丢设置、2.5 被拒、`{}` 清除。**未接真实 Claude 与其他模型验收。**
+
 ## Studio 对话附件（2026-12-10，代码已交付，未经真实环境验收）
 
 规格：[.scratch/studio-chat-attachments/spec.md](../../.scratch/studio-chat-attachments/spec.md)。实现在 `httpapi/studio_attachments.go` 与 `httpapi/studio_conversations.go`，控制面一侧见 [ControlPlane STATUS](../aiServeWeaveControlPlane/STATUS.md#studio-对话附件2026-12-10)，Studio 一侧见 [Studio STATUS](../aiServeWeaveStudio/STATUS.md#对话附件2026-12-10代码已交付未在浏览器与真实环境验收)。没有新 flag，需要部署或租户对象存储（`-artifact-storage`）。

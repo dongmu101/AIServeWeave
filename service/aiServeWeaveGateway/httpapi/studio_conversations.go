@@ -55,16 +55,22 @@ type studioConversations struct {
 }
 
 type studioConversationJSON struct {
-	ID           string    `json:"id"`
-	Title        string    `json:"title"`
-	Model        string    `json:"model"`
-	SystemPrompt string    `json:"system_prompt"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	Model        string `json:"model"`
+	SystemPrompt string `json:"system_prompt"`
+	// Generation is always an object; an unset field is left out.
+	// Generation 总是一个对象；未设置的字段省略。
+	Generation StudioGeneration `json:"generation"`
+	CreatedAt  time.Time        `json:"created_at"`
+	UpdatedAt  time.Time        `json:"updated_at"`
 }
 
 func renderConversation(c StudioConversation) studioConversationJSON {
-	return studioConversationJSON{ID: c.ID, Title: c.Title, Model: c.Model, SystemPrompt: c.SystemPrompt, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt}
+	return studioConversationJSON{
+		ID: c.ID, Title: c.Title, Model: c.Model, SystemPrompt: c.SystemPrompt, Generation: c.Generation,
+		CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
+	}
 }
 
 type studioUsageJSON struct {
@@ -238,11 +244,16 @@ func (s *studioConversations) update(w http.ResponseWriter, r *http.Request) {
 		Title        *string `json:"title"`
 		Model        *string `json:"model"`
 		SystemPrompt *string `json:"system_prompt"`
+		// Generation replaces the settings as a whole; {} clears them.
+		// Generation 整体替换生成参数；{} 即清除。
+		Generation *StudioGeneration `json:"generation"`
 	}
 	if !decodeStudioBody(w, r, &req) {
 		return
 	}
-	c, err := s.store.UpdateConversation(r.Context(), studioOwnerOf(r), id, StudioConversationPatch{Title: req.Title, Model: req.Model, SystemPrompt: req.SystemPrompt})
+	c, err := s.store.UpdateConversation(r.Context(), studioOwnerOf(r), id, StudioConversationPatch{
+		Title: req.Title, Model: req.Model, SystemPrompt: req.SystemPrompt, Generation: req.Generation,
+	})
 	if err != nil {
 		s.storeError(w, err)
 		return
@@ -395,8 +406,15 @@ func (s *studioConversations) send(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.h.studioLogged(requestLogEndpointStudioChat, s.h.chatCompletions)(tap, studioChatRequest(r, conversation, history, req.Model, parts))
 		status, code = tap.outcome(r.Context().Err() != nil)
-		if status == studioReplyError && (code == "invalid_request" || code == "capability_unsupported") && historyHasImage(history) {
+		switch {
+		case status != studioReplyError || (code != "invalid_request" && code != "capability_unsupported"):
+		case historyHasImage(history):
 			code = codeImageUnsupported
+		case code == "invalid_request" && conversation.Generation.set():
+			// The likeliest reason by far: a temperature or output length the
+			// model does not take, such as Claude CLI's 0–1 temperature.
+			// 最可能的原因：模型不接受的温度或输出长度，例如 Claude CLI 只接受 0–1 的温度。
+			code = codeGenerationUnsupported
 		}
 	}
 	s.h.metrics.StudioMessage(status)
@@ -491,10 +509,17 @@ func studioChatRequest(r *http.Request, c StudioConversation, history []StudioMe
 		}
 		messages = append(messages, message{m.Role, m.Content})
 	}
-	body, _ := json.Marshal(map[string]any{
+	request := map[string]any{
 		"model": model, "messages": messages, "stream": true,
 		"stream_options": map[string]bool{"include_usage": true},
-	})
+	}
+	if t := c.Generation.Temperature; t != nil {
+		request["temperature"] = *t
+	}
+	if n := c.Generation.MaxTokens; n != nil {
+		request["max_tokens"] = *n
+	}
+	body, _ := json.Marshal(request)
 	inner := r.Clone(r.Context())
 	inner.Method = http.MethodPost
 	inner.URL = &url.URL{Path: "/v1/chat/completions"}
@@ -769,6 +794,8 @@ func studioDispatchMessage(code string) string {
 		return "the model does not support what this conversation needs"
 	case codeImageUnsupported:
 		return "the model does not accept images"
+	case codeGenerationUnsupported:
+		return "the model does not accept this conversation's temperature or output length"
 	case "storage_unavailable":
 		return "the conversation's attachments cannot be read right now"
 	default:

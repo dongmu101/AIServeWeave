@@ -3,6 +3,7 @@ package logic
 import (
 	"context"
 	"encoding/base64"
+	"math"
 	"strings"
 	"time"
 	"unicode"
@@ -35,7 +36,16 @@ const (
 	MaxStudioUserContentBytes        = 128 << 10
 	MaxStudioReplyContentBytes       = 1 << 20
 	maxStudioModelBytes              = 128
-	maxStudioErrorCodeBytes          = 64
+	// MaxStudioTemperature matches the Chat Completions range and the flow
+	// llm node's. A model accepting less (Claude CLI: 0–1) refuses the turn.
+	// MaxStudioTemperature 与 Chat Completions 的范围、编排 llm 节点一致。接受范围更小的
+	// 模型（Claude CLI 为 0–1）会拒绝这一轮。
+	MaxStudioTemperature = 2
+	// maxStudioMaxTokens is only the width of the type; there is no policy
+	// bound on the output length.
+	// maxStudioMaxTokens 只是类型的宽度；输出长度没有策略上限。
+	maxStudioMaxTokens      = math.MaxInt32
+	maxStudioErrorCodeBytes = 64
 	// MaxStudioAttachmentsPerMessage bounds the files one user message names.
 	// MaxStudioAttachmentsPerMessage 限定一条用户消息可带的文件数。
 	MaxStudioAttachmentsPerMessage = 10
@@ -197,7 +207,7 @@ func decodeStudioKeyset(cursor, prefix string) (store.StudioCursor, bool) {
 // UpdateStudioConversation renames a conversation or changes its model or
 // system prompt.
 //
-// UpdateStudioConversation 重命名对话，或修改其模型或系统提示词。
+// UpdateStudioConversation 重命名对话，或修改其模型、系统提示词或生成参数。
 func (s *Service) UpdateStudioConversation(ctx context.Context, owner store.StudioOwner, id string, patch store.StudioConversationPatch) (model.StudioConversation, error) {
 	if !validStudioOwner(owner) || !validStudioID(id, model.PrefixConversation) {
 		return model.StudioConversation{}, ErrNotFound
@@ -210,14 +220,26 @@ func (s *Service) UpdateStudioConversation(ctx context.Context, owner store.Stud
 		patch.Title = &title
 	}
 	if (patch.Model != nil && (*patch.Model == "" || len(*patch.Model) > maxStudioModelBytes)) ||
-		(patch.SystemPrompt != nil && len(*patch.SystemPrompt) > MaxStudioSystemPromptBytes) {
+		(patch.SystemPrompt != nil && len(*patch.SystemPrompt) > MaxStudioSystemPromptBytes) ||
+		(patch.Generation != nil && !validStudioGeneration(*patch.Generation)) {
 		return model.StudioConversation{}, ErrInvalidInput
 	}
-	if patch.Title == nil && patch.Model == nil && patch.SystemPrompt == nil {
+	if patch.Title == nil && patch.Model == nil && patch.SystemPrompt == nil && patch.Generation == nil {
 		return model.StudioConversation{}, ErrInvalidInput
 	}
 	c, err := s.store.UpdateStudioConversation(ctx, owner, id, patch, s.clock.Now())
 	return c, translate(err)
+}
+
+// validStudioGeneration checks a conversation's sampling settings: a
+// temperature in [0, MaxStudioTemperature] and at least one output token.
+// validStudioGeneration 检查对话的生成参数：温度在 [0, MaxStudioTemperature] 内，输出
+// 长度至少 1 个 token。
+func validStudioGeneration(g model.StudioGeneration) bool {
+	if t := g.Temperature; t != nil && (math.IsNaN(*t) || *t < 0 || *t > MaxStudioTemperature) {
+		return false
+	}
+	return g.MaxTokens == nil || (*g.MaxTokens >= 1 && *g.MaxTokens <= maxStudioMaxTokens)
 }
 
 // DeleteStudioConversation removes a conversation and its messages.

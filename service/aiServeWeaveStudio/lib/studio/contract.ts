@@ -149,6 +149,8 @@ export function errorMessage(code: string): string {
       return "附件已过期或已被删除，请重新添加。";
     case "artifact_storage_unavailable":
       return "当前部署没有配置文件存储，暂时不能发送附件。";
+    case "generation_unsupported":
+      return "当前模型不接受这个对话的温度或最大输出长度。请在「对话设置」中调整（例如 Claude 只接受 0–1 的温度）后重试。";
     case "image_unsupported":
       return "当前模型不支持图片。请换用支持图片的模型，或编辑提问、移除图片后重试。";
     case "capability_unsupported":

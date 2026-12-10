@@ -98,6 +98,9 @@ func (s *Store) UpdateStudioConversation(_ context.Context, owner store.StudioOw
 	if patch.SystemPrompt != nil {
 		c.SystemPrompt = *patch.SystemPrompt
 	}
+	if patch.Generation != nil {
+		c.Generation = model.EncodeStudioGeneration(*patch.Generation)
+	}
 	c.UpdatedAt = at
 	s.studioConversations[id] = c
 	return c, nil

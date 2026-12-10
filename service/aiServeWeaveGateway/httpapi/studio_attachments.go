@@ -55,6 +55,10 @@ const (
 	// model was given holds an image: the likeliest reason by far.
 	// codeImageUnsupported 在交给模型的历史含有图片时替换派发拒绝：这是最可能的原因。
 	codeImageUnsupported = "image_unsupported"
+	// codeGenerationUnsupported replaces a Chat refusal when the conversation
+	// sets a temperature or output length and has no image.
+	// codeGenerationUnsupported 在对话设置了温度或输出长度且没有图片时替换 Chat 的拒绝。
+	codeGenerationUnsupported = "generation_unsupported"
 )
 
 // studioAttachmentType is how a file extension is accepted: its kind and the

@@ -12,12 +12,22 @@ import "time"
 // StudioConversationResponse is one conversation.
 // StudioConversationResponse 是一个对话。
 type StudioConversationResponse struct {
-	ID           string    `json:"id"`
-	Title        string    `json:"title"`
-	Model        string    `json:"model"`
-	SystemPrompt string    `json:"system_prompt"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	Model        string `json:"model"`
+	SystemPrompt string `json:"system_prompt"`
+	// Generation is always an object; an unset field is left out.
+	// Generation 总是一个对象；未设置的字段省略。
+	Generation StudioGeneration `json:"generation"`
+	CreatedAt  time.Time        `json:"created_at"`
+	UpdatedAt  time.Time        `json:"updated_at"`
+}
+
+// StudioGeneration is a conversation's sampling settings.
+// StudioGeneration 是对话的生成参数。
+type StudioGeneration struct {
+	Temperature *float64 `json:"temperature,omitempty"`
+	MaxTokens   *int     `json:"max_tokens,omitempty"`
 }
 
 // StudioConversationListResponse is one page of conversations.
@@ -41,6 +51,9 @@ type UpdateStudioConversationRequest struct {
 	Title        *string `json:"title"`
 	Model        *string `json:"model"`
 	SystemPrompt *string `json:"system_prompt"`
+	// Generation replaces the settings as a whole; {} clears them.
+	// Generation 整体替换生成参数；{} 即清除。
+	Generation *StudioGeneration `json:"generation"`
 }
 
 // StudioMessageResponse is one message.
