@@ -179,10 +179,11 @@ export interface RequestLogEntry {
   outcome: string;
   durationMs: number;
   createdAt: string;
-  /** model, errorCode and errorMessage are set only for a failed request;
+  /** model is set when the requested model is known. errorCode and errorMessage
+   * are set only for a failed request;
    * errorDetail, the server-side cause, only on the operator endpoint.
    *
-   * model、errorCode 与 errorMessage 只在失败请求上有值；服务端原因 errorDetail
+   * 已知请求模型时填写 model。errorCode 与 errorMessage 只在失败请求上有值；服务端原因 errorDetail
    * 只在运维端点上有值。 */
   model: string;
   errorCode: string;

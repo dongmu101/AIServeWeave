@@ -34,6 +34,10 @@ import (
 // DefaultRequestLogsTimeout 限制单次推送调用。
 const DefaultRequestLogsTimeout = 3 * time.Second
 
+// Matches the control plane's MaxRequestLogsBodyBytes.
+// 与控制面的 MaxRequestLogsBodyBytes 一致。
+const maxRequestLogsBodyBytes = 256 << 10
+
 // RequestLogsClientConfig configures a RequestLogsClient.
 //
 // RequestLogsClientConfig 配置一个 RequestLogsClient。
@@ -105,20 +109,18 @@ func NewRequestLogsClient(cfg RequestLogsClientConfig) (*RequestLogsClient, erro
 // httpapi.RequestLogRecord 分开，理由与 jobWire 之于 Job 相同：JSON 边界
 // 任一侧的字段改名，只需改一个转换点，而不是每个调用点。
 type requestLogRecordWire struct {
-	RequestID  string    `json:"request_id"`
-	TenantID   string    `json:"tenant_id"`
-	KeyDisplay string    `json:"key_display,omitempty"`
-	Endpoint   string    `json:"endpoint"`
-	StatusCode int       `json:"status_code"`
-	Outcome    string    `json:"outcome"`
-	DurationMS int64     `json:"duration_ms"`
-	CreatedAt  time.Time `json:"created_at"`
-	// The failure fields are empty, and omitted, for a successful request.
-	// 失败字段对成功请求为空并省略。
-	Model        string `json:"model,omitempty"`
-	ErrorCode    string `json:"error_code,omitempty"`
-	ErrorMessage string `json:"error_message,omitempty"`
-	ErrorDetail  string `json:"error_detail,omitempty"`
+	RequestID    string    `json:"request_id"`
+	TenantID     string    `json:"tenant_id"`
+	KeyDisplay   string    `json:"key_display,omitempty"`
+	Endpoint     string    `json:"endpoint"`
+	StatusCode   int       `json:"status_code"`
+	Outcome      string    `json:"outcome"`
+	DurationMS   int64     `json:"duration_ms"`
+	CreatedAt    time.Time `json:"created_at"`
+	Model        string    `json:"model,omitempty"`
+	ErrorCode    string    `json:"error_code,omitempty"`
+	ErrorMessage string    `json:"error_message,omitempty"`
+	ErrorDetail  string    `json:"error_detail,omitempty"`
 }
 
 // PushRequestLogs implements httpapi.RequestLogClient. An empty batch is a
@@ -133,12 +135,9 @@ func (c *RequestLogsClient) PushRequestLogs(ctx context.Context, records []httpa
 	if len(records) == 0 {
 		return nil
 	}
-	var wire struct {
-		Records []requestLogRecordWire `json:"records"`
-	}
-	wire.Records = make([]requestLogRecordWire, len(records))
+	wireRecords := make([]requestLogRecordWire, len(records))
 	for i, r := range records {
-		wire.Records[i] = requestLogRecordWire{
+		wireRecords[i] = requestLogRecordWire{
 			RequestID:  r.RequestID,
 			TenantID:   r.TenantID,
 			KeyDisplay: r.KeyDisplay,
@@ -154,10 +153,27 @@ func (c *RequestLogsClient) PushRequestLogs(ctx context.Context, records []httpa
 			ErrorDetail:  r.ErrorDetail,
 		}
 	}
+	return c.pushRequestLogBatch(ctx, wireRecords)
+}
 
-	encoded, err := json.Marshal(wire)
+func (c *RequestLogsClient) pushRequestLogBatch(ctx context.Context, records []requestLogRecordWire) error {
+	encoded, err := json.Marshal(struct {
+		Records []requestLogRecordWire `json:"records"`
+	}{Records: records})
 	if err != nil {
 		return err
+	}
+	// Split using encoded size because JSON escaping can expand model names and errors.
+	// 按编码后的大小拆分批次，因为 JSON 转义可能增加模型名和错误信息的长度。
+	if len(encoded) > maxRequestLogsBodyBytes {
+		if len(records) == 1 {
+			return errors.New("controlplaneclient: request log record exceeds the batch size limit")
+		}
+		mid := len(records) / 2
+		if err := c.pushRequestLogBatch(ctx, records[:mid]); err != nil {
+			return err
+		}
+		return c.pushRequestLogBatch(ctx, records[mid:])
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint+"/internal/v1/requestlogs", bytes.NewReader(encoded))
 	if err != nil {

@@ -21,11 +21,10 @@ import "time"
 // outbox resends a record with the CreatedAt it was first stamped with.
 //
 // Outcome is a closed classification derived purely from StatusCode by the
-// Gateway before this row ever exists. Model, ErrorCode, ErrorMessage and
-// ErrorDetail are filled only for a failed request (status 400 and up), for
-// troubleshooting, and stay empty for a successful one; ErrorDetail is the
-// server-side cause the client never saw and is shown on the operator search
-// only.
+// Gateway before this row ever exists. Model is filled when the requested
+// model is known. ErrorCode, ErrorMessage and ErrorDetail are filled only
+// for failed requests (status 400 and up). ErrorDetail is the server-side
+// cause and is shown on the operator search only.
 //
 // RequestLog 是一次已通过鉴权的推理前门请求(OpenAI、Anthropic Messages、
 // Ollama、音频、rerank 或模型列表；Endpoint 存 Gateway 为它定的封闭短名，最长
@@ -37,7 +36,7 @@ import "time"
 // 因为 Gateway 的 outbox 重发记录时沿用其首次生成时的 CreatedAt。
 //
 // Outcome 是 Gateway 在这一行存在之前就已从 StatusCode 纯粹推导出的封闭分类。
-// Model、ErrorCode、ErrorMessage 与 ErrorDetail 只为失败请求（状态码 400 及以上）
+// 已知请求模型时填写 Model。ErrorCode、ErrorMessage 与 ErrorDetail 只为失败请求（状态码 400 及以上）
 // 填写以便排错，成功请求留空；ErrorDetail 是客户端看不到的服务端原因，只在运维
 // 检索中显示。
 type RequestLog struct {
@@ -56,10 +55,10 @@ type RequestLog struct {
 	ErrorDetail  string `gorm:"size:1024;not null;default:''"`
 }
 
-// Length limits of the failure columns. CreateRequestLogs cuts longer values
+// Length limits of the model and error columns. CreateRequestLogs cuts longer values
 // on a rune boundary instead of letting the database reject the batch.
 //
-// 失败字段列的长度上限。CreateRequestLogs 在 rune 边界截断更长的值，而不是让数据库
+// 模型和错误字段列的长度上限。CreateRequestLogs 在 rune 边界截断更长的值，而不是让数据库
 // 拒绝整批写入。
 const (
 	RequestLogModelMax        = 128

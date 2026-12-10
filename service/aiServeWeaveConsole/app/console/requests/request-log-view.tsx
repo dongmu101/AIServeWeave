@@ -47,15 +47,14 @@ import { formatDateTime } from "@/lib/console/format";
  * control plane, virtualization bounds the DOM, and the pager states a
  * position rather than a page count because the API sends no total. What
  * differs from an audit trail is the subject — an authenticated front-door
- * call rather than an administrative action — and, on the operator surface
- * only, one extra column naming which tenant made the call.
+ * call rather than an administrative action. The operator surface also shows
+ * the requested model and the tenant that made the call.
  *
  * 请求检索视图（STATUS.md 的 P09/C28）。
  *
  * 它与 `AuditView` 共用同一套结构：筛选与翻页发生在控制面，虚拟滚动限制 DOM
  * 数量，翻页控件陈述的是位置而非页数，因为 API 不发送总数。与审计线索不同的是
- * 主体——这里是一次已鉴权的前门调用，而不是一次管理操作——以及仅在运维视角下
- * 才出现的、说明这次调用来自哪个租户的额外一列。
+ * 主体——这里是一次已鉴权的前门调用，而不是一次管理操作。运维视角还显示请求模型和调用租户。
  */
 const features = tableFeatures({});
 const helper = createColumnHelper<typeof features, RequestLogEntry>();
@@ -108,16 +107,16 @@ function outcomeLabel(value: string, t: Translator): string {
 
 /** GRID_TENANT and GRID_OPERATOR are the shared column geometry for the
  * header and every row, on the tenant surface and the operator surface
- * respectively — the operator grid has one more track for the tenant column.
+ * respectively. The operator grid adds model and tenant columns.
  * Both end with the widest track, the error column.
  *
  * GRID_TENANT 与 GRID_OPERATOR 分别是租户视角与运维视角下、表头与每一行共用的
- * 列几何——运维视角的网格多一条给租户列的轨道。两者都以最宽的错误信息列结尾。 */
+ * 列几何。运维视角的网格还包含请求模型和租户列。两者都以最宽的错误信息列结尾。 */
 const GRID_BASE =
   "minmax(9.5rem,10rem) minmax(5rem,6rem) minmax(7rem,9rem) minmax(7rem,9rem) minmax(5rem,6rem) minmax(9rem,1fr)";
 const GRID_ERROR = "minmax(14rem,2fr)";
 const GRID_TENANT = `${GRID_BASE} ${GRID_ERROR}`;
-const GRID_OPERATOR = `${GRID_BASE} minmax(8rem,9rem) ${GRID_ERROR}`;
+const GRID_OPERATOR = `${GRID_BASE} minmax(12rem,1.5fr) minmax(8rem,9rem) ${GRID_ERROR}`;
 
 /** errorSummary is the one-line text of a failed request's error column: the
  * model it asked for, then what it was answered with. A successful request
@@ -186,11 +185,11 @@ export function RequestLogView({ surface = "admin" }: { surface?: "admin" | "ope
   const rows = requests.items ?? NO_ENTRIES;
   const [selected, setSelected] = React.useState<RequestLogEntry | null>(null);
 
-  // Columns vary by surface — the tenant column exists only on the operator
+  // Columns vary by surface — the model and tenant columns exist only on the operator
   // surface — so they are built per-render instead of hoisted to module
   // scope the way `audit-view.tsx`'s columns are.
   //
-  // 列会随视角变化——租户列只在运维视角下存在——因此这里按渲染构建列，而不是像
+  // 列会随视角变化——模型和租户列只在运维视角下存在——因此这里按渲染构建列，而不是像
   // `audit-view.tsx` 的列那样提升到模块作用域。
   const columns = React.useMemo(() => {
     const base = [
@@ -224,8 +223,11 @@ export function RequestLogView({ surface = "admin" }: { surface?: "admin" | "ope
       header: t("tenant.errorInfo"),
       cell: (info) => {
         const entry = info.row.original;
-        const summary = errorSummary(entry);
-        if (summary === "" && entry.errorDetail === "") {
+        if (entry.statusCode < 400) {
+          return null;
+        }
+        const summary = surface === "operator" ? entry.errorMessage || entry.errorCode : errorSummary(entry);
+        if (summary === "" && entry.errorDetail === "" && entry.model === "") {
           return null;
         }
         return (
@@ -235,7 +237,7 @@ export function RequestLogView({ surface = "admin" }: { surface?: "admin" | "ope
             title={summary}
             onClick={() => setSelected(entry)}
           >
-            {summary || entry.errorCode || t("tenant.details")}
+            {summary || t("tenant.details")}
           </button>
         );
       },
@@ -245,6 +247,13 @@ export function RequestLogView({ surface = "admin" }: { surface?: "admin" | "ope
     }
     return helper.columns([
       ...base,
+      helper.accessor("model", {
+        header: t("tenant.requestedModel"),
+        cell: (info) => {
+          const model = info.getValue();
+          return <span className="block truncate font-mono text-xs" title={model || undefined}>{model || "—"}</span>;
+        },
+      }),
       helper.accessor("tenantId", {
         header: t("tenant.tenant"),
         cell: (info) => <span className="font-mono text-xs">{info.getValue()}</span>,
@@ -402,7 +411,7 @@ export function RequestLogView({ surface = "admin" }: { surface?: "admin" | "ope
       ) : (
         <div className="rounded-xl border bg-card" role="table" aria-label={t("tenant.requestSearchResults")}>
           <div className="overflow-x-auto">
-            <div className="min-w-[80rem]">
+            <div className={surface === "operator" ? "min-w-[88rem]" : "min-w-[80rem]"}>
               {table.getHeaderGroups().map((group) => (
                 <div
                   key={group.id}

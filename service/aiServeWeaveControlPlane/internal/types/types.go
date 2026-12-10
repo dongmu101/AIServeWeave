@@ -703,8 +703,8 @@ type RequestLogRecordRequest struct {
 	Outcome    string    `json:"outcome"`
 	DurationMS int64     `json:"duration_ms"`
 	CreatedAt  time.Time `json:"created_at"`
-	// The failure fields are sent only for a failed request.
-	// 失败字段只对失败请求发送。
+	// Model is sent when the requested model is known. Error fields are sent for failed requests.
+	// 已知请求模型时发送 Model。错误字段随失败请求发送。
 	Model        string `json:"model,omitempty"`
 	ErrorCode    string `json:"error_code,omitempty"`
 	ErrorMessage string `json:"error_message,omitempty"`
@@ -731,12 +731,12 @@ type CreateRequestLogsResponse struct {
 }
 
 // RequestLogResponse is one persisted request record, as both the tenant and
-// the operator search endpoints render it. The failure fields are present only
+// the operator search endpoints render it. Model is present when known. The error fields are present only
 // for a failed request; ErrorDetail, the server-side cause, is rendered on the
 // operator endpoint only, since it can name platform nodes and runtimes.
 //
 // RequestLogResponse 是一条已持久化的请求记录，租户与运维两个检索端点都用
-// 这个形状渲染它。失败字段只在失败请求上出现；服务端原因 ErrorDetail 只在运维
+// 这个形状渲染它。已知请求模型时返回 Model。错误字段只在失败请求上出现；服务端原因 ErrorDetail 只在运维
 // 端点渲染，因为它可能指名平台的节点与运行时。
 type RequestLogResponse struct {
 	RequestID  string    `json:"request_id"`

@@ -20,7 +20,7 @@ func TestCreateRequestLogsAcceptsAValidEntryAndSkipsAnInvalidOne(t *testing.T) {
 	st := memstore.New()
 	ctx := &svc.ServiceContext{Logic: logic.New(st, runtime.NewSystemClock())}
 	body := `{"records":[
-		{"request_id":"req_ok","tenant_id":"tnt_1","endpoint":"chat","status_code":200,"outcome":"ok","duration_ms":10,"created_at":"2026-09-11T08:00:00Z"},
+		{"request_id":"req_ok","tenant_id":"tnt_1","endpoint":"chat","status_code":200,"outcome":"ok","duration_ms":10,"created_at":"2026-09-11T08:00:00Z","model":"fixture-model"},
 		{"endpoint":"chat"}
 	]}`
 	req := httptest.NewRequest(http.MethodPost, "/internal/v1/requestlogs", strings.NewReader(body))
@@ -37,6 +37,16 @@ func TestCreateRequestLogsAcceptsAValidEntryAndSkipsAnInvalidOne(t *testing.T) {
 	}
 	if resp.Accepted != 1 {
 		t.Fatalf("resp.Accepted = %d, want 1 (only the well-formed record)", resp.Accepted)
+	}
+
+	w = httptest.NewRecorder()
+	listRequestLogsOperator(ctx)(w, httptest.NewRequest(http.MethodGet, "/operator/v1/requests", nil))
+	var page types.RequestLogListResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
+		t.Fatalf("unmarshal request logs: %v", err)
+	}
+	if len(page.Items) != 1 || page.Items[0].Model != "fixture-model" {
+		t.Fatalf("request logs = %+v, want one successful request with model fixture-model", page.Items)
 	}
 }
 

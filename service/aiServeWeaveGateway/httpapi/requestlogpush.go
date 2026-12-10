@@ -155,7 +155,7 @@ func (p *requestLogPusher) run() {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), p.cfg.CallTimeout)
 		if err := p.client.PushRequestLogs(ctx, batch); err != nil {
-			p.logger.Warn("pushing request logs to the control plane failed; the batch is dropped, not retried",
+			p.logger.Warn("pushing request logs to the control plane failed; discarding remaining records",
 				slog.Any("error", err), slog.Int("batch_size", len(batch)))
 			p.metrics.RequestLogPushFailed()
 		}

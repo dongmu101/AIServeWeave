@@ -140,6 +140,27 @@ func TestRequestLogMiddlewareFieldsMatchTheRequest(t *testing.T) {
 	}
 }
 
+func TestRequestLogMiddlewareRecordsModelOnSuccess(t *testing.T) {
+	sink := &fakeRequestLogSink{}
+	h := &handlers{requestLogs: sink, metrics: newRecorder(nil), clock: runtime.NewSystemClock()}
+	wantModel := strings.Repeat("a", requestLogModelMax-1)
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		noteRequestModel(r.Context(), wantModel+"模型")
+		w.WriteHeader(http.StatusOK)
+	})
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	ctx := context.WithValue(req.Context(), identityKey{}, Identity{TenantID: "tnt_1"})
+	h.requestLogMiddleware(next).ServeHTTP(httptest.NewRecorder(), req.WithContext(ctx))
+
+	if len(sink.records) != 1 {
+		t.Fatalf("got %d records, want 1", len(sink.records))
+	}
+	got := sink.records[0]
+	if got.Model != wantModel || got.ErrorCode != "" || got.ErrorMessage != "" || got.ErrorDetail != "" {
+		t.Fatalf("successful request log = %+v, want the truncated model and empty error fields", got)
+	}
+}
+
 func TestMessagesRequestLogRecordsJSONFailure(t *testing.T) {
 	const privateMarker = "PRIVATE_MARKER"
 	for _, tc := range []struct {
