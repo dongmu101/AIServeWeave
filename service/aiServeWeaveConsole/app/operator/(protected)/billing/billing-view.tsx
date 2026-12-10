@@ -92,26 +92,26 @@ export function BillingAdminView() {
       <h1 className="font-heading text-xl font-semibold tracking-tight"><Message id="operator.billing" /></h1>
       <p className="text-sm text-muted-foreground"><Message id="operator.billingDescription" /></p>
     </div>
-    <Tabs defaultValue="packages">
+    <Tabs defaultValue="tenants">
       <TabsList aria-label={t("operator.billingSections")} className="h-auto! w-full flex-wrap justify-start">
+        <TabsTrigger value="tenants" className="flex-none"><Message id="operator.billingTenants" /></TabsTrigger>
         <TabsTrigger value="packages" className="flex-none"><Message id="tenant.billingPackages" /></TabsTrigger>
         <TabsTrigger value="accounts" className="flex-none"><Message id="tenant.accountMonthly" /></TabsTrigger>
         <TabsTrigger value="presales" className="flex-none"><Message id="tenant.presale" /></TabsTrigger>
         <TabsTrigger value="prices" className="flex-none"><Message id="operator.billingPrices" /></TabsTrigger>
         <TabsTrigger value="review" className="flex-none"><Message id="operator.billingCatalogReview" /><PendingBadge pending={pending} /></TabsTrigger>
         <TabsTrigger value="plans" className="flex-none"><Message id="operator.billingPlans" /></TabsTrigger>
-        <TabsTrigger value="tenants" className="flex-none"><Message id="operator.billingTenants" /></TabsTrigger>
         <TabsTrigger value="orders" className="flex-none"><Message id="tenant.billingOrders" /></TabsTrigger>
         <TabsTrigger value="ledger" className="flex-none"><Message id="tenant.billingLedger" /></TabsTrigger>
         <TabsTrigger value="settings" className="flex-none"><Message id="operator.billingSettings" /></TabsTrigger>
       </TabsList>
+      <TabsContent value="tenants" className="pt-2"><TenantsSection /></TabsContent>
       <TabsContent value="packages" className="pt-2"><PackagesSection /></TabsContent>
       <TabsContent value="accounts" className="pt-2"><AccountSales operator /></TabsContent>
       <TabsContent value="presales" className="pt-2"><PresaleAdmin /></TabsContent>
       <TabsContent value="prices" className="pt-2"><PricingSection /></TabsContent>
       <TabsContent value="review" className="pt-2"><CatalogReviewSection pending={pending} /></TabsContent>
       <TabsContent value="plans" className="pt-2"><PlansSection /></TabsContent>
-      <TabsContent value="tenants" className="pt-2"><TenantsSection /></TabsContent>
       <TabsContent value="orders" className="pt-2"><FilteredHistory kind="orders" /></TabsContent>
       <TabsContent value="ledger" className="pt-2"><FilteredHistory kind="ledger" /></TabsContent>
       <TabsContent value="settings" className="pt-2"><SettingsSection /></TabsContent>

@@ -13,6 +13,7 @@ import {
   useTable,
 } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { cn } from "cn";
 
 import { Pager } from "@/components/console/pager";
 import { ErrorState, LoadingState } from "@/components/console/states";
@@ -140,16 +141,22 @@ export function RequestLogView({ surface = "admin" }: { surface?: "admin" | "ope
     "status",
     "request_id",
     "tenant_id",
+    "model",
     "size",
   ] as const);
+  const modelForm = React.useRef<HTMLFormElement>(null);
   const [draftRequestId, setDraftRequestId] = React.useState(filters.request_id);
   const debouncedRequestId = useDebouncedValue(draftRequestId);
 
   React.useEffect(() => {
-    if (debouncedRequestId !== filters.request_id) {
+    if (debouncedRequestId === draftRequestId && debouncedRequestId !== filters.request_id) {
       setFilters({ request_id: debouncedRequestId });
     }
-  }, [debouncedRequestId, filters.request_id, setFilters]);
+  }, [debouncedRequestId, draftRequestId, filters.request_id, setFilters]);
+
+  React.useEffect(() => {
+    modelForm.current?.reset();
+  }, [filters.model]);
 
   const pageSize = PAGE_SIZES.includes(filters.size as (typeof PAGE_SIZES)[number])
     ? Number(filters.size)
@@ -169,14 +176,7 @@ export function RequestLogView({ surface = "admin" }: { surface?: "admin" | "ope
       // 当事人选定的时间窗就是服务端施加的时间窗，而不是一个被其时区平移过的窗口。
       since: startOfDay(filters.since),
       until: endOfDay(filters.until),
-      // tenant_id only narrows anything on the operator surface: the tenant
-      // surface is already scoped to the caller's own tenant by the session,
-      // and sending it there would ask the control plane to filter a column
-      // the endpoint does not even take.
-      //
-      // tenant_id 只在运维视角下才有筛选意义：租户视角本身已经由会话限定在调用方
-      // 自己的租户上，在那里发送它，等于要求控制面按一个该端点根本不接受的列筛选。
-      ...(surface === "operator" ? { tenant_id: filters.tenant_id } : {}),
+      ...(surface === "operator" ? { tenant_id: filters.tenant_id, model: filters.model } : {}),
     },
     pageSize,
     parse: parseRequestLogEntries,
@@ -265,6 +265,8 @@ export function RequestLogView({ surface = "admin" }: { surface?: "admin" | "ope
   const table = useTable({ features, columns, data: rows });
   const modelRows = table.getRowModel().rows;
   const grid = surface === "operator" ? GRID_OPERATOR : GRID_TENANT;
+  const showResults = !requests.error && !requests.loading;
+  const fillViewport = surface === "operator" && showResults;
 
   const scrollRef = React.useRef<HTMLDivElement>(null);
   // The virtualizer holds a live scroll subscription, so the React Compiler
@@ -285,7 +287,7 @@ export function RequestLogView({ surface = "admin" }: { surface?: "admin" | "ope
   });
 
   return (
-    <div className="grid grid-cols-1 gap-4">
+    <div className={cn("grid grid-cols-1 gap-4", fillViewport && "h-full grid-rows-[auto_auto_minmax(12rem,1fr)_auto_auto]")}>
       <div>
         <h1 className="font-heading text-xl font-semibold tracking-tight"><Message id="tenant.requestSearch" /></h1>
         <p className="text-sm text-muted-foreground">
@@ -347,6 +349,30 @@ export function RequestLogView({ surface = "admin" }: { surface?: "admin" | "ope
           </div>
         ) : null}
 
+        {surface === "operator" ? (
+          <form
+            ref={modelForm}
+            className="flex min-w-0 items-end gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const model = new FormData(event.currentTarget).get("model");
+              setFilters({ model: typeof model === "string" ? model : "" });
+            }}
+          >
+            <div className="grid min-w-0 gap-1">
+              <label htmlFor="requests-model" className="text-xs text-muted-foreground">
+                <Message id="tenant.requestedModel" /></label>
+              <Input
+                id="requests-model"
+                name="model"
+                className="w-44 max-w-full font-mono text-xs"
+                defaultValue={filters.model}
+              />
+            </div>
+            <Button type="submit" variant="outline"><Message id="common.search" /></Button>
+          </form>
+        ) : null}
+
         <div className="grid gap-1">
           <label htmlFor="requests-since" className="text-xs text-muted-foreground">
             <Message id="tenant.startDateInclusive" /></label>
@@ -396,9 +422,11 @@ export function RequestLogView({ surface = "admin" }: { surface?: "admin" | "ope
         {hasFilters(filters, surface) ? (
           <Button
             variant="ghost"
-            onClick={() =>
-              setFilters({ status: "", request_id: "", tenant_id: "", since: "", until: "" })
-            }
+            onClick={() => {
+              setDraftRequestId("");
+              modelForm.current?.reset();
+              setFilters({ status: "", request_id: "", tenant_id: "", model: "", since: "", until: "" });
+            }}
           >
             <Message id="tenant.clearFilters" /></Button>
         ) : null}
@@ -409,14 +437,17 @@ export function RequestLogView({ surface = "admin" }: { surface?: "admin" | "ope
       ) : requests.loading ? (
         <LoadingState label={t("tenant.loadingRequestRecords")} rows={6} />
       ) : (
-        <div className="rounded-xl border bg-card" role="table" aria-label={t("tenant.requestSearchResults")}>
-          <div className="overflow-x-auto">
-            <div className={surface === "operator" ? "min-w-[88rem]" : "min-w-[80rem]"}>
+        <div className="min-h-0 rounded-xl border bg-card" role="table" aria-label={t("tenant.requestSearchResults")}>
+          <div className={cn("overflow-x-auto", fillViewport && "@container h-full")}>
+            <div className={fillViewport ? "grid h-full min-w-[83rem] grid-rows-[auto_minmax(0,1fr)]" : "min-w-[80rem]"}>
               {table.getHeaderGroups().map((group) => (
                 <div
                   key={group.id}
                   role="row"
-                  className="grid gap-2 border-b bg-muted/40 px-3 py-2 text-sm font-medium"
+                  className={cn(
+                    "grid gap-2 border-b bg-muted/40 px-3 py-2 text-sm font-medium",
+                    fillViewport && modelRows.length > 0 && "overflow-hidden [scrollbar-gutter:stable]",
+                  )}
                   style={{ gridTemplateColumns: grid }}
                 >
                   {group.headers.map((header) => (
@@ -430,7 +461,7 @@ export function RequestLogView({ surface = "admin" }: { surface?: "admin" | "ope
               ))}
 
               {modelRows.length === 0 ? (
-                <p className="px-3 py-8 text-center text-sm text-muted-foreground">
+                <p className={cn("px-3 py-8 text-center text-sm text-muted-foreground", fillViewport && "max-w-[100cqw]")}>
                   {hasFilters(filters, surface)
                     ? t("tenant.noRecordsMatchTheFilters")
                     : surface === "operator" ? t("tenant.noPlatformRequestRecordsYet") : t("tenant.noRequestRecordsForThisTenantYet")}
@@ -438,7 +469,7 @@ export function RequestLogView({ surface = "admin" }: { surface?: "admin" | "ope
               ) : (
                 <div
                   ref={scrollRef}
-                  className="max-h-[32rem] overflow-y-auto"
+                  className={cn("overflow-y-auto", fillViewport ? "min-h-0 [scrollbar-gutter:stable]" : "max-h-[32rem]")}
                   tabIndex={0}
                   aria-label={t("tenant.scrollableRequestRecordList")}
                 >
@@ -483,9 +514,9 @@ export function RequestLogView({ surface = "admin" }: { surface?: "admin" | "ope
         </div>
       )}
 
-      {requests.error || requests.loading ? null : (
+      {showResults ? (
         <Pager resource={requests} loadedCount={rows.length} />
-      )}
+      ) : null}
 
       <Dialog open={selected !== null} onOpenChange={(open) => { if (!open) setSelected(null); }}>
         {selected ? <RequestErrorDetails entry={selected} /> : null}
@@ -532,18 +563,16 @@ function RequestErrorDetails({ entry }: { entry: RequestLogEntry }) {
 }
 
 /** hasFilters reports whether anything is narrowing the list, so an empty page
- * can say which kind of empty it is. tenant_id only counts on the operator
- * surface, where it is actually sent to the server.
+ * can say which kind of empty it is.
  *
- * hasFilters 报告是否有条件正在收窄列表，好让一页空结果能说清自己是哪一种空。
- * tenant_id 只在运维视角下才计入，因为只有那里它才真的被发往服务端。 */
+ * hasFilters 报告是否有条件正在收窄列表，好让一页空结果能说清自己是哪一种空。 */
 function hasFilters(filters: Record<string, string>, surface: "admin" | "operator"): boolean {
   return (
     filters.status !== "" ||
     filters.request_id !== "" ||
     filters.since !== "" ||
     filters.until !== "" ||
-    (surface === "operator" && filters.tenant_id !== "")
+    (surface === "operator" && (filters.tenant_id !== "" || filters.model !== ""))
   );
 }
 

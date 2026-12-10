@@ -54,9 +54,9 @@ func TestLiveRequestLogsFiltersAndPaginatesByTenant(t *testing.T) {
 
 		base := time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond)
 		records := []model.RequestLog{
-			{ID: "req_a1", TenantID: "tnt_a", KeyDisplay: "aisw-a", Endpoint: "chat", StatusCode: 200, Outcome: "ok", DurationMS: 10, CreatedAt: base},
-			{ID: "req_a2", TenantID: "tnt_a", KeyDisplay: "aisw-a", Endpoint: "chat", StatusCode: 429, Outcome: "rate_limited", DurationMS: 5, CreatedAt: base.Add(time.Minute)},
-			{ID: "req_b1", TenantID: "tnt_b", KeyDisplay: "aisw-b", Endpoint: "embeddings", StatusCode: 200, Outcome: "ok", DurationMS: 8, CreatedAt: base.Add(2 * time.Minute)},
+			{ID: "req_a1", TenantID: "tnt_a", Model: "Vendor/Model", KeyDisplay: "aisw-a", Endpoint: "chat", StatusCode: 200, Outcome: "ok", DurationMS: 10, CreatedAt: base},
+			{ID: "req_a2", TenantID: "tnt_a", Model: "Vendor/model", KeyDisplay: "aisw-a", Endpoint: "chat", StatusCode: 429, Outcome: "rate_limited", DurationMS: 5, CreatedAt: base.Add(time.Minute)},
+			{ID: "req_b1", TenantID: "tnt_b", Model: "Vendor/Model", KeyDisplay: "aisw-b", Endpoint: "embeddings", StatusCode: 200, Outcome: "ok", DurationMS: 8, CreatedAt: base.Add(2 * time.Minute)},
 		}
 		if err := st.CreateRequestLogs(ctx, records); err != nil {
 			t.Fatalf("CreateRequestLogs() error = %v, want nil", err)
@@ -76,6 +76,16 @@ func TestLiveRequestLogsFiltersAndPaginatesByTenant(t *testing.T) {
 		}
 		if len(page.Items) != 1 || page.Items[0].ID != "req_a2" {
 			t.Fatalf("ListRequestLogs(outcome=rate_limited) = %+v, want exactly req_a2", page.Items)
+		}
+
+		filter := store.RequestLogFilter{Model: "Vendor/Model"}
+		page, err = st.ListRequestLogs(ctx, store.ListQuery{Limit: 1}, filter)
+		if err != nil || len(page.Items) != 1 || page.Items[0].ID != "req_b1" || page.NextCursor == "" {
+			t.Fatalf("first model page = %+v, %v, want req_b1 and a cursor", page, err)
+		}
+		page, err = st.ListRequestLogs(ctx, store.ListQuery{Limit: 1, Cursor: page.NextCursor}, filter)
+		if err != nil || len(page.Items) != 1 || page.Items[0].ID != "req_a1" || page.NextCursor != "" {
+			t.Fatalf("second model page = %+v, %v, want req_a1 and no cursor", page, err)
 		}
 	})
 }

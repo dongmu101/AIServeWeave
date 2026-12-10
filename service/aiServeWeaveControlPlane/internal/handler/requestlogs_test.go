@@ -98,8 +98,8 @@ func TestListRequestLogsOperatorSearchesAcrossTenantsWhenNoneIsGiven(t *testing.
 	ctx := &svc.ServiceContext{Logic: logic.New(st, runtime.NewSystemClock())}
 	now := time.Now()
 	if err := st.CreateRequestLogs(t.Context(), []model.RequestLog{
-		{ID: "req_a", TenantID: "tnt_a", Endpoint: "chat", StatusCode: 200, Outcome: "ok", CreatedAt: now},
-		{ID: "req_b", TenantID: "tnt_b", Endpoint: "chat", StatusCode: 200, Outcome: "ok", CreatedAt: now},
+		{ID: "req_a", TenantID: "tnt_a", Model: "vendor/model", Endpoint: "chat", StatusCode: 200, Outcome: "ok", CreatedAt: now},
+		{ID: "req_b", TenantID: "tnt_b", Model: "vendor/model-plus", Endpoint: "chat", StatusCode: 200, Outcome: "ok", CreatedAt: now},
 	}); err != nil {
 		t.Fatalf("seeding CreateRequestLogs() error = %v", err)
 	}
@@ -129,6 +129,19 @@ func TestListRequestLogsOperatorSearchesAcrossTenantsWhenNoneIsGiven(t *testing.
 	}
 	if len(resp.Items) != 1 || resp.Items[0].RequestID != "req_a" {
 		t.Fatalf("resp.Items = %+v, want exactly req_a when tenant_id=tnt_a", resp.Items)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/operator/v1/requests?model=vendor%2Fmodel&status=ok", nil)
+	w = httptest.NewRecorder()
+	listRequestLogsOperator(ctx)(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body=%s", w.Code, w.Body.String())
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if len(resp.Items) != 1 || resp.Items[0].RequestID != "req_a" {
+		t.Fatalf("resp.Items = %+v, want exactly req_a when model=vendor/model", resp.Items)
 	}
 }
 

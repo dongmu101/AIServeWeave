@@ -319,10 +319,7 @@ export function AlipayBilling({ canPurchase, returning, onRedeemed }: { canPurch
   return <div className="grid gap-4">
     <Card>
       <CardHeader className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <CardTitle className="text-lg font-semibold tracking-tight"><Message id="tenant.alipayPlans" /></CardTitle>
-          <Badge variant="outline" className="h-6 border-brand/50 bg-brand/20 px-2.5 text-accent-foreground"><Message id="tenant.usageCreditsNote" /></Badge>
-        </div>
+        <CardTitle className="min-w-0 text-lg font-semibold tracking-tight"><Message id="tenant.alipayPlans" /></CardTitle>
         <Button variant="outline" disabled={overview.loading} onClick={() => { setNotice(null); refresh(); }}><Message id="common.refresh" /></Button>
       </CardHeader>
       <CardContent className="grid gap-4">

@@ -112,7 +112,8 @@ export function OperatorShell({ operator, children }: { operator: OperatorIdenti
   const { t } = useI18n();
   const router = useRouter();
   const pathname = usePathname();
-  const fullWidth = pathname === "/operator/fleet";
+  const isRequestSearch = pathname === "/operator/requests";
+  const fullWidth = pathname === "/operator/fleet" || isRequestSearch;
   const [leaving, setLeaving] = React.useState(false);
   const displayName = operator.name || operator.email;
   const initial = Array.from(displayName.trim())[0]?.toUpperCase() || "O";
@@ -175,7 +176,7 @@ export function OperatorShell({ operator, children }: { operator: OperatorIdenti
       </header>
       {/* Only the content scrolls beneath the fixed-height header. / 仅正文在固定高度的页首下方滚动。 */}
       <main className="relative min-h-0 min-w-0 flex-1 overflow-y-auto bg-muted/40">
-        <div className={cn("mx-auto w-full min-w-0 wrap-anywhere px-4 py-6", !fullWidth && "max-w-6xl")}>{children}</div>
+        <div className={cn("mx-auto w-full min-w-0 wrap-anywhere px-4 py-6", !fullWidth && "max-w-6xl", isRequestSearch && "h-full")}>{children}</div>
       </main>
     </div>
   );

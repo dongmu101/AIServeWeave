@@ -987,6 +987,7 @@ type ResponseTurns interface {
 type RequestLogFilter struct {
 	TenantID  string
 	RequestID string
+	Model     string
 	Outcome   string
 	Since     time.Time
 	Until     time.Time

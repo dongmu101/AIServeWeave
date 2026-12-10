@@ -333,6 +333,13 @@ test("platform operator list forwards only its filters", () => {
   assert.equal(result?.search, "?limit=10&cursor=c&status=active&q=ops");
 });
 
+test("the request model filter is forwarded only for platform request search", () => {
+  const query = "model=vendor%2Fmodel&status=ok";
+  const operator = resolveOperatorUpstream("GET", ["operator", "v1", "requests"], new URLSearchParams(query));
+  assert.equal(new URLSearchParams(operator?.search).get("model"), "vendor/model");
+  assert.equal(resolve("GET", "/admin/v1/requests", query)?.search, "?status=ok");
+});
+
 test("node routes accept operator labels, preserving one safe path segment", () => {
   for (const id of ["gpu:0", "台北节点", "n".repeat(180), "node%2Fone"]) {
     const request = nodeActionRequest(id, "disable");

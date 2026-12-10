@@ -40,6 +40,9 @@ func (s *Store) ListRequestLogs(_ context.Context, query store.ListQuery, filter
 		if filter.RequestID != "" && r.ID != filter.RequestID {
 			continue
 		}
+		if filter.Model != "" && r.Model != filter.Model {
+			continue
+		}
 		if filter.Outcome != "" && r.Outcome != filter.Outcome {
 			continue
 		}

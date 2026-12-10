@@ -1977,13 +1977,15 @@ func listRequestLogsTenant(ctx *svc.ServiceContext) http.HandlerFunc {
 // 才被信任可以一次性检索全部租户。
 func listRequestLogsOperator(ctx *svc.ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		filter, ok := requestLogFilterFrom(r.URL.Query())
+		query := r.URL.Query()
+		filter, ok := requestLogFilterFrom(query)
 		if !ok {
 			writeError(w, http.StatusBadRequest, "since and until must be RFC 3339 timestamps")
 			return
 		}
-		filter.TenantID = r.URL.Query().Get("tenant_id")
-		page, err := ctx.Logic.ListRequestLogs(r.Context(), listQuery(r.URL.Query()), filter)
+		filter.TenantID = query.Get("tenant_id")
+		filter.Model = query.Get("model")
+		page, err := ctx.Logic.ListRequestLogs(r.Context(), listQuery(query), filter)
 		if err != nil {
 			respondErr(w, err)
 			return

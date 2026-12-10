@@ -1046,7 +1046,7 @@ CREATE INDEX idx_request_logs_tenant_outcome_created ON request_logs (tenant_id,
 两个只读检索端点共享 `since`/`until`（可选 RFC 3339 时间戳，缺省表示该端不设边界）、`status`（可选，按 `outcome` 精确匹配）、`request_id`（可选，精确匹配）与 `cursor`/`limit`（复用 `jobs`/`audit_logs` 既有的 keyset 分页）：
 
 - `GET /admin/v1/requests`——`requireSession` 守卫，自动按调用者的 `tenant_id` 过滤，租户无法指定别的 `tenant_id`，响应省略 `tenant_id` 字段。
-- `GET /operator/v1/requests`——`requirePlatformSession` 守卫，可选 `tenant_id` 查询参数做跨租户过滤，不传则返回全部租户，响应保留 `tenant_id` 字段。
+- `GET /operator/v1/requests`——`requirePlatformSession` 守卫，可用 `tenant_id` 收窄到单个租户，响应保留 `tenant_id` 字段。可用 `model` 按记录中的请求模型名或路由别名完整匹配，区分大小写，筛选在游标分页前执行。省略任一参数或传空值时，该维度不限定。
 
 两个端点都返回已记录的 `model`，以及失败记录的 `error_code`、`error_message`。`error_detail` 只在运维端点返回，因为它可能提到平台节点和运行时，属于内部信息。空字段在响应中省略。`CreateRequestLogs` 写入前按列宽在 rune 边界截断，过长的值不会导致整批写入失败。运维请求列表有单独的「请求模型」列，可点击「错误信息」查看请求 ID、模型、错误码、错误信息和服务端错误详情。
 

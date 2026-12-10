@@ -289,6 +289,7 @@ test("billing defaults to Alipay with other purchase tabs available", async ({ p
   await expect(page.getByRole("tab", { name: "账号购买", exact: true })).toBeVisible();
   await expect(page.getByRole("tab", { name: "支付宝", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByText("$200", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 点 = 1 美元", { exact: true })).toHaveCount(0);
 
   await page.goto("/console/billing?tab=presales");
   await expect(page.getByRole("tab", { name: "账号购买", exact: true })).toHaveAttribute("aria-selected", "true");
@@ -323,6 +324,13 @@ test("operator billing edits send micro-credit and minor-unit integers", async (
   });
   await page.goto("/operator/billing");
 
+  const sections = page.getByRole("tablist", { name: "计费分区" });
+  const firstTab = sections.getByRole("tab").first();
+  await expect(firstTab).toHaveAccessibleName("商户");
+  await expect(firstTab).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tabpanel", { name: "商户", exact: true })).toBeVisible();
+
+  await sections.getByRole("tab", { name: "充值包", exact: true }).click();
   await page.getByRole("button", { name: "新建充值包", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("名称", { exact: true }).fill("JPY pack");
@@ -338,10 +346,11 @@ test("operator billing edits send micro-credit and minor-unit integers", async (
 
   await page.getByRole("tab", { name: "模型定价", exact: true }).click();
   await page.getByRole("button", { name: "设置别名定价", exact: true }).click();
-  await page.getByRole("dialog").getByLabel("模型别名", { exact: true }).fill("fixture-model");
-  await page.getByRole("dialog").getByLabel("模型倍率", { exact: true }).fill("1.5");
-  await page.getByRole("dialog").getByRole("button", { name: "保存", exact: true }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await dialog.getByText("手动填写模型 ID", { exact: true }).click();
+  await dialog.getByRole("textbox", { name: "手动填写模型 ID" }).fill("fixture-model");
+  await dialog.getByLabel("模型倍率", { exact: true }).fill("1.5");
+  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
 
   await page.getByRole("tab", { name: "商户", exact: true }).click();
   await page.getByRole("button", { name: "调整余额", exact: true }).click();
@@ -771,6 +780,7 @@ test("operators can save a CNY package without a Dodo product id, but no other c
     await route.fulfill({ status: 201, json: { id: "pkg_cny", name: "CNY pack", kind: "fixed", credits_micro: 10_000_000, price_minor: 6800, currency: "CNY", active: true, sort_order: 0, dodo_product_id: "", created_at: EZFP_AT, updated_at: EZFP_AT } });
   });
   await page.goto("/operator/billing");
+  await page.getByRole("tab", { name: "充值包", exact: true }).click();
   await page.getByRole("button", { name: "新建充值包", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("币种为 CNY 时可留空，仅能经易支付购买。");

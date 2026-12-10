@@ -71,12 +71,12 @@ function navigationItems(t: Translator, role: string): readonly NavEntry[] { ret
   { href: "/console", label: t("tenant.overview"), icon: LayoutDashboardIcon },
   { href: "/console/billing", label: t("tenant.billing"), icon: CreditCardIcon },
   { href: "/console/models", label: t("tenant.aiServicesModels"), icon: BoxesIcon },
-  { href: "/console/users", label: t("tenant.users"), icon: UsersIcon },
   { href: "/console/keys", label: "API Key", icon: KeyRoundIcon },
   { href: "/console/audit", label: t("tenant.audit"), icon: ScrollTextIcon },
   { href: "/console/quota", label: t("tenant.quotas"), icon: GaugeIcon },
   { href: "/console/usage", label: t("tenant.usage"), icon: ChartColumnIcon },
   { href: "/console/nodes", label: t("tenant.myNodes"), icon: ServerIcon },
+  { href: "/console/users", label: t("tenant.users"), icon: UsersIcon },
   {
     label: t("tenant.workflows"),
     children: [
