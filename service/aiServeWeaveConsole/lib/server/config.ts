@@ -55,13 +55,11 @@ export interface ServerConfig {
   cookieSecure: boolean;
   timeoutMs: number;
   /** signupEnabled shows the self-service sign-up page and its link on the
-   * sign-in page. It must agree with the control plane's Signup.Enabled:
-   * this flag only decides what the Console offers, and a sign-up the
-   * control plane has not enabled still fails there with 404.
+   * sign-in page. The control plane's sign-up endpoint is always open; this
+   * flag only decides what the Console offers.
    *
-   * signupEnabled 决定是否提供自助注册页及登录页上的注册入口。它必须与控制面的
-   * Signup.Enabled 一致：本开关只决定 Console 展示什么，控制面未开启时注册仍会在
-   * 那里以 404 失败。 */
+   * signupEnabled 决定是否提供自助注册页及登录页上的注册入口。控制面的注册接口
+   * 始终开放，本开关只决定 Console 展示什么。 */
   signupEnabled: boolean;
   /** captchaEnabled puts ALTCHA's human check on the tenant sign-in and
    * sign-up pages and makes their routes require a verified solution.

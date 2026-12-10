@@ -3,7 +3,7 @@
 // moves a balance, how usage is priced, and the operator's packages, prices,
 // tenant modes and balance adjustments.
 //
-// billing.go 实现预充值点数计费：租户可以买什么、一次购买如何发起服务商结账、一个已
+// billing.go 实现预充值美元计费：租户可以买什么、一次购买如何发起服务商结账、一个已
 // 验签的服务商事件如何变动余额、用量如何定价，以及运维的充值包、单价、租户计费模式与
 // 余额调整。
 package logic
@@ -34,7 +34,7 @@ var ErrInvalidSignature = errors.New("logic: invalid webhook signature")
 // (zero turns tenant refund requests off).
 //
 // BillingConfig 是计费在 store 之外所需的一切：服务商、租户结账后返回的地址、自助注册
-// 的租户起步时拥有的点数，以及购买后多少天内租户可以申请退款（为零时关闭租户退款申请）。
+// 的租户起步时拥有的美元，以及购买后多少天内租户可以申请退款（为零时关闭租户退款申请）。
 type BillingConfig struct {
 	// Provider is Dodo. Nil turns credit packages, checkouts, the customer
 	// portal, the webhook and refunds off.
@@ -252,7 +252,7 @@ func (s *Service) BillingOverview(ctx context.Context, actor Actor) (BillingOver
 // must be zero for a fixed one.
 //
 // CreateCheckout 经 pay 的服务商（零值 Payment 即 Dodo）为一个充值包发起结账。只有
-// owner 或 admin 可以购买，与只有他们能管理 key 一致。点数此刻就按充值包的当前定义固定
+// owner 或 admin 可以购买，与只有他们能管理 key 一致。美元此刻就按充值包的当前定义固定
 // 在订单上，之后的价格变更无法改变这次购买所发放的内容。amountMinor 是自定义充值包所选的
 // 金额，固定充值包必须为零。
 func (s *Service) CreateCheckout(ctx context.Context, actor Actor, packageID string, amountMinor int64, pay Payment) (CheckoutResult, error) {
@@ -547,7 +547,7 @@ func (s *Service) billingBlocked(ctx context.Context, tenantID string) (bool, er
 // amount signupGrantMicro reads.
 //
 // initialBilling 是自助注册的租户起步时的计费行与期初赠送；计费关闭时为 nil。期初赠送
-// 是赠送点数，金额由 signupGrantMicro 读出。
+// 是赠送美元，金额由 signupGrantMicro 读出。
 func (s *Service) initialBilling(ctx context.Context, tenantID string) (*model.TenantBilling, *model.CreditLedgerEntry, error) {
 	if !s.billingEnabled() {
 		return nil, nil, nil
@@ -571,7 +571,7 @@ func (s *Service) initialBilling(ctx context.Context, tenantID string) (*model.T
 // given, and whether they come from settings an operator saved: until one
 // does, Billing.SignupGrantCredits in the config file stands in.
 //
-// signupGrantMicro 返回自助注册的租户获赠的 micro 点数，以及它是否来自运维保存的设置：
+// signupGrantMicro 返回自助注册的租户获赠的 micro 美元，以及它是否来自运维保存的设置：
 // 运维保存之前，由配置文件中的 Billing.SignupGrantCredits 代替。
 func (s *Service) signupGrantMicro(ctx context.Context) (int64, *model.BillingSettings, error) {
 	saved, err := s.store.GetBillingSettings(ctx)
@@ -669,7 +669,7 @@ func (s *Service) CreateCreditPackage(ctx context.Context, actor Actor, in Credi
 // UpdateCreditPackage replaces a package's definition. Orders already created
 // keep the credits they were sold with.
 //
-// UpdateCreditPackage 替换一个充值包的定义。已创建的订单保留其售出时的点数。
+// UpdateCreditPackage 替换一个充值包的定义。已创建的订单保留其售出时的美元。
 func (s *Service) UpdateCreditPackage(ctx context.Context, actor Actor, id string, in CreditPackageInput) (model.CreditPackage, error) {
 	if err := s.requireBillingOperator(actor); err != nil {
 		return model.CreditPackage{}, err
@@ -763,8 +763,8 @@ func (s *Service) SetTenantBillingMode(ctx context.Context, actor Actor, tenantI
 // holds is refused.
 //
 // AdjustTenantCredit 把 amountMicro（为负则扣减）记入租户余额，以 reason 作为账目
-// 引用。creditType 指明变动余额的哪一部分：赠送点数（creditType 为空时的默认值）或购买
-// 点数。扣除的赠送点数多于租户现有时拒绝。
+// 引用。creditType 指明变动余额的哪一部分：赠送美元（creditType 为空时的默认值）或购买
+// 美元。扣除的赠送美元多于租户现有时拒绝。
 func (s *Service) AdjustTenantCredit(ctx context.Context, actor Actor, tenantID string, amountMicro int64, creditType, reason string) (model.CreditLedgerEntry, error) {
 	if err := s.requireAccountOperator(actor); err != nil {
 		return model.CreditLedgerEntry{}, err

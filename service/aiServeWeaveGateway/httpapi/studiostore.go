@@ -44,9 +44,27 @@ type StudioConversation struct {
 	Title        string
 	Model        string
 	SystemPrompt string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// Generation is how replies are generated; see StudioGeneration.
+	// Generation 说明回复如何生成，见 StudioGeneration。
+	Generation StudioGeneration
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
+
+// StudioGeneration is a conversation's sampling settings, sent with every
+// turn as Chat Completions' temperature and max_tokens. A nil field leaves
+// the model's own default.
+//
+// StudioGeneration 是对话的生成参数，每一轮都作为 Chat Completions 的 temperature 与
+// max_tokens 发送。字段为 nil 时沿用模型自己的默认值。
+type StudioGeneration struct {
+	Temperature *float64 `json:"temperature,omitempty"`
+	MaxTokens   *int     `json:"max_tokens,omitempty"`
+}
+
+// set reports whether any setting is set.
+// set 报告是否设置了任何参数。
+func (g StudioGeneration) set() bool { return g.Temperature != nil || g.MaxTokens != nil }
 
 // StudioConversationPage is one page of conversations; Next is empty on the
 // last page.
@@ -62,6 +80,10 @@ type StudioConversationPatch struct {
 	Title        *string
 	Model        *string
 	SystemPrompt *string
+	// Generation, when non-nil, replaces the settings as a whole; an empty
+	// value clears them.
+	// Generation 非 nil 时整体替换生成参数；空值即清除。
+	Generation *StudioGeneration
 }
 
 // StudioMessage is one stored message.
@@ -77,7 +99,24 @@ type StudioMessage struct {
 	PromptTokens     int64
 	CompletionTokens int64
 	ErrorCode        string
-	CreatedAt        time.Time
+	// Attachments are a user message's files; see StudioAttachment.
+	// Attachments 是用户消息的文件，见 StudioAttachment。
+	Attachments []StudioAttachment
+	CreatedAt   time.Time
+}
+
+// StudioAttachment is one file of a user message, stored in object storage
+// under the conversation. Kind says how it is handed to a model: an image,
+// or text read into the prompt.
+//
+// StudioAttachment 是用户消息的一个文件，存放在对象存储中该对话之下。Kind 说明它如何交给
+// 模型：图片，或读入提示中的文本。
+type StudioAttachment struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	ContentType string `json:"content_type"`
+	Size        int64  `json:"size"`
+	Kind        string `json:"kind"`
 }
 
 // StudioTurn is the user side of one turn: Regenerate, or Content
@@ -90,6 +129,7 @@ type StudioTurn struct {
 	ReplaceFromMessageID string
 	Content              string
 	Model                string
+	Attachments          []StudioAttachment
 }
 
 // StudioReply is the assistant reply written after a stream ends.

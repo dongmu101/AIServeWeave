@@ -14,7 +14,7 @@ import (
 // ledger key, so a resumed or repeated settlement books them once.
 //
 // AlipayBilling 保存支付宝（一人付）的购买意图与兑换。兑换在请求一人付核销之前保存，
-// 其点数在把它标为成功的同一事务中以它自己的账目键入账，因此恢复或重复的结算只入账一次。
+// 其美元在把它标为成功的同一事务中以它自己的账目键入账，因此恢复或重复的结算只入账一次。
 type AlipayBilling interface {
 	// CreateAlipayPurchase saves a purchase intent, or returns the one the
 	// tenant already saved under the same action id. A saved intent with a
@@ -268,7 +268,7 @@ func CreatePresaleAlipayRules(tx AlipayTx, order model.CheckoutOrder, row model.
 // usable/exhausted flip.
 //
 // SettleAlipayRedemptionRules 经 tx 结算一个待确认兑换。成功时以 model.LedgerKeyAlipay
-// 入账其点数并标为成功；失败时只标为失败。支付预售订单的兑换不入账点数：成功时把待付款
+// 入账其美元并标为成功；失败时只标为失败。支付预售订单的兑换不入账美元：成功时把待付款
 // 订单标为已付款，随后等待分配账号；失败时把订单标为失败。已不在待确认状态的兑换原样返回。
 // changed 报告可用与耗尽之间的翻转。
 func SettleAlipayRedemptionRules(tx AlipayTx, outcome AlipayOutcome, now time.Time) (model.AlipayRedemption, bool, error) {

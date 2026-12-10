@@ -6,7 +6,7 @@ import "time"
 // (one million to a credit) and money in the currency's minor unit. Both stay
 // below 2^53 for any real balance, so a JavaScript client reads them exactly.
 //
-// 金额与点数以整数形式穿过本 API：点数以 micro 点为单位（一百万为一点），金额以货币
+// 金额与美元以整数形式穿过本 API：美元以 micro 点为单位（一百万为一点），金额以货币
 // 最小单位计。任何真实余额都低于 2^53，因此 JavaScript 客户端能精确读取。
 
 // CreditPackage is one purchasable package.
@@ -44,8 +44,8 @@ type BillingOverviewResponse struct {
 	// PurchasedBalanceMicro and GiftBalanceMicro split BalanceMicro into
 	// purchased and gift credits; usage spends gift credits first.
 	//
-	// PurchasedBalanceMicro 与 GiftBalanceMicro 把 BalanceMicro 分为购买点数与赠送
-	// 点数；用量先扣赠送点数。
+	// PurchasedBalanceMicro 与 GiftBalanceMicro 把 BalanceMicro 分为购买美元与赠送
+	// 美元；用量先扣赠送美元。
 	PurchasedBalanceMicro int64           `json:"purchased_balance_micro"`
 	GiftBalanceMicro      int64           `json:"gift_balance_micro"`
 	Blocked               bool            `json:"blocked"`
@@ -122,7 +122,7 @@ type LedgerEntry struct {
 	// GiftAmountMicro is the gift part of AmountMicro (the rest is purchased
 	// credits) and GiftBalanceAfterMicro the gift part of BalanceAfterMicro.
 	//
-	// GiftAmountMicro 是 AmountMicro 中赠送的部分（其余为购买点数），
+	// GiftAmountMicro 是 AmountMicro 中赠送的部分（其余为购买美元），
 	// GiftBalanceAfterMicro 是 BalanceAfterMicro 中赠送的部分。
 	GiftAmountMicro       int64 `json:"gift_amount_micro"`
 	GiftBalanceAfterMicro int64 `json:"gift_balance_after_micro"`
@@ -147,7 +147,7 @@ type PendingUsage struct {
 	AmountMicro int64 `json:"amount_micro"`
 	// GiftAmountMicro is the part of AmountMicro taken from gift credits.
 	//
-	// GiftAmountMicro 是 AmountMicro 中从赠送点数扣除的部分。
+	// GiftAmountMicro 是 AmountMicro 中从赠送美元扣除的部分。
 	GiftAmountMicro int64      `json:"gift_amount_micro"`
 	RequestCount    int64      `json:"request_count"`
 	Since           *time.Time `json:"since,omitempty"`
@@ -192,7 +192,7 @@ type CheckoutOrder struct {
 	// refunded yet. Zero when nothing may be.
 	//
 	// RefundableMinor 以 PaidCurrency 计：在租户视图中是租户此刻可申请退款的金额
-	// （期限内、未用点数、没有进行中的退款）；在运维视图中是付款中尚未退款的金额。不可
+	// （期限内、未用美元、没有进行中的退款）；在运维视图中是付款中尚未退款的金额。不可
 	// 退款时为零。
 	RefundableMinor int64 `json:"refundable_minor"`
 	// AccountID is set on a fiat monthly-account order, whose PackageID is
@@ -347,7 +347,7 @@ type BillingSettingsResponse struct {
 // zero turns the grant off.
 //
 // BillingSettingsRequest 是 PUT /operator/v1/billing/settings 的请求。
-// SignupGrantMicro 是自助注册的租户获赠的 micro 点数；为零时关闭赠送。
+// SignupGrantMicro 是自助注册的租户获赠的 micro 美元；为零时关闭赠送。
 type BillingSettingsRequest struct {
 	SignupGrantMicro *int64 `json:"signup_grant_micro"`
 }
@@ -357,7 +357,7 @@ type BillingSettingsRequest struct {
 // balance. ReviewedBy and TenantID appear on the operator's view only.
 //
 // RefundRequest 是一个订单的一次退款。AmountMinor 以付款币种 Currency 计，含税；
-// CreditsMicro 是批准时从余额中冻结的点数。ReviewedBy 与 TenantID 只出现在运维视图中。
+// CreditsMicro 是批准时从余额中冻结的美元。ReviewedBy 与 TenantID 只出现在运维视图中。
 type RefundRequest struct {
 	ID           string    `json:"id"`
 	TenantID     string    `json:"tenant_id,omitempty"`

@@ -14,7 +14,7 @@
 
 ## 余额显示可抵美元用量（2026-12-09）
 
-- 概览页余额卡片在点数旁、计费页余额摘要在总余额下，显示「可抵 US$N 模型用量」（1 点 = 1 美元；措辞是用量而非现金，与支付宝套餐卡片一致）。余额为零或透支时不显示这一行。
+- 概览页余额卡片在美元旁、计费页余额摘要在总余额下，显示「可抵 US$N 模型用量」（1 点 = 1 美元；措辞是用量而非现金，与支付宝套餐卡片一致）。余额为零或透支时不显示这一行。
 - `formatCreditsUsd` 从 `lib/console/alipay.ts` 移到 `lib/console/billing.ts`，与 `formatCredits` 放在一起；新增八语言文案 `tenant.billingBalanceUsage`。不涉及接口、白名单或控制面。
 
 验证：lint（仅 alerts 页既有警告）、TS7 类型检查、491 项单元测试与生产构建通过。临时用例（已删除）覆盖了 `formatCreditsUsd` 的整数、小数、不足一分、千分位、零与负数，八语言文案齐全，以及两个页面在 5 点、1.5 点、零与透支时的显示。`billing.spec.ts` 中 `:297`（模型别名已不是 input）与 `:486`（支付宝购买入口 `waitForURL` 超时）在改动前的代码上同样失败，与本次无关。尚未在线上环境验收。
@@ -48,11 +48,11 @@
 
 验证：lint（仅 alerts 页既有警告）、TS7 类型检查、473 项单元测试（新增 `tenant-storage.test.ts`：响应解析、位置变化判断、保留密钥的条件（含 WebDAV 用户名）、草稿校验、请求体省略密钥、错误码与 reason 映射、请求层携带 code/reason 且不重试）与生产构建通过。Playwright 新增 `e2e/tenant-storage.spec.ts` 4 项（新建失败再成功、保留密钥与换位置重填、删除、未开启/404/403），与多语言、`console.spec` 合跑 215 项通过，`console.spec:145` 在改动前同样失败。另用桩控制面对生产构建验证了 400 只转交 code/reason、未知码与上游文本被丢弃、耗时 12 秒的 `PUT` 能成功。未验证：未与真实控制面联调（控制面已按同一契约交付，handler 级测试覆盖了相同的请求与错误形状）、未在真实 S3/WebDAV 上走通、未在真实浏览器里对真实后端验收。位置是否变化按去掉首尾空格后的字符串比较；Console 发送的正是去掉空格后的值，控制面按原样保存与比较（不归一化 URL 末尾斜杠），两边一致。
 
-## 购买与赠送点数、注册赠送设置（2026-11-24）
+## 购买与赠送美元、注册赠送设置（2026-11-24）
 
-- 运维 `/operator/billing` 新增「设置」标签页，读写 `GET`/`PUT /operator/v1/billing/settings` 的注册赠送点数（默认 0，存控制面数据库，尚未保存时显示配置文件默认值）；两行白名单已加。
-- 余额拆分为购买点数与赠送点数：租户余额卡片与总览显示两部分；运维商户列表的余额下显示「购买 · 赠送」；账目新增「点数类型」列，用量跨过赠送点数时分列两部分。调整余额弹窗新增「点数类型」（默认赠送），请求体带 `credit_type`。
-- 契约解析兼容旧控制面：缺少新字段时视为全部是购买点数。账目类型筛选补上漏掉的 `refund_reversal`（退款撤销）。
+- 运维 `/operator/billing` 新增「设置」标签页，读写 `GET`/`PUT /operator/v1/billing/settings` 的注册赠送美元（默认 0，存控制面数据库，尚未保存时显示配置文件默认值）；两行白名单已加。
+- 余额拆分为购买美元与赠送美元：租户余额卡片与总览显示两部分；运维商户列表的余额下显示「购买 · 赠送」；账目新增「美元类型」列，用量跨过赠送美元时分列两部分。调整余额弹窗新增「美元类型」（默认赠送），请求体带 `credit_type`。
+- 契约解析兼容旧控制面：缺少新字段时视为全部是购买美元。账目类型筛选补上漏掉的 `refund_reversal`（退款撤销）。
 - 8 种语言文案齐全。
 
 验证：lint（仅 alerts 页既有警告）、TS7 类型检查、445 项单元测试与生产构建通过。Playwright：计费、定价、用量、多语言相关 276 项与新功能的 10 项临时用例通过；`billing.spec:293` 在改动前的代码上同样失败（模型别名输入框已不是 input），与本改动无关。浏览器使用模拟 API，尚未与真实控制面联调。
@@ -90,12 +90,12 @@
 配合控制面的[按 token 计价](../../docs/billing-token-pricing.md)：
 
 - **运维计费页**：「模型单价」改为「模型定价」（价格来源、参照条目、基础价、模型倍率、默认方案售价；搜索价目表选参照模型、从官方价复制成覆盖价、默认价、价目表同步状态与立即同步），新增「价目表审核」（新旧对照、批准 / 拒绝、角标）与「价格方案」；商户列表新增价格方案与未封账用量；未定价提示。所有修改带 `base_revision`，冲突时重新读取并提示。实现在 `components/console/token-pricing.tsx`、`lib/console/pricing.ts`。
-- **租户用量页**：消耗点数卡片；按模型 / 用户 / Key 三个标签页新增缓存读取、缓存写入与费用列；新增「明细」标签页（`/admin/v1/usage/records`，每页 50 条游标分页，可按模型与 Key 筛选，逐行展开各计量项；标记「升级前」「按旧单价回填」「自有节点不计费」「未定价」「未扣余额」）。用量页可从查询参数 `tab`、`since`、`until` 打开（经过校验）。实现在 `app/console/usage/usage-records.tsx`、`lib/console/usage-records.ts`。
-- **API Key 页与用户页**：Token 用量旁显示点数。
+- **租户用量页**：消耗美元卡片；按模型 / 用户 / Key 三个标签页新增缓存读取、缓存写入与费用列；新增「明细」标签页（`/admin/v1/usage/records`，每页 50 条游标分页，可按模型与 Key 筛选，逐行展开各计量项；标记「升级前」「按旧单价回填」「自有节点不计费」「未定价」「未扣余额」）。用量页可从查询参数 `tab`、`since`、`until` 打开（经过校验）。实现在 `app/console/usage/usage-records.tsx`、`lib/console/usage-records.ts`。
+- **API Key 页与用户页**：Token 用量旁显示美元。
 - **租户计费页**：新增「模型价格」分区（`?tab=prices`）；账目最上面显示「进行中」一行；用量账目显示时间段与请求数，并链接到对应时间的明细（只在租户页）。账目表 `billing-tables.tsx` 是两边共用的，「进行中」与时间段在运维按单一租户查询账目时也会显示。
 - **个人中心**（2026-11-30）：概览页不再显示「当前会话」卡片；登录邮箱、姓名、角色、租户/用户 ID 与会话到期移至 `/console/profile`，从右上角账户下拉菜单的「个人中心」进入。数据仍取自密封会话，不新增接口或白名单。
 - **租户概览页**（2026-11-25）：「快速开始」下方复用同一个「模型价格」卡片（`<TenantPrices optional />`）。计费未开启（404）时整张卡片不显示，与余额卡片一致；读取失败时卡片内可重试，不影响概览页其余部分。
-- 点数与费用列只在汇总或明细带费用时显示（即控制面开启计费时）。已移除对 `/operator/v1/billing/model-prices` 的全部调用；白名单同步。文案八种语言。
+- 美元与费用列只在汇总或明细带费用时显示（即控制面开启计费时）。已移除对 `/operator/v1/billing/model-prices` 的全部调用；白名单同步。文案八种语言。
 
 验证：Console 409 项单元测试、TS7 类型检查、`tsc6`、lint（仅既有 alerts 页警告）与生产构建通过。Playwright 新增 `token-pricing.spec.ts`、`usage-pricing.spec.ts`（宽屏与 320px 无横向滚动），与计费、运维文案用例合跑 181 项通过、1 项失败：`billing.spec.ts:382`（「a full presale explains itself」）断言的文案「预售名额已满」在 HEAD 的文案里就不存在，与本次无关。分身在全套用例中另外看到的既有失败：`console-header.spec.ts` 两项、`console.spec.ts` 三项（已记录）、`docs-guide` 三项（文档示例数为 8，测试期望 7）。浏览器使用隔离回环服务与模拟 API，未接真实控制面。
 
@@ -129,7 +129,7 @@ Console 通过服务端调用控制面的 Admin/Operator API；Job 取消与产�
 | UI 基础 | 已就位 | `components/ui/` 已有按钮、输入、表格、对话框、标签页、骨架屏等组件；`lib/utils.ts` 使用 `cn` 包 |
 | 表格与图表依赖 | 表格已接入，图表待数据源 | TanStack Table 用于列表、TanStack Virtual 用于审计虚拟滚动；ECharts 与 `echarts-for-react` 尚未接入指标业务 |
 | TypeScript 与门禁 | 已配置 | TS 6 / 7 并存；已有 `lint`、`typecheck`、`build` 脚本，不代表本次已运行通过 |
-| 页面 | M1 已就位 | 登录页 `app/login/`、受保护布局与概览页 `app/console/`；概览页顶部经 `GET /admin/v1/billing` 显示剩余点数与「购买」入口（计费未开启或读取失败时不显示）；根布局已改为中文站点元数据 |
+| 页面 | M1 已就位 | 登录页 `app/login/`、受保护布局与概览页 `app/console/`；概览页顶部经 `GET /admin/v1/billing` 显示剩余美元与「购买」入口（计费未开启或读取失败时不显示）；根布局已改为中文站点元数据 |
 | 登录、会话与 API 客户端 | 已落地 | `/api/session` 与 `/api/admin/*` 服务端入口、AES-256-GCM 密封 Cookie、Redis 服务端撤销、`lib/console/api-client.ts` |
 | 业务测试 | 已建设 | Console `pnpm test` 走 Node 内置 `node:test`，覆盖契约、权限、分页与 Gateway 凭据等纯逻辑，无新增测试框架依赖；控制面新增分页、筛选、租户读取、机群与工作流聚合的 Go 测试及 e2e 隔离断言，Gateway 新增运维端点测试 |
 | 使用文档 | 已重写 | README 记录调用链路、环境变量、门禁与部署前置条件 |
@@ -153,7 +153,7 @@ Console 通过服务端调用控制面的 Admin/Operator API；Job 取消与产�
 | 租户配额 | `GET /admin/v1/tenants/current`、`PUT /admin/v1/tenants/limits` | 全部登录角色可读；owner/admin 可整组写入，零表示不限制 |
 | 审计 | `GET /admin/v1/audit` | 全部登录角色可读本租户审计；支持 `limit`、`cursor`、`action`、`actor_id`、`since`、`until`，不提供总数 |
 | 租户引导 | `POST /admin/v1/tenants` | 需要 BootstrapToken；不接入常规 Console 会话 |
-| 租户自助注册 | `POST /admin/v1/auth/signup` | `/signup` 页面 + `/api/signup` 路由，双开关（控制面 `Signup.Enabled`、Console `AISW_CONSOLE_SIGNUP_ENABLED`）；成功后经与登录共用的 `lib/server/sign-in.ts` 建立会话；人机验证开启时在调用控制面之前校验；收到的 `X-Forwarded-For` 原样带给控制面，用于记录注册 IP |
+| 租户自助注册 | `POST /admin/v1/auth/signup` | `/signup` 页面 + `/api/signup` 路由，由 Console `AISW_CONSOLE_SIGNUP_ENABLED` 开关（控制面注册接口始终开放）；成功后经与登录共用的 `lib/server/sign-in.ts` 建立会话；人机验证开启时在调用控制面之前校验；收到的 `X-Forwarded-For` 原样带给控制面，用于记录注册 IP |
 | 预充值计费 | `GET /admin/v1/billing`、`POST /admin/v1/billing/{checkout,portal}`、`POST /admin/v1/billing/accounts/:id/checkout`、`GET /admin/v1/billing/{ledger,orders}`；运维 `/operator/v1/billing/*` | 支付端点仅在控制面 `Billing.Enabled` 时挂载，否则 `404`；余额、账号和账目也可由 `AccountSales.Enabled` 独立开启；全部登录角色可读，owner/admin 可结账与打开门户（member `403`）；`503` 表示控制面联系 Dodo 失败 |
 | Gateway 校验 | `POST /internal/v1/apikeys/verify` | 需要 InternalToken；Console 不调用、不持有该密钥 |
 
@@ -537,13 +537,13 @@ TS 7 类型检查与使用 TS 6 的构建必须分别通过；`pnpm typecheck` �
 
 租户计费页新增「支付宝」分区（`components/console/alipay-billing.tsx`），只在 `GET /admin/v1/billing` 的 `payment_methods.alipay` 为真时出现；`payment_methods.dodo` 为假时隐藏充值包、订单、预售与客户门户（旧控制面不发该字段时按只有 Dodo 处理；2026-11-12 起易支付开启时这些分区也会出现，见下文「易支付（EZFP）接入」）。分区展示控制面读到的支付宝剩余额度、兑换比例、套餐（价格以支付宝字符串原样展示）、兑换表单、待确认兑换与兑换记录。契约在 `lib/console/alipay.ts`，白名单新增租户 5 条（`/admin/v1/billing/alipay`、`/purchases`、`/redemptions` 的 GET/POST、`/redemptions/:id/refresh`，均不透传身份参数）。运维计费页在只配支付宝时把「充值包」分区显示为「未配置 Dodo」（2026-11-12 起为「未配置 Dodo 或易支付」）而非「计费未开启」。账目类型新增 `alipay_topup`。
 
-不变量：浏览器从不持有一人付 Key，也不传用户、价格或点数，请求体只有 `action_id`、`sku_id`、`amount`。购买与兑换只发送一次，不自动重试；答复丢失（网络、超时、5xx）后再次点击沿用同一 `action_id`，控制面恢复原请求，确定答复后才换新编号。购买入口只做 https 校验后跳转；带 `alipay_return` 回跳时只有限次数重新读取额度，从不据此判定到账。兑换后先读到新概览再替换旧数据，结果提示保留在重新加载的区块之外。
+不变量：浏览器从不持有一人付 Key，也不传用户、价格或美元，请求体只有 `action_id`、`sku_id`、`amount`。购买与兑换只发送一次，不自动重试；答复丢失（网络、超时、5xx）后再次点击沿用同一 `action_id`，控制面恢复原请求，确定答复后才换新编号。购买入口只做 https 校验后跳转；带 `alipay_return` 回跳时只有限次数重新读取额度，从不据此判定到账。兑换后先读到新概览再替换旧数据，结果提示保留在重新加载的区块之外。
 
 验证：Node 单元测试 347 项、lint、TS7 类型检查与生产构建通过；本机 Chrome 计费专项 17 项通过（新增「丢失答复后同一 action id 重试成功并跳转支付宝入口」）。真实一人付与支付宝联调未进行。
 
 **预售额度不足时先买套餐（2026-11-12）**：预售卡片在已知支付宝剩余额度不足时，「用支付宝额度购买」改为先购买套餐：`presaleTopUp`（`lib/console/alipay.ts`）选出与概览同单位、单档额度即可补足差额的最便宜套餐（一人付只能整档购买，不能指定数量），确认后在浏览器 `localStorage` 记下预售与额度（`PresaleIntent`，1 小时有效，只用于本页自动续办，不作任何凭证），再经既有 `POST /admin/v1/billing/alipay/purchases` 打开支付宝入口。带 `alipay_return` 回跳且存在意图时，计费页切到预售分区，最多约 2 分钟（3 秒 × 40 次）读取额度，额度足够后先丢弃意图、再以新 `action_id` 调用一次 `POST /admin/v1/billing/presales/:id/alipay`，不自动重试；超时或失败时提示到账后再按按钮，额度留在支付宝。没有能补足差额的套餐，或控制面不允许购买时，按钮停用并提示联系运维。在支付宝分区直接购买套餐会清除意图，避免该次回跳误付预售。存储不可用时不自动续办，额度到账后由商户再按一次按钮。不新增后端接口或白名单。验证：Node 单元测试 354 项、lint、TS7 类型检查与生产构建通过；真实一人付与支付宝联调未进行。
 
-**支付宝直接充值点数（2026-11-21）**：支付宝分区不再展示额度、兑换比例与兑换表单，套餐按点数展示（`planCreditsMicro`）。购买前记下 `TopUpIntent`（套餐额度与当时剩余额度，`localStorage` 1 小时有效）；带 `alipay_return` 回跳且没有预售意图时，最多约 2 分钟读取额度，`topUpArrived` 后先丢弃意图、再以新 `action_id` 调用一次 `POST /admin/v1/billing/alipay/redemptions` 兑换全部剩余额度（`claimAmount`，以 `max_amount` 为界，有待确认兑换时为 0），不自动重试。未入账的剩余额度显示为待入账点数与「入账」按钮。兑换记录去掉数量列。不新增后端接口或白名单。验证：Node 单元测试 428 项、lint（仅既有警告）、TS7 类型检查与生产构建通过；本机 Chrome 下支付宝相关 2 项浏览器用例通过（含新增「回跳自动入账一次」）；`billing.spec.ts` 中「a full presale explains itself…」在本次改动前后都失败（预售售罄文案断言），与本次无关。真实一人付与支付宝联调未进行。
+**支付宝直接充值美元（2026-11-21）**：支付宝分区不再展示额度、兑换比例与兑换表单，套餐按美元展示（`planCreditsMicro`）。购买前记下 `TopUpIntent`（套餐额度与当时剩余额度，`localStorage` 1 小时有效）；带 `alipay_return` 回跳且没有预售意图时，最多约 2 分钟读取额度，`topUpArrived` 后先丢弃意图、再以新 `action_id` 调用一次 `POST /admin/v1/billing/alipay/redemptions` 兑换全部剩余额度（`claimAmount`，以 `max_amount` 为界，有待确认兑换时为 0），不自动重试。未入账的剩余额度显示为待入账美元与「入账」按钮。兑换记录去掉数量列。不新增后端接口或白名单。验证：Node 单元测试 428 项、lint（仅既有警告）、TS7 类型检查与生产构建通过；本机 Chrome 下支付宝相关 2 项浏览器用例通过（含新增「回跳自动入账一次」）；`billing.spec.ts` 中「a full presale explains itself…」在本次改动前后都失败（预售售罄文案断言），与本次无关。真实一人付与支付宝联调未进行。
 
 
 ## 易支付（EZFP）接入（2026-11-12）
@@ -606,7 +606,7 @@ Agent 接入页面新增默认不勾选的「共享给所有租户」，安装�
 
 ### 公开价格页 /pricing（2026-11-10）
 
-任何人无需登录即可打开 `/pricing`，查看账号包月、点数充值包与模型单价。数据由服务端组件直接读取控制面公开的 `GET /billing/v1/catalog`（不带令牌，不经 `/api/admin/*` 白名单）；控制面未开启计费时显示「购买暂未开放」，目录已开启但无商品时显示「暂无在售内容」，读取失败时提示稍后重试。「购买」按钮是普通链接：有会话 Cookie 时直达 `/console/billing`，没有时先注册或登录，随后回到选中的计费标签；每次购买仍由控制面授权。`AISW_CONSOLE_SIGNUP_ENABLED` 开启时页头显示注册入口。页面覆盖根布局的 noindex，允许被索引。`proxy.ts` 的 matcher 不含 `/pricing`，天然公开。契约镜像为 `lib/console/billing.ts` 的 `parseCatalog`，八语言文案在 `pricing.*`。
+任何人无需登录即可打开 `/pricing`，查看账号包月、美元充值包与模型单价。数据由服务端组件直接读取控制面公开的 `GET /billing/v1/catalog`（不带令牌，不经 `/api/admin/*` 白名单）；控制面未开启计费时显示「购买暂未开放」，目录已开启但无商品时显示「暂无在售内容」，读取失败时提示稍后重试。「购买」按钮是普通链接：有会话 Cookie 时直达 `/console/billing`，没有时先注册或登录，随后回到选中的计费标签；每次购买仍由控制面授权。`AISW_CONSOLE_SIGNUP_ENABLED` 开启时页头显示注册入口。页面覆盖根布局的 noindex，允许被索引。`proxy.ts` 的 matcher 不含 `/pricing`，天然公开。契约镜像为 `lib/console/billing.ts` 的 `parseCatalog`，八语言文案在 `pricing.*`。
 
 `GET /api/pricing` 以 Folkbench 价格格式（`schema_version` 1.1）公开各价格方案下的模型售价，无需会话，供比价站点审核与同步。数据来自控制面公开的 `GET /billing/v1/plan-prices`（不带令牌，不经 `/api/admin/*` 白名单），进程内缓存 30 秒；契约镜像与转换都在 `lib/console/folkbench.ts`。约定：
 - 价格方案按原样读取、不改存储，接口只做转换：每个方案是一个分组，`group_name` 为方案名称；多个方案同名时追加方案 id（如 `VIP (plan_xxx)`），保证「分组 × 模型」不重复。行按方案顺序（默认方案在前，其余按 id）、方案内按模型名排列。
@@ -653,9 +653,9 @@ Agent 接入页面新增默认不勾选的「共享给所有租户」，安装�
 
 ### 运维用量页重做（2026-11-18）
 
-`/operator/usage` 原先是手输租户 ID 加三个常驻时间框、字号很小的合计卡片、只按模型画的单色柱状图，以及按（租户, 模型）平铺、只显示租户 ID 的长表，且缺少缓存读写与消耗点数。现改为：页头右侧是与租户用量页一致的时间预设（全部 / 近 7 天 / 近 30 天 / 自定义，自定义时才出现起止时间）；统计卡片显示总 token（附租户数与模型数）、输入 token（附缓存读取与写入）、输出 token、请求数，开启计费时另显示消耗点数；下方「按租户 / 按模型」标签页各一张表，列出占比条、输入、缓存读取、缓存写入、输出、总 token、请求数与点数，末行为合计。租户以名称加 ID 显示，点击名称或用右侧选择器收窄到单个租户，此时卡片与按模型表都只计该租户，按租户标签隐藏；切换时间窗口时保留所选租户。汇总每个窗口只读取一次、不带 `tenant_id`，在页面内折叠（`lib/console/operator-usage.ts`，含单元测试）：只是对服务端已分组的行做加法，数字与服务端筛选相同，选择器因此能列出窗口内有用量的全部租户。租户名称取自 `GET /operator/v1/tenants?limit=200`（已有白名单），不在第一页或读取失败时显示 ID。去掉了该页的 ECharts 柱状图，排名改由表内占比条承担。新增五条八语言文案，`operator.tokenConsumptionByModelAcrossTenantsFromThe` 与 `operator.tryADifferentTimeRangeOrTenantId` 改为不再写「不涉及计价」与「租户 ID」。e2e 共享 fixture 新增 `/operator/v1/tenants` 默认响应，`console.spec.ts` 的布局检查加入 `/operator/usage`。
+`/operator/usage` 原先是手输租户 ID 加三个常驻时间框、字号很小的合计卡片、只按模型画的单色柱状图，以及按（租户, 模型）平铺、只显示租户 ID 的长表，且缺少缓存读写与消耗美元。现改为：页头右侧是与租户用量页一致的时间预设（全部 / 近 7 天 / 近 30 天 / 自定义，自定义时才出现起止时间）；统计卡片显示总 token（附租户数与模型数）、输入 token（附缓存读取与写入）、输出 token、请求数，开启计费时另显示消耗美元；下方「按租户 / 按模型」标签页各一张表，列出占比条、输入、缓存读取、缓存写入、输出、总 token、请求数与美元，末行为合计。租户以名称加 ID 显示，点击名称或用右侧选择器收窄到单个租户，此时卡片与按模型表都只计该租户，按租户标签隐藏；切换时间窗口时保留所选租户。汇总每个窗口只读取一次、不带 `tenant_id`，在页面内折叠（`lib/console/operator-usage.ts`，含单元测试）：只是对服务端已分组的行做加法，数字与服务端筛选相同，选择器因此能列出窗口内有用量的全部租户。租户名称取自 `GET /operator/v1/tenants?limit=200`（已有白名单），不在第一页或读取失败时显示 ID。去掉了该页的 ECharts 柱状图，排名改由表内占比条承担。新增五条八语言文案，`operator.tokenConsumptionByModelAcrossTenantsFromThe` 与 `operator.tryADifferentTimeRangeOrTenantId` 改为不再写「不涉及计价」与「租户 ID」。e2e 共享 fixture 新增 `/operator/v1/tenants` 默认响应，`console.spec.ts` 的布局检查加入 `/operator/usage`。
 
-验证：ESLint 无错误（仍有既有的 alerts 页警告）、TS7 类型检查、424 项 Node 测试与生产构建通过；Playwright 新增 `e2e/operator-usage.spec.ts` 两项（按租户排名与占比、下钻收窄、切换窗口保留租户且请求不带 `tenant_id`、计费关闭不显示点数、租户名称读取失败回退为 ID、空窗口提示），连同 1440/390/320 px 布局、八语言标题与 de/fr 375 px 宽度检查共 15 项通过，机群页相关 10 项回归通过。未在真实控制面或线上部署验收。
+验证：ESLint 无错误（仍有既有的 alerts 页警告）、TS7 类型检查、424 项 Node 测试与生产构建通过；Playwright 新增 `e2e/operator-usage.spec.ts` 两项（按租户排名与占比、下钻收窄、切换窗口保留租户且请求不带 `tenant_id`、计费关闭不显示美元、租户名称读取失败回退为 ID、空窗口提示），连同 1440/390/320 px 布局、八语言标题与 de/fr 375 px 宽度检查共 15 项通过，机群页相关 10 项回归通过。未在真实控制面或线上部署验收。
 
 
 ### 支付宝套餐在新窗口购买（2026-12-07）

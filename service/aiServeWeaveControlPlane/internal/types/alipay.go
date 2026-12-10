@@ -29,7 +29,7 @@ type AlipayAccess struct {
 // package); CanPurchase and CanRedeem say what 一人付 allows right now.
 //
 // AlipayOverviewResponse 是 GET /admin/v1/billing/alipay 的响应。无法读取额度时
-// Access 为 null。商户配置无法兑换点数（买断或时长包）时 Supported 为 false；CanPurchase
+// Access 为 null。商户配置无法兑换美元（买断或时长包）时 Supported 为 false；CanPurchase
 // 与 CanRedeem 说明一人付此刻允许的操作。
 type AlipayOverviewResponse struct {
 	CapabilityStatus    string            `json:"capability_status"`
@@ -47,7 +47,7 @@ type AlipayOverviewResponse struct {
 	// AutoRedeem is true when the control plane books the tenant's quota as
 	// credits on its own, so the page shows no 入账 button for it.
 	//
-	// AutoRedeem 为 true 时控制面会自动把租户额度入账为点数，页面因此不为它显示「入账」按钮。
+	// AutoRedeem 为 true 时控制面会自动把租户额度入账为美元，页面因此不为它显示「入账」按钮。
 	AutoRedeem bool `json:"auto_redeem"`
 }
 
@@ -59,7 +59,7 @@ type AlipayOverviewResponse struct {
 //
 // AlipayPurchaseRequest 是 POST /admin/v1/billing/alipay/purchases 的请求。ActionID
 // 标识一次点击，重试该点击时沿用；SkuID 为空时由购买者在支付宝选择。Purpose 为 "credits"
-// （额度到账后自动兑换为点数）、"presale" 或空（由租户自行处理）。
+// （额度到账后自动兑换为美元）、"presale" 或空（由租户自行处理）。
 type AlipayPurchaseRequest struct {
 	ActionID string `json:"action_id"`
 	SkuID    string `json:"sku_id,omitempty"`
@@ -85,7 +85,7 @@ type AlipayRedeemRequest struct {
 
 // AlipayRedemption is one redemption of Alipay quota into credits.
 //
-// AlipayRedemption 是一次把支付宝额度兑换为点数的记录。
+// AlipayRedemption 是一次把支付宝额度兑换为美元的记录。
 type AlipayRedemption struct {
 	ID           string `json:"id"`
 	ActionID     string `json:"action_id"`
@@ -95,7 +95,7 @@ type AlipayRedemption struct {
 	// PresaleOrderID is set when the redemption pays for a presale order
 	// rather than booking credits.
 	//
-	// PresaleOrderID 在兑换用于支付预售订单、而不是入账点数时出现。
+	// PresaleOrderID 在兑换用于支付预售订单、而不是入账美元时出现。
 	PresaleOrderID string    `json:"presale_order_id,omitempty"`
 	Status         string    `json:"status"`
 	ReasonCode     string    `json:"reason_code"`

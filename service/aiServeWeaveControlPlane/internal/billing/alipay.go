@@ -14,7 +14,7 @@ import (
 // one implementation is billing/opcpay.
 //
 // Alipay 是控制面对一人付（opcpay）支付宝权益服务的需求：租户购买的额度保存在支付宝，
-// 控制面读取额度，并经正式核销兑换为点数。它没有逐笔付款确认，也没有退款，因此这里没有
+// 控制面读取额度，并经正式核销兑换为美元。它没有逐笔付款确认，也没有退款，因此这里没有
 // 任何东西能确认一笔付款发生过；只有已确认的核销才会变动余额。唯一的实现是 billing/opcpay。
 type Alipay interface {
 	Capabilities(ctx context.Context) (AlipayCapabilities, error)
@@ -112,7 +112,7 @@ type AlipayProduct struct {
 // Quantity reports whether the product sells counts or points, the only
 // modes credits can be redeemed from.
 //
-// Quantity 报告该产品是否出售次数或积分，只有这两种模式能兑换点数。
+// Quantity 报告该产品是否出售次数或积分，只有这两种模式能兑换美元。
 func (p AlipayProduct) Quantity() bool {
 	return p.BillingMode == AlipayModeQuantity && (p.QuotaUnit == AlipayUnitCount || p.QuotaUnit == AlipayUnitPoint)
 }

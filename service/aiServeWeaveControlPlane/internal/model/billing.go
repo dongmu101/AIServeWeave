@@ -6,7 +6,7 @@
 // Balances and prices are integers in micro-credits (MicroPerCredit to one
 // credit), so a charge never rounds through a float.
 //
-// billing.go 保存预充值点数计费的实体：租户余额、租户可经 Dodo Payments 购买的充值
+// billing.go 保存预充值美元计费的实体：租户余额、租户可经 Dodo Payments 购买的充值
 // 包、用量扣费所依据的模型单价、一次购买创建的结账订单，以及记录每一次余额变动的只追加
 // 账目。
 //
@@ -23,7 +23,7 @@ import (
 
 // MicroPerCredit is how many stored micro-credits make one credit.
 //
-// MicroPerCredit 是一个点数对应的 micro 点数量。
+// MicroPerCredit 是一个美元对应的 micro 美元量。
 const MicroPerCredit = 1_000_000
 
 // MaxPriceMicroPerMTok bounds a model price at one million credits per million
@@ -60,12 +60,12 @@ const (
 const (
 	// PackageKindFixed sells a fixed number of credits at a fixed product price.
 	//
-	// PackageKindFixed 以固定的产品价格出售固定数量的点数。
+	// PackageKindFixed 以固定的产品价格出售固定数量的美元。
 	PackageKindFixed = "fixed"
 	// PackageKindCustom sells credits for an amount the tenant chooses, through
 	// a Dodo "pay what you want" product.
 	//
-	// PackageKindCustom 经 Dodo 的「按意愿付费」产品，按租户自选的金额出售点数。
+	// PackageKindCustom 经 Dodo 的「按意愿付费」产品，按租户自选的金额出售美元。
 	PackageKindCustom = "custom"
 )
 
@@ -93,7 +93,7 @@ const (
 	// beyond what the provider finally refunded: a refund that failed, or one
 	// that settled for less than was approved.
 	//
-	// LedgerKindRefundReversal 退回退款冻结或多扣的点数：退款失败，或最终退款金额少于
+	// LedgerKindRefundReversal 退回退款冻结或多扣的美元：退款失败，或最终退款金额少于
 	// 批准金额时。
 	LedgerKindRefundReversal  = "refund_reversal"
 	LedgerKindDispute         = "dispute"
@@ -109,9 +109,9 @@ const (
 // purchased part. Types are not stored; they are what an operator picks for
 // an adjustment and what the API shows.
 //
-// 点数类型。租户余额分为购买点数与赠送点数：TenantBilling.GiftBalanceMicro 是
+// 美元类型。租户余额分为购买美元与赠送美元：TenantBilling.GiftBalanceMicro 是
 // BalanceMicro 中赠送的部分，CreditLedgerEntry.GiftAmountMicro 是账目金额中赠送的部分。
-// 用量先扣赠送点数，「只退未用点数」的退款只看购买部分。类型本身不入库，它是运维调整余额
+// 用量先扣赠送美元，「只退未用美元」的退款只看购买部分。类型本身不入库，它是运维调整余额
 // 时选择的、也是接口展示的内容。
 const (
 	CreditTypePurchased = "purchased"
@@ -147,7 +147,7 @@ type TenantBilling struct {
 	UsageAccMicro int64 `gorm:"not null;default:0"`
 	// UsageAccGiftMicro is the part of UsageAccMicro taken from gift credits.
 	//
-	// UsageAccGiftMicro 是 UsageAccMicro 中从赠送点数扣除的部分。
+	// UsageAccGiftMicro 是 UsageAccMicro 中从赠送美元扣除的部分。
 	UsageAccGiftMicro int64      `gorm:"not null;default:0"`
 	UsageAccCount     int64      `gorm:"not null;default:0"`
 	UsageAccSince     *time.Time `gorm:""`
@@ -186,8 +186,8 @@ func (b TenantBilling) PurchasedBalanceMicro() int64 {
 // negative (a refund or dispute taking back spent credits), the gift part
 // covers it first.
 //
-// NormalizeGift 把赠送余额收敛到 [0, max(balance, 0)]，使赠送点数不超过剩余余额：购买
-// 部分一旦要变为负数（退款或争议扣回已用掉的点数），先由赠送部分抵扣。
+// NormalizeGift 把赠送余额收敛到 [0, max(balance, 0)]，使赠送美元不超过剩余余额：购买
+// 部分一旦要变为负数（退款或争议扣回已用掉的美元），先由赠送部分抵扣。
 func NormalizeGift(gift, balance int64) int64 {
 	if balance < 0 {
 		balance = 0
@@ -201,7 +201,7 @@ func NormalizeGift(gift, balance int64) int64 {
 // [MinAmountMinor, MaxAmountMinor]. Packages are archived (Active false)
 // rather than deleted, because orders keep pointing at them.
 //
-// CreditPackage 是一份可购买的点数方案，对应一个 Dodo 产品。固定包发放
+// CreditPackage 是一份可购买的美元方案，对应一个 Dodo 产品。固定包发放
 // CreditsMicro；自定义包对支付的每个货币最小单位发放 CreditsPerMinorUnitMicro，金额须在
 // [MinAmountMinor, MaxAmountMinor] 之内。充值包只下架（Active 为 false）而不删除，因为
 // 订单仍然指向它们。
@@ -320,7 +320,7 @@ func nonNegative(v int64) uint64 {
 // colliding with another's under the unique index, and every rule that
 // finds an order by payment keeps working unchanged.
 //
-// CheckoutOrder 是一次购买尝试。点数在创建订单时就已确定，因此 webhook 只负责确认
+// CheckoutOrder 是一次购买尝试。美元在创建订单时就已确定，因此 webhook 只负责确认
 // 卖出了什么，而不负责决定卖什么。DodoPaymentID 一旦设置即唯一：它是 webhook-id 去重
 // 之后，防止同一笔付款入账两次的第二道防线。PaidAmountMinor 与 PaidCurrency 在付款成功后
 // 记录这笔付款实际收取的金额（含税）；退款以它们为基准衡量，因为退款使用的是付款的口径，
@@ -359,7 +359,7 @@ type CheckoutOrder struct {
 	// is the expiry the paid order granted, nil until granted — a paid order
 	// left nil could not be granted and needs an operator refund.
 	//
-	// AccountID 是法币订单所购一个月的包月账号；点数订单为空并改设 PackageID。
+	// AccountID 是法币订单所购一个月的包月账号；美元订单为空并改设 PackageID。
 	// AccountExpiresAt 是付款后开通到的到期时间，开通前为 nil——已付款却仍为 nil 的订单
 	// 无法开通，需要运维退款。
 	AccountID        string     `gorm:"size:40;not null"`
@@ -497,7 +497,7 @@ func (o CheckoutOrder) RefundBasisMinor() int64 {
 // fraction of credit unpaid for.
 //
 // RefundCredits 返回累计退款 refundMinor 应扣回多少 micro 点：按退款占
-// RefundBasisMinor 的比例折算订单点数，向上取整，使部分退款绝不会留下一点未付费的零头。
+// RefundBasisMinor 的比例折算订单美元，向上取整，使部分退款绝不会留下一点未付费的零头。
 func (o CheckoutOrder) RefundCredits(refundMinor int64) int64 {
 	basis := o.RefundBasisMinor()
 	if basis <= 0 || refundMinor <= 0 {
@@ -524,7 +524,7 @@ func (o CheckoutOrder) RemainingRefundMinor() int64 {
 
 // HeldCredits is how many of the order's credits refunds have not taken back.
 //
-// HeldCredits 是订单点数中尚未被退款扣回的部分。
+// HeldCredits 是订单美元中尚未被退款扣回的部分。
 func (o CheckoutOrder) HeldCredits() int64 {
 	return o.CreditsMicro - o.RefundCredits(o.RefundedMinor)
 }
@@ -536,9 +536,9 @@ func (o CheckoutOrder) HeldCredits() int64 {
 // rounded down. Refunding it never takes back more than availableMicro,
 // because RefundCredits rounds up only what the rounding down here left out.
 //
-// UnusedRefundMinor 是在「只退未用点数」规则下、租户余额为 availableMicro 时，这个
-// 订单的一次退款最多能退回的金额：余额仍覆盖订单持有的全部点数时，为剩余的付款金额；
-// 否则为余额所对应的那部分付款金额，向下取整。退回这个金额扣回的点数绝不会超过
+// UnusedRefundMinor 是在「只退未用美元」规则下、租户余额为 availableMicro 时，这个
+// 订单的一次退款最多能退回的金额：余额仍覆盖订单持有的全部美元时，为剩余的付款金额；
+// 否则为余额所对应的那部分付款金额，向下取整。退回这个金额扣回的美元绝不会超过
 // availableMicro，因为 RefundCredits 向上取整的部分，正是这里向下取整舍去的部分。
 func (o CheckoutOrder) UnusedRefundMinor(availableMicro int64) int64 {
 	remaining := o.RemainingRefundMinor()
@@ -556,7 +556,7 @@ func (o CheckoutOrder) UnusedRefundMinor(availableMicro int64) int64 {
 // RefundDelta is the credits refunding amountMinor more of the order takes
 // back, given what is already refunded.
 //
-// RefundDelta 是在已退款金额的基础上再退 amountMinor 所要扣回的点数。
+// RefundDelta 是在已退款金额的基础上再退 amountMinor 所要扣回的美元。
 func (o CheckoutOrder) RefundDelta(amountMinor int64) int64 {
 	refunded := min(o.RefundedMinor+max(amountMinor, 0), o.RefundBasisMinor())
 	return o.RefundCredits(refunded) - o.RefundCredits(o.RefundedMinor)
@@ -569,7 +569,7 @@ func (o CheckoutOrder) RefundDelta(amountMinor int64) int64 {
 // refund events settle it as succeeded or failed.
 //
 // 退款申请状态。租户的申请从 pending 开始，由运维批准或驳回；运维直接发起的退款从
-// processing 开始。processing 表示退款已批准、其点数已从余额中冻结，且服务商已收到或
+// processing 开始。processing 表示退款已批准、其美元已从余额中冻结，且服务商已收到或
 // 正在受理；服务商的退款事件把它结算为 succeeded 或 failed。
 const (
 	RefundStatusPending    = "pending"
@@ -595,7 +595,7 @@ const (
 // unique when set.
 //
 // RefundRequest 是一个订单的一次退款，从租户的申请或运维的直接决定开始，直到服务商
-// 给出答复。AmountMinor 以付款币种计，含税。CreditsMicro 是批准时从余额中冻结的点数，
+// 给出答复。AmountMinor 以付款币种计，含税。CreditsMicro 是批准时从余额中冻结的美元，
 // 退款失败时原样退回。DodoRefundID 一旦设置即唯一。
 type RefundRequest struct {
 	ID           string  `gorm:"primaryKey;size:40"`
@@ -654,8 +654,8 @@ type CreditLedgerEntry struct {
 	// chain of their own.
 	//
 	// GiftAmountMicro 是 AmountMicro 中赠送的部分，由写入方设置：赠送入账为全部金额，购买
-	// 入账为零，用量账目为从赠送点数扣除的部分。GiftBalanceAfterMicro 是本条账目留下的
-	// 赠送余额，使赠送点数也有自己的余额链。
+	// 入账为零，用量账目为从赠送美元扣除的部分。GiftBalanceAfterMicro 是本条账目留下的
+	// 赠送余额，使赠送美元也有自己的余额链。
 	GiftAmountMicro       int64 `gorm:"not null;default:0"`
 	GiftBalanceAfterMicro int64 `gorm:"not null;default:0"`
 	// PeriodStart, PeriodEnd and RequestCount describe a usage entry: the
@@ -683,7 +683,7 @@ const SettingsRowID = 1
 // console: the credits a self-registered tenant is given. While no row is
 // saved, Billing.SignupGrantCredits in the config file stands in.
 //
-// BillingSettings 是运维在 Console 中保存的计费设置：自助注册的租户获赠的点数。尚未保存
+// BillingSettings 是运维在 Console 中保存的计费设置：自助注册的租户获赠的美元。尚未保存
 // 时由配置文件中的 Billing.SignupGrantCredits 代替。
 type BillingSettings struct {
 	ID               int    `gorm:"primaryKey;autoIncrement:false"`

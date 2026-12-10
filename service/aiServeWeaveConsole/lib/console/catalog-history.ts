@@ -16,7 +16,7 @@ export type CatalogHistoryAction = (typeof CATALOG_HISTORY_ACTIONS)[number];
 export interface CatalogHistoryDetail {
   /** kind is "change" or "remove"; "" when the detail does not say. / kind 为 "change" 或 "remove"；详情未写时为 ""。 */
   kind: string;
-  /** Prices are in micro-credits per million tokens; null when absent or "-". / 单价以微点 / 百万 token 计；缺失或为 "-" 时为 null。 */
+  /** Prices are in micro-credits per million tokens; null when absent or "-". / 单价以微美元 / 百万 token 计；缺失或为 "-" 时为 null。 */
   inputBefore: number | null;
   inputAfter: number | null;
   outputBefore: number | null;

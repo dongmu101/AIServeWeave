@@ -141,6 +141,20 @@ export function errorMessage(code: string): string {
       return "回复中断，请重试。";
     case "storage_unavailable":
       return "对话存储暂不可用，请稍后重试。";
+    case "attachment_type_unsupported":
+      return "只支持 png、jpg、gif、webp 图片与 txt、md、csv、json 文本附件。";
+    case "attachment_too_large":
+      return "单个附件不能超过 20 MB。";
+    case "attachment_not_found":
+      return "附件已过期或已被删除，请重新添加。";
+    case "artifact_storage_unavailable":
+      return "当前部署没有配置文件存储，暂时不能发送附件。";
+    case "generation_unsupported":
+      return "当前模型不接受这个对话的温度或最大输出长度。请在「对话设置」中调整（例如 Claude 只接受 0–1 的温度）后重试。";
+    case "image_unsupported":
+      return "当前模型不支持图片。请换用支持图片的模型，或编辑提问、移除图片后重试。";
+    case "capability_unsupported":
+      return "当前模型不支持这段对话所需的能力，请换一个模型。";
     case "verification_unavailable":
     case "upstream":
     case "upstream_contract":

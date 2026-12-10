@@ -103,10 +103,13 @@ func (s *Store) UpdateStudioConversation(ctx context.Context, owner store.Studio
 		if patch.SystemPrompt != nil {
 			c.SystemPrompt = *patch.SystemPrompt
 		}
+		if patch.Generation != nil {
+			c.Generation = model.EncodeStudioGeneration(*patch.Generation)
+		}
 		c.UpdatedAt = at
 		out = c
 		return tx.Model(&model.StudioConversation{}).Where("id = ?", id).Updates(map[string]any{
-			"title": c.Title, "model": c.Model, "system_prompt": c.SystemPrompt, "updated_at": at,
+			"title": c.Title, "model": c.Model, "system_prompt": c.SystemPrompt, "generation": c.Generation, "updated_at": at,
 		}).Error
 	})
 	return out, translate(err)

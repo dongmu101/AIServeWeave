@@ -156,12 +156,12 @@ type ServiceContext struct {
 	// Config.ComfyEditor.DistDir，否则它为 nil，编辑器前缀此时回答 404。
 	ComfyEditor *comfyeditor.Server
 
-	// SignupGate bounds self-service sign-ups per hour. It is nil when
-	// Signup is disabled or its MaxPerHour is zero, and the sign-up handler
-	// then admits every attempt.
+	// SignupGate bounds self-service sign-ups to signupgate.MaxPerHour per
+	// hour. NewServiceContext always sets it; a nil gate, as tests may leave
+	// it, admits every attempt.
 	//
-	// SignupGate 限定每小时的自助注册次数。Signup 关闭或其 MaxPerHour 为零时它为
-	// nil，注册 handler 此时放行每一次尝试。
+	// SignupGate 把自助注册限定为每小时 signupgate.MaxPerHour 次。NewServiceContext
+	// 总会设置它；为 nil 时（测试可能如此）放行每一次尝试。
 	SignupGate signupgate.Gate
 
 	// RedeemGate bounds install-code redemptions and CA reads per minute. It
@@ -746,16 +746,7 @@ func NewServiceContext(ctx context.Context, cfg config.Config) (*ServiceContext,
 		wg.Wait()
 	}()
 
-	// The gate is assigned through a guard rather than directly: a nil
-	// *signupgate.Redis stored in the interface field would be a non-nil
-	// Gate holding a nil pointer.
-	//
-	// gate 经一道判断再赋值而不是直接赋值：把一个 nil 的 *signupgate.Redis 存进接口
-	// 字段，会得到一个持有 nil 指针的非 nil Gate。
-	var signupGate signupgate.Gate
-	if cfg.Signup.Enabled && cfg.Signup.MaxPerHour > 0 {
-		signupGate = signupgate.NewRedis(redisClient, clock, cfg.Signup.MaxPerHour)
-	}
+	signupGate := signupgate.NewRedis(redisClient, clock, signupgate.MaxPerHour)
 
 	var redeemGate redeemgate.Gate
 	if enrollment != nil && cfg.AgentInstall.Serving(cfg.Registry) {
@@ -845,7 +836,7 @@ const alipayRecoveryInterval = time.Minute
 // alipayAutoRedeemInterval is how often quota bought for credits is looked
 // for and redeemed. A round reads at most a handful of tenants.
 //
-// alipayAutoRedeemInterval 是查找并自动兑换为点数购买的额度的间隔。每轮至多读取少数几个租户。
+// alipayAutoRedeemInterval 是查找并自动兑换为美元购买的额度的间隔。每轮至多读取少数几个租户。
 const alipayAutoRedeemInterval = 20 * time.Second
 
 // ezfpRecoveryInterval is how often pending 易支付 orders and processing

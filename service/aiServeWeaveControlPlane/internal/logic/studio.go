@@ -3,6 +3,7 @@ package logic
 import (
 	"context"
 	"encoding/base64"
+	"math"
 	"strings"
 	"time"
 	"unicode"
@@ -35,11 +36,26 @@ const (
 	MaxStudioUserContentBytes        = 128 << 10
 	MaxStudioReplyContentBytes       = 1 << 20
 	maxStudioModelBytes              = 128
-	maxStudioErrorCodeBytes          = 64
-	studioAutoTitleRunes             = 40
-	defaultStudioListLimit           = 30
-	maxStudioListLimit               = 100
-	maxStudioMessagePage             = MaxStudioMessagesPerConversation
+	// MaxStudioTemperature matches the Chat Completions range and the flow
+	// llm node's. A model accepting less (Claude CLI: 0–1) refuses the turn.
+	// MaxStudioTemperature 与 Chat Completions 的范围、编排 llm 节点一致。接受范围更小的
+	// 模型（Claude CLI 为 0–1）会拒绝这一轮。
+	MaxStudioTemperature = 2
+	// maxStudioMaxTokens is only the width of the type; there is no policy
+	// bound on the output length.
+	// maxStudioMaxTokens 只是类型的宽度；输出长度没有策略上限。
+	maxStudioMaxTokens      = math.MaxInt32
+	maxStudioErrorCodeBytes = 64
+	// MaxStudioAttachmentsPerMessage bounds the files one user message names.
+	// MaxStudioAttachmentsPerMessage 限定一条用户消息可带的文件数。
+	MaxStudioAttachmentsPerMessage = 10
+	maxStudioAttachmentNameRunes   = 255
+	maxStudioAttachmentTypeBytes   = 128
+	studioAttachmentPrefix         = "satt_"
+	studioAutoTitleRunes           = 40
+	defaultStudioListLimit         = 30
+	maxStudioListLimit             = 100
+	maxStudioMessagePage           = MaxStudioMessagesPerConversation
 )
 
 // StudioConversationPage is one page of a conversation list. Next is empty on
@@ -59,6 +75,10 @@ type StudioTurnParams struct {
 	ReplaceFromID string
 	Content       string
 	Model         string
+	// Attachments are the files the user message carries, already stored by
+	// the Gateway; with any, Content may be empty.
+	// Attachments 是用户消息携带的文件，已由 Gateway 存好；有附件时 Content 可以为空。
+	Attachments []model.StudioAttachment
 }
 
 // StudioReplyParams is the assistant reply the Gateway writes after a
@@ -187,7 +207,7 @@ func decodeStudioKeyset(cursor, prefix string) (store.StudioCursor, bool) {
 // UpdateStudioConversation renames a conversation or changes its model or
 // system prompt.
 //
-// UpdateStudioConversation 重命名对话，或修改其模型或系统提示词。
+// UpdateStudioConversation 重命名对话，或修改其模型、系统提示词或生成参数。
 func (s *Service) UpdateStudioConversation(ctx context.Context, owner store.StudioOwner, id string, patch store.StudioConversationPatch) (model.StudioConversation, error) {
 	if !validStudioOwner(owner) || !validStudioID(id, model.PrefixConversation) {
 		return model.StudioConversation{}, ErrNotFound
@@ -200,14 +220,26 @@ func (s *Service) UpdateStudioConversation(ctx context.Context, owner store.Stud
 		patch.Title = &title
 	}
 	if (patch.Model != nil && (*patch.Model == "" || len(*patch.Model) > maxStudioModelBytes)) ||
-		(patch.SystemPrompt != nil && len(*patch.SystemPrompt) > MaxStudioSystemPromptBytes) {
+		(patch.SystemPrompt != nil && len(*patch.SystemPrompt) > MaxStudioSystemPromptBytes) ||
+		(patch.Generation != nil && !validStudioGeneration(*patch.Generation)) {
 		return model.StudioConversation{}, ErrInvalidInput
 	}
-	if patch.Title == nil && patch.Model == nil && patch.SystemPrompt == nil {
+	if patch.Title == nil && patch.Model == nil && patch.SystemPrompt == nil && patch.Generation == nil {
 		return model.StudioConversation{}, ErrInvalidInput
 	}
 	c, err := s.store.UpdateStudioConversation(ctx, owner, id, patch, s.clock.Now())
 	return c, translate(err)
+}
+
+// validStudioGeneration checks a conversation's sampling settings: a
+// temperature in [0, MaxStudioTemperature] and at least one output token.
+// validStudioGeneration 检查对话的生成参数：温度在 [0, MaxStudioTemperature] 内，输出
+// 长度至少 1 个 token。
+func validStudioGeneration(g model.StudioGeneration) bool {
+	if t := g.Temperature; t != nil && (math.IsNaN(*t) || *t < 0 || *t > MaxStudioTemperature) {
+		return false
+	}
+	return g.MaxTokens == nil || (*g.MaxTokens >= 1 && *g.MaxTokens <= maxStudioMaxTokens)
 }
 
 // DeleteStudioConversation removes a conversation and its messages.
@@ -250,7 +282,8 @@ func (s *Service) BeginStudioTurn(ctx context.Context, owner store.StudioOwner, 
 	if len(p.Model) > maxStudioModelBytes || len(p.Content) > MaxStudioUserContentBytes || (p.ReplaceFromID != "" && !validStudioID(p.ReplaceFromID, model.PrefixMessage)) {
 		return model.StudioConversation{}, nil, ErrInvalidInput
 	}
-	if p.Regenerate == (strings.TrimSpace(p.Content) != "") || (p.Regenerate && p.ReplaceFromID != "") {
+	hasMessage := strings.TrimSpace(p.Content) != "" || len(p.Attachments) > 0
+	if p.Regenerate == hasMessage || (p.Regenerate && p.ReplaceFromID != "") || !validStudioAttachments(p.Attachments) {
 		// Exactly one of: regenerate, or a message to send.
 		// 只能二选一：重新生成，或发送一条消息。
 		return model.StudioConversation{}, nil, ErrInvalidInput
@@ -260,12 +293,39 @@ func (s *Service) BeginStudioTurn(ctx context.Context, owner store.StudioOwner, 
 	if !p.Regenerate {
 		turn.User = &model.StudioMessage{
 			ID: model.NewID(model.PrefixMessage), ConversationID: id, TenantID: owner.TenantID, UserID: owner.UserID,
-			Role: model.StudioRoleUser, Content: p.Content, Status: model.StudioMessageComplete, CreatedAt: now,
+			Role: model.StudioRoleUser, Content: p.Content, Status: model.StudioMessageComplete,
+			Attachments: model.EncodeStudioAttachments(p.Attachments), CreatedAt: now,
 		}
 		turn.Title = autoTitle(p.Content)
+		if turn.Title == "" && len(p.Attachments) > 0 {
+			turn.Title = autoTitle(p.Attachments[0].Name)
+		}
 	}
 	c, history, err := s.store.BeginStudioTurn(ctx, owner, id, turn)
 	return c, history, translate(err)
+}
+
+// validStudioAttachments checks the files a user message names: at most
+// MaxStudioAttachmentsPerMessage, each with a Gateway attachment id, a name
+// and type that fit, a size, and a known kind.
+//
+// validStudioAttachments 检查用户消息列出的文件：至多 MaxStudioAttachmentsPerMessage 个，
+// 每个都有 Gateway 附件 id、长度合适的名称与类型、大小，以及已知的种类。
+func validStudioAttachments(attachments []model.StudioAttachment) bool {
+	if len(attachments) > MaxStudioAttachmentsPerMessage {
+		return false
+	}
+	for _, a := range attachments {
+		switch {
+		case !strings.HasPrefix(a.ID, studioAttachmentPrefix) || !fileIDPattern.MatchString(a.ID),
+			strings.TrimSpace(a.Name) == "" || !fitsColumn(a.Name, maxStudioAttachmentNameRunes),
+			len(a.ContentType) > maxStudioAttachmentTypeBytes || !utf8.ValidString(a.ContentType),
+			a.Size < 0,
+			a.Kind != model.StudioAttachmentImage && a.Kind != model.StudioAttachmentPDF && a.Kind != model.StudioAttachmentText:
+			return false
+		}
+	}
+	return true
 }
 
 // autoTitle is the first non-empty line of content, cut to

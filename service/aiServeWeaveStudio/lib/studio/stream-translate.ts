@@ -9,7 +9,8 @@ import type { GatewayFrame } from "./sse.ts";
  * chunks. The Gateway protocol stays independent of the SDK; this is the only
  * place that knows both.
  *
- *   message_start   → start (message id, model, conversation title)
+ *   message_start   → start (message id, model, conversation title, the
+ *                     stored id of the question it answers)
  *   thinking_delta  → reasoning-start / reasoning-delta
  *   text_delta      → text-start / text-delta (closing any open reasoning)
  *   usage           → kept for the finish metadata
@@ -85,6 +86,11 @@ export function createTranslator(): Translator {
           if (typeof conversation === "object" && conversation !== null) {
             const title = text(conversation as Record<string, unknown>, "title");
             if (title) metadata.title = title;
+          }
+          const question = data.user_message;
+          if (typeof question === "object" && question !== null) {
+            const questionId = text(question as Record<string, unknown>, "id");
+            if (questionId) metadata.questionId = questionId;
           }
           const messageId = text(data, "message_id");
           out.push(messageId ? { type: "start", messageId, messageMetadata: metadata } : { type: "start", messageMetadata: metadata });

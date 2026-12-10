@@ -41,7 +41,7 @@ func newFakeAlipay(unit string) *fakeAlipay {
 	return &fakeAlipay{
 		caps: billing.AlipayCapabilities{ProviderConfigured: true, PurchaseEntry: true, EntitlementQuery: true, Consumption: true},
 		product: billing.AlipayProduct{
-			CapabilityStatus: billing.AlipayCapabilityEnabled, ProductName: "点数包", BillingMode: billing.AlipayModeQuantity, QuotaUnit: unit,
+			CapabilityStatus: billing.AlipayCapabilityEnabled, ProductName: "美元包", BillingMode: billing.AlipayModeQuantity, QuotaUnit: unit,
 			Options: []billing.AlipayOption{{SkuID: "sku_100", DisplayName: "100 积分", BillingMode: billing.AlipayModeQuantity, Price: "9.90", Currency: "CNY", QuotaUnit: unit, QuotaAmount: 100}},
 		},
 		remaining: map[string]int64{}, consumed: map[string]billing.AlipayConsumeRequest{}, calls: map[string]int{},

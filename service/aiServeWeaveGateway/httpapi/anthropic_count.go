@@ -33,6 +33,10 @@ func anthropicProtocolRequest(headers http.Header, extensions bool) runtime.Mess
 	if extensions {
 		request.Headers = make(http.Header)
 		for name, values := range headers {
+			// Browser access applies to the client connection and does not select inference behavior.
+			if strings.EqualFold(name, "Anthropic-Dangerous-Direct-Browser-Access") {
+				continue
+			}
 			if runtime.IsMessagesExtensionHeader(name) {
 				request.Headers[http.CanonicalHeaderKey(name)] = values
 			}

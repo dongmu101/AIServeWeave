@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -181,6 +183,75 @@ func clip(s string) string {
 		return s[:700] + " ... " + s[len(s)-700:]
 	}
 	return s
+}
+
+func TestNativeMessagesWithBrowserAccessHeader(t *testing.T) {
+	const document = `{
+		"model":"claude-x",
+		"max_tokens":1024,
+		"stream":true,
+		"tools":[{"name":"read","input_schema":{"type":"object"}}],
+		"messages":[{"role":"user","content":"Read the file"}]
+	}`
+	const inferenceHeader = "Anthropic-Future-Inference"
+	events, wantStream, _, _ := nativeScenario(1)
+	for _, tt := range []struct {
+		name            string
+		supportsHeaders bool
+		addInference    bool
+		wantStatus      int
+	}{
+		{name: "existing native Agent", wantStatus: http.StatusOK},
+		{name: "inference header needs support", addInference: true, wantStatus: http.StatusServiceUnavailable},
+		{name: "inference header reaches updated Agent", supportsHeaders: true, addInference: true, wantStatus: http.StatusOK},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := gatewaytest.NewHarness(t, tunnelserver.Config{})
+			sched := scheduler.New(h.Srv, scheduler.Config{Clock: h.Clock})
+			front := httpapi.New(sched, httpapi.Config{Verifier: acceptingVerifier(), Logger: slog.New(slog.DiscardHandler)})
+			t.Cleanup(front.Close)
+			snap := nativeSnapshot("backend-1", "claude-x", true)
+			snap.Descriptor.Kind = rt.KindClaude
+			if tt.supportsHeaders {
+				snap.Discovery.Models[0].Capabilities[rt.CapabilityMessagesProtocolHeaders] = rt.CapabilityEvidence{Level: rt.SupportSupported}
+			}
+			respond := messagesEventsHandler(events, nil, nil)
+			connectNode(t, h, "node-a", "backend-1", snap, func(req *tunnelv1.RequestHeaders, body [][]byte, reply func(*tunnelv1.AgentFrame) error) error {
+				messages, err := tunnelwire.UnmarshalMessagesRequest(req.GetPayload())
+				if err != nil {
+					return err
+				}
+				wantHeaders := make(http.Header)
+				if tt.addInference {
+					wantHeaders.Set(inferenceHeader, "enabled")
+				}
+				if !messages.Native || messages.APIVersion != "2023-06-01" ||
+					messages.BetaFeatures != "test-beta" || !maps.EqualFunc(messages.Headers, wantHeaders, slices.Equal) {
+					return fmt.Errorf("unexpected native protocol selectors: native=%t version=%q beta=%q headers=%v",
+						messages.Native, messages.APIVersion, messages.BetaFeatures, messages.Headers)
+				}
+				return respond(req, body, reply)
+			})
+
+			req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(document))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-API-Key", goodKey)
+			req.Header.Set("Anthropic-Version", "2023-06-01")
+			req.Header.Set("Anthropic-Beta", "test-beta")
+			req.Header.Set("Anthropic-Dangerous-Direct-Browser-Access", "true")
+			if tt.addInference {
+				req.Header.Set(inferenceHeader, "enabled")
+			}
+			rec := httptest.NewRecorder()
+			front.ServeHTTP(rec, req)
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d, body = %s", rec.Code, tt.wantStatus, rec.Body)
+			}
+			if tt.wantStatus == http.StatusOK && rec.Body.String() != wantStream {
+				t.Fatalf("unexpected SSE response: %s", clip(rec.Body.String()))
+			}
+		})
+	}
 }
 
 // TestNativeMessagesForwardsBytesUnchanged pins the exact bytes of a native

@@ -53,6 +53,12 @@ go-zero、gorm 及数据库驱动、golang-jwt、`golang.org/x/crypto` 归控制
 
 `github.com/dodopayments/dodopayments-go` 归控制面，且只由 `internal/billing/dodo` import：结账、客户门户与 Standard Webhooks 验签由官方 SDK 维护，随之带入 standard-webhooks 与 tidwall/gjson、sjson、match、pretty。Console 不引入 npm `dodopayments`、不持有 Dodo 凭据。理由见 [ControlPlane STATUS「计费与充值」](../../service/aiServeWeaveControlPlane/STATUS.md#计费与充值)。
 
+## Studio
+
+前端栈与 Console 对齐（见 [Studio README](../../service/aiServeWeaveStudio/README.md#约定)），以下为 Studio 自有的依赖：
+
+- `rehype-highlight`：对话回答中围栏代码的语法高亮，作为 `react-markdown` 的 rehype 插件。同步执行，流式输出时每段都能直接重新渲染；只注册 lowlight 的常用语言、不做语言猜测，新增 4 个包（rehype-highlight、lowlight、highlight.js 及其依赖）。没选 Shiki：它异步加载语法与主题，体积更大，与逐段渲染配合也更复杂。颜色由 `app/globals.css` 定义，不引入 highlight.js 的主题 CSS。
+
 ## Console
 
 前端依赖、TypeScript 双版本、Node 内置单元测试与独立 Playwright 验收遵守 [Console AGENTS](../../service/aiServeWeaveConsole/AGENTS.md)。不要把后端的依赖允许列表套用到前端，也不要以升级名义移除其已有兼容安排。

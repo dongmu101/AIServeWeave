@@ -28,7 +28,7 @@ export default async function ConversationPage({ params }: PageProps<"/c/[id]">)
     <ChatView
       key={loaded.conversation.id}
       conversation={loaded.conversation}
-      initialMessages={toUIMessages(loaded.messages)}
+      initialMessages={toUIMessages(loaded.messages, loaded.conversation.id)}
       models={models.kind === "ok" ? models.models : []}
       modelsError={models.kind === "error" ? errorMessage(models.code) : ""}
     />

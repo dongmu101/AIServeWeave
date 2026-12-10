@@ -75,7 +75,7 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 - 易支付（EZFP，彩虹易支付 V2）人民币收款：作为 Dodo 之外的第二个法币通道，服务充值包、账号包月与账号预售，租户可选支付宝或微信支付；只有币种为 CNY 的商品可走易支付，CNY 商品可以不填 Dodo 产品 ID。控制面新增 `Billing.Ezfp`（`Enabled`、`PID`、`PrivateKey`、`PublicKey`、`Types`、`NotifyURL`、`ReturnURL`、`BaseURL`），密钥经 `${AISW_EZFP_PRIVATE_KEY}` / `${AISW_EZFP_PUBLIC_KEY}` 引用；新增公开的 `GET`/`POST /billing/v1/ezfp/notify`（纯文本 `success`/`fail`）与 `POST /admin/v1/billing/orders/:id/refresh`；三个结账请求体新增可选的 `provider`（`"ezfp"`）与 `pay_type`；`payment_methods` 新增 `ezfp`、`ezfp_types`；租户视图的充值包与账号新增 `dodo_available`/`ezfp_available`，预售新增 `ezfp_available`；订单新增 `provider`、`pay_type`。到账只认验签的通知或主动查询，与 Dodo 共用入账事务与去重；后台每分钟补查待付款订单与处理中的退款。迁移 `billing/0009_ezfp.sql`（PostgreSQL / MySQL）。**行为变化**：`Billing.Enabled` 现在需要 Dodo、支付宝或易支付之一；只配易支付时充值包、三个结账与退款路由照常挂载，Dodo webhook 与客户门户不挂载；公开目录的预售 `available` 改为「任一已配置法币通道可售且有名额」。控制面与 Console 须一起更新，Gateway 与 Agent 无需升级。详见[易支付说明](docs/billing-ezfp.md)。
 
 - 账号预售支持支付宝额度支付：预售新增 `alipay_amount`（运维「支付宝额度数量」，0 表示不走支付宝），新增 `POST /admin/v1/billing/presales/:id/alipay`（租户 owner/admin，`{action_id, amount}`，成功或失败 `200`，待确认 `202`）。先保存待支付订单与待确认核销，只有确认核销成功才标记已付款并进入「待发货」，确定失败订单失败并释放名额，未知结果由原恢复流程续办。支付宝订单不可在系统内退款。迁移 `billing/0008_alipay_presale.sql`；控制面与 Console 须一起更新，Gateway 与 Agent 无需升级。详见[支付宝说明](docs/billing-alipay.md)。
-- 支付宝（一人付 opcpay）点数兑换：商户在支付宝购买次数或积分套餐，在 Console 计费页「支付宝」分区把额度兑换为点数。控制面新增 `Billing.Alipay`（`Enabled`、`CreditsPerUnitMicro`、`ReturnURL`、`BaseURL`），API Key 只从环境变量 `opcpay_api_key` 读取；新增 `GET /admin/v1/billing/alipay`、`POST /admin/v1/billing/alipay/purchases`、`GET/POST /admin/v1/billing/alipay/redemptions`、`POST /admin/v1/billing/alipay/redemptions/:id/refresh`，账目类型 `alipay_topup`，`GET /admin/v1/billing` 增加 `payment_methods`。兑换先落库再核销，只有确认成功且编号、数量、单位一致时才在同一事务入账；结果未知时以原编号恢复，后台每分钟重试。迁移 `billing/0007_alipay.sql`（PostgreSQL / MySQL）。**行为变化**：`Billing.Dodo` 改为可选，`Billing.Enabled` 只需 Dodo 或支付宝之一；未配置 Dodo 时充值包、结账、客户门户、webhook 与退款路由不挂载，公开目录只返回模型单价。控制面与 Console 须一起更新，Gateway 与 Agent 无需升级。详见[支付宝说明](docs/billing-alipay.md)。
+- 支付宝（一人付 opcpay）美元兑换：商户在支付宝购买次数或积分套餐，在 Console 计费页「支付宝」分区把额度兑换为美元。控制面新增 `Billing.Alipay`（`Enabled`、`CreditsPerUnitMicro`、`ReturnURL`、`BaseURL`），API Key 只从环境变量 `opcpay_api_key` 读取；新增 `GET /admin/v1/billing/alipay`、`POST /admin/v1/billing/alipay/purchases`、`GET/POST /admin/v1/billing/alipay/redemptions`、`POST /admin/v1/billing/alipay/redemptions/:id/refresh`，账目类型 `alipay_topup`，`GET /admin/v1/billing` 增加 `payment_methods`。兑换先落库再核销，只有确认成功且编号、数量、单位一致时才在同一事务入账；结果未知时以原编号恢复，后台每分钟重试。迁移 `billing/0007_alipay.sql`（PostgreSQL / MySQL）。**行为变化**：`Billing.Dodo` 改为可选，`Billing.Enabled` 只需 Dodo 或支付宝之一；未配置 Dodo 时充值包、结账、客户门户、webhook 与退款路由不挂载，公开目录只返回模型单价。控制面与 Console 须一起更新，Gateway 与 Agent 无需升级。详见[支付宝说明](docs/billing-alipay.md)。
 
 - 账号预售：运维按类型（Claude Code / Codex）、法币月价、Dodo 产品 ID 与名额上限创建预售，商户经 Dodo 结账预购一个月；付款确认后订单进入「已付款，待发货」，不开通、不切换计费模式。运维在 `/operator/billing` 的「账号预售 → 待发货订单」为订单分配同类型的空闲库存账号，分配时开通一个自然月并切换 `account_monthly`；无法交付时可在同一列表全额退款。新增 `GET /admin/v1/billing/presales`、`POST /admin/v1/billing/presales/:id/checkout`（仅 `Billing.Enabled`）、`GET/POST /operator/v1/billing/presales`、`PUT /operator/v1/billing/presales/:id`、`POST /operator/v1/billing/orders/:id/assign`，平台订单列表新增 `fulfillment=awaiting` 筛选；订单增加 `presale_id`，账号增加 `kind`，公开目录增加 `presales`。迁移 `billing/0006_account_presale.sql`（PostgreSQL / MySQL）。**行为变化**：创建账号商品必须带 `kind`（Console 取自 Agent 上报）；下架的账号商品可以不标价，仅供预售分配。控制面与 Console 须一起更新，Gateway 与 Agent 无需升级。详见[账号包月说明](docs/billing-accounts.md#账号预售)。
 
@@ -102,6 +102,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 - P06 Key 吊销通知：ControlPlane 以 Redis generation 长轮询唤醒 Gateway；健康链路 1 秒内清缓存，通知异常时 Gateway 立即停用正向缓存并逐请求校验。
 
 ### Changed
+
+- 计费单位的中文名称由「点数」改为「美元」（计费本来就按美元计，数值与接口字段不变，英文 credits 不变）。Console 文案、文档与注释同步更新；新增迁移 `billing/0018_usd_comments.sql` 与 `usage_records/0008_usd_comments.sql`（MySQL 与 PostgreSQL），把数据库表和字段注释中的「点数」「微点」「扣点」改为「美元」「微美元」「扣费」，只改注释、不改列定义，`sql/init.sql` 已重新生成。
 
 - 隧道 keepalive 超时由 10 秒改为 30 秒（Gateway 与 Agent 共用 `tunnelwire.KeepaliveTimeout`，Linux 上的 `TCP_USER_TIMEOUT` 随之改变）：链路停顿 30 秒以内不再断开，在途请求不再因此失败；代价是真正断掉的链路晚约 20 秒被发现，换节点与 `direct_fallback` 切换路径也相应变晚。两端取较短者，须 Gateway 与 Agent 都升级才生效。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#隧道断开换节点与断线原因2026-12-01)。
 
@@ -135,7 +137,7 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 - **行为变化**：Gateway 的进程内工作流与对话排队已删除（`scheduler.Config` 的 `QueueMaxWait`/`QueueRetryInterval`/`QueueMaxWaiters`/`ChatQueue*` 字段移除，改为注入 `scheduler.WaitQueue`；`SubmitWorkflow` 只派发一轮）。之前设置了 `-workflow-queue-max-wait` 或 `-chat-queue-max-wait` 但没有 `-redis-addr` 的部署现在会拒绝启动；`-*-queue-max-waiters` 从每副本上限改为全集群上限。所有 Gateway 副本升级后再开启队列。
 
-- 账号包月改为法币标价、经 Dodo 在线结账购买，不再使用点数余额。账号商品新增币种、月价（货币最小单位）与 Dodo「按意愿付费」产品 ID，新端点 `POST /admin/v1/billing/accounts/:id/checkout` 仅在 `Billing.Enabled` 时挂载；付款 webhook 验签后才开通或续费一个月。待付款结账为本商户保留账号 30 分钟；超时后被他人买走的付款记为已付款未开通，由运维退款。订单返回 `account_id`、`account_expires_at`。**破坏性变更**：移除 `POST /admin/v1/billing/accounts/:id/purchase` 与点数月价 `price_micro`；迁移 `billing/0005_account_fiat.sql` 把现有账号商品全部下架并清零价格（已售期限保留），须重新定价上架；控制面与 Console 须一起升级。详见 [docs/billing-accounts.md](docs/billing-accounts.md)。
+- 账号包月改为法币标价、经 Dodo 在线结账购买，不再使用美元余额。账号商品新增币种、月价（货币最小单位）与 Dodo「按意愿付费」产品 ID，新端点 `POST /admin/v1/billing/accounts/:id/checkout` 仅在 `Billing.Enabled` 时挂载；付款 webhook 验签后才开通或续费一个月。待付款结账为本商户保留账号 30 分钟；超时后被他人买走的付款记为已付款未开通，由运维退款。订单返回 `account_id`、`account_expires_at`。**破坏性变更**：移除 `POST /admin/v1/billing/accounts/:id/purchase` 与美元月价 `price_micro`；迁移 `billing/0005_account_fiat.sql` 把现有账号商品全部下架并清零价格（已售期限保留），须重新定价上架；控制面与 Console 须一起升级。详见 [docs/billing-accounts.md](docs/billing-accounts.md)。
 
 - Redis 成为 ControlPlane 必需依赖，Compose 使用 AOF `appendfsync always`；无 `sid` 的旧 JWT 升级后失效。
 - 禁用租户用户会在同一数据库事务中吊销其创建的 active API Key；ControlPlane Key 缓存改用 generation 防止并发旧读取回填。
@@ -147,7 +149,7 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Fixed
 
-- 支付宝（一人付）为点数购买的额度改由控制面自动兑换为点数。原先由浏览器在回跳后兑换，但支付宝常在自己的 App 内回跳，那里没有 Console 登录态，于是跳到登录页，付款后点数不入账。现在 Console 购买时带 `purpose`（`credits` 或 `presale`），控制面每 20 秒检查近 24 小时内为点数购买过的租户，查到额度就整笔兑换；为预售购买后 1 小时内不自动兑换。概览新增 `auto_redeem`。迁移 `billing/0017` 给 `alipay_purchases` 加 `purpose` 列。旧版 Console 不发送 `purpose`，这样的购买仍须手动入账。控制面与 Console 须一起升级，执行 `-migrate up`。见[支付宝说明](docs/billing-alipay.md#使用)。
+- 支付宝（一人付）为美元购买的额度改由控制面自动兑换为美元。原先由浏览器在回跳后兑换，但支付宝常在自己的 App 内回跳，那里没有 Console 登录态，于是跳到登录页，付款后美元不入账。现在 Console 购买时带 `purpose`（`credits` 或 `presale`），控制面每 20 秒检查近 24 小时内为美元购买过的租户，查到额度就整笔兑换；为预售购买后 1 小时内不自动兑换。概览新增 `auto_redeem`。迁移 `billing/0017` 给 `alipay_purchases` 加 `purpose` 列。旧版 Console 不发送 `purpose`，这样的购买仍须手动入账。控制面与 Console 须一起升级，执行 `-migrate up`。见[支付宝说明](docs/billing-alipay.md#使用)。
 
 - Agent 在原生 Claude Messages 发往上游前保留调用方的缓存断点、工具和 `safeguards`，修复内部 CLI 把一小时断点放在五分钟断点之后引起的 HTTP 400。只需升级 Agent。见 [原生请求说明](service/aiServeWeaveAgent/claudecode/README.md#原生大请求与-cli-设置文件上限)。
 

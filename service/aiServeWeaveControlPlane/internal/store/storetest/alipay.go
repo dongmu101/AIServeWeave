@@ -17,7 +17,7 @@ import (
 // and creation included.
 //
 // AlipayRedemptions 检查支付宝购买意图与兑换：每租户只有一个待确认兑换，同一 action id
-// 恢复而不是新建，成功时点数恰好入账一次，包括并发结算与并发创建。
+// 恢复而不是新建，成功时美元恰好入账一次，包括并发结算与并发创建。
 func AlipayRedemptions(t *testing.T, st store.Store) {
 	t.Helper()
 	ctx := context.Background()

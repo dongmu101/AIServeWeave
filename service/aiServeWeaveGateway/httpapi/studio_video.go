@@ -384,7 +384,7 @@ type studioVideoModelsJSON struct {
 // price could be read.
 //
 // studioVideoModelJSON 是一个视频模型。OutputMicroPerM 是租户每百万输出 token 支付的
-// 微点数，视频就按它计费；使用租户自己的 Key（不扣点）或读不到单价时省略。
+// 微美元，视频就按它计费；使用租户自己的 Key（不扣费）或读不到单价时省略。
 type studioVideoModelJSON struct {
 	ID              string `json:"id"`
 	Name            string `json:"name"`

@@ -29,7 +29,7 @@ export function ImagePage({ catalog, error, history }: { catalog: ImageModelCata
   const setRefs = (refs: Slot[]) => setSlots((current) => ({ ...current, refs }));
   const upload = (file: File): Slot => ({ kind: "upload", file });
 
-  const charge = catalog && !catalog.billed ? "不扣点" : "";
+  const charge = catalog && !catalog.billed ? "不扣费" : "";
   const models: PickerModel[] = (catalog?.models ?? []).map((m) => ({ id: m.id, name: m.name, detail: [m.id, m.referenceImages ? "支持参考图" : "", charge].filter(Boolean).join(" · ") }));
   if (catalog?.defaultAvailable) models.unshift({ id: "", name: "部署默认", detail: ["部署自己的图像生成，按设置的尺寸输出", charge].filter(Boolean).join(" · ") });
 

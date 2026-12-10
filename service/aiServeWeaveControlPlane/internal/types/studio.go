@@ -12,12 +12,22 @@ import "time"
 // StudioConversationResponse is one conversation.
 // StudioConversationResponse 是一个对话。
 type StudioConversationResponse struct {
-	ID           string    `json:"id"`
-	Title        string    `json:"title"`
-	Model        string    `json:"model"`
-	SystemPrompt string    `json:"system_prompt"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	Model        string `json:"model"`
+	SystemPrompt string `json:"system_prompt"`
+	// Generation is always an object; an unset field is left out.
+	// Generation 总是一个对象；未设置的字段省略。
+	Generation StudioGeneration `json:"generation"`
+	CreatedAt  time.Time        `json:"created_at"`
+	UpdatedAt  time.Time        `json:"updated_at"`
+}
+
+// StudioGeneration is a conversation's sampling settings.
+// StudioGeneration 是对话的生成参数。
+type StudioGeneration struct {
+	Temperature *float64 `json:"temperature,omitempty"`
+	MaxTokens   *int     `json:"max_tokens,omitempty"`
 }
 
 // StudioConversationListResponse is one page of conversations.
@@ -41,22 +51,38 @@ type UpdateStudioConversationRequest struct {
 	Title        *string `json:"title"`
 	Model        *string `json:"model"`
 	SystemPrompt *string `json:"system_prompt"`
+	// Generation replaces the settings as a whole; {} clears them.
+	// Generation 整体替换生成参数；{} 即清除。
+	Generation *StudioGeneration `json:"generation"`
 }
 
 // StudioMessageResponse is one message.
 // StudioMessageResponse 是一条消息。
 type StudioMessageResponse struct {
-	ID               string    `json:"id"`
-	Seq              int64     `json:"seq"`
-	Role             string    `json:"role"`
-	Content          string    `json:"content"`
-	Reasoning        string    `json:"reasoning,omitempty"`
-	Status           string    `json:"status"`
-	Model            string    `json:"model,omitempty"`
-	PromptTokens     int64     `json:"prompt_tokens,omitempty"`
-	CompletionTokens int64     `json:"completion_tokens,omitempty"`
-	ErrorCode        string    `json:"error_code,omitempty"`
-	CreatedAt        time.Time `json:"created_at"`
+	ID               string `json:"id"`
+	Seq              int64  `json:"seq"`
+	Role             string `json:"role"`
+	Content          string `json:"content"`
+	Reasoning        string `json:"reasoning,omitempty"`
+	Status           string `json:"status"`
+	Model            string `json:"model,omitempty"`
+	PromptTokens     int64  `json:"prompt_tokens,omitempty"`
+	CompletionTokens int64  `json:"completion_tokens,omitempty"`
+	ErrorCode        string `json:"error_code,omitempty"`
+	// Attachments are a user message's files, omitted when it has none.
+	// Attachments 是用户消息的文件，没有时省略。
+	Attachments []StudioAttachment `json:"attachments,omitempty"`
+	CreatedAt   time.Time          `json:"created_at"`
+}
+
+// StudioAttachment is one file of a user message.
+// StudioAttachment 是用户消息的一个文件。
+type StudioAttachment struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	ContentType string `json:"content_type"`
+	Size        int64  `json:"size"`
+	Kind        string `json:"kind"`
 }
 
 // StudioMessageListResponse is a conversation's messages in order.
@@ -70,10 +96,11 @@ type StudioMessageListResponse struct {
 //
 // BeginStudioTurnRequest 是一轮中用户的一侧：Regenerate 与 Content 二选一。
 type BeginStudioTurnRequest struct {
-	Regenerate           bool   `json:"regenerate"`
-	ReplaceFromMessageID string `json:"replace_from_message_id"`
-	Content              string `json:"content"`
-	Model                string `json:"model"`
+	Regenerate           bool               `json:"regenerate"`
+	ReplaceFromMessageID string             `json:"replace_from_message_id"`
+	Content              string             `json:"content"`
+	Model                string             `json:"model"`
+	Attachments          []StudioAttachment `json:"attachments,omitempty"`
 }
 
 // BeginStudioTurnResponse is the conversation and the history the reply is

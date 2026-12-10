@@ -75,8 +75,8 @@ export function ledgerKindLabel(kind: string, t: Translator): string {
  * or gift credits alone, or both (a usage entry that ran past the gift
  * credits).
  *
- * CreditSplit 显示一笔金额变动的是余额的哪一部分：只有购买或只有赠送点数，或两者都有
- * （用完赠送点数后继续扣费的用量账目）。 */
+ * CreditSplit 显示一笔金额变动的是余额的哪一部分：只有购买或只有赠送美元，或两者都有
+ * （用完赠送美元后继续扣费的用量账目）。 */
 export function CreditSplit({ amountMicro, giftMicro }: { amountMicro: number; giftMicro: number }) {
   const { t, locale } = useI18n();
   if (giftMicro === 0) return <Badge variant="outline"><Message id="tenant.billingCreditTypePurchased" /></Badge>;

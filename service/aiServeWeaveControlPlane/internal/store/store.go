@@ -60,7 +60,7 @@ var ErrInvalidCursor = errors.New("store: invalid cursor")
 // ErrInsufficientGift is returned for a ledger entry that would take more gift
 // credits than the tenant holds.
 //
-// ErrInsufficientGift 用于要扣除的赠送点数多于租户现有赠送点数的账目。
+// ErrInsufficientGift 用于要扣除的赠送美元多于租户现有赠送美元的账目。
 var ErrInsufficientGift = errors.New("store: insufficient gift credits")
 
 // DefaultPageSize and MaxPageSize bound one list read.
@@ -1356,7 +1356,7 @@ type CreditLedgerFilter struct {
 //
 // ApplyBillingEvent 理解的计费事件类型。服务商的其他事件在到达 store 之前就已被确认
 // 并忽略。BillingEventDisputeWon 涵盖所有以商户保住款项告终的争议（胜诉或撤销），
-// 退回争议开启时扣回的点数。
+// 退回争议开启时扣回的美元。
 const (
 	BillingEventPaymentSucceeded = "payment_succeeded"
 	BillingEventPaymentFailed    = "payment_failed"
@@ -1467,7 +1467,7 @@ type RefundRequestFilter struct {
 // tenant has not spent, judged against the current balance.
 //
 // RefundPolicy 规定一次新建或批准的退款最多能退回订单的多少。NotBefore 设置时，拒绝
-// 在它之前创建的订单：即租户的退款期限。UnusedOnly 把退款限制在租户尚未花掉的订单点数
+// 在它之前创建的订单：即租户的退款期限。UnusedOnly 把退款限制在租户尚未花掉的订单美元
 // 之内，依据当前余额判断。
 type RefundPolicy struct {
 	NotBefore  time.Time
@@ -1495,7 +1495,7 @@ const (
 	// RefundRefusedNothing: the policy leaves nothing to refund, e.g. every
 	// credit of the order is spent.
 	//
-	// RefundRefusedNothing：按规则已无可退金额，例如订单点数已全部用完。
+	// RefundRefusedNothing：按规则已无可退金额，例如订单美元已全部用完。
 	RefundRefusedNothing = "nothing_refundable"
 	// RefundRefusedAmount: the amount asked for exceeds what may be refunded.
 	//
@@ -1533,7 +1533,7 @@ func (e *RefundRefusedError) Unwrap() error { return ErrConflict }
 // when set, must own the request.
 //
 // RefundTransition 在没有服务商事件的情况下关闭一个退款申请：租户撤回或运维驳回一个
-// 待审核的申请，或运维把一个处理中的申请标记为失败（退回其冻结的点数）。TenantID 设置
+// 待审核的申请，或运维把一个处理中的申请标记为失败（退回其冻结的美元）。TenantID 设置
 // 时必须是该申请的所属租户。
 type RefundTransition struct {
 	ID       string
@@ -1549,7 +1549,7 @@ type RefundTransition struct {
 // invalidation that tells the Gateway — the reason these writes live here
 // rather than being composed from smaller calls in the logic layer.
 //
-// Billing 持久化预充值点数计费。每个变动余额的方法，都在同一事务中写入记录该变动的
+// Billing 持久化预充值美元计费。每个变动余额的方法，都在同一事务中写入记录该变动的
 // 账目；余额在可用与耗尽之间翻转时，还在同一事务中写入通知 Gateway 的持久化缓存失效
 // ——这正是这些写入放在这里、而不是由 logic 层用更小的调用拼出来的原因。
 type Billing interface {
@@ -1594,7 +1594,7 @@ type Billing interface {
 	//
 	// AdjustCredit 把 entry.AmountMicro 记入 entry.TenantID 的余额，其中
 	// entry.GiftAmountMicro 记入赠送部分（store.CreditGift），并追加填好结果余额的 entry。
-	// 扣除的赠送点数多于租户现有时返回 ErrInsufficientGift。
+	// 扣除的赠送美元多于租户现有时返回 ErrInsufficientGift。
 	AdjustCredit(ctx context.Context, entry model.CreditLedgerEntry) (model.CreditLedgerEntry, bool, error)
 	// GetBillingSettings reads the saved billing settings, or ErrNotFound when
 	// none were ever saved.
@@ -1636,8 +1636,8 @@ type Billing interface {
 	// *RefundRefusedError.
 	//
 	// OpenRefundRequest 在 policy 范围内记录一个新的 req.OrderID 退款。req.AmountMinor
-	// 为零表示申请规则允许的全部金额。待审核的申请（租户发起）此时不冻结任何点数；处理中
-	// 的申请（运维发起）立即从余额中冻结其点数。拒绝时返回 *RefundRefusedError。
+	// 为零表示申请规则允许的全部金额。待审核的申请（租户发起）此时不冻结任何美元；处理中
+	// 的申请（运维发起）立即从余额中冻结其美元。拒绝时返回 *RefundRefusedError。
 	OpenRefundRequest(ctx context.Context, req model.RefundRequest, policy RefundPolicy, now time.Time) (model.RefundRequest, model.CheckoutOrder, bool, error)
 	// ApproveRefundRequest moves a pending request to processing, re-judging
 	// its amount within policy at today's balance (amountMinor, when not
@@ -1645,7 +1645,7 @@ type Billing interface {
 	// request, its order, and whether the hold flipped the tenant blocked.
 	//
 	// ApproveRefundRequest 把一个待审核的申请推进到处理中：按当前余额在 policy 范围内
-	// 重新核定其金额（amountMinor 不为零时可进一步调低），并冻结其点数。返回申请、其订单，
+	// 重新核定其金额（amountMinor 不为零时可进一步调低），并冻结其美元。返回申请、其订单，
 	// 以及冻结是否让租户翻转为被拦截。
 	ApproveRefundRequest(ctx context.Context, id, reviewer, note string, amountMinor int64, policy RefundPolicy, now time.Time) (model.RefundRequest, model.CheckoutOrder, bool, error)
 	// TransitionRefundRequest applies t. See RefundTransition.

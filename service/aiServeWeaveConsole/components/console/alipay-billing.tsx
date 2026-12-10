@@ -89,7 +89,7 @@ export function savePresaleIntent(intent: PresaleIntent) {
 /** forgetPresaleIntent drops the pending presale, so a later Alipay return
  * (for example from buying a plan for credits) does not pay for it.
  *
- * forgetPresaleIntent 丢弃待完成的预售，使之后的支付宝回跳（例如为兑换点数购买套餐）
+ * forgetPresaleIntent 丢弃待完成的预售，使之后的支付宝回跳（例如为兑换美元购买套餐）
  * 不会去支付它。 */
 export function forgetPresaleIntent() {
   try {
@@ -110,7 +110,7 @@ export function hasPresaleIntent(): boolean {
  * return from Alipay. Storage may be unavailable; then the quota is booked
  * from the button that offers whatever quota is left.
  *
- * 浏览器中为充值点数购买套餐的记录，从支付宝返回时读回。存储可能不可用；那样额度由
+ * 浏览器中为充值美元购买套餐的记录，从支付宝返回时读回。存储可能不可用；那样额度由
  * 「入账」按钮入账，它会提供剩余的全部额度。 */
 function readTopUpIntent(): TopUpIntent | null {
   try {
@@ -195,12 +195,12 @@ export function useActionId(): { current: () => string; settle: (failure?: unkno
  * Nothing here decides that a payment happened. Credits are added only by a
  * redemption the control plane reports as succeeded.
  *
- * AlipayBilling 是支付宝（一人付）分区，租户在这里购买点数：每档套餐按它入账的点数展示，
+ * AlipayBilling 是支付宝（一人付）分区，租户在这里购买美元：每档套餐按它入账的美元展示，
  * 支付宝额度——一人付出售的单位——从不直接出现。购买打开支付宝购买入口；回到本页、控制面
- * 读到额度中已有该套餐之后，全部额度以一笔兑换入账为点数。页面没有入账的额度（等待超时、
- * 存储不可用、直接在支付宝购买的套餐）显示为待入账点数，点击即可入账。
+ * 读到额度中已有该套餐之后，全部额度以一笔兑换入账为美元。页面没有入账的额度（等待超时、
+ * 存储不可用、直接在支付宝购买的套餐）显示为待入账美元，点击即可入账。
  *
- * 这里没有任何东西判定一笔付款发生。只有控制面报告成功的兑换才会增加点数。
+ * 这里没有任何东西判定一笔付款发生。只有控制面报告成功的兑换才会增加美元。
  */
 export function AlipayBilling({ canPurchase, returning, onRedeemed }: { canPurchase: boolean; returning: boolean; onRedeemed: () => void }) {
   const { t, locale } = useI18n();
@@ -209,7 +209,7 @@ export function AlipayBilling({ canPurchase, returning, onRedeemed }: { canPurch
   const [polled, setPolled] = React.useState<AlipayOverview | null>(null);
   // "done" ends a presale's wait, "auto" a wait for credits the control plane
   // has not booked yet.
-  // "done" 结束预售的等待，"auto" 结束对控制面尚未入账的点数的等待。
+  // "done" 结束预售的等待，"auto" 结束对控制面尚未入账的美元的等待。
   const [returnState, setReturnState] = React.useState<"pending" | "done" | "auto" | null>(returning ? "pending" : null);
   const [historyKey, setHistoryKey] = React.useState(0);
   // A redemption's outcome is kept here, above the section the reload
@@ -276,7 +276,7 @@ export function AlipayBilling({ canPurchase, returning, onRedeemed }: { canPurch
     // it. One made since leaving for Alipay counts; without the remembered
     // purchase (another browser, or Alipay's own app signed in afresh), one
     // from the last RETURN_LOOKBACK_MS does.
-    // 为点数购买的额度由控制面自动兑换，页面在这里从不兑换：只等待那笔兑换并展示它。离开前往
+    // 为美元购买的额度由控制面自动兑换，页面在这里从不兑换：只等待那笔兑换并展示它。离开前往
     // 支付宝之后创建的兑换算数；没有记住的购买时（换了浏览器，或在支付宝 App 内重新登录），
     // 最近 RETURN_LOOKBACK_MS 内创建的兑换算数。
     const since = readTopUpIntent()?.savedAt ?? Date.now() - RETURN_LOOKBACK_MS;
@@ -363,7 +363,7 @@ function AlipayBody({ overview, canPurchase, busy, onChanged, onSettled }: { ove
  * outcomeNotice 是已结算或待确认兑换的固定文案。 */
 function outcomeNotice(row: AlipayRedemption, t: Translator, locale: string): React.ReactNode {
   // A redemption that paid for a presale order booked no credits.
-  // 支付预售订单的兑换没有入账点数。
+  // 支付预售订单的兑换没有入账美元。
   if (row.presaleOrderId !== "") {
     return row.status === "succeeded" ? <p role="status" aria-live="polite" className="rounded-lg border bg-muted/40 px-4 py-3 text-sm font-medium"><Message id="tenant.presaleAlipayPaid" /></p>
       : row.status === "failed" ? <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"><Message id="tenant.presaleAlipayFailed" /></p> : null;
@@ -425,7 +425,7 @@ const AUTO_POLL_ATTEMPTS = 12;
  * credits on its own, and watches for that redemption for a while. It offers
  * no button: a redemption of its own would race the control plane's.
  *
- * AutoRedeeming 展示控制面正在自动入账为点数的支付宝额度，并在一段时间内等待那笔兑换。它不
+ * AutoRedeeming 展示控制面正在自动入账为美元的支付宝额度，并在一段时间内等待那笔兑换。它不
  * 提供按钮：页面自己的兑换会与控制面的兑换相互抢先。 */
 function AutoRedeeming({ overview, onSettled }: { overview: AlipayOverview; onSettled: Settled }) {
   const { t, locale } = useI18n();
@@ -469,7 +469,7 @@ function AutoRedeeming({ overview, onSettled }: { overview: AlipayOverview; onSe
  * bought in Alipay directly — and books all of it in one redemption. A click
  * keeps its action id until a definite answer.
  *
- * UnclaimedQuota 提供已在支付宝、尚未入账为点数的额度——等待超时的回跳、没有存储的浏览器，
+ * UnclaimedQuota 提供已在支付宝、尚未入账为美元的额度——等待超时的回跳、没有存储的浏览器，
  * 或直接在支付宝购买的套餐——并以一笔兑换全部入账。一次点击在得到确定答复前一直保留其
  * action id。 */
 function UnclaimedQuota({ overview, canPurchase, onSettled }: { overview: AlipayOverview; canPurchase: boolean; onSettled: Settled }) {
@@ -552,7 +552,7 @@ function PlanOffer({ plan, overview, deal, enabled }: { plan: AlipayPlan; overvi
     setError(null);
     // Buying a plan for credits is not paying for a presale: a return from
     // this purchase must not finish one left pending earlier.
-    // 为兑换点数购买套餐不是支付预售：这次购买的回跳不能完成之前遗留的预售。
+    // 为兑换美元购买套餐不是支付预售：这次购买的回跳不能完成之前遗留的预售。
     forgetPresaleIntent();
     // Remembered before leaving, so the return knows from when to look for
     // the control plane's redemption of this plan.
@@ -600,7 +600,7 @@ function PlanOffer({ plan, overview, deal, enabled }: { plan: AlipayPlan; overvi
         {best ? <Badge className="bg-brand text-brand-foreground"><Message id="tenant.alipayBestValue" /></Badge> : null}
       </div>
       {/* Usage, not cash: the terms say credits have no cash value.
-          说的是用量而不是现金：服务条款写明点数不具现金价值。 */}
+          说的是用量而不是现金：服务条款写明美元不具现金价值。 */}
       {credits !== null ? <p className="text-sm text-muted-foreground">{t("tenant.alipayPlanUsage", { amount: formatCreditsUsd(credits, locale) })}</p> : null}
     </div>
     <div className="grid gap-1 border-t pt-4">

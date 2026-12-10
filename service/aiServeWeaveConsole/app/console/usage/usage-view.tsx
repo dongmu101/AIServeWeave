@@ -115,7 +115,7 @@ function daysAgoIso(days: number): string {
  * a custom window already set.
  *
  * UsageView 展示本租户在可选时间窗口内的 token 消耗：先是合计，再按模型、用户与
- * API Key 分别展示，以及逐笔请求。开启计费时另显示消耗的点数。
+ * API Key 分别展示，以及逐笔请求。开启计费时另显示消耗的美元。
  *
  * 窗口默认不设边界：空的 `since`/`until` 是后端会正常回答（对全部记录求和）的
  * 合法请求，不是一种错误状态——因此从未设置过窗口的租户看到的是完整用量，而不是

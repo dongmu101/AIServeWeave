@@ -252,7 +252,7 @@ const ROUTES: readonly UpstreamRoute[] = [
   // names only an action id, a SKU or an amount. They exist only when the
   // control plane enables Alipay.
   //
-  // 支付宝（一人付）：套餐与额度、购买入口，以及把额度兑换为点数。一人付用户是会话所属
+  // 支付宝（一人付）：套餐与额度、购买入口，以及把额度兑换为美元。一人付用户是会话所属
   // 租户；请求体只包含 action id、SKU 或数量。仅在控制面开启支付宝时存在。
   { method: "GET", segments: [literal("admin"), literal("v1"), literal("billing"), literal("alipay")], query: [] },
   { method: "POST", segments: [literal("admin"), literal("v1"), literal("billing"), literal("alipay"), literal("purchases")], query: [] },
@@ -365,7 +365,7 @@ const OPERATOR_ROUTES: readonly UpstreamRoute[] = [
   { method: "POST", segments: [literal("operator"), literal("v1"), literal("billing"), literal("catalog"), literal("pending"), literal("approve-all")], query: [] },
   { method: "POST", segments: [literal("operator"), literal("v1"), literal("billing"), literal("catalog"), literal("pending"), literal("reject")], query: [] },
   // Billing settings an operator saves: the signup grant.
-  // 运维保存的计费设置：注册赠送点数。
+  // 运维保存的计费设置：注册赠送美元。
   { method: "GET", segments: [literal("operator"), literal("v1"), literal("billing"), literal("settings")], query: [] },
   { method: "PUT", segments: [literal("operator"), literal("v1"), literal("billing"), literal("settings")], query: [] },
   { method: "GET", segments: [literal("operator"), literal("v1"), literal("billing"), literal("tenants")], query: ["limit", "cursor", "status", "q"] },

@@ -45,7 +45,7 @@ export function parseAccountKind(value: unknown, allowEmpty: boolean): AccountKi
  * EZFP.
  *
  * AccountSale 镜像 types.AccountSale：月价为 `currency` 的 `priceMinor` 个最小单位。
- * 价格为零表示旧版按点数定价的商品，或仅供预售分配的下架库存；须标价才能上架或购买。
+ * 价格为零表示旧版按美元定价的商品，或仅供预售分配的下架库存；须标价才能上架或购买。
  * 旧行的 `kind` 为 ""。租户视图上 `dodoProductId` 与 `tenantId` 为 ""。`dodoAvailable`
  * 与 `ezfpAvailable` 说明哪些服务商能出售它；早于易支付的控制面两者都不发送，此时已标价的
  * 账号按可经 Dodo 购买、不可经易支付处理。 */

@@ -868,6 +868,13 @@ ALTER TABLE schema_migrations_usage_records
     MODIFY COLUMN dirty BOOLEAN NOT NULL DEFAULT FALSE COMMENT '迁移是否仍未完成',
     COMMENT = '用量记录迁移的版本账本', ALGORITHM=INPLACE, LOCK=NONE;
 
+-- usage_records/mysql/0008_usd_comments.sql
+ALTER TABLE usage_records
+    MODIFY COLUMN cost_micro BIGINT NOT NULL DEFAULT 0 COMMENT '本次请求的计费金额，单位为微美元',
+    MODIFY COLUMN base_cost_micro BIGINT NOT NULL DEFAULT 0 COMMENT '应用价格倍率前的基础费用，单位为微美元',
+    MODIFY COLUMN charged BOOLEAN NULL COMMENT '是否实际扣费，未记录扣费结果时为 NULL',
+    ALGORITHM=INPLACE, LOCK=NONE;
+
 -- ============================================================
 -- api_docs
 -- ============================================================
@@ -1557,6 +1564,66 @@ ALTER TABLE alipay_purchases
  ALGORITHM=INSTANT;
 CREATE INDEX idx_alipay_purchases_purpose_created ON alipay_purchases (purpose, created_at);
 
+-- billing/mysql/0018_usd_comments.sql
+ALTER TABLE tenant_billing
+    MODIFY COLUMN balance_micro BIGINT NOT NULL COMMENT '当前余额，单位为微美元',
+    MODIFY COLUMN usage_acc_micro BIGINT NOT NULL DEFAULT 0 COMMENT '待封账的用量扣费合计，单位为微美元',
+    MODIFY COLUMN last_ledger_at DATETIME(6) NULL COMMENT '最近一笔已落账的美元流水时间',
+    MODIFY COLUMN gift_balance_micro BIGINT NOT NULL DEFAULT 0 COMMENT '当前余额中赠送美元的部分，单位为微美元',
+    MODIFY COLUMN usage_acc_gift_micro BIGINT NOT NULL DEFAULT 0 COMMENT '待封账用量中从赠送美元扣除的部分，单位为微美元',
+    COMMENT = '租户计费模式、美元余额与待封账用量', ALGORITHM=INPLACE, LOCK=NONE;
+
+ALTER TABLE credit_packages
+    MODIFY COLUMN credits_micro BIGINT NOT NULL COMMENT '固定充值包发放的美元，单位为微美元',
+    MODIFY COLUMN credits_per_minor_unit_micro BIGINT NOT NULL COMMENT '每个货币最小单位兑换的微美元',
+    COMMENT = '可购买的固定美元包与自定义充值规则', ALGORITHM=INPLACE, LOCK=NONE;
+
+ALTER TABLE model_prices
+    MODIFY COLUMN input_micro_per_m_tok BIGINT NOT NULL COMMENT '每百万输入 Token 的价格，单位为微美元',
+    MODIFY COLUMN output_micro_per_m_tok BIGINT NOT NULL COMMENT '每百万输出 Token 的价格，单位为微美元',
+    ALGORITHM=INPLACE, LOCK=NONE;
+
+ALTER TABLE checkout_orders
+    MODIFY COLUMN credits_micro BIGINT NOT NULL COMMENT '订单对应的美元，单位为微美元',
+    ALGORITHM=INPLACE, LOCK=NONE;
+
+ALTER TABLE credit_ledger
+    MODIFY COLUMN id VARCHAR(40) NOT NULL COMMENT '美元流水标识',
+    MODIFY COLUMN amount_micro BIGINT NOT NULL COMMENT '本次余额变动额，单位为微美元',
+    MODIFY COLUMN balance_after_micro BIGINT NOT NULL COMMENT '变动后余额，单位为微美元',
+    MODIFY COLUMN gift_amount_micro BIGINT NOT NULL DEFAULT 0 COMMENT '本次变动中赠送美元的部分，单位为微美元',
+    MODIFY COLUMN gift_balance_after_micro BIGINT NOT NULL DEFAULT 0 COMMENT '变动后余额中赠送美元的部分，单位为微美元',
+    COMMENT = '租户美元余额的资金流水', ALGORITHM=INPLACE, LOCK=NONE;
+
+ALTER TABLE usage_charges
+    MODIFY COLUMN cost_micro BIGINT NOT NULL COMMENT '该请求的费用，单位为微美元',
+    MODIFY COLUMN charged BOOLEAN NOT NULL COMMENT '是否实际扣费',
+    ALGORITHM=INPLACE, LOCK=NONE;
+
+ALTER TABLE refund_requests
+    MODIFY COLUMN credits_micro BIGINT NOT NULL COMMENT '退款对应的美元，单位为微美元',
+    ALGORITHM=INPLACE, LOCK=NONE;
+
+ALTER TABLE account_purchases
+    MODIFY COLUMN price_micro BIGINT NOT NULL COMMENT '早期美元购买价格，单位为微美元',
+    ALGORITHM=INPLACE, LOCK=NONE;
+
+ALTER TABLE alipay_purchases
+    MODIFY COLUMN purpose VARCHAR(16) NOT NULL DEFAULT '' COMMENT '购买用途：credits 到账后自动兑换为美元，presale 用于预售，空表示旧版 Console 创建',
+    ALGORITHM=INPLACE, LOCK=NONE;
+
+ALTER TABLE alipay_redemptions
+    MODIFY COLUMN credits_micro BIGINT NOT NULL COMMENT '本次兑换对应的美元，单位为微美元',
+    COMMENT = '支付宝额度兑换美元或账号预售商品的处理记录', ALGORITHM=INPLACE, LOCK=NONE;
+
+ALTER TABLE catalog_prices
+    MODIFY COLUMN price_micro_per_m BIGINT NOT NULL COMMENT '每百万计量单位的价格，单位为微美元',
+    ALGORITHM=INPLACE, LOCK=NONE;
+
+ALTER TABLE billing_settings
+    MODIFY COLUMN signup_grant_micro BIGINT NOT NULL COMMENT '自助注册租户获赠的美元，单位为微美元',
+    ALGORITHM=INPLACE, LOCK=NONE;
+
 -- ============================================================
 -- studio
 -- ============================================================
@@ -1715,6 +1782,14 @@ ALTER TABLE studio_flow_run_steps
 ALTER TABLE studio_flow_runs
  ADD COLUMN kind VARCHAR(16) NOT NULL DEFAULT '' COMMENT '生成运行的媒体种类：image 图像、video 视频；编排运行为空',
  ADD INDEX idx_studio_flow_runs_kind (tenant_id, user_id, kind, created_at);
+
+-- studio/mysql/0011_add_message_attachments.sql
+ALTER TABLE studio_messages
+ ADD COLUMN attachments TEXT NOT NULL DEFAULT ('') COMMENT '用户消息的附件 JSON 数组（标识、文件名、类型、大小、种类），没有附件时为空';
+
+-- studio/mysql/0012_add_conversation_generation.sql
+ALTER TABLE studio_conversations
+ ADD COLUMN generation TEXT NOT NULL DEFAULT ('') COMMENT '对话的生成参数 JSON 对象（温度、最大输出长度），未设置时为空，表示用模型默认';
 
 -- ============================================================
 -- jobs

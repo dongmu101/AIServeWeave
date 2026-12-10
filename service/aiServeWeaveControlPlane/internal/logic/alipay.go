@@ -10,9 +10,9 @@
 // reports and a confirmed consumption count. The 一人付 user id is the
 // tenant id from the verified session, never from the request.
 //
-// alipay.go 实现经一人付（opcpay）以支付宝购买点数。租户在支付宝购买次数或积分套餐；
+// alipay.go 实现经一人付（opcpay）以支付宝购买美元。租户在支付宝购买次数或积分套餐；
 // 额度一直保留在支付宝，直到被兑换——这会在支付宝正式核销，并在核销确认之后在本服务入账
-// 点数。为点数购买的额度由控制面自动兑换（AutoRedeemAlipay），租户也可以手动兑换。
+// 美元。为美元购买的额度由控制面自动兑换（AutoRedeemAlipay），租户也可以手动兑换。
 //
 // 这里从不把购买入口、回到 Console 或扫码当作付款：一人付不报告逐笔付款状态，只有它
 // 报告的额度与已确认的核销才算数。一人付的 user id 是来自已验证会话的租户 id，从不取自请求。
@@ -38,7 +38,7 @@ import (
 // AlipayConfig is what Alipay billing needs: the 一人付 client, how many
 // micro-credits one unit redeems into, and the page Alipay returns to.
 //
-// AlipayConfig 是支付宝计费所需的一切：一人付客户端、每单位兑换的 micro 点数，以及
+// AlipayConfig 是支付宝计费所需的一切：一人付客户端、每单位兑换的 micro 美元，以及
 // 支付宝回跳的页面。
 type AlipayConfig struct {
 	Client              billing.Alipay
@@ -86,7 +86,7 @@ const alipayRecoveryAge = 30 * time.Second
 // free of anything personal.
 //
 // alipayReason 是一人付记录的核销说明：简短、固定、不含任何个人信息。
-const alipayReason = "兑换 AIServeWeave 点数"
+const alipayReason = "兑换 AIServeWeave 美元"
 
 // actionIDPattern is a browser-generated action id: a UUID or similar.
 var actionIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
@@ -112,7 +112,7 @@ type alipayCache struct {
 // plane keeps reading the tenant's quota to redeem it on its own. The
 // purchase entry expires far sooner; the rest covers a slow confirmation.
 //
-// alipayAutoWindow 是为点数购买之后，控制面持续读取租户额度并自动兑换的时长。购买入口
+// alipayAutoWindow 是为美元购买之后，控制面持续读取租户额度并自动兑换的时长。购买入口
 // 远早于此失效，余下的时间用于覆盖迟到的确认。
 const alipayAutoWindow = 24 * time.Hour
 
@@ -175,7 +175,7 @@ type AlipayOverview struct {
 	// into credits on its own: the tenant bought for credits recently and
 	// is not holding quota for a presale.
 	//
-	// AutoRedeem 报告控制面会自动把租户额度兑换为点数：租户近期为点数购买过，且没有为预售
+	// AutoRedeem 报告控制面会自动把租户额度兑换为美元：租户近期为美元购买过，且没有为预售
 	// 保留额度。
 	AutoRedeem bool
 }
@@ -372,7 +372,7 @@ func (s *Service) tenantPendingRedemption(ctx context.Context, tenantID string) 
 //
 // CreateAlipayPurchase 为 skuID（为空时由购买者在支付宝选择）创建支付宝购买入口，先以
 // 浏览器的 actionID 保存，使同一次点击的重试重复同一个请求。purpose 是
-// model.AlipayPurposeCredits（额度到账后自动兑换为点数）、model.AlipayPurposePresale 或空
+// model.AlipayPurposeCredits（额度到账后自动兑换为美元）、model.AlipayPurposePresale 或空
 // （由租户自行处理）。只有 owner 或 admin 可以购买。已失败或已过期的入口视为冲突：新的点击
 // 需要新的 action id。
 func (s *Service) CreateAlipayPurchase(ctx context.Context, actor Actor, actionID, skuID, purpose string) (AlipayPurchaseResult, error) {
@@ -467,7 +467,7 @@ func httpsURL(raw string) bool {
 // tenant cannot start another. A count package redeems one count at a time.
 // The redemption comes back pending when the outcome is not yet known.
 //
-// RedeemAlipay 按配置比例把租户支付宝额度中的 amount 个单位兑换为点数，两者此刻确定。
+// RedeemAlipay 按配置比例把租户支付宝额度中的 amount 个单位兑换为美元，两者此刻确定。
 // 兑换在请求一人付之前以浏览器的 actionID 保存，使同一次点击的重试恢复它而不是重复扣减；
 // 有待确认兑换时租户不能发起新的兑换。次数包每次兑换一次。结果尚未知晓时，兑换以待确认状态返回。
 func (s *Service) RedeemAlipay(ctx context.Context, actor Actor, actionID string, amount int64) (model.AlipayRedemption, error) {
@@ -596,7 +596,7 @@ func (s *Service) RecoverAlipayRedemptions(ctx context.Context) {
 // the Console signed in (Alipay often returns inside its own app, where the
 // Console session does not exist).
 //
-// RunAlipayAutoRedeem 每隔 interval 运行一轮自动兑换，使为点数购买的额度即使在购买者没有以
+// RunAlipayAutoRedeem 每隔 interval 运行一轮自动兑换，使为美元购买的额度即使在购买者没有以
 // 登录状态回到 Console 时也能入账（支付宝常在自己的 App 内回跳，那里没有 Console 会话）。
 func (s *Service) RunAlipayAutoRedeem(ctx context.Context, interval time.Duration) {
 	if !s.alipayEnabled() || interval <= 0 {
@@ -623,7 +623,7 @@ func (s *Service) RunAlipayAutoRedeem(ctx context.Context, interval time.Duratio
 // recovery, never raced by a new one. A tenant who bought for a presale
 // within alipayPresaleHold is skipped, so that quota stays for the presale.
 //
-// AutoRedeemAlipay 运行一轮自动兑换。读取在 alipayAutoWindow 内为点数购买过的租户，每轮至多
+// AutoRedeemAlipay 运行一轮自动兑换。读取在 alipayAutoWindow 内为美元购买过的租户，每轮至多
 // alipayAutoBatch 个，最久未读取的优先：购买刚发生时每轮都读，此后每 alipayAutoGap 读一次。
 // 租户现有的额度以一笔兑换全部入账，与租户自己点「入账」相同；兑换以新编号在请求一人付之前
 // 保存，仍待确认的兑换由恢复流程续办，绝不被新的兑换抢先。在 alipayPresaleHold 内为预售购买过

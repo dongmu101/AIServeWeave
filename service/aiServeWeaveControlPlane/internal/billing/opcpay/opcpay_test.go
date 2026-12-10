@@ -59,7 +59,7 @@ func TestProductAndAccessDecodeTheContract(t *testing.T) {
 	client := newServer(t, func(w http.ResponseWriter, path string, body map[string]any) {
 		switch path {
 		case "/product":
-			_, _ = io.WriteString(w, `{"capability_status":"ENABLED","product_name":"点数","billing_mode":"QUANTITY","quota_unit":"POINT",
+			_, _ = io.WriteString(w, `{"capability_status":"ENABLED","product_name":"美元","billing_mode":"QUANTITY","quota_unit":"POINT",
 				"charging_options":[{"sku_id":"s1","plan_id":"p","display_name":"100 积分","billing_mode":"QUANTITY","price":"9.90","currency":"CNY",
 				"price_version":3,"entitlement_rule":"QUOTA","quota_unit":"POINT","quota_amount":100,"future_field":{"x":1}}]}`)
 		case "/access":

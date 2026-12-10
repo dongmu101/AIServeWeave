@@ -25,8 +25,9 @@ const (
 //
 // 文件归属的业务类型，即 BizID 指向的对象种类。
 const (
-	FileBizJob       = "job"
-	FileBizStudioRun = "studio_run"
+	FileBizJob                = "job"
+	FileBizStudioRun          = "studio_run"
+	FileBizStudioConversation = "studio_conversation"
 )
 
 // File is one object the platform wrote to object storage. ID is the file's

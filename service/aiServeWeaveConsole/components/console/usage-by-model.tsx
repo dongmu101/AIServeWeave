@@ -42,7 +42,7 @@ export function useUsageByKey() {
 /** UsageByModelCell lists one row's input and output tokens per model, and
  * the credits used when billing is on.
  *
- * UsageByModelCell 按模型列出一行的输入与输出 token，开启计费时另列消耗的点数。 */
+ * UsageByModelCell 按模型列出一行的输入与输出 token，开启计费时另列消耗的美元。 */
 export function UsageByModelCell({ usage }: { usage: ModelUsage[] | undefined }) {
   const { locale, t } = useI18n();
   if (!usage || usage.length === 0) {

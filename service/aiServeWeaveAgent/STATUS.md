@@ -184,6 +184,12 @@
 
 ---
 
+## 隧道重连分段耗时（2026-12-10）
+
+Agent 记录断线清理、实际退避、Control 流建立、TLS 握手和 HelloAck 等待。隧道单测与回环 mTLS、滚动替换测试通过，真实节点尚待验收。[日志字段说明](tunnel/README.md#重连分段耗时)
+
+---
+
 ## 用量的计量项明细（2026-11-16）
 
 配合[按 token 计价](../../docs/billing-token-pricing.md)，Agent 经 `Usage.details`/`attributes` 分报缓存与推理用量（`PromptTokens` 仍计全部输入）：`cliagent`（Claude 风格与 Cursor）报 `input.cache_read`、`input.cache_write`、`input.cache_write.1h`；`codexcli` 报 `input.cache_read`（来自 `cachedInputTokens`）；托管供应商由 `common/runtime` 的 Anthropic/OpenAI adapter 填写；Claude 原生 Messages 仅转发原始事件，由 Gateway 解析（[Gateway STATUS](../aiServeWeaveGateway/STATUS.md#按租户模型的持久化用量账本statusmd-的-p2)）。未用真实 CLI 验收（尤其 1h 缓存字段）。

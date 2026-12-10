@@ -70,30 +70,39 @@ func NewStudioClient(cfg StudioClientConfig) (*StudioClient, error) {
 }
 
 type studioConversationWire struct {
-	ID           string    `json:"id"`
-	Title        string    `json:"title"`
-	Model        string    `json:"model"`
-	SystemPrompt string    `json:"system_prompt"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	Model        string `json:"model"`
+	SystemPrompt string `json:"system_prompt"`
+	// Generation is absent from an older control plane, which reads as unset.
+	// 旧版控制面不返回 Generation，视为未设置。
+	Generation httpapi.StudioGeneration `json:"generation"`
+	CreatedAt  time.Time                `json:"created_at"`
+	UpdatedAt  time.Time                `json:"updated_at"`
 }
 
 func (w studioConversationWire) toConversation() httpapi.StudioConversation {
-	return httpapi.StudioConversation{ID: w.ID, Title: w.Title, Model: w.Model, SystemPrompt: w.SystemPrompt, CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt}
+	return httpapi.StudioConversation{
+		ID: w.ID, Title: w.Title, Model: w.Model, SystemPrompt: w.SystemPrompt, Generation: w.Generation,
+		CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
+	}
 }
 
 type studioMessageWire struct {
-	ID               string    `json:"id"`
-	Seq              int64     `json:"seq"`
-	Role             string    `json:"role"`
-	Content          string    `json:"content"`
-	Reasoning        string    `json:"reasoning"`
-	Status           string    `json:"status"`
-	Model            string    `json:"model"`
-	PromptTokens     int64     `json:"prompt_tokens"`
-	CompletionTokens int64     `json:"completion_tokens"`
-	ErrorCode        string    `json:"error_code"`
-	CreatedAt        time.Time `json:"created_at"`
+	ID               string `json:"id"`
+	Seq              int64  `json:"seq"`
+	Role             string `json:"role"`
+	Content          string `json:"content"`
+	Reasoning        string `json:"reasoning"`
+	Status           string `json:"status"`
+	Model            string `json:"model"`
+	PromptTokens     int64  `json:"prompt_tokens"`
+	CompletionTokens int64  `json:"completion_tokens"`
+	ErrorCode        string `json:"error_code"`
+	// Attachments are a user message's files.
+	// Attachments 是用户消息的文件。
+	Attachments []httpapi.StudioAttachment `json:"attachments"`
+	CreatedAt   time.Time                  `json:"created_at"`
 }
 
 func toMessages(wire []studioMessageWire) []httpapi.StudioMessage {
@@ -101,7 +110,8 @@ func toMessages(wire []studioMessageWire) []httpapi.StudioMessage {
 	for i, m := range wire {
 		out[i] = httpapi.StudioMessage{
 			ID: m.ID, Seq: m.Seq, Role: m.Role, Content: m.Content, Reasoning: m.Reasoning, Status: m.Status, Model: m.Model,
-			PromptTokens: m.PromptTokens, CompletionTokens: m.CompletionTokens, ErrorCode: m.ErrorCode, CreatedAt: m.CreatedAt,
+			PromptTokens: m.PromptTokens, CompletionTokens: m.CompletionTokens, ErrorCode: m.ErrorCode,
+			Attachments: m.Attachments, CreatedAt: m.CreatedAt,
 		}
 	}
 	return out
@@ -166,10 +176,11 @@ func (c *StudioClient) GetConversation(ctx context.Context, owner httpapi.Studio
 // UpdateConversation implements httpapi.StudioStore.
 func (c *StudioClient) UpdateConversation(ctx context.Context, owner httpapi.StudioOwner, id string, patch httpapi.StudioConversationPatch) (httpapi.StudioConversation, error) {
 	body := struct {
-		Title        *string `json:"title,omitempty"`
-		Model        *string `json:"model,omitempty"`
-		SystemPrompt *string `json:"system_prompt,omitempty"`
-	}{patch.Title, patch.Model, patch.SystemPrompt}
+		Title        *string                   `json:"title,omitempty"`
+		Model        *string                   `json:"model,omitempty"`
+		SystemPrompt *string                   `json:"system_prompt,omitempty"`
+		Generation   *httpapi.StudioGeneration `json:"generation,omitempty"`
+	}{patch.Title, patch.Model, patch.SystemPrompt, patch.Generation}
 	var out studioConversationWire
 	err := c.call(ctx, http.MethodPatch, studioPath(owner, id, "", nil), body, &out)
 	return out.toConversation(), err
@@ -201,6 +212,9 @@ func (c *StudioClient) ListMessages(ctx context.Context, owner httpapi.StudioOwn
 // BeginTurn implements httpapi.StudioStore.
 func (c *StudioClient) BeginTurn(ctx context.Context, owner httpapi.StudioOwner, id string, turn httpapi.StudioTurn) (httpapi.StudioConversation, []httpapi.StudioMessage, error) {
 	body := map[string]any{"regenerate": turn.Regenerate, "replace_from_message_id": turn.ReplaceFromMessageID, "content": turn.Content, "model": turn.Model}
+	if len(turn.Attachments) > 0 {
+		body["attachments"] = turn.Attachments
+	}
 	var out struct {
 		Conversation studioConversationWire `json:"conversation"`
 		Messages     []studioMessageWire    `json:"messages"`

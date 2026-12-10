@@ -1,7 +1,9 @@
 package tunnel_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -442,6 +444,77 @@ func TestClientBackoffResetsAfterASuccessfulHandshake(t *testing.T) {
 	third := f.accept()
 	if hello := f.recv(third).GetHello(); hello == nil {
 		t.Fatal("the third attempt did not start with Hello")
+	}
+}
+
+func TestClientLogsReconnectTimings(t *testing.T) {
+	var logs bytes.Buffer
+	f := newClientFixture(t, func(cfg *tunnel.ClientConfig) {
+		cfg.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+		cfg.HelloTimeout = 3 * time.Second
+	})
+	f.start()
+	f.connect().Break(io.EOF)
+	f.waitState(tunnel.StateReconnecting)
+	f.waitArmed(1)
+	f.advance(500*time.Millisecond, 0)
+
+	sess := f.accept()
+	if f.recv(sess).GetHello() == nil {
+		t.Fatal("the first retry did not send Hello")
+	}
+	f.waitArmed(1)
+	f.advance(3*time.Second, 0)
+	f.waitState(tunnel.StateReconnecting)
+	f.waitArmed(1)
+	f.advance(time.Second, 0)
+
+	sess = f.accept()
+	if f.recv(sess).GetHello() == nil {
+		t.Fatal("the second retry did not send Hello")
+	}
+	f.waitArmed(1)
+	f.advance(250*time.Millisecond, 0)
+	f.send(sess, &tunnelv1.GatewayControl{Body: &tunnelv1.GatewayControl_Ack{Ack: &tunnelv1.HelloAck{ReplicaId: "gw-1"}}})
+	f.waitState(tunnel.StateConnected)
+	f.cancel()
+	if err := f.runResult(); err != nil {
+		t.Fatalf("Run after cancellation: %v", err)
+	}
+
+	type timings struct {
+		Retry           int           `json:"retry"`
+		FailedPhase     string        `json:"failed_phase"`
+		AttemptDuration time.Duration `json:"attempt_duration"`
+		BackoffElapsed  time.Duration `json:"backoff_elapsed"`
+		SinceDisconnect time.Duration `json:"since_disconnect"`
+		HelloAck        time.Duration `json:"hello_ack"`
+	}
+	var attempts []timings
+	decoder := json.NewDecoder(&logs)
+	for decoder.More() {
+		var entry struct {
+			Timing *timings `json:"connect_timing"`
+		}
+		if err := decoder.Decode(&entry); err != nil {
+			t.Fatalf("decode Agent log: %v", err)
+		}
+		if entry.Timing != nil {
+			attempts = append(attempts, *entry.Timing)
+		}
+	}
+	want := []timings{
+		{},
+		{Retry: 1, FailedPhase: "hello_ack", AttemptDuration: 3 * time.Second, BackoffElapsed: 500 * time.Millisecond, SinceDisconnect: 3500 * time.Millisecond, HelloAck: 3 * time.Second},
+		{Retry: 2, AttemptDuration: 250 * time.Millisecond, BackoffElapsed: time.Second, SinceDisconnect: 4750 * time.Millisecond, HelloAck: 250 * time.Millisecond},
+	}
+	if len(attempts) != len(want) {
+		t.Fatalf("connect timing log count = %d, want %d: %+v", len(attempts), len(want), attempts)
+	}
+	for i, got := range attempts {
+		if got != want[i] {
+			t.Errorf("attempt %d timing = %+v, want %+v", i, got, want[i])
+		}
 	}
 }
 

@@ -276,6 +276,17 @@ export function useSearchShortcutLabel(): string {
   );
 }
 
+/** useNewConversationShortcutLabel is the platform's label for ⌘⇧O, empty
+ * during server rendering like the search label.
+ * useNewConversationShortcutLabel 是当前平台下 ⌘⇧O 的标签；与搜索标签一样，服务端渲染时为空。 */
+export function useNewConversationShortcutLabel(): string {
+  return React.useSyncExternalStore(
+    subscribeNothing,
+    () => (/Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘⇧O" : "Ctrl ⇧ O"),
+    () => ""
+  );
+}
+
 /** isSearchShortcut reports ⌘K / Ctrl+K.
  * isSearchShortcut 判断是否为 ⌘K / Ctrl+K。 */
 export function isSearchShortcut(event: KeyboardEvent): boolean {

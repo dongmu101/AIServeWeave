@@ -59,7 +59,7 @@ Next.js 服务端负责会话 Cookie 与受限的接口转发，控制面负责�
 | 功能 | 接口 | Console 页面 | 当前边界 |
 | --- | --- | --- | --- |
 | 登录与账户安全 | `POST /admin/v1/auth/login`、`DELETE /admin/v1/auth/session`、`POST /admin/v1/auth/{password,sessions/revoke}` | `/login`、`/console/account` | 退出会先撤销服务端会话；改密与撤销全部会话后重新登录。`AISW_CONSOLE_CAPTCHA_ENABLED=true` 时需先通过人机验证，见[人机验证](#人机验证) |
-| 租户自助注册 | `POST /admin/v1/auth/signup`，随后 `POST /admin/v1/auth/login` | `/signup` | 需同时开启控制面 `Signup.Enabled` 与 Console `AISW_CONSOLE_SIGNUP_ENABLED`；未开启时页面与 `/api/signup` 均为 404。经 Console 自己的 `/api/signup` 路由，不在转发白名单内；成功后自动以新 owner 登录；人机验证开启时同样需先通过 |
+| 租户自助注册 | `POST /admin/v1/auth/signup`，随后 `POST /admin/v1/auth/login` | `/signup` | 控制面注册接口始终开放，需开启 Console `AISW_CONSOLE_SIGNUP_ENABLED`；未开启时页面与 `/api/signup` 均为 404。经 Console 自己的 `/api/signup` 路由，不在转发白名单内；成功后自动以新 owner 登录；人机验证开启时同样需先通过 |
 | 用户 | `GET/POST /admin/v1/users`、`PUT/POST /admin/v1/users/:id/*` | `/console/users` | owner 可重置密码、改角色、禁用/启用和撤销会话；禁用永久吊销该用户创建的 Key |
 | 平台运维账户 | `/operator/v1/operators*`、`/operator/v1/auth/*` | `/operator/operators`、`/operator/account` | 平台会话独立；不能禁用自己或最后一名有效运维 |
 | API Key | `GET/POST /admin/v1/apikeys`、`DELETE /admin/v1/apikeys/:id` | `/console/keys` | 列表支持 `status`、`q` 筛选；owner/admin 可创建、吊销；member 只能吊销自己创建的 Key。吊销不幂等：重复吊销返回 `404` |
@@ -67,10 +67,10 @@ Next.js 服务端负责会话 Cookie 与受限的接口转发，控制面负责�
 | Claude 提示词缓存 | `GET /admin/v1/tenants/current`、`PUT /admin/v1/tenants/claude-prompt-cache` | `/console/quota` | 所有登录角色可查看。owner/admin 可单独保存 5 分钟（默认）或 1 小时，适用于不带 `safeguards` 的原生 Claude Messages。1 小时缓存写入按普通输入单价的 2 倍计费 |
 | 模型授权 | `GET /operator/v1/tenants`、`GET/PUT /operator/v1/model-access/:scope` | `/operator/model-access` | **平台运维接口**：编辑全平台与按商户的模型别名白名单。平台列表是上限、商户列表只能收窄，空列表不限制；写请求体上限与路由发布相同（1 MiB + 64 KiB），不自动重试 |
 | Agent 共享设置 | `GET /operator/v1/nodes`、`GET /operator/v1/tenants`、`GET /operator/v1/node-access`、`PUT /operator/v1/node-access/:node_id` | `/operator/node-access` | **平台运维接口**：查看当前访问方式，按节点配置不共享、共享、共享（排除指定商户）或指定租户；机群页每个节点的「访问设置」以 `?node=` 预选节点。写入显式发送模式及完整商户列表，失败时可保留草稿，不自动重试。商户自有节点（`tnode.` 开头）只读显示。操作见 [Agent 共享设置](../../docs/agent-sharing.md) |
-| 我的节点 | `GET/POST /admin/v1/nodes`、`DELETE /admin/v1/nodes/:node_id` | `/console/nodes` | 商户自带机器，只供本商户使用。控制面 `TenantNodes` 默认开启，配齐对外地址与 Registry 后生效，每商户最多同时 10 台；未生效时 `404`，页面显示「未开启」。任何角色可看列表与在线状态（全部/在线/离线页签；有副本报告时显示硬件、实时负载、运行时与模型、CLI 订阅额度）；owner/admin 可生成接入包（ZIP 只返回一次，不自动重试）和删除节点（Registry 停用并断开连接）。跑在自有节点上的请求不扣点数 |
-| 用量 | `GET /admin/v1/usage/summary`、`GET /admin/v1/usage/records` | `/console/usage` | 按模型 / 用户 / Key 汇总 token、缓存读写与消耗点数（计费开启时），以及逐笔明细（各计量项的数量、单价与费用）。明细的时间参数是 `since` / `until`，与汇总一致 |
+| 我的节点 | `GET/POST /admin/v1/nodes`、`DELETE /admin/v1/nodes/:node_id` | `/console/nodes` | 商户自带机器，只供本商户使用。控制面 `TenantNodes` 默认开启，配齐对外地址与 Registry 后生效，每商户最多同时 10 台；未生效时 `404`，页面显示「未开启」。任何角色可看列表与在线状态（全部/在线/离线页签；有副本报告时显示硬件、实时负载、运行时与模型、CLI 订阅额度）；owner/admin 可生成接入包（ZIP 只返回一次，不自动重试）和删除节点（Registry 停用并断开连接）。跑在自有节点上的请求不扣美元 |
+| 用量 | `GET /admin/v1/usage/summary`、`GET /admin/v1/usage/records` | `/console/usage` | 按模型 / 用户 / Key 汇总 token、缓存读写与消耗美元（计费开启时），以及逐笔明细（各计量项的数量、单价与费用）。明细的时间参数是 `since` / `until`，与汇总一致 |
 | 预充值计费 | `GET /admin/v1/billing`、`POST /admin/v1/billing/{checkout,portal}`、`GET /admin/v1/billing/{ledger,orders,prices}` | `/console/billing` | 仅在控制面 `Billing.Enabled` 时存在，否则全部 `404`，页面显示「计费未开启」。任何角色可看余额、账目与订单；仅 owner/admin 可购买与打开客户门户。结账与门户链接由控制面向 Dodo Payments 申请，Console 只校验其为 https 后跳转 |
-| 计费管理 | `/operator/v1/billing/{packages,pricing,plans,catalog,effective-prices,tenants,orders,ledger,settings}` | `/operator/billing` | **平台运维接口**：充值包新建/编辑（无删除，下架即 `active:false`）、模型定价（参照模型、覆盖价、模型倍率、默认价）、价目表审核、价格方案、租户计费模式、方案与余额调整（可选购买或赠送点数，默认赠送）、跨租户订单与账目、「设置」中的注册赠送点数。规则见[按 token 计价](../../docs/billing-token-pricing.md) |
+| 计费管理 | `/operator/v1/billing/{packages,pricing,plans,catalog,effective-prices,tenants,orders,ledger,settings}` | `/operator/billing` | **平台运维接口**：充值包新建/编辑（无删除，下架即 `active:false`）、模型定价（参照模型、覆盖价、模型倍率、默认价）、价目表审核、价格方案、租户计费模式、方案与余额调整（可选购买或赠送美元，默认赠送）、跨租户订单与账目、「设置」中的注册赠送美元。规则见[按 token 计价](../../docs/billing-token-pricing.md) |
 | 审计 | `GET /admin/v1/audit` | `/console/audit` | 支持 `action`、`actor_id`、`since`、`until` 筛选与游标分页 |
 | 机群清单 | `GET /operator/v1/nodes`、`GET /operator/v1/models` | `/operator/fleet`、`/operator/models` | **不是租户接口**：节点是所有租户共用的基础设施，由平台会话守卫；清单依赖控制面 Fleet 配置，节点写操作依赖 Registry 配置 |
 | 工作流菜单 | `GET /admin/v1/workflows` | `/console/workflows` | 租户接口，返回模板与输入声明；**不含工作流的图**。控制面在返回前清空副本 id 与内部 endpoint |
@@ -90,7 +90,7 @@ API 的字段与状态码以控制面的 [请求响应结构](../aiServeWeaveCon
 ### 准备后端联调环境
 
 1. 按 [ControlPlane STATUS](../aiServeWeaveControlPlane/STATUS.md) 启动数据库、启用 AOF 持久化的 Redis 与控制面，或按 [部署说明](../../deploy/README.md) 启动完整后端编排。
-2. 由运维按部署说明创建第一个租户及 owner。租户引导使用 BootstrapToken，常规 Console 会话不持有它。若控制面开启了 `Signup.Enabled` 且 Console 设置了 `AISW_CONSOLE_SIGNUP_ENABLED=true`，也可以直接在 `/signup` 自助注册。
+2. 由运维按部署说明创建第一个租户及 owner。租户引导使用 BootstrapToken，常规 Console 会话不持有它。若 Console 设置了 `AISW_CONSOLE_SIGNUP_ENABLED=true`，也可以直接在 `/signup` 自助注册。
 3. 以该 owner 登录 Console，走完「创建用户 → 创建 Key → 关闭一次性明文 → 吊销 → 查询审计 → 退出」。
 
 一次可复制的本地联调必须包含 Redis；P05 后控制面不会退回只验 JWT：
@@ -241,7 +241,7 @@ Playwright 结果、失败截图与 trace 位于 `test-results/`，指定窄屏�
 
 `/operator/audit` 经 `GET /operator/v1/audit` 查询平台范围，支持动作、操作者、时间与游标分页，不依赖 Fleet/Registry 配置。审计沿用控制面现有的尽力写入语义，不是完整事务账本。
 
-`/operator/usage` 经 `GET /operator/v1/usage/summary` 每个时间窗口读取一次跨租户汇总（不带 `tenant_id`），在页面内按租户与按模型折叠：顶部为总 token、输入（含缓存读写）、输出、请求数与开启计费时的消耗点数，下方「按租户 / 按模型」两张表带占比条与合计行。时间窗口提供全部、近 7 天、近 30 天与自定义；点击租户名称或用租户选择器收窄到单个租户，切换时间窗口时保留所选租户。租户名称取自 `GET /operator/v1/tenants` 第一页（200 条），不在其中或读取失败时显示租户 ID。
+`/operator/usage` 经 `GET /operator/v1/usage/summary` 每个时间窗口读取一次跨租户汇总（不带 `tenant_id`），在页面内按租户与按模型折叠：顶部为总 token、输入（含缓存读写）、输出、请求数与开启计费时的消耗美元，下方「按租户 / 按模型」两张表带占比条与合计行。时间窗口提供全部、近 7 天、近 30 天与自定义；点击租户名称或用租户选择器收窄到单个租户，切换时间窗口时保留所选租户。租户名称取自 `GET /operator/v1/tenants` 第一页（200 条），不在其中或读取失败时显示租户 ID。
 
 ## 模型与路由管理（C24 / P02）
 
@@ -266,7 +266,7 @@ Playwright 结果、失败截图与 trace 位于 `test-results/`，指定窄屏�
 租户登录页 `/login` 与注册页 `/signup` 可启用 [ALTCHA](https://altcha.org)（MIT，npm `altcha`，版本锁定）人机验证：浏览器组件求解 Console 签发的工作量证明挑战，不调用任何第三方服务。默认关闭，设置 `AISW_CONSOLE_CAPTCHA_ENABLED=true` 开启（Compose 读取 `deploy/.env` 中的同名变量）。
 
 - `GET /api/captcha` 签发挑战（PBKDF2/SHA-256，5 分钟有效，`no-store`）；开关关闭时返回 404。签名密钥由 `AISW_CONSOLE_SESSION_SECRET` 按独立用途派生，无需另配。
-- `/api/session` 与 `/api/signup` 在请求控制面**之前**校验请求体中的 `captcha`。缺少或不通过时返回 `428 captcha_failed`，页面显示固定文案。注册的校验发生在控制面 `Signup.MaxPerHour` 计数之前，失败的尝试不占用配额。注册成功后的自动登录在服务端完成，不再校验。
+- `/api/session` 与 `/api/signup` 在请求控制面**之前**校验请求体中的 `captcha`。缺少或不通过时返回 `428 captcha_failed`，页面显示固定文案。注册的校验发生在控制面每小时注册上限（`signupgate.MaxPerHour`）计数之前，失败的尝试不占用配额。注册成功后的自动登录在服务端完成，不再校验。
 - 一个解只能用一次：校验通过的挑战签名记在进程内直到过期，重放返回 428。记录是**单实例**的，多副本部署时同一个解最多在每个副本各用一次。
 - 表单在验证通过前禁用提交，每次提交后（无论成败）重置组件。组件在挂载后动态加载，隐藏 ALTCHA 署名页脚与图标，以与输入框同高（40px）的单行呈现，颜色、边框、圆角与焦点环跟随 Console 主题与 Input 组件，语言随界面切换（八种语言）。表单任一字段获得焦点即开始后台求解，通常用户填完密码时已自动勾选。
 - 平台运维登录 `/operator/login`、Studio 登录与控制面 API 不受影响。
@@ -278,7 +278,7 @@ Playwright 结果、失败截图与 trace 位于 `test-results/`，指定窄屏�
 
 | 路径 | 内容 |
 | --- | --- |
-| `/` | 未登录时显示产品介绍首页（API、预付点数、独享包月）、「数据安全」区块、公开模型单价表、价格入口与条款链接；已登录成员照旧跳转到概览页 |
+| `/` | 未登录时显示产品介绍首页（API、预付美元、独享包月）、「数据安全」区块、公开模型单价表、价格入口与条款链接；已登录成员照旧跳转到概览页 |
 | `/pricing` | 公开价格目录（读取控制面 `GET /billing/v1/catalog`），各分区附说明，并注明购买须遵守服务条款与退款政策 |
 | `GET /api/pricing` | 公开 JSON：Folkbench 价格格式（schema 1.1），每个价格方案一个分组（读取控制面 `GET /billing/v1/plan-prices`），供比价站点同步；无需会话 |
 | `/terms`、`/privacy`、`/refund` | 服务条款、隐私政策、退款政策 |
@@ -291,17 +291,17 @@ Playwright 结果、失败截图与 trace 位于 `test-results/`，指定窄屏�
 - **正文**写在 `lib/legal/content/`，有英文、简体中文、繁体中文三个版本，以英文为准；其他界面语言显示英文正文并附提示。修改正文时同步三个版本并更新 `lib/legal/types.ts` 的 `LEGAL_UPDATED`；`lib/legal/legal.test.ts` 会检查三个版本的章节结构一致。
 - **数据安全页正文**写在 `lib/trust/content/`，同样是英文、简体、繁体三个版本，其他语言显示英文并提示；`lib/trust/trust.test.ts` 检查结构一致。页面上每条陈述都对应当前代码行为（请求日志字段、`store: true` 才保存的续接轮次、各项默认保留期、Agent 关闭 CLI 会话持久化、第三方凭据加密），依据列在 `lib/trust/types.ts` 的 `TRUST_UPDATED` 注释里。这些行为或控制面 / Gateway 的默认保留期变化时，同步修改三个版本与 `TRUST_UPDATED`；部署改了保留期配置时，页面上的「默认」值也要相应调整。
 - **营运方资讯**从环境变量读取（见 [.env.example](.env.example)）：`AISW_CONSOLE_LEGAL_SERVICE_NAME`（默认 AIServeWeave）、`_COMPANY`、`_ADDRESS`、`_EMAIL`、`_JURISDICTION`、`_REFUND_WINDOW_DAYS`。未设置或格式不对时显示方括号占位符，服务端首次渲染时打印警告，**上线前必须填写**。
-- **退款期限** `AISW_CONSOLE_LEGAL_REFUND_WINDOW_DAYS` 必须与控制面 `Billing.RefundWindowDays` 一致（默认 30；0 时退款政策改为「点数一经入账不予退款」）。Console 不读取控制面配置，两边不一致时页面陈述会与实际规则不符。
-- 退款政策与当前实现一致：点数退款只退未用部分，目前通过邮件申请（Console 尚无租户自助申请界面），由运维在 `/operator/billing` 处理；已开通的账号包月不退；预售未交付可全额退款；支付宝额度支付的订单系统内不可撤销。业务规则变更时须同步修改条款正文。
+- **退款期限** `AISW_CONSOLE_LEGAL_REFUND_WINDOW_DAYS` 必须与控制面 `Billing.RefundWindowDays` 一致（默认 30；0 时退款政策改为「美元一经入账不予退款」）。Console 不读取控制面配置，两边不一致时页面陈述会与实际规则不符。
+- 退款政策与当前实现一致：美元退款只退未用部分，目前通过邮件申请（Console 尚无租户自助申请界面），由运维在 `/operator/billing` 处理；已开通的账号包月不退；预售未交付可全额退款；支付宝额度支付的订单系统内不可撤销。业务规则变更时须同步修改条款正文。
 - `/pricing` 的商品来自控制面目录，计费未开启、目录为空与读取失败分别显示不同提示，提交支付审核前须先上架商品。
 
 ## 预充值计费（Dodo Payments）
 
-计费的业务与支付全部在控制面：点数余额、账目、订单、计价（价目表、定价配置、价格方案）与 Dodo Payments 的 API Key、Webhook 密钥都只在控制面。**Console 不持有任何 Dodo 凭据，不引入 Dodo SDK，也不直连 Dodo**；页面只经 `/api/admin/*`、`/api/operator/*` 白名单调用控制面，Dodo 的 Webhook 直接打到控制面 `POST /billing/v1/dodo/webhook`，不经过 Console、也不在白名单里。
+计费的业务与支付全部在控制面：美元余额、账目、订单、计价（价目表、定价配置、价格方案）与 Dodo Payments 的 API Key、Webhook 密钥都只在控制面。**Console 不持有任何 Dodo 凭据，不引入 Dodo SDK，也不直连 Dodo**；页面只经 `/api/admin/*`、`/api/operator/*` 白名单调用控制面，Dodo 的 Webhook 直接打到控制面 `POST /billing/v1/dodo/webhook`，不经过 Console、也不在白名单里。
 
-- 单位：点数在线上是 micro 点整数（1 点 = 1,000,000 micro），展示与输入都以「点」为单位并按字符串精确换算，最多 6 位小数；金额是货币最小单位整数，按货币的小数位数（Intl 解析，JPY 为 0、USD 为 2）展示与输入。换算与校验集中在 `lib/console/billing.ts`，有单元测试。
-- 租户 `/console/billing`：余额卡片（总余额及其「可抵 US$N 模型用量」（1 点 = 1 美元，说的是用量而不是现金价值；余额不为正时不显示，概览页余额卡片同样显示）、购买点数、赠送点数；有赠送点数时提示用量先扣赠送；预充值且 `blocked` 时醒目提示 API 将返回 HTTP 402；免计费租户不显示计费模式与免计费说明）、充值包（固定包显示点数与价格，自定义包按 `credits_per_minor_unit_micro` 实时换算并校验上下限）、「管理付款与收据」（`has_customer` 且 owner/admin 时显示，首次购买前门户 `404` 显示固定文案）、「模型价格」分区（本租户方案下的各计量项售价，长上下文档位与服务等级可展开）、账目与订单两张游标分页表。账目带「点数类型」列（购买、赠送，或用量跨过赠送点数时两者分列）。账目最上面显示尚未封账的「进行中」一行（预计封账时间）；用量账目显示时间段与请求数，并链接到用量页「明细」的对应时间范围（往前多取 10 分钟以补偿推送延迟）。结账与门户都是只发一次的写请求；`503` 显示「支付服务暂时不可用」，上游错误原文不渲染。
-- 「模型价格」列表按输入、输出、缓存读取、缓存写入的顺序展示基础档售价，并包含已单独定价、当前在服且商户有权使用的同名直连模型。模型按系列分组（Claude、GPT、Gemini、DeepSeek、Qwen 等），每组标题带品牌色图标、厂商名与模型数，组内按模型名自然序排列，匹配不上的归入「其他模型」放最后；系列只由别名推断（`lib/console/model-family.ts`），仅用于展示，不影响计费。
+- 单位：美元在线上是 micro 点整数（1 点 = 1,000,000 micro），展示与输入都以「点」为单位并按字符串精确换算，最多 6 位小数；金额是货币最小单位整数，按货币的小数位数（Intl 解析，JPY 为 0、USD 为 2）展示与输入。换算与校验集中在 `lib/console/billing.ts`，有单元测试。
+- 租户 `/console/billing`：余额卡片（总余额及其「可抵 US$N 模型用量」（1 点 = 1 美元，说的是用量而不是现金价值；余额不为正时不显示，概览页余额卡片同样显示）、购买美元、赠送美元；有赠送美元时提示用量先扣赠送；预充值且 `blocked` 时醒目提示 API 将返回 HTTP 402；免计费租户不显示计费模式与免计费说明）、充值包（固定包显示美元与价格，自定义包按 `credits_per_minor_unit_micro` 实时换算并校验上下限）、「管理付款与收据」（`has_customer` 且 owner/admin 时显示，首次购买前门户 `404` 显示固定文案）、「模型价格」分区（本租户方案下的各计量项售价，长上下文档位与服务等级可展开）、账目与订单两张游标分页表。账目带「美元类型」列（购买、赠送，或用量跨过赠送美元时两者分列）。账目最上面显示尚未封账的「进行中」一行（预计封账时间）；用量账目显示时间段与请求数，并链接到用量页「明细」的对应时间范围（往前多取 10 分钟以补偿推送延迟）。结账与门户都是只发一次的写请求；`503` 显示「支付服务暂时不可用」，上游错误原文不渲染。
+- 「模型价格」列表按输入、输出、缓存读取、缓存写入的顺序展示基础档售价，并包含已单独定价、当前在服且商户有权使用的同名直连模型。模型按系列分组（Claude、GPT、Gemini、DeepSeek、Qwen 等），每组标题带品牌色图标、厂商名与模型数，组内按模型名自然序排列，匹配不上的归入「其他模型」放最后；系列只由别名推断（`lib/console/model-family.ts`），仅用于展示，不影响计费。价格列表下方显示与首页相同的「数据安全」区块（`components/site/trust-summary.tsx`，首页与控制台共用），链接到 `/trust`。
 - 支付回跳：Dodo 回跳 `return_url` 时附带 `status`、`payment_id`。页面**只把它们当作「开始等待」的提示**，从不据此判定到账；随后每 3 秒读取一次余额与最近一笔订单，最多 10 次，订单不再是 `pending` 即停止，到账一律以服务端记录为准。
 - 运维 `/operator/billing`：充值包、模型定价、价目表审核、价格方案、商户、订单、账目等标签页。
   - **模型定价**按别名列出价格来源、参照条目、基础价、模型倍率与默认方案售价。添加定价时可下拉选择已发布的别名或节点上报的模型，手填预配置入口默认折叠。参照模型从价目表下拉选择，搜索框只筛选选项，已批准删除的条目不提供。可以「从官方价复制」成覆盖价。表单只编辑基础档、默认变体的五个计量项，表里已有的长上下文档位、变体与其他计量项原样保留；`input` 与 `output` 必填。所有修改带 `base_revision`，`409` 时重新读取并提示「配置已被他人修改」，对话框保留。
@@ -323,4 +323,4 @@ Playwright 结果、失败截图与 trace 位于 `test-results/`，指定窄屏�
 
 ### 商户订单删除
 
-计费页「订单」中，owner/admin 可以确认删除任意状态的订单。删除从本商户列表移除订单并持久保存，不取消付款或改变点数与账号权益；后台保留交易记录供到账、发货、退款和运维查询。失败时保留确认框，不自动重试。须配合控制面与 `billing/0010_order_deletion.sql` 一起升级，详见[商户订单删除](../../docs/billing-orders.md)。
+计费页「订单」中，owner/admin 可以确认删除任意状态的订单。删除从本商户列表移除订单并持久保存，不取消付款或改变美元与账号权益；后台保留交易记录供到账、发货、退款和运维查询。失败时保留确认框，不自动重试。须配合控制面与 `billing/0010_order_deletion.sql` 一起升级，详见[商户订单删除](../../docs/billing-orders.md)。

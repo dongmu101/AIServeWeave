@@ -656,6 +656,7 @@ services:
       # registry-init signed, and the CA bundle the Registry generated itself.
       - -tls-cert=/registry-data/gateway-certs/server-cert.pem
       - -tls-key=/registry-data/gateway-certs/server-key.pem
+      - -model-unavailable-wait=30s
       # 节点证书由 Registry 的 CA 签发，因此这里的客户端 CA 就是那份 CA bundle。
       # Node certificates are signed by the Registry's CA, so the client CA
       # here is that same bundle.

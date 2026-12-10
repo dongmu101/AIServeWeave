@@ -14,7 +14,7 @@ import { addCost, type UsageSummaryEntry } from "./usage.ts";
  */
 
 /** UsageTotals sums the token, request and credit fields of some rows.
- * UsageTotals 是若干行的 token、请求与点数字段之和。 */
+ * UsageTotals 是若干行的 token、请求与美元字段之和。 */
 export interface UsageTotals {
   promptTokens: number;
   completionTokens: number;

@@ -2,7 +2,7 @@ import { test, expect } from "./fixtures.ts";
 
 // Token pricing on tenant pages (.scratch/token-pricing, item 08): credits on
 // the usage page, per-request detail, model prices and the usage ledger.
-// 租户页面上的 token 计价（.scratch/token-pricing 第 08 项）：用量页的点数、逐笔明细、
+// 租户页面上的 token 计价（.scratch/token-pricing 第 08 项）：用量页的美元、逐笔明细、
 // 模型价格与用量账目。
 
 const at = "2026-11-16T08:00:00Z";
@@ -44,7 +44,7 @@ test("the usage page shows credits and cache tokens, and expands a request into 
   });
   await page.goto("/console/usage");
 
-  await expect(page.getByText("消耗点数", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("消耗美元", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("0.003105", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "缓存读取" }).first()).toBeVisible();
 
@@ -71,7 +71,7 @@ test("with billing off the usage page shows no credits anywhere", async ({ page 
   await page.goto("/console/usage?tab=records");
   await expect(page.getByRole("tab", { name: "明细", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("button", { name: "查看计费明细" })).toBeVisible();
-  await expect(page.getByText("消耗点数")).toHaveCount(0);
+  await expect(page.getByText("消耗美元")).toHaveCount(0);
   await page.getByRole("button", { name: "查看计费明细" }).click();
   await expect(page.getByRole("columnheader", { name: "单价（点 / 百万）" })).toHaveCount(0);
 });

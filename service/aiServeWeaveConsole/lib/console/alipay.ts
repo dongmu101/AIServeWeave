@@ -9,7 +9,7 @@ import { boolean, count, httpsLink, integer, list, MICRO_PER_CREDIT, optionalBoo
  * quota the control plane read, and a redemption counts only once the control
  * plane reports it succeeded.
  *
- * 支付宝（一人付）点数：租户在支付宝购买次数或积分套餐，经控制面把额度兑换为点数。这里
+ * 支付宝（一人付）美元：租户在支付宝购买次数或积分套餐，经控制面把额度兑换为美元。这里
  * 没有任何东西判定一笔付款发生——一人付不报告逐笔付款。页面展示控制面读到的额度，兑换只有
  * 在控制面报告成功之后才算数。
  */
@@ -73,7 +73,7 @@ export interface AlipayOverview {
   /** autoRedeem: the control plane books the tenant's quota as credits on
    * its own, so the page offers no 入账 button for it.
    *
-   * autoRedeem：控制面会自动把租户额度入账为点数，页面因此不为它提供「入账」按钮。 */
+   * autoRedeem：控制面会自动把租户额度入账为美元，页面因此不为它提供「入账」按钮。 */
   autoRedeem: boolean;
 }
 
@@ -81,7 +81,7 @@ export interface AlipayOverview {
  * credits by the control plane once the quota arrives, "presale" stays for
  * the presale.
  *
- * AlipayPurpose 是一次购买的用途："credits" 在额度到账后由控制面兑换为点数，"presale" 留给预售。 */
+ * AlipayPurpose 是一次购买的用途："credits" 在额度到账后由控制面兑换为美元，"presale" 留给预售。 */
 export type AlipayPurpose = "credits" | "presale";
 
 /** AlipayPurchase mirrors types.AlipayPurchaseResponse.
@@ -213,7 +213,7 @@ export function actionOutcome(error: unknown): ActionOutcome {
 
 /** AmountCheck is a typed redemption amount and what it redeems into.
  *
- * AmountCheck 是输入的兑换数量及其可兑换的点数。 */
+ * AmountCheck 是输入的兑换数量及其可兑换的美元。 */
 export type AmountCheck = { amount: number; creditsMicro: number; problem: null } | { amount: null; creditsMicro: null; problem: "invalid" | "above_max" };
 
 /** checkRedeemAmount validates a typed amount as the control plane will: a
@@ -386,7 +386,7 @@ export function presaleQuotaArrived(overview: Pick<AlipayOverview, "access">, in
  * shows in place of the quota: tenants buy credits, never Alipay units. It is
  * null when the plan's unit is not the overview's or the product overflows.
  *
- * planCreditsMicro 是一档套餐的额度可兑换的点数，页面以它代替额度展示：租户购买的是点数，
+ * planCreditsMicro 是一档套餐的额度可兑换的美元，页面以它代替额度展示：租户购买的是美元，
  * 从不是支付宝单位。套餐单位与概览不同或乘积溢出时为 null。 */
 export function planCreditsMicro(plan: Pick<AlipayPlan, "quotaUnit" | "quotaAmount">, overview: Pick<AlipayOverview, "quotaUnit" | "creditsPerUnitMicro">): number | null {
   if (plan.quotaAmount < 1 || (plan.quotaUnit !== "" && plan.quotaUnit !== overview.quotaUnit)) {
@@ -400,7 +400,7 @@ export function planCreditsMicro(plan: Pick<AlipayPlan, "quotaUnit" | "quotaAmou
  * `saving` is against the plan with the fewest credits, and null when there
  * is no real one.
  *
- * PlanDeal 说明一档套餐的每点价格与其他套餐相比如何。`saving` 相对点数最少的一档，没有真实
+ * PlanDeal 说明一档套餐的每点价格与其他套餐相比如何。`saving` 相对美元最少的一档，没有真实
  * 优惠时为 null。 */
 export interface PlanDeal {
   unitPrice: number;
@@ -413,7 +413,7 @@ export interface PlanDeal {
  * currencies. Savings round down, so none is overstated; "best" needs a
  * strictly lowest price.
  *
- * planDeals 按每点价格比较套餐，以 SKU 为键。没有普通价格或点数未知的套餐不参与，不同币种
+ * planDeals 按每点价格比较套餐，以 SKU 为键。没有普通价格或美元未知的套餐不参与，不同币种
  * 之间不比较。节省比例向下取整，不会夸大；「最低」要求价格严格最低。 */
 export function planDeals(overview: Pick<AlipayOverview, "plans" | "quotaUnit" | "creditsPerUnitMicro">): Map<string, PlanDeal> {
   const priced = overview.plans.flatMap((plan) => {
@@ -468,8 +468,8 @@ export function claimAmount(overview: Pick<AlipayOverview, "access" | "maxAmount
  * credits. It lives in the browser only and proves nothing — the control
  * plane still consumes the quota before booking anything.
  *
- * TopUpIntent 在前往支付宝的往返期间记住租户为充值点数购买了套餐：套餐额度，以及离开时
- * 已有的额度。回到页面、支付宝报告的额度覆盖两者之后，就把它入账为点数。它只存在于浏览器，
+ * TopUpIntent 在前往支付宝的往返期间记住租户为充值美元购买了套餐：套餐额度，以及离开时
+ * 已有的额度。回到页面、支付宝报告的额度覆盖两者之后，就把它入账为美元。它只存在于浏览器，
  * 不证明任何事——控制面仍须先核销额度才会入账。 */
 export interface TopUpIntent {
   quota: number;
@@ -547,7 +547,7 @@ export const CLOCK_SLACK_MS = 5 * 60 * 1000;
  * time, less CLOCK_SLACK_MS) — the one the control plane made for a purchase.
  *
  * redemptionSince 报告租户最新的兑换 `latest` 是否为在 `since`（浏览器时间，减去
- * CLOCK_SLACK_MS）或之后创建、已有结果的点数兑换——即控制面为一次购买发起的兑换。 */
+ * CLOCK_SLACK_MS）或之后创建、已有结果的美元兑换——即控制面为一次购买发起的兑换。 */
 export function redemptionSince(latest: Pick<AlipayRedemption, "presaleOrderId" | "status" | "createdAt"> | null, since: number): boolean {
   if (latest === null || latest.presaleOrderId !== "" || latest.status === "pending") {
     return false;

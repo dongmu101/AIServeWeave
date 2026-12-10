@@ -7,7 +7,7 @@ import type { Translator } from "@/lib/i18n/translate";
  * ModelPriceTable lists the published per-model prices, in credits per
  * million input and output tokens. The landing page and `/pricing` share it.
  *
- * ModelPriceTable 列出已公布的模型单价（每 100 万输入与输出 token 的点数），首页与
+ * ModelPriceTable 列出已公布的模型单价（每 100 万输入与输出 token 的美元），首页与
  * `/pricing` 共用。
  */
 export function ModelPriceTable({ prices, locale, t }: { prices: Catalog["prices"]; locale: Locale; t: Translator }) {
