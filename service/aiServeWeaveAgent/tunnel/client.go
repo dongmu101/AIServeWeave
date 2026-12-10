@@ -611,6 +611,8 @@ func (c *Client) Run(ctx context.Context) error {
 	// The stream must outlive ctx by the length of the drain, so it hangs off
 	// a context this Client cancels itself once draining is done.
 	base := context.WithoutCancel(ctx)
+	var outageStart time.Time
+	var backoffElapsed time.Duration
 
 	for {
 		if ctx.Err() != nil {
@@ -619,7 +621,22 @@ func (c *Client) Run(ctx context.Context) error {
 		}
 
 		c.setState(StateConnecting)
-		err := c.connectAndServe(ctx, base)
+		timing := connectTiming{
+			started:        c.clock.Now(),
+			outageStart:    outageStart,
+			backoffElapsed: backoffElapsed,
+			retry:          c.backoff.Attempt(),
+		}
+		err := c.connectAndServe(ctx, base, &timing)
+		ended := c.clock.Now()
+		switch {
+		case !timing.disconnectedAt.IsZero():
+			outageStart = timing.disconnectedAt
+		case timing.connected:
+			outageStart = ended
+		case outageStart.IsZero():
+			outageStart = timing.phaseEnd
+		}
 
 		switch {
 		case err == nil:
@@ -635,7 +652,7 @@ func (c *Client) Run(ctx context.Context) error {
 			// would go quiet exactly when the node goes dark.
 			c.recorder().Reconnect(reconnectReasonFor(err))
 			c.logger.Error("tunnel failed permanently; operator action required",
-				slog.String("error", err.Error()))
+				slog.String("error", err.Error()), timing.failure(ended))
 			c.setState(StateFailed)
 			return err
 		case ctx.Err() != nil:
@@ -652,17 +669,20 @@ func (c *Client) Run(ctx context.Context) error {
 				slog.Duration("delay", delay),
 				slog.Duration("window", c.backoff.Window()),
 				slog.Int("attempt", c.backoff.Attempt()),
+				timing.failure(ended),
 			}, disconnectAttrs(err)...)...)
+		backoffStart := c.clock.Now()
 		if !c.sleep(ctx, delay) {
 			c.setState(StateDisconnected)
 			return nil
 		}
+		backoffElapsed = c.clock.Now().Sub(backoffStart)
 	}
 }
 
 // connectAndServe runs one connection attempt end to end: dial, handshake,
 // then the control loop until something ends it.
-func (c *Client) connectAndServe(ctx, base context.Context) error {
+func (c *Client) connectAndServe(ctx, base context.Context, timing *connectTiming) error {
 	streamCtx, cancel := context.WithCancel(base)
 	defer cancel()
 
@@ -671,7 +691,9 @@ func (c *Client) connectAndServe(ctx, base context.Context) error {
 	//
 	// 流建立之前没有可排空的内容，因此正在停止的 Agent 不等一个连不上的副本。
 	stopDial := context.AfterFunc(ctx, cancel)
-	stream, err := c.transport.Control(streamCtx)
+	controlStart := timing.startPhase(c.clock, "control_open")
+	stream, err := c.transport.Control(context.WithValue(streamCtx, connectTimingKey{}, timing))
+	timing.endPhase(c.clock, controlStart)
 	if !stopDial() && err == nil {
 		err = ctx.Err()
 	}
@@ -685,7 +707,7 @@ func (c *Client) connectAndServe(ctx, base context.Context) error {
 	defer reader.wait()
 	defer cancel()
 
-	if err := c.handshake(ctx, stream, reader); err != nil {
+	if err := c.handshake(ctx, stream, reader, timing); err != nil {
 		return err
 	}
 
@@ -702,7 +724,9 @@ func (c *Client) connectAndServe(ctx, base context.Context) error {
 	}
 	defer c.stopPool()
 
-	return c.runControl(ctx, stream, reader)
+	err = c.runControl(ctx, stream, reader)
+	timing.disconnectedAt = c.clock.Now()
+	return err
 }
 
 // handshake sends Hello and requires HelloAck as the very first frame.
@@ -712,7 +736,7 @@ func (c *Client) connectAndServe(ctx, base context.Context) error {
 // and a later attempt under the usual backoff can succeed. Treating that as
 // fatal would leave this replica's tunnel down until the roster changed, and
 // stop the whole Agent when it is the only replica.
-func (c *Client) handshake(ctx context.Context, stream ControlStream, reader *controlReader) error {
+func (c *Client) handshake(ctx context.Context, stream ControlStream, reader *controlReader, timing *connectTiming) error {
 	hello := &tunnelv1.AgentControl{Body: &tunnelv1.AgentControl_Hello{Hello: &tunnelv1.Hello{
 		NodeId:       c.cfg.NodeID,
 		AgentVersion: c.cfg.AgentVersion,
@@ -720,15 +744,20 @@ func (c *Client) handshake(ctx context.Context, stream ControlStream, reader *co
 		RuntimeIds:   c.helloRuntimeIDs(),
 		Labels:       c.cfg.Labels,
 	}}}
-	if err := stream.Send(hello); err != nil {
+	sendStart := timing.startPhase(c.clock, "hello_send")
+	err := stream.Send(hello)
+	timing.endPhase(c.clock, sendStart)
+	if err != nil {
 		return c.streamError("send hello", err)
 	}
 
+	ackStart := timing.startPhase(c.clock, "hello_ack")
 	timer, stop := c.clock.NewTimer(c.cfg.HelloTimeout)
 	defer stop()
 
 	select {
 	case frame := <-reader.frames:
+		timing.endPhase(c.clock, ackStart)
 		ack := frame.GetAck()
 		if ack == nil {
 			return fatalClientError(runtime.ErrorProtocol,
@@ -738,11 +767,14 @@ func (c *Client) handshake(ctx context.Context, stream ControlStream, reader *co
 		c.replicaID = ack.GetReplicaId()
 		c.metrics = c.metrics.forReplica(ack.GetReplicaId())
 		c.mu.Unlock()
-		c.logger.Info("tunnel connected", slog.String("replica_id", ack.GetReplicaId()))
+		timing.connected = true
+		c.logger.Info("tunnel connected", slog.String("replica_id", ack.GetReplicaId()), timing.logValue())
 		return nil
 	case err := <-reader.errs:
+		timing.endPhase(c.clock, ackStart)
 		return c.streamError("await hello ack", err)
 	case <-timer:
+		timing.endPhase(c.clock, ackStart)
 		return &runtime.RuntimeError{
 			Code:      runtime.ErrorTimeout,
 			Operation: clientOperation,
@@ -999,6 +1031,8 @@ type grpcTransport struct {
 	client     tunnelv1.TunnelClient
 	bulkConn   *grpc.ClientConn
 	bulkClient tunnelv1.TunnelClient
+	timing     *grpcConnectTiming
+	path       string
 }
 
 // NewGRPCTransport dials one Gateway replica with the node identity. The
@@ -1020,7 +1054,14 @@ func newGRPCTransport(endpoint string, id *Identity, keepaliveInterval, keepaliv
 	setDefaultDuration(&keepaliveInterval, defaultKeepaliveInterval)
 	setDefaultDuration(&keepaliveTimeout, defaultKeepaliveTimeout)
 
-	opts := tunnelDialOptions(credentials.NewTLS(id.TLSConfig()), keepaliveInterval, keepaliveTimeout)
+	creds := credentials.NewTLS(id.TLSConfig())
+	timing := &grpcConnectTiming{}
+	path := "default"
+	controlDial := dial
+	if dial != nil {
+		path = "direct"
+		controlDial = timing.observeDirectDial(dial)
+	}
 	connError := func(err error) error {
 		return &runtime.RuntimeError{
 			Code:      runtime.ErrorConnection,
@@ -1030,7 +1071,8 @@ func newGRPCTransport(endpoint string, id *Identity, keepaliveInterval, keepaliv
 			Cause:     err,
 		}
 	}
-	conn, err := newClientConn(endpoint, dial, opts...)
+	controlCreds := &timedTunnelCredentials{TransportCredentials: creds, timing: timing}
+	conn, err := newClientConn(endpoint, controlDial, tunnelDialOptions(controlCreds, keepaliveInterval, keepaliveTimeout)...)
 	if err != nil {
 		return nil, connError(err)
 	}
@@ -1039,7 +1081,7 @@ func newGRPCTransport(endpoint string, id *Identity, keepaliveInterval, keepaliv
 	// the bulk connection is dialled when the first bulk slot opens.
 	// 每个 ClientConn 拥有自己的 TCP 连接，因此这一条让 bulk 传输的重传不落在推理流上。
 	// 两者都是惰性的：bulk 连接在第一个 bulk 槽打开时才拨号。
-	bulkConn, err := newClientConn(endpoint, dial, opts...)
+	bulkConn, err := newClientConn(endpoint, dial, tunnelDialOptions(creds, keepaliveInterval, keepaliveTimeout)...)
 	if err != nil {
 		_ = conn.Close()
 		return nil, connError(err)
@@ -1049,6 +1091,8 @@ func newGRPCTransport(endpoint string, id *Identity, keepaliveInterval, keepaliv
 		client:     tunnelv1.NewTunnelClient(conn),
 		bulkConn:   bulkConn,
 		bulkClient: tunnelv1.NewTunnelClient(bulkConn),
+		timing:     timing,
+		path:       path,
 	}, nil
 }
 
@@ -1079,7 +1123,17 @@ func tunnelDialOptions(creds credentials.TransportCredentials, keepaliveInterval
 }
 
 func (t *grpcTransport) Control(ctx context.Context) (ControlStream, error) {
-	return t.client.Control(ctx)
+	timing, ok := ctx.Value(connectTimingKey{}).(*connectTiming)
+	if !ok {
+		return t.client.Control(ctx)
+	}
+	state := t.conn.GetState()
+	start := time.Now()
+	stream, err := t.client.Control(ctx)
+	end := time.Now()
+	timing.attrs = append(timing.attrs, slog.String("path", t.path), slog.String("grpc_state_at_start", state.String()))
+	timing.attrs = append(timing.attrs, t.timing.attrs(start, end, err == nil)...)
+	return stream, err
 }
 
 func (t *grpcTransport) Serve(ctx context.Context) (ServeStream, error) {

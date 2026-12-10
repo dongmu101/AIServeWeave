@@ -455,6 +455,23 @@ enum ReplicaState {
 - **重连日志带断线原因，但只用封闭词表。** `tunnel disconnected; reconnecting after backoff` 这一行附带 `cause`（`refused`、`timeout`、`reset`、`eof`、`tls`、`dns`、`unreachable`、`keepalive_timeout`、`too_many_pings`、`goaway`、`closed`、`canceled`、`other`）、`cause_stage`（`connect`、`tls_handshake`、`http2_preface`、`established`，认不出时省略）和 `grpc_code`（底层是 gRPC 状态时才有）。`Cause` 的原文可能未脱敏，不写入日志；没有 `Cause` 的错误不带这些字段。gRPC 把底层错误压平成文本，因此分类靠短语匹配，升级 gRPC 后若 `other` 增多应核对短语。
 - **`failed` 与 `retired` 的区别**：`failed` 是需要人工介入的错误终态；`retired` 是名册告知该副本已下线的正常终态，不产生告警。
 
+#### 重连分段耗时
+
+Agent 在 `tunnel connected` 和建连失败日志中记录 `connect_timing`。按 `endpoint` 筛选同一副本，JSON 日志的耗时单位为纳秒。
+
+| 字段 | 含义 |
+| --- | --- |
+| `retry`、`attempt_duration` | 首次尝试为 0，后续从 1 递增。单次耗时截止于收到 HelloAck 或本次连接失败。 |
+| `backoff_elapsed`、`since_disconnect` | 本次尝试前的实际退避，及 Agent 侧断线或启动后首次建连失败以来的累计耗时。与 Gateway 的断线时间比对可看出双方何时感知断线。 |
+| `control_open`、`hello_send`、`hello_ack` | 打开 Control 流、发送 Hello、等待 HelloAck。失败时 `failed_phase` 指向失败阶段。 |
+| `path`、`grpc_state_at_start` | 默认路径或直连兜底，以及打开 Control 时的 gRPC 连接状态。 |
+| `before_tls`、`tls_handshake`、`after_tls` | `control_open` 中可观测的 TLS 前等待、握手和握手后到流打开的耗时。默认路径的 TLS 前等待可能包含 DNS、TCP、代理连接和 gRPC 内部退避。 |
+| `direct_dial` | 直连兜底拨号的 DNS 和 TCP 合计耗时。 |
+
+TLS 和拨号字段取打开 Control 流期间最近完成的对应操作，并用 `tls_handshake_success` 和 `direct_dial_success` 标明结果。若复用已有连接或本次尚未完成相应操作，字段会省略。日志统计到 HelloAck 为止，Gateway 恢复调度还要等后续的运行时状态上报和空闲槽注册。
+
+已建立的 Control 流断开后，断线日志另记 `disconnect_cleanup`，表示 Agent 从结束控制循环到清理完旧流和槽池的耗时。
+
 ### 多副本连接管理
 
 **实现文件：** `roster.go`
