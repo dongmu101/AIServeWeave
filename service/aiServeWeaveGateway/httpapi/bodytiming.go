@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"io"
 	"log/slog"
 	"time"
@@ -26,10 +27,11 @@ type bodyTimer struct {
 	start time.Time
 	now   func() time.Time
 
-	bytes     int64
-	firstRead time.Duration
-	lastRead  time.Duration
-	readAny   bool
+	bytes         int64
+	firstRead     time.Duration
+	lastRead      time.Duration
+	readAny       bool
+	unexpectedEOF bool
 }
 
 func newBodyTimer(body io.ReadCloser, start time.Time, now func() time.Time) *bodyTimer {
@@ -45,6 +47,9 @@ func (t *bodyTimer) Read(p []byte) (int, error) {
 	if n > 0 {
 		t.bytes += int64(n)
 		t.lastRead = t.now().Sub(t.start)
+	}
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		t.unexpectedEOF = true
 	}
 	return n, err
 }

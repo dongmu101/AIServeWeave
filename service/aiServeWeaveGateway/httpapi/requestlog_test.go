@@ -1,9 +1,11 @@
 package httpapi
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -218,10 +220,13 @@ func TestMessagesRequestLogRecordsJSONFailure(t *testing.T) {
 	for _, tc := range []struct {
 		name, encoding, detail string
 		body                   io.Reader
+		wireBody               string
 		status                 int
 	}{
 		{name: "empty", body: strings.NewReader(""), detail: "Messages request body is empty", status: 400},
-		{name: "truncated", body: strings.NewReader(`{"model":`), detail: "Messages request JSON ended unexpectedly", status: 400},
+		{name: "truncated", body: strings.NewReader(`{"model":`), detail: "Messages request JSON ended unexpectedly (read 9 of 9 declared bytes)", status: 400},
+		{name: "short HTTP body", wireBody: "Content-Length: 40\r\n\r\n" + `{"model":`, detail: "Messages HTTP request body ended unexpectedly (read 9 of 40 declared bytes)", status: 400},
+		{name: "incomplete chunked body after JSON", wireBody: "Transfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n", detail: "Messages HTTP request body ended unexpectedly (read 2 bytes)", status: 400},
 		{name: "syntax", body: strings.NewReader(`{"model":PRIVATE_MARKER}`), detail: "Messages request JSON syntax error at byte ", status: 400},
 		{name: "gzip", encoding: "GZip", body: strings.NewReader("\x1f\x8b"), detail: "Messages request JSON syntax error at byte 1 (Content-Encoding: gzip)", status: 400},
 		{name: "type", body: strings.NewReader(`{"model":"fixture","max_tokens":"PRIVATE_MARKER"}`), detail: "Messages request JSON type mismatch at byte ", status: 400},
@@ -233,10 +238,20 @@ func TestMessagesRequestLogRecordsJSONFailure(t *testing.T) {
 			sink := &fakeRequestLogSink{}
 			h := &handlers{requestLogs: sink, metrics: newRecorder(nil), clock: runtime.NewSystemClock()}
 			req := httptest.NewRequest(http.MethodPost, "/v1/messages", tc.body)
+			if tc.wireBody != "" {
+				wire := "POST /v1/messages HTTP/1.1\r\nHost: example.test\r\n" + tc.wireBody
+				var err error
+				req, err = http.ReadRequest(bufio.NewReader(strings.NewReader(wire)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer req.Body.Close()
+			}
 			req.Header.Set("Content-Encoding", tc.encoding)
 			ctx := context.WithValue(req.Context(), identityKey{}, Identity{TenantID: "tnt_1"})
 			rec := httptest.NewRecorder()
-			h.requestLogMiddleware(http.HandlerFunc(h.anthropicMessages)).ServeHTTP(rec, req.WithContext(ctx))
+			handler := withLogging(slog.New(slog.DiscardHandler), h.requestLogMiddleware(http.HandlerFunc(h.anthropicMessages)))
+			handler.ServeHTTP(rec, req.WithContext(ctx))
 
 			if rec.Code != tc.status || len(sink.records) != 1 {
 				t.Fatalf("status %d, records %d", rec.Code, len(sink.records))

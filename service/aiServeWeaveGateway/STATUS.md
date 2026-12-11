@@ -529,6 +529,8 @@ Gateway 进程的 JSON 日志输出到标准输出。Compose 将容器输出同�
 
 6. **Messages 请求体解析（2026-11-24）。** `POST /v1/messages` 在运维检索的 `error_detail` 中记录脱敏原因：空请求体、提前结束、JSON 语法或类型错误及字节位置、多个 JSON 值、读取失败或超过大小上限。声明 gzip 时记录固定的 gzip 标记，不记录请求正文或解析器原始错误。校验首个 JSON 值后的内容时若触发大小上限，也返回 413 `request_too_large`。其余 JSON 解析失败继续返回 400 `invalid_request_error`。Gateway 默认测试通过，生产部署待验收，已有请求记录无法补写此次解析详情。
 
+   `POST /v1/messages` 和 `POST /v1/messages/count_tokens` 的提前结束详情区分 HTTP 请求体读取中断与 JSON 文档不完整，并记录实际读取的字节数及已知的 `Content-Length`。判断基于 Gateway 这一跳收到的 HTTP 请求，客户端仍收到原有的 400 错误。生产部署待验收。
+
 请求日志另外记录两项毫秒耗时。`queue_wait_ms` 累加请求在 Gateway 共享队列和 Agent 本地准入队列中的等待，覆盖成功、排队超时及收到计时的失败请求。`claude_cli_ms` 累加 Agent 回报的 Claude Code CLI 回合经过时间，包含 CLI 启动和上游响应等待。两项都按实际观测上报，Agent 断线或请求取消时可能收不到最后一段计时。
 
 控制面侧的表结构、内部推送端点幂等性、两个检索端点与保留期见 [ControlPlane STATUS「请求日志检索（P09/C28）」](../aiServeWeaveControlPlane/STATUS.md#请求日志检索p09c28)。

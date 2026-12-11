@@ -759,8 +759,8 @@ func handleAnthropicDispatchError(w http.ResponseWriter, logger *slog.Logger, er
 
 var errMessagesTrailingJSON = errors.New("multiple JSON values")
 
-// writeMessagesJSONError records only the parse category and byte offset.
-// writeMessagesJSONError 仅记录解析错误的类别与字节位置。
+// writeMessagesJSONError records the failure category and available byte diagnostics.
+// writeMessagesJSONError 记录解析错误的类别与可用的字节诊断信息。
 func writeMessagesJSONError(w http.ResponseWriter, r *http.Request, err error) {
 	var syntax *json.SyntaxError
 	var wrongType *json.UnmarshalTypeError
@@ -775,6 +775,18 @@ func writeMessagesJSONError(w http.ResponseWriter, r *http.Request, err error) {
 		detail = "Messages request body is empty"
 	case errors.Is(err, io.ErrUnexpectedEOF):
 		detail = "Messages request JSON ended unexpectedly"
+		if body, ok := r.Body.(*bodyTimer); ok {
+			// The JSON decoder can also synthesize ErrUnexpectedEOF from a clean body EOF.
+			// JSON 解码器也可能在请求体正常结束时因 JSON 不完整而产生 ErrUnexpectedEOF。
+			if body.unexpectedEOF {
+				detail = "Messages HTTP request body ended unexpectedly"
+			}
+			if r.ContentLength >= 0 {
+				detail += fmt.Sprintf(" (read %d of %d declared bytes)", body.bytes, r.ContentLength)
+			} else {
+				detail += fmt.Sprintf(" (read %d bytes)", body.bytes)
+			}
+		}
 	case errors.Is(err, errMessagesTrailingJSON):
 		detail = "Messages request body contains more than one JSON value"
 	case errors.As(err, &syntax):
