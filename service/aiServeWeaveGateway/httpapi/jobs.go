@@ -38,7 +38,7 @@ const MaxRunRequestBytes = 1 << 20
 // multipart 运行请求——是整个请求，包含文件在内，而不只是 MaxRunRequestBytes
 // 原本覆盖的那个 "inputs" 字段。它比 MaxRunRequestBytes 大得多，因为它是
 // 按真实图片与短视频片段来设定的，而不是一个 JSON 标量映射。
-const MaxWorkflowUploadBytes = 200 << 20
+const MaxWorkflowUploadBytes = 500 << 20
 
 // maxWorkflowUploadMemory is the in-memory threshold ParseMultipartForm uses
 // before spilling a part to a temporary file on disk. It bounds RAM use per
