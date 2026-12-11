@@ -49,7 +49,8 @@ curl -s -o /dev/null -w '%{http_code}\n' https://api.open7x.com/v1/models       
 openssl s_client -connect 127.0.0.1:443 -servername agent.open7x.com </dev/null 2>/dev/null | grep -m1 subject
 openssl s_client -connect 127.0.0.1:443 -servername registry.open7x.com </dev/null 2>/dev/null | grep -m1 subject
 tail -n 3 /var/log/nginx/access.log      # 第一列是客户端 IP，不是 127.0.0.1
-tail -f /var/log/nginx/stream.log        # sni=... upstream=...
+tail -f /var/log/nginx/stream.log        # sni=... upstream=...（连接关闭时才写入）
+ss -Htn state established '( sport = :443 )' | awk '{print $4}' | sort | uniq -c   # 当前连在 443 上的对端
 ```
 
 Registry 签发的服务端证书 CN 都是 `aiserveweave-registry`，Gateway 隧道证书也一样，校验看 SAN 里的域名。
@@ -59,15 +60,15 @@ Registry 签发的服务端证书 CN 都是 `aiserveweave-registry`，Gateway �
 已有部署的 `deploy/.env` 保留旧端口，升级不会自动切换。按以下顺序迁移，每一步都可单独回退：
 
 1. 按上面的步骤配置 Nginx。此时 8443 与 9443 仍对外开放，现有节点不受影响。
-2. 在 `deploy/.env` 设置 `GATEWAY_ADVERTISE_ADDR=agent.open7x.com:443`、`REGISTRY_ADVERTISE_ADDR=registry.open7x.com:443`，然后执行 `docker compose up -d gateway controlplane`。Gateway 经名册把新地址推给所有已连接的 Agent，新签发的接入包与安装命令也使用 443。
-3. 观察 `stream.log`，确认各节点改从 `sni=agent.open7x.com` 进入。
+2. 在 `deploy/.env` 设置 `GATEWAY_ADVERTISE_ADDR=agent.open7x.com:443`、`REGISTRY_ADVERTISE_ADDR=registry.open7x.com:443`，然后执行 `docker compose up -d gateway controlplane`。Gateway 经名册把新地址推给所有已连接的 Agent，新签发的接入包与安装命令也使用 443。Agent 收到名册后会关闭 8443 上的种子连接、改拨 443，因此切换前先确认每个节点都能访问 `agent.open7x.com:443`，否则该节点会离线。
+3. 在 Gateway 主机用 `ss -Htn state established '( sport = :443 )'` 确认各节点的公网 IP 已连在 443 上，节点日志出现 `tunnel connected`。`stream.log` 只在连接关闭时写入，长连的隧道不会立刻出现在里面。
 4. Agent 重启时先拨本地 `agent.yaml` 的 `gateway.endpoints`，再由名册接管。把各节点的 `endpoints` 与 `registry` 改为 `:443`；未改的节点在 8443 关闭后重启会连不上。
 5. 所有节点都已改完后，在 `deploy/.env` 设置 `GATEWAY_TUNNEL_BIND=127.0.0.1`、`REGISTRY_BIND=127.0.0.1`，执行 `docker compose up -d gateway registry` 关闭公网直连端口，并在安全组中关掉 8443 与 9443。也可以保留它们作为备用入口。
 
 运维注意：
 
 - restart Nginx 会断开所有隧道，Agent 会在几秒内重连。只改站点内容时用 reload。
-- Gateway 看到的隧道对端都是 `127.0.0.1`，节点的公网 IP 只记录在 `stream.log`。
+- Gateway 看到的隧道对端都是 `127.0.0.1`，节点的公网 IP 只记录在 `stream.log`（连接关闭时写入），在线连接用 `ss` 查看。
 - stream 层的 `proxy_timeout` 是两次读写之间的最长间隔，不能短于 api 站点的 `proxy_read_timeout`（3600 秒），否则长时间没有输出的 SSE 会被切断。
 
 ## 对话等待队列
