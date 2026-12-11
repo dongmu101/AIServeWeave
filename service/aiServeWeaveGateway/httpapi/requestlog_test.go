@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -212,6 +214,58 @@ func TestRequestLogMiddlewareRecordsModelOnSuccess(t *testing.T) {
 	got := sink.records[0]
 	if got.Model != wantModel || got.ErrorCode != "" || got.ErrorMessage != "" || got.ErrorDetail != "" {
 		t.Fatalf("successful request log = %+v, want the truncated model and empty error fields", got)
+	}
+}
+
+func TestGatewayRequestLogCorrelatesWithIngress(t *testing.T) {
+	const edgeID = "0123456789abcdef0123456789abcdef"
+	for _, tc := range []struct {
+		name   string
+		values []string
+		want   string
+	}{
+		{name: "ingress", values: []string{edgeID}, want: edgeID},
+		{name: "direct"},
+		{name: "invalid length", values: []string{edgeID + "0"}},
+		{name: "non-hexadecimal", values: []string{edgeID[:31] + "z"}},
+		{name: "duplicate", values: []string{edgeID, edgeID}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, nil))
+			req := httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+			for _, value := range tc.values {
+				req.Header.Add("X-Edge-Request-Id", value)
+			}
+			rec := httptest.NewRecorder()
+			var handlerID string
+			withLogging(logger, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				handlerID = requestIDFrom(r.Context())
+				w.WriteHeader(http.StatusBadRequest)
+			})).ServeHTTP(rec, req)
+
+			var entry struct {
+				RequestID     string  `json:"request_id"`
+				EdgeRequestID *string `json:"edge_request_id"`
+				Status        int     `json:"status"`
+			}
+			if err := json.Unmarshal(logs.Bytes(), &entry); err != nil {
+				t.Fatal(err)
+			}
+			if entry.RequestID == "" || entry.RequestID == edgeID || entry.RequestID != handlerID || entry.RequestID != rec.Header().Get("X-Request-Id") {
+				t.Fatalf("Gateway request ID does not match the handler and response: %s", logs.String())
+			}
+			if entry.Status != http.StatusBadRequest {
+				t.Fatalf("logged status = %d, want 400", entry.Status)
+			}
+			if tc.want == "" {
+				if entry.EdgeRequestID != nil {
+					t.Fatalf("unexpected edge request ID %q", *entry.EdgeRequestID)
+				}
+			} else if entry.EdgeRequestID == nil || *entry.EdgeRequestID != tc.want {
+				t.Fatalf("missing or incorrect edge request ID: %s", logs.String())
+			}
+		})
 	}
 }
 

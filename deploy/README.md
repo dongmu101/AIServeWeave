@@ -91,6 +91,21 @@ grep -F '<请求 ID>' logs/gateway/*.log*
 
 同步 `docker-compose.yaml` 和 `service-logs.sh` 后，在部署目录运行 `docker compose up -d --no-build --pull never`，用现有镜像按配置重建容器。部署目录里的文件从启用后开始记录。旧容器现存日志可在重建前用 `docker compose logs` 导出。
 
+### 关联 Nginx API 入口和 Gateway 日志
+
+`api.open7x.com` 的 Nginx 示例为每笔请求生成 `edge_request_id`，并通过 `X-Edge-Request-Id` 转发给 Gateway，覆盖客户端传入的同名请求头。Gateway 在同一条 JSON 日志里记录 `edge_request_id` 和自身的 `request_id`。Nginx 收到 Gateway 的响应头时，访问日志也会记录 `gateway_request_id`。
+
+拿到 API 返回的 `X-Request-Id` 时，按它查 Gateway 日志并取出 `edge_request_id`。客户端提前断开时，可先按路径和时间定位 Nginx 的访问日志，然后用其中的 `edge_request_id` 在部署目录下查询两边已记录的请求。
+
+```bash
+grep -F 'edge_request_id=<入口请求 ID> ' /var/log/nginx/access.log
+grep -F '"edge_request_id":"<入口请求 ID>"' logs/gateway/gateway.log*
+```
+
+入口日志另含 `request_length`、收到的 `Content-Length`、`Content-Encoding`、`Transfer-Encoding`、`request_completion` 和 `upstream_status`。`request_length` 包含请求行和请求头。排查上传时，使用入口记录的 `content_length` 对照 Gateway 的 `body_bytes`，结合完成状态和上游状态判断故障阶段。
+
+已有部署需升级 Gateway，并同步 [Nginx 示例](nginx.example.conf) 中的 `aisw_api` 日志格式、API 的 `access_log` 和 `X-Edge-Request-Id` 转发配置。运行 `nginx -t` 校验配置后重载 Nginx。
+
 ## 对象存储
 
 文件有两类去处：

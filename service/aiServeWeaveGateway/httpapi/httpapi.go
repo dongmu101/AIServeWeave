@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/hex"
 	"log/slog"
 	"net/http"
 	"time"
@@ -1007,10 +1008,12 @@ func (h *handlers) observe(next http.Handler) http.Handler {
 // response is complete. It never logs a request body or the model's output;
 // for a request with a body it adds the byte count and read timing
 // (bodyTimer), which separates a slow client upload from slow serving.
+// The ingress ID links this log entry to the reverse proxy's access log.
 func withLogging(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		requestID := newRequestID()
+		edgeID := edgeRequestID(r.Header)
 		w.Header().Set("X-Request-Id", requestID)
 		ctx := withRequestID(r.Context(), requestID)
 		r = r.WithContext(ctx)
@@ -1030,8 +1033,23 @@ func withLogging(logger *slog.Logger, next http.Handler) http.Handler {
 			slog.Duration("duration", time.Since(start)),
 			slog.String("request_id", requestID),
 		}, body.logAttrs()...)
+		if edgeID != "" {
+			attrs = append(attrs, slog.String("edge_request_id", edgeID))
+		}
 		logger.Info("request", attrs...)
 	})
+}
+
+func edgeRequestID(headers http.Header) string {
+	values := headers.Values("X-Edge-Request-Id")
+	var decoded [16]byte
+	if len(values) != 1 || len(values[0]) != hex.EncodedLen(len(decoded)) {
+		return ""
+	}
+	if _, err := hex.Decode(decoded[:], []byte(values[0])); err != nil {
+		return ""
+	}
+	return values[0]
 }
 
 // statusWriter captures the status code a handler writes, since
