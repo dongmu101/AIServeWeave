@@ -20,12 +20,10 @@ import "time"
 // the primary key is (id, created_at): the dedup holds because the Gateway's
 // outbox resends a record with the CreatedAt it was first stamped with.
 //
-// Outcome is a closed classification derived purely from StatusCode by the
-// Gateway before this row ever exists. Model, ErrorCode, ErrorMessage and
-// ErrorDetail are filled only for a failed request (status 400 and up), for
-// troubleshooting, and stay empty for a successful one; ErrorDetail is the
-// server-side cause the client never saw and is shown on the operator search
-// only.
+// The Gateway derives Outcome from the HTTP status or stream result. It
+// records Model when known and records ErrorCode and ErrorMessage on HTTP or
+// stream failures. ErrorDetail is an internal dispatch error shown only to
+// operators.
 //
 // RequestLog 是一次已通过鉴权的推理前门请求(OpenAI、Anthropic Messages、
 // Ollama、音频、rerank 或模型列表；Endpoint 存 Gateway 为它定的封闭短名，最长
@@ -36,10 +34,8 @@ import "time"
 // CreatedAt 按天做 RANGE 分区，因此主键是 (id, created_at)：去重依然成立，
 // 因为 Gateway 的 outbox 重发记录时沿用其首次生成时的 CreatedAt。
 //
-// Outcome 是 Gateway 在这一行存在之前就已从 StatusCode 纯粹推导出的封闭分类。
-// Model、ErrorCode、ErrorMessage 与 ErrorDetail 只为失败请求（状态码 400 及以上）
-// 填写以便排错，成功请求留空；ErrorDetail 是客户端看不到的服务端原因，只在运维
-// 检索中显示。
+// Gateway 按 HTTP 状态或流终态设置 Outcome。已知请求模型时填写 Model，HTTP 或流式失败时
+// 记录 ErrorCode 和 ErrorMessage。ErrorDetail 是派发失败的内部原因，只在运维检索中显示。
 type RequestLog struct {
 	ID         string    `gorm:"primaryKey;size:64"`
 	TenantID   string    `gorm:"size:40;not null"`
@@ -56,10 +52,10 @@ type RequestLog struct {
 	ErrorDetail  string `gorm:"size:1024;not null;default:''"`
 }
 
-// Length limits of the failure columns. CreateRequestLogs cuts longer values
+// Length limits of the model and error columns. CreateRequestLogs cuts longer values
 // on a rune boundary instead of letting the database reject the batch.
 //
-// 失败字段列的长度上限。CreateRequestLogs 在 rune 边界截断更长的值，而不是让数据库
+// 模型和错误字段列的长度上限。CreateRequestLogs 在 rune 边界截断更长的值，而不是让数据库
 // 拒绝整批写入。
 const (
 	RequestLogModelMax        = 128

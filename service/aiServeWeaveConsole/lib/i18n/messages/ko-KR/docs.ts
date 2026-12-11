@@ -1,4 +1,6 @@
 const docs = {
+  "docs.messagesTenantCacheHighlight": "safeguards가 없는 네이티브 Claude 요청에는 할당량 페이지에 지정한 테넌트의 프롬프트 캐시 유지 시간이 적용됩니다. 기본값은 5분입니다. 1시간을 선택하면 캐시 중단점이 없는 요청에서 자동 캐싱이 활성화됩니다. 실제 1시간 캐시 쓰기에는 일반 입력 단가의 두 배가 부과됩니다. 설정 적용 후에도 32 MiB 제한이 적용됩니다.",
+  "docs.messagesTenantCacheControl": "네이티브 Claude Messages의 최상위 자동 캐시 설정입니다. ephemeral 중단점은 5m 또는 1h를 사용할 수 있습니다. safeguards가 없는 네이티브 전달 요청에는 테넌트 설정이 적용되고, safeguards가 있는 요청은 클라이언트 설정을 유지합니다.",
   "docs.d0000": "워크플로 및 작업",
   "docs.d0001": "결과물 다운로드",
   "docs.d0002": "artifact_id로 워크플로가 생성한 파일을 다운로드합니다. 응답 본문은 파일의 원시 바이트입니다.",

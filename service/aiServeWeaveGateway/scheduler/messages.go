@@ -2,14 +2,20 @@ package scheduler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"math/rand"
 	"slices"
 
 	"AIServeWeave/common/runtime"
+	"AIServeWeave/common/tunnelwire"
 	"AIServeWeave/service/aiServeWeaveGateway/routing"
 )
+
+// ErrClaudeCacheBodyTooLarge means applying the cache policy prevents dispatch to Claude.
+// ErrClaudeCacheBodyTooLarge 表示应用缓存策略后请求体过大，无法派发给 Claude。
+var ErrClaudeCacheBodyTooLarge = errors.New("scheduler: Messages body exceeds the size limit with the configured Claude prompt cache")
 
 // CountMessagesTokens routes only to a counter advertised by the selected model.
 func (s *Scheduler) CountMessagesTokens(ctx context.Context, req runtime.MessagesRequest) (runtime.MessagesTokenCount, error) {
@@ -172,7 +178,7 @@ func (s *Scheduler) MessagesContinue(ctx context.Context, c Candidate, req runti
 // 另一个节点空闲时仍返回 429。首个事件之前隧道断开会换一次节点（见 lostSlot）。所有候选都已满且设置了 Config.ChatQueue 时，它会等待
 // 某个候选空出来（见 WaitQueue）再作答。
 func (s *Scheduler) MessagesStart(ctx context.Context, req runtime.MessagesRequest) (runtime.Stream[runtime.MessagesEvent], Candidate, error) {
-	return s.MessagesStartWithAntigravity(ctx, req, nil)
+	return s.MessagesStartWithAntigravity(ctx, req, nil, nil)
 }
 
 // AntigravityChat carries the compatible form of a Messages request and the
@@ -185,21 +191,22 @@ type AntigravityChat struct {
 
 // MessagesStartWithAntigravity lets a compatible request share the routing and
 // pre-output retry loop across Claude Code and Antigravity. A nil alternative
-// preserves the Messages-only path.
+// preserves the Messages-only path. claudeJSON, when set, replaces the
+// original body only on a Claude Code candidate.
 // MessagesStartWithAntigravity 为兼容请求在 Claude Code 与 Antigravity 之间复用路由及首事件前的重试。
-// chat 为 nil 时只使用 Messages 路径。
-func (s *Scheduler) MessagesStartWithAntigravity(ctx context.Context, req runtime.MessagesRequest, chat *AntigravityChat) (runtime.Stream[runtime.MessagesEvent], Candidate, error) {
+// chat 为 nil 时只使用 Messages 路径。claudeJSON 非空时仅在 Claude Code 候选上替换原始请求体。
+func (s *Scheduler) MessagesStartWithAntigravity(ctx context.Context, req runtime.MessagesRequest, chat *AntigravityChat, claudeJSON json.RawMessage) (runtime.Stream[runtime.MessagesEvent], Candidate, error) {
 	ctx, admitted := admitModel(ctx, req.Model)
 	if !admitted {
 		return nil, Candidate{}, ErrModelNotAllowed
 	}
-	stream, c, err, busy := s.attemptMessagesStart(ctx, req, chat)
+	stream, c, err, busy := s.attemptMessagesStart(ctx, req, chat, claudeJSON)
 	if err == nil || !busy || s.chatQueue == nil {
 		return stream, c, err
 	}
 	err = s.chatQueue.Wait(ctx, req.Model, err, func() (error, bool) {
 		var err error
-		stream, c, err, busy = s.attemptMessagesStart(ctx, req, chat)
+		stream, c, err, busy = s.attemptMessagesStart(ctx, req, chat, claudeJSON)
 		return err, busy
 	})
 	if err != nil {
@@ -214,7 +221,7 @@ func (s *Scheduler) MessagesStartWithAntigravity(ctx context.Context, req runtim
 //
 // attemptMessagesStart 对当前候选跑一轮。busy 报告它尝试过的每个候选是否都已满，这是
 // MessagesStart 唯一会等待的失败。
-func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.MessagesRequest, chat *AntigravityChat) (runtime.Stream[runtime.MessagesEvent], Candidate, error, bool) {
+func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.MessagesRequest, chat *AntigravityChat, claudeJSON json.RawMessage) (runtime.Stream[runtime.MessagesEvent], Candidate, error, bool) {
 	capability := messagesCapability(req)
 	key := s.withPin(ctx, s.sessionAffinity(ctx))
 	candidates := s.messagesStartCandidates(ctx, req.Model, capability, key, chat)
@@ -226,11 +233,20 @@ func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.Messag
 	var cooled cooledCandidates
 	var pass busyPass
 	var lost lostSlot
+	skippedOversized := false
 	for _, c := range candidates {
+		target := req
+		if len(claudeJSON) > 0 && c.Kind == runtime.KindClaude {
+			if len(claudeJSON) > tunnelwire.MaxMessagesJSONBytes {
+				skippedOversized = true
+				continue
+			}
+			target.JSON = claudeJSON
+		}
 		if s.skipCooling(c, &cooled) {
 			continue
 		}
-		stream, err := s.openMessagesCandidate(ctx, c, req, chat)
+		stream, err := s.openMessagesCandidate(ctx, c, target, chat)
 		if err == nil {
 			var first runtime.MessagesEvent
 			first, err = stream.Recv()
@@ -256,6 +272,9 @@ func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.Messag
 			return nil, c, err, false
 		}
 		s.metrics.Retry(capability)
+	}
+	if lastErr == nil && skippedOversized {
+		lastErr = ErrClaudeCacheBodyTooLarge
 	}
 	return nil, Candidate{}, cooled.or(lastErr), pass.allBusy() && busyError(lastErr)
 }

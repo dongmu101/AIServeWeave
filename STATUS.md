@@ -6,6 +6,12 @@
 
 推理请求检索能识别 HTTP 200 开流后的失败，并保留实际 HTTP 状态。Gateway 新增按配置路由别名统计的有效首内容耗时与流终态指标，覆盖 Chat Completions、Responses、Anthropic Messages、Ollama Chat/Generate 和 Gemini 流式生成。全仓 Go 默认测试及新增流式用例的竞态检查通过。仅需更新 Gateway，生产基线待采集。指标与查询见 [Gateway](service/aiServeWeaveGateway/STATUS.md#有效首内容与流终态)。
 
+## Claude 提示词缓存设置（2026-12-10）
+
+租户所有者和管理员可在 Console「配额」页为不带 `safeguards` 的原生 Claude Messages 选择 5 分钟（默认）或 1 小时。实际报告的 1 小时写入按普通输入单价的 2 倍计费，命中沿用缓存读取单价。先确认 Claude Agent 包含 2026-12-04 的原生缓存断点保真修复，再迁移并升级控制面，最后依次升级 Gateway 和 Console。生产部署与真实 Claude 上游待验收。见 [计费说明](docs/billing-token-pricing.md#计量项)。
+
+本地已在 MySQL 9.7 与 PostgreSQL 18 验证迁移、旧租户默认值、切换与重复保存。Gateway 回归覆盖空缓存标记、大请求、带 `safeguards` 的请求与其他运行时。已安装的 Claude CLI 对本机模拟上游通过 8 轮带 `safeguards` 的原生请求测试。
+
 ## Studio 对话附件与对话体验（2026-12-10）
 
 Studio 对话可以发送图片（png、jpg、gif、webp）与文本文件（txt、md、csv、json），每条至多 10 个、单个 20 MiB，先上传到对象存储再随消息发送，之后每一轮随历史重新发给模型；PDF 暂不开放。同日还交付了按对话设置温度与最大输出长度（`studio/0012`）、编辑提问后重发、系统提示词、回复的模型与用量、代码高亮与复制、回到底部、模型搜索、首页示例、思考计时与快捷键。默认测试通过，浏览器与真实视觉模型尚未验收。先迁移并升级控制面（`studio/0011`、`0012`），再升级 Gateway 与 Studio；需要配置对象存储。Claude CLI、Codex 等只收文本的模型收到图片时提示「当前模型不支持图片」。详见 [Studio](service/aiServeWeaveStudio/STATUS.md#对话附件2026-12-10代码已交付未在浏览器与真实环境验收) 和 [Gateway](service/aiServeWeaveGateway/STATUS.md#studio-对话附件2026-12-10代码已交付未经真实环境验收)。

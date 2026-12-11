@@ -319,10 +319,7 @@ export function AlipayBilling({ canPurchase, returning, onRedeemed }: { canPurch
   return <div className="grid gap-4">
     <Card>
       <CardHeader className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <CardTitle className="text-lg font-semibold tracking-tight"><Message id="tenant.alipayPlans" /></CardTitle>
-          <Badge variant="outline" className="h-6 border-brand/50 bg-brand/20 px-2.5 text-accent-foreground"><Message id="tenant.usageCreditsNote" /></Badge>
-        </div>
+        <CardTitle className="min-w-0 text-lg font-semibold tracking-tight"><Message id="tenant.alipayPlans" /></CardTitle>
         <Button variant="outline" disabled={overview.loading} onClick={() => { setNotice(null); refresh(); }}><Message id="common.refresh" /></Button>
       </CardHeader>
       <CardContent className="grid gap-4">
@@ -595,7 +592,7 @@ function PlanOffer({ plan, overview, deal, enabled }: { plan: AlipayPlan; overvi
   return <div className={cn("flex h-full flex-col gap-4 rounded-xl border p-5 transition-[border-color,box-shadow] hover:border-brand/60 hover:shadow-sm", best && "border-brand bg-brand/5")}>
     <div className="grid gap-1">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        {credits !== null ? <p className="font-heading text-3xl font-semibold tracking-tight tabular-nums">{t("tenant.billingCreditsValue", { credits: formatCredits(credits, locale) })}</p>
+        {credits !== null ? <p className="font-heading text-3xl font-semibold tracking-tight tabular-nums">{formatCreditsUsd(credits, locale, "amount")}</p>
           : <p className="line-clamp-2 min-w-0 text-lg font-semibold break-all" title={plan.name}>{plan.name || plan.skuId}</p>}
         {best ? <Badge className="bg-brand text-brand-foreground"><Message id="tenant.alipayBestValue" /></Badge> : null}
       </div>

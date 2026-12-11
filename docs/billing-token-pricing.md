@@ -42,6 +42,8 @@
 
 某个计量项没有自己的单价时，**按父项的单价计费**（`input.cache_write.1h` → `input.cache_write` → `input`）。所以价目表没有缓存价时，缓存 token 就按普通输入价收，不会少收。
 
+租户在 Console「配额」页为不带 `safeguards` 的原生 Claude Messages 启用 1 小时缓存后，Claude 实际报告的 `input.cache_write.1h` 按同一上下文档位的普通输入单价的 **2 倍**计价，并沿用该请求已有的模型与方案倍率。缓存读取、5 分钟写入、普通输入和输出各用原单价。账本根据 Gateway 在请求处理时记录的 `claude_prompt_cache_ttl` 属性计价，配置在推理后变更不改变该笔用量。已有缓存条目的时长由上游管理，命中旧的 5 分钟缓存仍按原时长续期。[Anthropic 提示词缓存](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#mixing-different-ttls)
+
 **长上下文档位**：价目表给了「输入超过 N token 时」的单价（例如 200k、272k 档）时，一次请求的输入总数超过 N，整次请求的各计量项都改用该档单价。
 
 ### 按请求时间计价

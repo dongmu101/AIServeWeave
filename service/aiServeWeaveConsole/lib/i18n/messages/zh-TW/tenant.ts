@@ -1,4 +1,10 @@
 const tenant = {
+  "tenant.claudePromptCache": "Claude 提示詞快取",
+  "tenant.claudePromptCacheDuration": "快取時長",
+  "tenant.claudePromptCacheFiveMinutes": "5 分鐘（預設）",
+  "tenant.claudePromptCacheOneHour": "1 小時",
+  "tenant.claudePromptCacheHelp": "適用於此租戶不帶 safeguards 的原生 Claude Messages 請求。1 小時快取寫入按一般輸入單價的 2 倍計費，命中仍按快取讀取單價計費。",
+  "tenant.claudePromptCacheSaved": "已儲存 Claude 快取時長",
   "tenant.accountMonthly": "帳號現貨",
   "tenant.accountMonthlyNote": "以法幣經線上支付購買 Agent 中指定 Claude Code 或 Codex 帳號的獨享使用權，不使用點數餘額。付款確認後切換為帳號包月，僅可使用已購買的帳號，不再按 token 扣費。每次購買或續費延長一個自然月（月底按目標月最後一天計算），到期後需手動續費。",
   "tenant.accountOperatorNote": "同一個 Agent 中的 Claude Code 與 Codex 帳號可分別獨享販售，每個商品綁定各自的執行環境，以法幣標價並經 Dodo 結帳收款。請確保不同商品對應不同的實際登入帳號，避免透過其他執行環境重複共享同一登入。上架後該執行環境退出共享池，下架不影響已購買期限。",

@@ -1,4 +1,6 @@
 const docs = {
+  "docs.messagesTenantCacheHighlight": "Native Claude requests without safeguards use the tenant’s prompt cache duration from the Quota page, which defaults to 5 minutes. Selecting 1 hour enables automatic caching when there are no breakpoints. Actual one-hour writes cost twice the standard input rate. The 32 MiB limit still applies after the setting is applied.",
+  "docs.messagesTenantCacheControl": "Top-level automatic cache control for native Claude Messages. An ephemeral breakpoint can use 5m or 1h. Native passthrough requests without safeguards use the tenant setting. Requests with safeguards retain client settings.",
   "docs.d0000": "Workflows & jobs",
   "docs.d0001": "Download artifact",
   "docs.d0002": "Download a workflow-generated file by artifact_id. The response body contains the file's raw bytes.",

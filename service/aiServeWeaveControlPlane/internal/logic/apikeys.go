@@ -12,6 +12,7 @@ import (
 	"AIServeWeave/common/apikey"
 	"AIServeWeave/common/modelaccess"
 	"AIServeWeave/common/nodeaccess"
+	"AIServeWeave/common/pricing"
 	"AIServeWeave/common/quota"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/model"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/store"
@@ -214,9 +215,12 @@ func (s *Service) manageableKey(ctx context.Context, actor Actor, keyID string) 
 // Verification 是 Gateway 就它出示的 key 所能得知的内容。它不带名称、不带创建者、不带
 // 时间戳：数据面只需要知道把这次请求归给哪个租户，别无其他。
 type Verification struct {
-	Accounts *accountaccess.Policy
-	TenantID string
-	KeyID    string
+	// ClaudePromptCacheTTL is the tenant's preference for native Claude requests.
+	// ClaudePromptCacheTTL 是租户对 Claude 原生请求配置的缓存时长。
+	ClaudePromptCacheTTL string
+	Accounts             *accountaccess.Policy
+	TenantID             string
+	KeyID                string
 	// Limits is the tenant's quota, handed to the Gateway alongside the
 	// identity so enforcement costs no extra round trip. The Gateway caches
 	// the whole verification, so a limit change takes effect within the same
@@ -349,7 +353,7 @@ func (s *Service) VerifyTenant(ctx context.Context, tenantID string) (Verificati
 	if err != nil {
 		return Verification{}, err
 	}
-	verification := Verification{TenantID: tenant.ID, Limits: tenant.Limits(), BillingBlocked: blocked}
+	verification := Verification{TenantID: tenant.ID, Limits: tenant.Limits(), BillingBlocked: blocked, ClaudePromptCacheTTL: tenant.PromptCacheTTL()}
 	if !policy.Unrestricted() {
 		verification.Models = &policy
 	}
@@ -381,4 +385,23 @@ func (s *Service) SetTenantLimits(ctx context.Context, actor Actor, limits quota
 		fmt.Sprintf("requests_per_minute=%d tokens_per_minute=%d max_concurrent=%d",
 			limits.RequestsPerMinute, limits.TokensPerMinute, limits.MaxConcurrent), actor.IP)
 	return limits, nil
+}
+
+// SetClaudePromptCacheTTL lets an owner or admin change their tenant's cache TTL.
+// SetClaudePromptCacheTTL 允许所有者或管理员修改本租户的缓存时长。
+func (s *Service) SetClaudePromptCacheTTL(ctx context.Context, actor Actor, ttl string) error {
+	if actor.Role != model.RoleOwner && actor.Role != model.RoleAdmin {
+		return ErrForbidden
+	}
+	if ttl != pricing.PromptCacheTTL5m && ttl != pricing.PromptCacheTTL1h {
+		return fmt.Errorf("%w: Claude prompt cache TTL must be 5m or 1h", ErrInvalidInput)
+	}
+	if err := s.store.UpdateClaudePromptCacheTTL(ctx, actor.TenantID, ttl); err != nil {
+		return translate(err)
+	}
+	if s.invalidator != nil {
+		s.invalidator.InvalidateAll(ctx)
+	}
+	s.audit(ctx, actor.TenantID, actor.UserID, model.ActionClaudePromptCache, actor.TenantID, "ttl="+ttl, actor.IP)
+	return nil
 }

@@ -65,6 +65,8 @@ test("the allowlist admits exactly the calls the Console makes", () => {
       path: "/admin/v1/tenants/limits",
       want: "/admin/v1/tenants/limits",
     },
+    { name: "set Claude cache", method: "PUT", path: "/admin/v1/tenants/claude-prompt-cache", want: "/admin/v1/tenants/claude-prompt-cache" },
+    { name: "wrong method on Claude cache", method: "POST", path: "/admin/v1/tenants/claude-prompt-cache", want: null },
     { name: "read audit", method: "GET", path: "/admin/v1/audit", want: "/admin/v1/audit" },
     {
       name: "read the current tenant and its quota",
@@ -329,6 +331,13 @@ test("platform operations and audit are allowlisted only on their own surface", 
 test("platform operator list forwards only its filters", () => {
   const result = resolveOperatorUpstream("GET", ["operator", "v1", "operators"], new URLSearchParams("limit=10&cursor=c&status=active&q=ops&tenant_id=tnt_1"));
   assert.equal(result?.search, "?limit=10&cursor=c&status=active&q=ops");
+});
+
+test("the request model filter is forwarded only for platform request search", () => {
+  const query = "model=vendor%2Fmodel&status=ok";
+  const operator = resolveOperatorUpstream("GET", ["operator", "v1", "requests"], new URLSearchParams(query));
+  assert.equal(new URLSearchParams(operator?.search).get("model"), "vendor/model");
+  assert.equal(resolve("GET", "/admin/v1/requests", query)?.search, "?status=ok");
 });
 
 test("node routes accept operator labels, preserving one safe path segment", () => {

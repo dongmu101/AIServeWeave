@@ -29,8 +29,8 @@ export function AuditTabs() {
   return (
     <Tabs value={tab} onValueChange={select}>
       <TabsList className="w-fit">
-        <TabsTrigger value="audit" className="flex-none px-3"><Message id="tenant.audit" /></TabsTrigger>
         <TabsTrigger value="requests" className="flex-none px-3"><Message id="tenant.requestSearch" /></TabsTrigger>
+        <TabsTrigger value="audit" className="flex-none px-3"><Message id="tenant.audit" /></TabsTrigger>
       </TabsList>
       <TabsContent value="audit" className="mt-2"><AuditView /></TabsContent>
       <TabsContent value="requests" className="mt-2"><RequestLogView /></TabsContent>

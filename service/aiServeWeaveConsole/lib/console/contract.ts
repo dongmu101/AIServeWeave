@@ -77,7 +77,10 @@ export interface Page<T> {
 export interface TenantProfile {
   tenant: Tenant;
   limits: TenantLimits;
+  claudePromptCacheTTL: ClaudePromptCacheTTL;
 }
+
+export type ClaudePromptCacheTTL = "5m" | "1h";
 
 /**
  * Tenant mirrors types.Tenant.
@@ -176,10 +179,11 @@ export interface RequestLogEntry {
   outcome: string;
   durationMs: number;
   createdAt: string;
-  /** model, errorCode and errorMessage are set only for a failed request;
+  /** model is set when the requested model is known. errorCode and errorMessage
+   * are set only for a failed request;
    * errorDetail, the server-side cause, only on the operator endpoint.
    *
-   * model、errorCode 与 errorMessage 只在失败请求上有值；服务端原因 errorDetail
+   * 已知请求模型时填写 model。errorCode 与 errorMessage 只在失败请求上有值；服务端原因 errorDetail
    * 只在运维端点上有值。 */
   model: string;
   errorCode: string;
@@ -786,7 +790,19 @@ export function parseTenantProfile(value: unknown): TenantProfile {
     limits: parseTenantLimits(
       source.limits === undefined ? fail() : source.limits
     ),
+    claudePromptCacheTTL: source.claude_prompt_cache_ttl === undefined
+      ? "5m"
+      : parseClaudePromptCacheTTL(source.claude_prompt_cache_ttl),
   };
+}
+
+function parseClaudePromptCacheTTL(value: unknown): ClaudePromptCacheTTL {
+  if (value === "5m" || value === "1h") return value;
+  return fail();
+}
+
+export function parseClaudePromptCacheSetting(value: unknown): ClaudePromptCacheTTL {
+  return parseClaudePromptCacheTTL(record(value).ttl);
 }
 
 /**

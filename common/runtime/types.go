@@ -777,9 +777,9 @@ type Usage struct {
 	// nil；推理部分仍放在 ReasoningTokens。
 	Details map[string]int64
 	// Attributes are facts about the request that pricing may key on, such
-	// as a service tier. Nothing sets them yet.
+	// as the selected Claude prompt cache TTL or a service tier.
 	//
-	// Attributes 是计价可能依据的请求属性，例如服务等级。目前还没有任何地方设置它。
+	// Attributes 是计价可能依据的请求属性，例如所选的 Claude 提示词缓存时长或服务等级。
 	Attributes map[string]string
 }
 

@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,31 +63,8 @@ func TestPushRequestLogsOfAnEmptyBatchDoesNotCallTheServer(t *testing.T) {
 	}
 }
 
-// TestPushRequestLogsMaxBatchFitsTheControlPlanesBodyLimit guards a
-// cross-service contract: the control plane's POST /internal/v1/requestlogs
-// handler bounds its request body to handler.MaxRequestLogsBodyBytes
-// (service/aiServeWeaveControlPlane/internal/handler/handlers.go, 256 KiB),
-// sized specifically for a full httpapi.DefaultRequestLogBatchSize batch
-// with headroom. Before that constant existed, a full batch of 500 records
-// (~112 KB) silently exceeded the package's shared 64 KiB decode limit, the
-// control plane returned 400, and requestLogPusher.flush dropped the whole
-// batch without retrying — invisible at low request volume and only
-// happening once a Gateway replica sustained real load. This test marshals
-// a full batch through the real client and fails if the wire size ever
-// creeps back up to the control plane's limit, so a change to either
-// constant is caught here rather than by a production replica silently
-// losing its search history again.
-//
-// TestPushRequestLogsMaxBatchFitsTheControlPlanesBodyLimit 守护一份跨服务
-// 契约：控制面 POST /internal/v1/requestlogs 的 handler 把请求体限制在
-// handler.MaxRequestLogsBodyBytes（service/aiServeWeaveControlPlane/
-// internal/handler/handlers.go，256 KiB）以内，这个值专门按一整批
-// httpapi.DefaultRequestLogBatchSize 记录留有余量设定。在这个常量出现之前，
-// 一整批 500 条记录（约 112 KB）会悄悄超出本包共用的 64 KiB decode 上限，
-// 控制面返回 400，requestLogPusher.flush 会把整批丢弃且不重试——在低请求量
-// 下完全不可见，只在某个 Gateway 副本承受真实负载时才会发生。本测试通过真实
-// 客户端序列化一整批记录，一旦线上体积重新逼近控制面的上限就会失败，从而让
-// 任一常量的改动在这里被发现，而不是让某个生产副本悄悄再次丢失检索历史。
+// JSON-escaped model names can make a full batch exceed the control plane's body limit.
+// 模型名经 JSON 转义后，满批记录可能超过控制面的请求体上限。
 func TestPushRequestLogsMaxBatchFitsTheControlPlanesBodyLimit(t *testing.T) {
 	// controlPlaneMaxRequestLogsBodyBytes mirrors the control plane's
 	// handler.MaxRequestLogsBodyBytes. It is duplicated here, not imported,
@@ -101,15 +78,34 @@ func TestPushRequestLogsMaxBatchFitsTheControlPlanesBodyLimit(t *testing.T) {
 	// 共享的契约包。这两处需要手动保持一致。
 	const controlPlaneMaxRequestLogsBodyBytes = 256 << 10
 
-	var gotBodyBytes int
+	model := strings.Repeat("<", 128)
+	var gotIDs []string
+	var posts int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Fatalf("reading the request body: %v", err)
+		posts++
+		if r.ContentLength > controlPlaneMaxRequestLogsBodyBytes {
+			t.Errorf("posted %d bytes, want at most %d", r.ContentLength, controlPlaneMaxRequestLogsBodyBytes)
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			return
 		}
-		gotBodyBytes = len(body)
-		w.WriteHeader(http.StatusOK)
-		_ = json.NewEncoder(w).Encode(map[string]int{"accepted": len(body)})
+		var body struct {
+			Records []struct {
+				RequestID string `json:"request_id"`
+				Model     string `json:"model"`
+			} `json:"records"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("reading the request body: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		for _, record := range body.Records {
+			gotIDs = append(gotIDs, record.RequestID)
+			if record.Model != model {
+				t.Errorf("model = %q, want %q", record.Model, model)
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]int{"accepted": len(body.Records)})
 	}))
 	defer server.Close()
 
@@ -135,21 +131,24 @@ func TestPushRequestLogsMaxBatchFitsTheControlPlanesBodyLimit(t *testing.T) {
 			KeyDisplay: fmt.Sprintf("aisw-%08x", i),
 			Endpoint:   "embeddings",
 			StatusCode: 200,
-			Outcome:    "upstream_unavailable",
+			Outcome:    "ok",
 			DurationMS: 123456,
 			CreatedAt:  now,
+			Model:      model,
 		}
 	}
 	if err := client.PushRequestLogs(context.Background(), records); err != nil {
 		t.Fatalf("PushRequestLogs() error = %v, want nil", err)
 	}
 
-	if gotBodyBytes >= controlPlaneMaxRequestLogsBodyBytes {
-		t.Fatalf("a full batch of %d records serialized to %d bytes, want comfortably under the control plane's %d byte limit (handler.MaxRequestLogsBodyBytes)",
-			httpapi.DefaultRequestLogBatchSize, gotBodyBytes, controlPlaneMaxRequestLogsBodyBytes)
+	if posts < 2 || len(gotIDs) != len(records) {
+		t.Fatalf("posted %d records in %d requests, want all %d records in multiple requests", len(gotIDs), posts, len(records))
 	}
-	t.Logf("a full batch of %d records serialized to %d bytes (control plane limit %d)",
-		httpapi.DefaultRequestLogBatchSize, gotBodyBytes, controlPlaneMaxRequestLogsBodyBytes)
+	for i, id := range gotIDs {
+		if id != records[i].RequestID {
+			t.Fatalf("record %d has ID %q, want %q", i, id, records[i].RequestID)
+		}
+	}
 }
 
 func TestNewRequestLogsClientRejectsAMisconfiguredEndpointOrToken(t *testing.T) {

@@ -75,7 +75,7 @@ func (h *handlers) nativeResponses(w http.ResponseWriter, r *http.Request, req r
 			h.persistResponseTurn(responseID, tenantID, req.PreviousResponseID, req.Model, own, reply)
 		}
 	}
-	h.nativeMessagesOutput(w, r, native, document, start, output, false)
+	h.nativeMessagesOutput(w, r, native, document, start, output, false, nil)
 }
 
 // toNativeChat refuses in Responses terms what Claude CLI cannot honour, then rebuilds the Chat form.

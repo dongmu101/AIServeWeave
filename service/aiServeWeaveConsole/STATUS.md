@@ -1,3 +1,27 @@
+## 运维请求模型筛选（2026-12-11）
+
+`/operator/requests` 可按完整的模型名或路由别名筛选，区分大小写。筛选条件随地址保留，提交新值后从第一页查询。上线需更新 Console 与 ControlPlane，无需数据库迁移。
+
+控制面测试、PostgreSQL 18 与 MySQL 9.7 的筛选分页测试、Console 类型检查、496 项单元测试、Webpack 生产构建和 11 项 Chrome 回归测试通过。尚未部署到线上。
+
+## 运维请求检索自适应布局（2026-12-11）
+
+`/operator/requests` 的列表使用正文可用宽度和剩余高度。窄屏下筛选项换行，横向滚动留在表格内，行仍按需渲染。
+
+验证：类型检查、495 项单元测试、Webpack 生产构建与 14 项 Chrome 回归测试通过。ESLint 无错误，保留告警页既有警告。尚未部署到线上。
+
+## 运维请求列表的模型列（2026-12-11）
+
+`/operator/requests` 显示调用方指定的模型或路由别名。Gateway 在解析出模型后为成功和失败请求填充已有字段，缺少模型的旧记录显示「—」。上线需更新 Gateway 与 Console，无需数据库迁移。
+
+Console 类型检查、单元测试、Webpack 生产构建与 5 项请求列表浏览器测试通过。默认 Turbopack 构建遇到本机端口绑定限制。生产部署待验收。
+
+## 配额页的 Claude 提示词缓存（2026-12-10）
+
+`/console/quota` 显示租户的 Claude 提示词缓存时长，默认为 5 分钟。所有者或管理员可单独保存 1 小时或改回 5 分钟，两个表单各自保留未提交的输入。页面说明该设置适用于不带 `safeguards` 的原生 Claude Messages，1 小时写入按普通输入单价的 2 倍计费，命中按缓存读取单价计费。
+
+类型检查、单元测试、Webpack 生产构建与配额页的浏览器测试通过。默认 Turbopack 构建在当前环境无法绑定回环端口。尚未上线。
+
 ## 公开「数据安全」页 /trust（2026-12-09）
 
 - 新增公开页面 `/trust`（无需登录，允许索引），用通俗语言说明数据处理：一次请求经过的四个环节、六条一览承诺、请求与回复内容如何处理（标准 API 不落库、不进日志；`store: true`、任务产物与 Studio 是用户主动保存的例外）、记录哪些信息、默认保留期表、安全措施、服务提供方、开源可核实与联系方式。各章节有固定锚点（如 `/trust#data-handling`）。
@@ -338,7 +362,7 @@ M1–M3、M4 的只读部分与 M5 的 C25/C26（含持久化历史与产物预�
 | [x] C25 工作流模板（只读范围） | 模板目录、输入声明、校验状态与运维副本一致性 | Gateway 文件目录经控制面聚合；版本管理、依赖编辑与发布留给根 STATUS P03 |
 | [x] C26 Job 与产物（当前范围） | 实时列表、持久化历史与详情、状态快照、取消、产物预览/下载 | 历史走 ControlPlane；取消与产物走 Console 服务端 Gateway 例外路径；尚未接入 Console SSE，重启后的下载受 Gateway 映射恢复限制 |
 | [x] C27 总览与指标 | `/operator/metrics`：请求量（按端点/状态）、成功率、延迟 p95 近似值、Token 用量与容量五组 ECharts 曲线，`dataZoom` 可交互；空态与错误态分离 | 控制面 `GET /operator/v1/metrics/history`（P08）：`internal/metricshistory` 定时抓取 Gateway/Registry 的 `/metrics` 文本、按标签白名单聚合后落地到关系库的 `metrics_history_points` 表；是平台运维视角，不按租户拆分——现有 Gateway 指标按设计不带 `tenant_id` 标签 |
-| [x] C28 请求与错误检索 | `/console/audit?tab=requests`（审计页的第二个 Tab，旧 `/console/requests` 重定向至此）、`/operator/requests`：按时间、状态、request ID 查询脱敏元数据，共享 `app/console/requests/request-log-view.tsx` 列表/分页/筛选视图；运维视角额外多一个 `tenant_id` 筛选框 | 控制面 `POST /internal/v1/requestlogs`（Gateway 异步批量上报）、`GET /admin/v1/requests`、`GET /operator/v1/requests`（P09）：新表 `request_logs`，保留期默认 30 天；不展示或记录完整 Prompt、鉴权头 |
+| [x] C28 请求与错误检索 | `/console/audit?tab=requests`（审计页的第一个 Tab，旧 `/console/requests` 重定向至此）、`/operator/requests`：按时间、状态、request ID 查询脱敏元数据，共享 `app/console/requests/request-log-view.tsx` 列表/分页/筛选视图；运维视角还可按租户 ID 与请求模型筛选 | 控制面 `POST /internal/v1/requestlogs`（Gateway 异步批量上报）、`GET /admin/v1/requests`、`GET /operator/v1/requests`（P09）：新表 `request_logs`，保留期默认 30 天；不展示或记录完整 Prompt、鉴权头 |
 | [x] C29 告警 | `/operator/alert-rules`（规则列表 + 创建/编辑/启停表单，`app/operator/alert-rules/alert-rules-view.tsx`）、`/operator/alerts`（实例列表，展示状态/触发时间/确认时间/通知发送状态，`firing` 实例提供"确认处理"按钮，`app/operator/alerts/alerts-view.tsx`），均挂在既有 `/operator` 导航、与 `/operator/metrics`（C27）相邻 | 控制面 5 个规则 CRUD 端点（`/operator/v1/alert-rules`）与 2 个实例端点（`GET /operator/v1/alerts`、`POST /operator/v1/alerts/:id/acknowledge`），均 `requirePlatformSession`（P09）：新表 `alert_rules`/`alert_instances`，评估循环无条件运行、默认 60 秒一轮；告警判定在服务端计算，浏览器只做展示与手动确认 |
 
 Job 事件逐条消费，页面离开时取消订阅，断线恢复依赖明确的后端契约；历史事件数量有上限。产物采用授权流式下载或短期链接，避免整文件缓冲。Gateway 实时视图来自有界内存；已落库的历史记录由控制面查询。非终态恢复与产物下载边界见 [Gateway STATUS](../aiServeWeaveGateway/STATUS.md#持久化与访问的现有限制)。
@@ -393,7 +417,7 @@ Job 事件逐条消费，页面离开时取消订阅，断线恢复依赖明确�
 | 契约 | `internal/types.RequestLogResponse`/`RequestLogListResponse`（控制面）、`lib/console/contract.ts` 的 `RequestLogEntry`/`parseRequestLogEntries`（Console） |
 | Gateway | `httpapi/requestlog.go`（中间件、状态码→outcome 封闭映射）、`httpapi/requestlogpush.go`（有界 channel + 后台批量推送器）、`controlplaneclient` 的 `RequestLogsClient` |
 | 控制面 | 新表 `request_logs`（`internal/store/gormstore/requestlogmigrate.go` 固定版本迁移）、`internal/store` 的 `RequestLogs` 接口（gormstore/memstore 两个实现）、`internal/logic.CreateRequestLogs`/`ListRequestLogs`、`internal/handler` 的 `POST /internal/v1/requestlogs`、`GET /admin/v1/requests`、`GET /operator/v1/requests`、`internal/requestlogretention`（保留期清理，默认 30 天） |
-| Console | `app/console/requests/request-log-view.tsx`（租户/运维共享的列表/分页/筛选视图）、`app/console/audit/audit-tabs.tsx`（租户审计页的「请求检索」Tab；`app/console/requests/page.tsx` 仅重定向）、`app/operator/(protected)/requests/page.tsx`（`/operator/requests`，多一个 `tenant_id` 筛选框）、`lib/console/upstream-routes.ts` 新增两条转发白名单 |
+| Console | `app/console/requests/request-log-view.tsx`（租户/运维共享的列表/分页/筛选视图）、`app/console/audit/audit-tabs.tsx`（租户审计页的「请求检索」Tab；`app/console/requests/page.tsx` 仅重定向）、`app/operator/(protected)/requests/page.tsx`（`/operator/requests`，可按租户 ID 与请求模型筛选）、`lib/console/upstream-routes.ts` 两条转发白名单 |
 
 详见根 STATUS 的 P09 行、[Gateway STATUS「请求日志中间件与推送（P09/C28）」](../aiServeWeaveGateway/STATUS.md#请求日志中间件与推送p09c28)、[ControlPlane STATUS「请求日志检索（P09/C28）」](../aiServeWeaveControlPlane/STATUS.md#请求日志检索p09c28)。Go 全量质量门禁与 Console `lint`/`typecheck`/`test`（149 用例）/`build` 通过；未接入真实 PostgreSQL/MySQL 跑 live 测试，详见根 STATUS 的 P09 行。
 

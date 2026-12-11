@@ -17,6 +17,7 @@ package model
 import (
 	"time"
 
+	"AIServeWeave/common/pricing"
 	"AIServeWeave/common/quota"
 )
 
@@ -115,11 +116,22 @@ type Tenant struct {
 	//
 	// 零表示不限制，这也是本列加上时所有既有行得到的值。一个升级到本功能的部署，
 	// 绝不能突然开始拒绝它昨天还接受的流量。
-	RequestsPerMinute int `gorm:"not null;default:0"`
-	TokensPerMinute   int `gorm:"not null;default:0"`
-	MaxConcurrent     int `gorm:"not null;default:0"`
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	RequestsPerMinute    int    `gorm:"not null;default:0"`
+	TokensPerMinute      int    `gorm:"not null;default:0"`
+	MaxConcurrent        int    `gorm:"not null;default:0"`
+	ClaudePromptCacheTTL string `gorm:"size:2;not null;default:5m"`
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+}
+
+// PromptCacheTTL returns the persisted Claude setting, including the default
+// for tenant values constructed without a storage default.
+// PromptCacheTTL 返回已存储的 Claude 缓存时长，对缺少存储默认值的租户对象也提供默认值。
+func (t Tenant) PromptCacheTTL() string {
+	if t.ClaudePromptCacheTTL == pricing.PromptCacheTTL1h {
+		return pricing.PromptCacheTTL1h
+	}
+	return pricing.PromptCacheTTL5m
 }
 
 // Limits renders the tenant's quota in the form the Gateway enforces. It is a
@@ -313,6 +325,7 @@ const (
 	ActionAPIKeyRevoke       = "apikey.revoke"
 	ActionAPIKeyDelete       = "apikey.delete"
 	ActionTenantLimits       = "tenant.limits"
+	ActionClaudePromptCache  = "tenant.claude_prompt_cache"
 
 	// Platform actions (STATUS.md's P01) are recorded with TenantID set to
 	// PlatformScope rather than a real tenant, since a node has no tenant.

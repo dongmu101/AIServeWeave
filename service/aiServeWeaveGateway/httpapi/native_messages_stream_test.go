@@ -20,6 +20,7 @@ import (
 	"time"
 
 	tunnelv1 "AIServeWeave/api/proto/tunnel/v1"
+	"AIServeWeave/common/pricing"
 	rt "AIServeWeave/common/runtime"
 	"AIServeWeave/common/tunnelwire"
 	"AIServeWeave/service/aiServeWeaveGateway/httpapi"
@@ -287,6 +288,97 @@ func TestNativeMessagesForwardsBytesUnchanged(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestNativeClaudeMessagesUsesTenantCacheTTL(t *testing.T) {
+	const path = "/v1/messages"
+	const unmarked = `{"model":"claude-x","max_tokens":1024,"messages":[{"role":"user","content":"hello"}]}`
+	const mixed = `{"model":"claude-x","max_tokens":1024,"cache_control":{"type":"ephemeral","ttl":"1h"},"system":[{"type":"text","text":"instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"hello","cache_control":{"type":"ephemeral","ttl":"5m"}}]}]}`
+	const nullTop = `{"model":"claude-x","max_tokens":1024,"cache_control":null,"messages":[{"role":"user","content":"hello"}]}`
+	const nullBlock = `{"model":"claude-x","max_tokens":1024,"messages":[{"role":"user","content":[{"type":"text","text":"hello","cache_control":null}]}]}`
+	const guarded = `{"model":"claude-x","max_tokens":1024,"safeguards":[{"type":"dangerous_tool_use","classifier_context":{}}],"cache_control":{"type":"ephemeral","ttl":"1h"},"messages":[{"role":"user","content":"hello"}]}`
+	largeText := strings.Replace(mixed, "hello", strings.Repeat("<", 6<<20), 1)
+	for _, tc := range []struct {
+		name, ttl, body string
+		marks, writes   int
+		kind            rt.Kind
+		preserve        bool
+	}{
+		{name: "default keeps an unmarked request", ttl: pricing.PromptCacheTTL5m, body: unmarked},
+		{name: "default normalizes all marks", ttl: pricing.PromptCacheTTL5m, body: mixed, marks: 3},
+		{name: "hour adds an automatic mark", ttl: pricing.PromptCacheTTL1h, body: unmarked, marks: 1, writes: 20},
+		{name: "hour reads carry no write surcharge", ttl: pricing.PromptCacheTTL1h, body: unmarked, marks: 1},
+		{name: "hour normalizes all marks", ttl: pricing.PromptCacheTTL1h, body: mixed, marks: 3, writes: 20},
+		{name: "hour treats null automatic cache as absent", ttl: pricing.PromptCacheTTL1h, body: nullTop, marks: 1, writes: 20},
+		{name: "hour treats null breakpoints as absent", ttl: pricing.PromptCacheTTL1h, body: nullBlock, marks: 1, writes: 20},
+		{name: "rewriting does not expand escape-heavy text", ttl: pricing.PromptCacheTTL1h, body: largeText, marks: 3, writes: 20},
+		{name: "guarded request and billing remain intact", ttl: pricing.PromptCacheTTL1h, body: guarded, writes: 20, preserve: true},
+		{name: "other native candidate receives original body", ttl: pricing.PromptCacheTTL1h, body: mixed, kind: rt.KindOllama, preserve: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ledger := &fakeUsageLedger{}
+			verifier := &fakeVerifier{answer: func(string) (httpapi.Identity, error) {
+				return httpapi.Identity{TenantID: "tnt_1", KeyID: "key_1", ClaudePromptCacheTTL: tc.ttl}, nil
+			}}
+			cfg := httpapi.Config{Verifier: verifier, UsageLedgerClient: ledger, UsageLedgerBatchSize: 1}
+			srv, h := newServer(t, cfg)
+			snapshot := nativeSnapshot("backend-1", "claude-x", true)
+			snapshot.Descriptor.Kind = rt.KindClaude
+			if tc.kind != "" {
+				snapshot.Descriptor.Kind = tc.kind
+			}
+			events := []string{
+				fmt.Sprintf(`{"type":"message_start","message":{"id":"msg_1","model":"claude-x","content":[],"usage":{"input_tokens":1,"cache_read_input_tokens":10,"cache_creation_input_tokens":%d,"cache_creation":{"ephemeral_1h_input_tokens":%d}}}}`, tc.writes, tc.writes),
+				`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}`,
+				`{"type":"message_stop"}`,
+			}
+			handle := messagesEventsHandler(events, nil, nil)
+			connectNode(t, h, "node-a", "backend-1", snapshot, func(headers *tunnelv1.RequestHeaders, data [][]byte, reply func(*tunnelv1.AgentFrame) error) error {
+				got, err := tunnelwire.UnmarshalMessagesRequest(headers.Payload)
+				if err != nil {
+					return err
+				}
+				body := string(got.JSON)
+				if tc.preserve {
+					if body != tc.body {
+						return errors.New("forwarded document changed")
+					}
+					return handle(headers, data, reply)
+				}
+				if strings.Count(body, `"cache_control":{`) != tc.marks || strings.Contains(body, `"ttl":"`+map[string]string{"5m": "1h", "1h": "5m"}[tc.ttl]+`"`) {
+					return fmt.Errorf("forwarded cache marks do not match %s: %s", tc.ttl, clip(body))
+				}
+				if tc.ttl == pricing.PromptCacheTTL1h && strings.Count(body, `"ttl":"1h"`) != tc.marks {
+					return fmt.Errorf("forwarded cache marks are missing 1h: %s", clip(body))
+				}
+				if strings.Contains(body, `\u003c`) {
+					return errors.New("forwarded document escaped literal text")
+				}
+				return handle(headers, data, reply)
+			})
+			req, err := http.NewRequest(http.MethodPost, srv.URL+path, strings.NewReader(tc.body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Authorization", "Bearer "+goodKey)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if body, err := io.ReadAll(resp.Body); err != nil || resp.StatusCode != http.StatusOK {
+				t.Fatalf("Messages response = %d %s, err = %v", resp.StatusCode, body, err)
+			}
+			gatewaytest.WaitFor(t, "usage record", func() bool { return len(ledger.snapshot()) == 1 })
+			record := ledger.snapshot()[0]
+			if got := record.Details[pricing.MeterCacheWrite1h]; got != int64(tc.writes) {
+				t.Errorf("reported 1h writes = %d, want %d", got, tc.writes)
+			}
+			if got := record.Attributes[pricing.AttrClaudePromptCacheTTL]; (got == pricing.PromptCacheTTL1h) != (!tc.preserve && tc.writes > 0) {
+				t.Errorf("recorded Claude cache TTL = %q for %d hour writes", got, tc.writes)
+			}
+		})
 	}
 }
 

@@ -285,7 +285,11 @@ func (s *Service) chargeUsage(ctx context.Context, records []model.UsageRecord) 
 		// variant; Compute already falls back to it for any other.
 		// 目前还没有为服务等级定价，因此每条记录都使用默认变体；对其他变体 Compute 也会
 		// 回落到它。
-		bill := pricing.Compute(r.PromptTokens, r.CompletionTokens, r.ReportedDetails, price.prices, "", price.rates...)
+		compute := pricing.Compute
+		if r.ReportedAttributes[pricing.AttrClaudePromptCacheTTL] == pricing.PromptCacheTTL1h {
+			compute = pricing.ComputeClaudeHourCache
+		}
+		bill := compute(r.PromptTokens, r.CompletionTokens, r.ReportedDetails, price.prices, "", price.rates...)
 		r.BaseCostMicro, r.CostMicro = bill.BaseCostMicro, bill.CostMicro
 		r.RatePPM, r.PriceSource = pricing.CombinedRate(price.rates...), price.source
 		doc := model.UsageDetails{

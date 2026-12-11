@@ -37,7 +37,7 @@ const COLUMNS = ["input", "output", "input.cache_read", "input.cache_write"] as 
  * 表中不止基础档几列的模型可以展开查看全部档位。计费关闭时端点未挂载，分区会说明这一点；
  * 调用方标记为 optional（概览页）时则不渲染。
  */
-export function TenantPrices({ optional = false }: { optional?: boolean }) {
+export function TenantPrices({ optional = false, hideNote = false }: { optional?: boolean; hideNote?: boolean }) {
   const { t } = useI18n();
   const prices = useResource<TenantPrice[]>({ method: "GET", path: "/admin/v1/billing/prices", parse: parseTenantPrices });
   const [open, setOpen] = React.useState<string | null>(null);
@@ -49,7 +49,7 @@ export function TenantPrices({ optional = false }: { optional?: boolean }) {
         <CardTitle><Message id="tenant.billingPrices" /></CardTitle>
       </CardHeader>
       <CardContent className="grid gap-3">
-        <p className="text-sm text-muted-foreground"><Message id="tenant.billingPricesNote" /></p>
+        {hideNote ? null : <p className="text-sm text-muted-foreground"><Message id="tenant.billingPricesNote" /></p>}
         {prices.errorKind === "not_found" ? <BillingDisabled />
           : prices.error ? <ErrorState message={prices.error} onRetry={prices.reload} />
           : prices.loading || !prices.data ? <LoadingState label={t("tenant.billingPricesLoading")} rows={3} />

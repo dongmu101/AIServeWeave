@@ -1,4 +1,6 @@
 const docs = {
+  "docs.messagesTenantCacheHighlight": "不带 safeguards 的 Claude 原生直通请求使用租户配额页的提示词缓存时长，默认为 5 分钟。选择 1 小时后，无断点的请求会启用自动缓存，实际 1 小时写入按普通输入单价的 2 倍计费。应用设置后的请求仍限 32 MiB",
+  "docs.messagesTenantCacheControl": "Claude 原生 Messages 的顶层自动缓存标记。ephemeral 标记的有效时长可以是 5m 或 1h。不带 safeguards 的原生直通请求使用租户配置，带 safeguards 的请求保留客户端设置。",
   "docs.d0000": "工作流与任务",
   "docs.d0001": "下载产物",
   "docs.d0002": "按 artifact_id 下载工作流生成的文件，响应体为文件原始字节。",

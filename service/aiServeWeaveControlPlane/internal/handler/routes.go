@@ -380,6 +380,7 @@ func RegisterHandlers(server *rest.Server, ctx *svc.ServiceContext) {
 		{Method: http.MethodDelete, Path: "/admin/v1/apikeys/:id/permanent", Handler: instrumented(ctx.MetricsRegistry, "/admin/v1/apikeys/:id/permanent", requireSession(ctx, deleteAPIKey(ctx)))},
 		{Method: http.MethodGet, Path: "/admin/v1/tenants/current", Handler: instrumented(ctx.MetricsRegistry, "/admin/v1/tenants/current", requireSession(ctx, currentTenant(ctx)))},
 		{Method: http.MethodPut, Path: "/admin/v1/tenants/limits", Handler: instrumented(ctx.MetricsRegistry, "/admin/v1/tenants/limits", requireSession(ctx, setTenantLimits(ctx)))},
+		{Method: http.MethodPut, Path: "/admin/v1/tenants/claude-prompt-cache", Handler: instrumented(ctx.MetricsRegistry, "/admin/v1/tenants/claude-prompt-cache", requireSession(ctx, setClaudePromptCache(ctx)))},
 		{Method: http.MethodGet, Path: "/admin/v1/storage", Handler: instrumented(ctx.MetricsRegistry, "/admin/v1/storage", requireSession(ctx, getTenantStorage(ctx)))},
 		{Method: http.MethodPut, Path: "/admin/v1/storage", Handler: instrumented(ctx.MetricsRegistry, "/admin/v1/storage", requireSession(ctx, putTenantStorage(ctx)))},
 		{Method: http.MethodDelete, Path: "/admin/v1/storage", Handler: instrumented(ctx.MetricsRegistry, "/admin/v1/storage", requireSession(ctx, deleteTenantStorage(ctx)))},

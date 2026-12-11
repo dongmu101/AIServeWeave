@@ -311,8 +311,15 @@ type Tenant struct {
 // 契约，在这里再声明一遍，就是多了一处需要保持同步的地方。它每个字段都带 omitempty，
 // 因此一个未配置的租户其 limits 编码为 `{}`——缺席即为零，而零表示不限制。
 type TenantProfileResponse struct {
-	Tenant Tenant       `json:"tenant"`
-	Limits quota.Limits `json:"limits"`
+	Tenant               Tenant       `json:"tenant"`
+	Limits               quota.Limits `json:"limits"`
+	ClaudePromptCacheTTL string       `json:"claude_prompt_cache_ttl"`
+}
+
+// ClaudePromptCacheSetting is the cache preference independently saved from quota limits.
+// ClaudePromptCacheSetting 是与配额限制分开保存的缓存设置。
+type ClaudePromptCacheSetting struct {
+	TTL string `json:"ttl"`
 }
 
 // CreateUserRequest adds a user to the caller's tenant.
@@ -464,11 +471,12 @@ type VerifyRequest struct {
 // Models 出于同样的理由：Gateway 逐个请求判断一个模型能否被列出或调用，因此它据以
 // 判断的列表也随这里下发。
 type VerifyResponse struct {
-	Accounts accountaccess.Policy `json:"accounts"`
-	TenantID string               `json:"tenant_id"`
-	KeyID    string               `json:"key_id"`
-	Limits   quota.Limits         `json:"limits"`
-	Models   modelaccess.Policy   `json:"models"`
+	ClaudePromptCacheTTL string               `json:"claude_prompt_cache_ttl,omitempty"`
+	Accounts             accountaccess.Policy `json:"accounts"`
+	TenantID             string               `json:"tenant_id"`
+	KeyID                string               `json:"key_id"`
+	Limits               quota.Limits         `json:"limits"`
+	Models               modelaccess.Policy   `json:"models"`
 	// Nodes lists the dedicated nodes closed to the tenant; an empty object
 	// means none is. A Gateway that predates it ignores the field, which is
 	// why Gateways are upgraded before any node is dedicated.
@@ -695,8 +703,8 @@ type RequestLogRecordRequest struct {
 	Outcome    string    `json:"outcome"`
 	DurationMS int64     `json:"duration_ms"`
 	CreatedAt  time.Time `json:"created_at"`
-	// The failure fields are sent only for a failed request.
-	// 失败字段只对失败请求发送。
+	// Model is sent when the requested model is known. Error fields are sent for failed requests.
+	// 已知请求模型时发送 Model。错误字段随失败请求发送。
 	Model        string `json:"model,omitempty"`
 	ErrorCode    string `json:"error_code,omitempty"`
 	ErrorMessage string `json:"error_message,omitempty"`
@@ -723,12 +731,12 @@ type CreateRequestLogsResponse struct {
 }
 
 // RequestLogResponse is one persisted request record, as both the tenant and
-// the operator search endpoints render it. The failure fields are present only
+// the operator search endpoints render it. Model is present when known. The error fields are present only
 // for a failed request; ErrorDetail, the server-side cause, is rendered on the
 // operator endpoint only, since it can name platform nodes and runtimes.
 //
 // RequestLogResponse 是一条已持久化的请求记录，租户与运维两个检索端点都用
-// 这个形状渲染它。失败字段只在失败请求上出现；服务端原因 ErrorDetail 只在运维
+// 这个形状渲染它。已知请求模型时返回 Model。错误字段只在失败请求上出现；服务端原因 ErrorDetail 只在运维
 // 端点渲染，因为它可能指名平台的节点与运行时。
 type RequestLogResponse struct {
 	RequestID  string    `json:"request_id"`

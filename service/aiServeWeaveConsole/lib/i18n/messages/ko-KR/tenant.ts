@@ -1,4 +1,10 @@
 const tenant = {
+  "tenant.claudePromptCache": "Claude 프롬프트 캐시",
+  "tenant.claudePromptCacheDuration": "캐시 유지 시간",
+  "tenant.claudePromptCacheFiveMinutes": "5분(기본값)",
+  "tenant.claudePromptCacheOneHour": "1시간",
+  "tenant.claudePromptCacheHelp": "safeguards가 없는 이 테넌트의 네이티브 Claude Messages 요청에 적용됩니다. 1시간 캐시 쓰기에는 일반 입력 단가의 두 배가 부과되며, 캐시 적중 시 읽기 단가가 적용됩니다.",
+  "tenant.claudePromptCacheSaved": "Claude 캐시 유지 시간이 저장되었습니다",
   "tenant.accountMonthly": "월간 계정",
   "tenant.accountMonthlyNote": "Agent의 특정 Claude Code 또는 Codex 계정 전용 사용권을 법정 통화 온라인 결제로 구매합니다(크레딧 잔액은 사용하지 않음). 결제가 확인되면 월정액 계정 과금으로 전환되어 구매한 계정만 사용할 수 있으며 토큰 과금은 없습니다. 구매 또는 갱신할 때마다 한 달(달력 기준)이 연장되며 월말은 대상 월의 마지막 날로 조정됩니다. 만료 전에 직접 갱신하세요.",
   "tenant.accountOperatorNote": "같은 Agent의 Claude Code와 Codex 계정은 각각 별도로 전용 판매할 수 있으며, 각 상품은 자체 런타임에 연결되고 법정 통화로 가격을 정해 Dodo 결제로 수납합니다. 상품마다 서로 다른 실제 로그인을 사용하고, 같은 로그인을 다른 런타임으로 공유하지 마세요. 판매 등록 시 해당 런타임은 공유 풀에서 빠지며, 판매 중지해도 결제된 기간은 유지됩니다.",

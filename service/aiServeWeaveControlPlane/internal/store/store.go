@@ -266,6 +266,9 @@ type Tenants interface {
 	// UpdateTenantLimits 写入租户的配额。它接受整组而不是单个维度：部分更新需要一种
 	// 区别于「设为不限制」的方式来表达「这个不动」，而零已经表示不限制了。
 	UpdateTenantLimits(ctx context.Context, id string, limits quota.Limits) error
+	// UpdateClaudePromptCacheTTL persists the tenant's cache setting.
+	// UpdateClaudePromptCacheTTL 持久化租户的缓存设置。
+	UpdateClaudePromptCacheTTL(ctx context.Context, tenantID, ttl string) error
 	// ListTenants reads every tenant, newest first. It is the one list in this
 	// package that is not scoped by tenant, because its only caller is a
 	// platform operator choosing which tenant to act on.
@@ -984,6 +987,7 @@ type ResponseTurns interface {
 type RequestLogFilter struct {
 	TenantID  string
 	RequestID string
+	Model     string
 	Outcome   string
 	Since     time.Time
 	Until     time.Time

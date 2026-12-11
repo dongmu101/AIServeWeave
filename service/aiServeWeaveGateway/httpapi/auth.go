@@ -32,6 +32,9 @@ type Identity struct {
 	// Limits 是租户的配额，与确立身份的那次校验一同得知。它随身份一起传递而不是单独
 	// 拉取，好让执行不给请求路径增加任何往返。
 	Limits quota.Limits
+	// ClaudePromptCacheTTL is the tenant's setting from the control plane.
+	// ClaudePromptCacheTTL 是控制面下发的租户缓存时长。
+	ClaudePromptCacheTTL string
 	// Models is the tenant's model access, learned from the same verification.
 	// It is nil when nothing is restricted, which is also what the static-key
 	// and unauthenticated modes leave it as. The middleware hands it to the

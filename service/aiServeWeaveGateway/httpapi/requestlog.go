@@ -1,18 +1,16 @@
 // requestlog.go is the Gateway's side of STATUS.md's P09/C28: it classifies
 // a finished, authenticated front-door request into the closed vocabulary
 // the design doc requires, and defines the record shape the background
-// pusher (requestlogpush.go) batches to the control plane. A successful
-// request records only its path, status and timing. Failed requests also
-// record the model and diagnostic fields. Stream failures after the HTTP
-// response started use fixed codes and messages. HTTP error responses keep
-// the response's code and message and any dispatch detail, each truncated
-// to a fixed length.
+// pusher (requestlogpush.go) batches to the control plane. Each record can
+// include the requested model. HTTP error responses keep the response's code
+// and message and any dispatch detail, each truncated to a fixed length.
+// Stream failures after the HTTP response started use fixed codes and messages.
 //
 // requestlog.go 是 Gateway 一侧对 STATUS.md P09/C28 的实现：把一次已完成、
 // 已鉴权的前门请求，分类进设计文档要求的封闭词汇表，并定义后台推送器
-// (requestlogpush.go)批量发往控制面所用的记录形状。成功的请求只记录路径、
-// 状态码与耗时。失败的请求另记模型和排错字段。HTTP 响应开始后的流失败使用固定错误码和文案；
+// (requestlogpush.go)批量发往控制面所用的记录形状。每条记录可以包含所请求的模型。
 // HTTP 错误答复保留错误码、错误信息与派发详情，各自截断到固定长度。
+// HTTP 响应开始后的流失败使用固定错误码和文案。
 package httpapi
 
 import (
@@ -171,17 +169,15 @@ func requestLogEndpoint(path string) (string, bool) {
 
 // RequestLogRecord is one finished, authenticated front-door request,
 // ready to be pushed to the control plane. It never carries a request or
-// response body. Model, ErrorCode, ErrorMessage and ErrorDetail are set only
-// for a failed request (status 400 and up) and are empty otherwise, so a
-// successful request costs no more than it did before they existed. It is
+// response body. Model is set when the requested model is known. ErrorCode,
+// ErrorMessage and ErrorDetail are only set for failed requests. It is
 // exported specifically so controlplaneclient's RequestLogsClient — an
 // implementation of RequestLogClient living outside this package — can be
 // typed against it.
 //
 // RequestLogRecord 是一条已完成、已鉴权的前门请求，可供推送至控制面。它从不
-// 携带请求体或响应体。Model、ErrorCode、ErrorMessage 与 ErrorDetail 只对失败
-// 请求（状态码 400 及以上）设置，其余情况为空，因此成功请求的开销与这些字段
-// 出现之前相同。它被特意导出，正是为了让本包之外、RequestLogClient 的实现方
+// 携带请求体或响应体。已知请求模型时填写 Model。ErrorCode、ErrorMessage 与
+// ErrorDetail 只为失败请求设置。它被特意导出，正是为了让本包之外、RequestLogClient 的实现方
 // controlplaneclient 的 RequestLogsClient 能够以它为类型。
 type RequestLogRecord struct {
 	RequestID  string
@@ -210,10 +206,10 @@ type RequestLogRecord struct {
 	ErrorDetail string
 }
 
-// Length limits for the failure fields, matching the request_logs columns
+// Length limits for the model and error fields, matching the request_logs columns
 // they are stored in. Values are cut on a rune boundary.
 //
-// 失败字段的长度上限，与存放它们的 request_logs 列一致。按 rune 边界截断。
+// 模型和错误字段的长度上限，与存放它们的 request_logs 列一致。按 rune 边界截断。
 const (
 	requestLogModelMax        = 128
 	requestLogErrorCodeMax    = 64
@@ -227,10 +223,9 @@ const (
 	requestLogErrorBodyMax = 4096
 )
 
-// requestLogNote collects the failure context of one request while it is
-// served. The middleware reads it back only if the request failed.
+// requestLogNote collects the requested model and error context while a request is served.
 //
-// requestLogNote 在请求服务期间收集失败上下文，中间件只在请求失败时读回。
+// requestLogNote 在请求服务期间收集请求模型和错误上下文。
 type requestLogNote struct {
 	model     string
 	errorCode string
@@ -440,19 +435,18 @@ func (h *handlers) serveLogged(endpoint string, start time.Time, w http.Response
 			Outcome:    outcomeForStatus(status),
 			DurationMS: h.clock.Now().Sub(start).Milliseconds(),
 			CreatedAt:  start,
+			Model:      truncateRunes(note.model, requestLogModelMax),
 		}
 		if status >= http.StatusBadRequest {
 			code, message := errorBodyFields(sw.body)
 			if note.errorCode != "" {
 				code = note.errorCode
 			}
-			record.Model = truncateRunes(note.model, requestLogModelMax)
 			record.ErrorCode = truncateRunes(code, requestLogErrorCodeMax)
 			record.ErrorMessage = truncateRunes(message, requestLogErrorMessageMax)
 			record.ErrorDetail = truncateRunes(note.detail, requestLogErrorDetailMax)
 		} else if outcome, code, message := streamLogError(note.stream); code != "" {
 			record.Outcome = outcome
-			record.Model = truncateRunes(note.model, requestLogModelMax)
 			record.ErrorCode = code
 			record.ErrorMessage = message
 		}

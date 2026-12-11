@@ -73,6 +73,18 @@ type BillLine struct {
 // 不传表示 1 倍）。负倍率按零计。运算是精确的；超出 int64 的费用饱和为 math.MaxInt64，
 // 因此上报的数量无论多大都不会让请求变成免费，非零数量在非零单价与倍率下也绝不会免费。
 func Compute(prompt, completion int64, details map[string]int64, prices PriceList, variant string, rates ...int64) Bill {
+	return compute(prompt, completion, details, prices, variant, false, rates)
+}
+
+// ComputeClaudeHourCache prices reported 1h writes at twice the ordinary
+// input price in the same tier. Other meters use the existing price list.
+// ComputeClaudeHourCache 按同档普通输入单价的两倍计算上游报告的一小时缓存写入。
+// 其他计量项沿用现有单价表。
+func ComputeClaudeHourCache(prompt, completion int64, details map[string]int64, prices PriceList, variant string, rates ...int64) Bill {
+	return compute(prompt, completion, details, prices, variant, true, rates)
+}
+
+func compute(prompt, completion int64, details map[string]int64, prices PriceList, variant string, claudeHourCache bool, rates []int64) Bill {
 	quantities, adjusted := Quantities(prompt, completion, details)
 	bill := Bill{Adjusted: adjusted, Tier: SelectTier(prices, variant, quantities[MeterInput])}
 
@@ -88,6 +100,10 @@ func Compute(prompt, completion int64, details map[string]int64, prices PriceLis
 		line := BillLine{Meter: name, Quantity: quantities[name]}
 		line.Billed = line.Quantity - childSums[name]
 		line.Price, line.Priced = Lookup(prices, name, variant, bill.Tier)
+		if claudeHourCache && name == MeterCacheWrite1h {
+			input, priced := Lookup(prices, MeterInput, variant, bill.Tier)
+			line.Price, line.Priced = saturatingAdd(input, input), priced
+		}
 		if line.Billed > 0 && !line.Priced {
 			bill.Unpriced = true
 		}

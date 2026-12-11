@@ -2,6 +2,48 @@ import { test, expect, LONG_TEXT } from "./fixtures.ts";
 import type { Locator, Page } from "@playwright/test";
 import { formatDateTime } from "../lib/console/format.ts";
 
+test("quota saves the Claude prompt cache separately from the limits", async ({ page }) => {
+  let saved = "5m";
+  let requestsPerMinute = 60;
+  await page.route("**/api/admin/admin/v1/tenants/current", async (route) => {
+    await route.fulfill({ json: {
+      tenant: { id: "tnt_p10", name: "Cache test", status: "active", created_at: "2026-09-12T00:00:00Z" },
+      limits: { requests_per_minute: requestsPerMinute },
+      claude_prompt_cache_ttl: saved,
+    } });
+  });
+  await page.route("**/api/admin/admin/v1/tenants/claude-prompt-cache", async (route) => {
+    expect(route.request().method()).toBe("PUT");
+    const body = route.request().postDataJSON();
+    expect(body).toEqual({ ttl: "1h" });
+    saved = body.ttl;
+    await route.fulfill({ json: body });
+  });
+  await page.route("**/api/admin/admin/v1/tenants/limits", async (route) => {
+    expect(route.request().method()).toBe("PUT");
+    const body = route.request().postDataJSON();
+    expect(body.requests_per_minute).toBe(75);
+    requestsPerMinute = body.requests_per_minute;
+    await route.fulfill({ json: body });
+  });
+  await page.goto("/console/quota");
+  const duration = page.getByLabel("缓存时长");
+  await expect(duration).toHaveValue("5m");
+  const quota = page.locator("#quota-requestsPerMinute");
+  await quota.fill("75");
+  await duration.selectOption("1h");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByText("Claude 缓存时长已保存")).toBeVisible();
+  await expect(quota).toHaveValue("75");
+  await duration.selectOption("5m");
+  await page.getByRole("button", { name: "保存全部三项" }).click();
+  await expect(page.getByText("配额已保存")).toBeVisible();
+  await expect(duration).toHaveValue("5m");
+  await page.reload();
+  await expect(duration).toHaveValue("1h");
+  await expect(quota).toHaveValue("75");
+});
+
 /** tabTo reaches a control through the real tab order, with a finite bound.
  * tabTo 按真实 Tab 顺序抵达控件，并限制尝试次数。 */
 async function tabTo(page: Page, target: Locator) {
@@ -77,6 +119,35 @@ test("1920px /operator/fleet: node cards use the full available width", async ({
   const contentWidth = await main.evaluate(element => element.clientWidth);
   const cardWidth = await card.evaluate(element => element.getBoundingClientRect().width);
   expect(cardWidth).toBeCloseTo(contentWidth - 32, 0);
+});
+
+test("/operator/requests: the list fills the viewport and scrolls locally on narrow screens", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto("/operator/requests");
+
+  const main = page.getByRole("main");
+  const table = main.getByRole("table");
+  const list = table.getByLabel("请求记录列表，可滚动");
+  const nextPage = main.getByRole("button", { name: "下一页", exact: true });
+  await expect(list).toBeVisible();
+  await expect(nextPage).toBeInViewport();
+  const contentWidth = await main.evaluate(element => element.clientWidth);
+  const tableWidth = await table.evaluate(element => element.getBoundingClientRect().width);
+  expect(tableWidth).toBeCloseTo(contentWidth - 32, 0);
+  const tallListHeight = await list.evaluate(element => element.clientHeight);
+  expect(tallListHeight).toBeGreaterThan(512);
+
+  await page.setViewportSize({ width: 1920, height: 768 });
+  await expect.poll(() => list.evaluate(element => element.clientHeight)).toBe(tallListHeight - 312);
+  await expect(nextPage).toBeInViewport();
+
+  await page.setViewportSize({ width: 320, height: 480 });
+  expect(await main.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(320);
+  const lastColumn = table.getByRole("columnheader").last();
+  await lastColumn.scrollIntoViewIfNeeded();
+  await expect(lastColumn).toBeInViewport();
+  await nextPage.scrollIntoViewIfNeeded();
+  await expect(nextPage).toBeInViewport();
 });
 
 for (const path of ["/login", "/operator/login"]) {
@@ -231,6 +302,76 @@ test("creation error is readable, retry succeeds, and the one-time dialog restor
   await expect(page.getByText(plaintext, { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
   expect(writes).toBe(2);
+});
+
+test("/operator/requests shows the requested model and handles older records", async ({ page }) => {
+  const model = `provider/${"test-model-".repeat(9)}`;
+  const entry = {
+    tenant_id: "tnt_p10",
+    key_display: "aisw-test1234",
+    endpoint: "chat",
+    status_code: 200,
+    outcome: "ok",
+    duration_ms: 42,
+    created_at: "2026-09-12T00:00:00Z",
+  };
+  await page.route("**/api/operator/operator/v1/requests*", route => route.fulfill({ json: {
+    items: [
+      { ...entry, request_id: "req_success", model },
+      { ...entry, request_id: "req_old" },
+      { ...entry, request_id: "req_failed", status_code: 404, outcome: "not_found", model: "missing-model", error_message: "Model unavailable" },
+    ],
+  } }));
+  await page.goto("/operator/requests");
+  await expect(page.getByRole("columnheader", { name: "请求模型", exact: true })).toBeVisible();
+  const rows = page.locator('[role="row"][data-index]');
+  await expect(rows.nth(0).getByRole("cell", { name: model, exact: true }).getByTitle(model)).toBeVisible();
+  await expect(rows.nth(0).getByRole("button")).toHaveCount(0);
+  await expect(rows.nth(1).getByRole("cell", { name: "—", exact: true })).toBeVisible();
+  await expect(rows.nth(2).getByRole("cell", { name: "missing-model", exact: true })).toBeVisible();
+  await rows.nth(2).getByRole("button", { name: "Model unavailable" }).click();
+  await expect(page.getByRole("dialog").getByText("missing-model", { exact: true })).toBeVisible();
+});
+
+test("/operator/requests filters by model and resets pagination", async ({ page }) => {
+  const model = "vendor/model";
+  await page.route("**/api/operator/operator/v1/requests*",
+    async (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      const filter = params.get("model");
+      const cursor = params.get("cursor");
+      const items = !filter || (filter === model && !cursor) ? [{
+        request_id: "req_model",
+        tenant_id: "tnt_p10",
+        key_display: "aisw-test1234",
+        endpoint: "chat",
+        status_code: 200,
+        outcome: "ok",
+        duration_ms: 42,
+        created_at: "2026-09-12T00:00:00Z",
+        model: filter || "another-model",
+      }] : [];
+      await route.fulfill({ json: { items, next_cursor: filter || cursor ? "" : "page-2" } });
+    });
+  await page.goto("/operator/requests?status=ok");
+  await page.getByRole("button", { name: "下一页" }).click();
+  await expect(page.getByText("第 2 页 · 本页 1 条", { exact: false })).toBeVisible();
+
+  const input = page.getByLabel("请求模型", { exact: true });
+  await input.fill(model);
+  await input.press("Enter");
+  await expect(page.getByRole("cell", { name: model, exact: true })).toBeVisible();
+  await expect(input).toBeFocused();
+  await expect(page.getByText("第 1 页 · 本页 1 条", { exact: false })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("status")).toBe("ok");
+
+  await page.reload();
+  await expect(input).toHaveValue(model);
+  await expect(page.getByRole("cell", { name: model, exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "清除筛选" }).click();
+  await expect(input).toHaveValue("");
+  await expect(page.getByRole("cell", { name: "another-model", exact: true })).toBeVisible();
+  expect(new URL(page.url()).searchParams.has("model")).toBe(false);
 });
 
 for (const path of ["/console/audit", "/operator/requests"]) {

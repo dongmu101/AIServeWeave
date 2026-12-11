@@ -372,10 +372,11 @@ func (v *Verifier) askAt(ctx context.Context, path string, payload any, rejected
 	switch resp.StatusCode {
 	case http.StatusOK:
 		var decoded struct {
-			TenantID string             `json:"tenant_id"`
-			KeyID    string             `json:"key_id"`
-			Limits   quota.Limits       `json:"limits"`
-			Models   modelaccess.Policy `json:"models"`
+			ClaudePromptCacheTTL string             `json:"claude_prompt_cache_ttl"`
+			TenantID             string             `json:"tenant_id"`
+			KeyID                string             `json:"key_id"`
+			Limits               quota.Limits       `json:"limits"`
+			Models               modelaccess.Policy `json:"models"`
 			// Nodes is absent from a control plane that predates
 			// common/nodeaccess, which decodes as nothing excluded.
 			//
@@ -401,7 +402,7 @@ func (v *Verifier) askAt(ctx context.Context, path string, payload any, rejected
 			// 只差一次 join。
 			return httpapi.Identity{}, errors.New("controlplaneclient: the control plane returned no tenant")
 		}
-		identity := httpapi.Identity{TenantID: decoded.TenantID, KeyID: decoded.KeyID, UserID: decoded.UserID, Role: decoded.Role, Limits: decoded.Limits, BillingBlocked: decoded.BillingBlocked}
+		identity := httpapi.Identity{TenantID: decoded.TenantID, KeyID: decoded.KeyID, UserID: decoded.UserID, Role: decoded.Role, Limits: decoded.Limits, BillingBlocked: decoded.BillingBlocked, ClaudePromptCacheTTL: decoded.ClaudePromptCacheTTL}
 		if !decoded.Models.Unrestricted() {
 			identity.Models = &decoded.Models
 		}

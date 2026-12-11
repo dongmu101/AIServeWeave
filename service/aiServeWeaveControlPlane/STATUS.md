@@ -1,3 +1,9 @@
+## Claude 提示词缓存设置（2026-12-10）
+
+`GET /admin/v1/tenants/current` 返回 `claude_prompt_cache_ttl`。租户 owner/admin 可用 `PUT /admin/v1/tenants/claude-prompt-cache` 提交 `{"ttl":"5m"}` 或 `{"ttl":"1h"}`，成功返回保存值并记审计。迁移 `base/0027` 为 MySQL 和 PostgreSQL 的租户表加列，默认 `5m`。API Key 与 Studio 会话校验一并下发此值，保存时推动现有校验缓存失效机制。按用量计费规则见 [计费说明](../../docs/billing-token-pricing.md#计量项)。
+
+已在临时 MySQL 9.7 和 PostgreSQL 18 上验证基础迁移、既有租户的默认值、来回切换设置及重复保存的失效代际。
+
 ## Studio 对话的生成参数（2026-12-10）
 
 Studio 规格用户故事 27。Gateway 一侧见 [Gateway STATUS](../aiServeWeaveGateway/STATUS.md#studio-对话的温度与最大输出长度2026-12-10代码已交付未经真实环境验收)。
@@ -1022,7 +1028,7 @@ request_logs(
   outcome      VARCHAR(24) NOT NULL,     -- 封闭枚举，Gateway 按 HTTP 状态或流终态生成
   duration_ms  BIGINT NOT NULL,
   created_at   TIMESTAMP NOT NULL,  -- PostgreSQL: TIMESTAMPTZ；MySQL: DATETIME(6)
-  -- 以下四列由迁移 0003 增加。流式失败填写模型、错误码与错误信息。
+  -- 以下四列由迁移 0003 增加。已知请求模型时填写 model，错误字段用于 HTTP 或流式失败。
   model          VARCHAR(128)  NOT NULL DEFAULT '',  -- 客户端请求的模型
   error_code     VARCHAR(64)   NOT NULL DEFAULT '',  -- 答复客户端的错误码
   error_message  VARCHAR(512)  NOT NULL DEFAULT '',  -- 答复客户端的错误信息
@@ -1038,9 +1044,9 @@ CREATE INDEX idx_request_logs_tenant_outcome_created ON request_logs (tenant_id,
 两个只读检索端点共享 `since`/`until`（可选 RFC 3339 时间戳，缺省表示该端不设边界）、`status`（可选，按 `outcome` 精确匹配）、`request_id`（可选，精确匹配）与 `cursor`/`limit`（复用 `jobs`/`audit_logs` 既有的 keyset 分页）：
 
 - `GET /admin/v1/requests`——`requireSession` 守卫，自动按调用者的 `tenant_id` 过滤，租户无法指定别的 `tenant_id`，响应省略 `tenant_id` 字段。
-- `GET /operator/v1/requests`——`requirePlatformSession` 守卫，可选 `tenant_id` 查询参数做跨租户过滤，不传则返回全部租户，响应保留 `tenant_id` 字段。
+- `GET /operator/v1/requests`——`requirePlatformSession` 守卫，可用 `tenant_id` 收窄到单个租户，响应保留 `tenant_id` 字段。可用 `model` 按记录中的请求模型名或路由别名完整匹配，区分大小写，筛选在游标分页前执行。省略任一参数或传空值时，该维度不限定。
 
-失败记录的 `model`、`error_code`、`error_message` 两个端点都返回。`error_detail` 只在运维端点返回，因为它可能提到平台节点和运行时，属于内部信息。Gateway 流式失败在 HTTP 200 已发出的情况下仍保留真实 `status_code=200`，按流终态设置 `outcome` 和固定错误码。四个字段在成功记录上为空，响应里省略。`CreateRequestLogs` 写入前按列宽在 rune 边界截断，过长的值不会导致整批写入失败。Console 请求检索页最后一列是「错误信息」，显示「模型 · 错误信息」，点击后在弹窗里查看请求 ID、模型、错误码、错误信息和服务端错误详情。
+两个端点都返回已记录的 `model`，以及失败记录的 `error_code`、`error_message`。`error_detail` 只在运维端点返回，因为它可能提到平台节点和运行时，属于内部信息。Gateway 流式失败在 HTTP 200 已发出的情况下仍保留 `status_code=200`，按流终态设置 `outcome` 和固定错误码。空字段在响应中省略。`CreateRequestLogs` 写入前按列宽在 rune 边界截断，过长的值不会导致整批写入失败。运维请求列表有单独的「请求模型」列，可点击「错误信息」查看请求 ID、模型、错误码、错误信息和服务端错误详情。
 
 **保留期默认 30 天**（`config.DefaultRequestLogRetention`，`Config.RequestLogRetention` 可覆盖）——比 `metrics_history` 的 90 天短，因为这是逐请求明细而非 5 分钟聚合桶，同等时间窗口下行数级别不同。`internal/requestlogretention` 是一个独立的后台协程，每 24 小时运行一次，按创建时间批量删除过期行；与 `MetricsHistory` 需要显式配置才启动不同，这个清理协程**只要表已迁移就无条件运行**——填充这张表的内部推送 API 只要设置了 `InternalToken` 就已经挂载，不存在一个独立的「是否配置了」的问题。
 

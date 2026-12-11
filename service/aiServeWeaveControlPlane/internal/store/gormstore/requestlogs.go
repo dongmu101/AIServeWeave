@@ -43,6 +43,14 @@ func (s *Store) ListRequestLogs(ctx context.Context, query store.ListQuery, filt
 	if filter.RequestID != "" {
 		db = db.Where("id = ?", filter.RequestID)
 	}
+	if filter.Model != "" {
+		// MySQL's default collation can equate distinct model identifiers.
+		if db.Dialector.Name() == "mysql" {
+			db = db.Where("CAST(model AS BINARY) = ?", filter.Model)
+		} else {
+			db = db.Where("model = ?", filter.Model)
+		}
+	}
 	if filter.Outcome != "" {
 		db = db.Where("outcome = ?", filter.Outcome)
 	}

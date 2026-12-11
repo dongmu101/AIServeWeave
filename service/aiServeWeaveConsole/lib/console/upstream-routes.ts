@@ -158,6 +158,7 @@ const ROUTES: readonly UpstreamRoute[] = [
     ],
     query: [],
   },
+  { method: "PUT", segments: [literal("admin"), literal("v1"), literal("tenants"), literal("claude-prompt-cache")], query: [] },
   {
     method: "GET",
     segments: [literal("admin"), literal("v1"), literal("audit")],
@@ -330,7 +331,7 @@ const OPERATOR_ROUTES: readonly UpstreamRoute[] = [
   { method: "DELETE", segments: [literal("operator"), literal("v1"), literal("alert-rules"), param()], query: [] },
   { method: "GET", segments: [literal("operator"), literal("v1"), literal("alerts")], query: ["limit", "cursor", "status", "rule_id", "since", "until"] },
   { method: "POST", segments: [literal("operator"), literal("v1"), literal("alerts"), param(), literal("acknowledge")], query: [] },
-  { method: "GET", segments: [literal("operator"), literal("v1"), literal("requests")], query: ["limit", "cursor", "since", "until", "status", "request_id", "tenant_id"] },
+  { method: "GET", segments: [literal("operator"), literal("v1"), literal("requests")], query: ["limit", "cursor", "since", "until", "status", "request_id", "tenant_id", "model"] },
   { method: "GET", segments: [literal("operator"), literal("v1"), literal("usage"), literal("summary")], query: ["since", "until", "tenant_id", "group_by"] },
   { method: "GET", segments: [literal("operator"), literal("v1"), literal("usage"), literal("records")], query: ["since", "until", "tenant_id", "model", "key_id", "limit", "cursor"] },
   // Prepaid billing administration; see the tenant table for why these may 404.

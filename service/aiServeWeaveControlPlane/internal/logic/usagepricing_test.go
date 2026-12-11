@@ -119,6 +119,31 @@ func cachedRequest(id, alias string, at time.Time) logic.CreateUsageRecordParams
 	}
 }
 
+func TestChargeUsageClaudeHourCacheDoublesOnlyReportedHourWrites(t *testing.T) {
+	f, capture := chargingFixture(t)
+	now := f.clock.Now()
+	applyClaudeCatalog(t, f, 3e-6, now)
+
+	for _, tc := range []struct {
+		name         string
+		writes, cost int64
+	}{
+		{name: "hour_writes", writes: 100, cost: 3330},
+		{name: "no_hour_writes", cost: 3105},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := cachedRequest("req_"+tc.name, "claude-x", now)
+			if tc.writes > 0 {
+				p.Details[pricing.MeterCacheWrite1h] = tc.writes
+			}
+			p.Attributes = map[string]string{pricing.AttrClaudePromptCacheTTL: pricing.PromptCacheTTL1h}
+			if r := pushOne(t, f, capture, p); r.CostMicro != tc.cost {
+				t.Fatalf("charge = %d, want %d", r.CostMicro, tc.cost)
+			}
+		})
+	}
+}
+
 func TestChargeUsagePricesFromTheCatalogAndChargesTheBalance(t *testing.T) {
 	f, capture := chargingFixture(t)
 	ctx := context.Background()
