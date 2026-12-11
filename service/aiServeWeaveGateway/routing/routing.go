@@ -141,6 +141,15 @@ func (t *Table) Resolve(model string) ([]Target, bool) {
 	return cloneTargets(targets), ok
 }
 
+// Has reports whether model is a configured alias without copying its targets.
+func (t *Table) Has(model string) bool {
+	if t == nil {
+		return false
+	}
+	_, ok := t.byModel[model]
+	return ok
+}
+
 // Models returns every alias this table defines, sorted.
 //
 // Models 返回本表定义的所有别名，已排序。

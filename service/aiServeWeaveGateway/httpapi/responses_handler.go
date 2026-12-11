@@ -69,6 +69,11 @@ func (h *handlers) responses(w http.ResponseWriter, r *http.Request) {
 		}
 		tenantID = identity.TenantID
 	}
+	if req.Stream {
+		stream := h.observeInferenceStream(w, r, EndpointResponses, req.Model, start)
+		defer stream.finish()
+		w = stream
+	}
 	if err := h.awaitConversationModel(r.Context(), req.Model, req.Stream); err != nil {
 		handleDispatchError(w, h.logger, err)
 		return
@@ -347,6 +352,7 @@ func (h *handlers) responsesStream(w http.ResponseWriter, r *http.Request, req r
 			break
 		}
 		if recvErr != nil {
+			observedStream(w).fail(recvErr)
 			h.logger.Error("responses stream failed",
 				slog.Any("error", recvErr), slog.String("node_id", candidate.NodeID))
 			obj.Status = "failed"
@@ -386,8 +392,10 @@ func (h *handlers) responsesStream(w http.ResponseWriter, r *http.Request, req r
 	terminal := "response.completed"
 	if obj.Status == "incomplete" {
 		terminal = "response.incomplete"
+		observedStream(w).end(streamIncomplete)
 	}
 	em.event(terminal, map[string]any{"response": obj})
+	observedStream(w).end(streamCompleted)
 	h.recordUsageOn(r.Context(), candidate.NodeID, usage, time.Since(start), UsageEndpointResponses, obj.Model)
 
 	// An assistant reply is only worth persisting when the stream produced
@@ -415,7 +423,7 @@ type responsesEmitter struct {
 // event's own fields.
 //
 // event 写出一个具名 SSE 帧，携带 type、sequence_number 以及该事件自己的字段。
-func (e *responsesEmitter) event(name string, fields map[string]any) {
+func (e *responsesEmitter) event(name string, fields map[string]any) bool {
 	payload := make(map[string]any, len(fields)+2)
 	for k, v := range fields {
 		payload[k] = v
@@ -424,9 +432,10 @@ func (e *responsesEmitter) event(name string, fields map[string]any) {
 	payload["sequence_number"] = e.sequence
 	e.sequence++
 	if err := writeNamedSSE(e.w, name, payload); err != nil {
-		return
+		return false
 	}
 	e.flusher.Flush()
+	return true
 }
 
 func newResponseID() string { return "resp_" + newRequestID() }

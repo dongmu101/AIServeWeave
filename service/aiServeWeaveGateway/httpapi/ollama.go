@@ -280,7 +280,9 @@ func (h *handlers) ollamaChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.wantsStream() {
-		h.ollamaChatStream(w, r, canonical, start)
+		stream := h.observeInferenceStream(w, r, EndpointOllamaChat, canonical.Model, start)
+		defer stream.finish()
+		h.ollamaChatStream(stream, r, canonical, start)
 		return
 	}
 	h.ollamaChatOnce(w, r, canonical, start)
@@ -363,10 +365,12 @@ func (h *handlers) ollamaChatStream(w http.ResponseWriter, r *http.Request, cano
 				EvalCount:       usage.CompletionTokens,
 			})
 			flusher.Flush()
+			observedStream(w).end(streamCompleted)
 			h.recordUsageOn(r.Context(), candidate.NodeID, usage, time.Since(start), UsageEndpointOllamaChat, canonical.Model)
 			return
 		}
 		if err != nil {
+			observedStream(w).fail(err)
 			// The stream already wrote at least one ndjson object; an
 			// Ollama-shaped JSON error body still parses as one more
 			// ndjson line, so the failure is reported that way instead of
@@ -396,6 +400,7 @@ func (h *handlers) ollamaChatStream(w http.ResponseWriter, r *http.Request, cano
 			return
 		}
 		flusher.Flush()
+		observedStream(w).content()
 		if !loggedTTFT {
 			loggedTTFT = true
 			h.logTTFT(r, canonical.Model, candidate.NodeID, start, true)
@@ -505,7 +510,9 @@ func (h *handlers) ollamaGenerate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.wantsStream() {
-		h.ollamaGenerateStream(w, r, canonical, start)
+		stream := h.observeInferenceStream(w, r, EndpointOllamaGenerate, canonical.Model, start)
+		defer stream.finish()
+		h.ollamaGenerateStream(stream, r, canonical, start)
 		return
 	}
 	h.ollamaGenerateOnce(w, r, canonical, start)
@@ -574,10 +581,12 @@ func (h *handlers) ollamaGenerateStream(w http.ResponseWriter, r *http.Request, 
 				EvalCount:       usage.CompletionTokens,
 			})
 			flusher.Flush()
+			observedStream(w).end(streamCompleted)
 			h.recordUsageOn(r.Context(), candidate.NodeID, usage, time.Since(start), UsageEndpointOllamaGenerate, canonical.Model)
 			return
 		}
 		if err != nil {
+			observedStream(w).fail(err)
 			h.logger.Error("ollama generate stream failed", slog.Any("error", err), slog.String("node_id", candidate.NodeID))
 			_ = writeOllamaNDJSON(w, ollamaErrorBody{Error: "the stream ended with an error"})
 			flusher.Flush()
@@ -603,6 +612,7 @@ func (h *handlers) ollamaGenerateStream(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		flusher.Flush()
+		observedStream(w).content()
 		if !loggedTTFT {
 			loggedTTFT = true
 			h.logTTFT(r, canonical.Model, candidate.NodeID, start, true)

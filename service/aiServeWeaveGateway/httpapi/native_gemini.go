@@ -237,7 +237,11 @@ func (o *nativeGeminiOutput) event(data []byte) error {
 	if len(parts) == 0 {
 		return nil
 	}
-	return o.write(o.chunk(parts, "", nil))
+	if err := o.write(o.chunk(parts, "", nil)); err != nil {
+		return err
+	}
+	observedStream(o.w).content()
+	return nil
 }
 
 // geminiNativeFinish maps a Messages stop_reason onto Gemini's finishReason.
@@ -269,7 +273,9 @@ func (o *nativeGeminiOutput) finish(response map[string]any, content []anthropic
 			return
 		}
 		o.stream.close()
-		_ = http.NewResponseController(o.w).Flush()
+		if err := http.NewResponseController(o.w).Flush(); err == nil && len(o.toolCalls) != 0 {
+			observedStream(o.w).content()
+		}
 		return
 	}
 	message := runtime.ChatMessage{Role: "assistant"}

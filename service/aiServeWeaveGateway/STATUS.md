@@ -517,12 +517,12 @@ Gateway 进程的 JSON 日志输出到标准输出。Compose 将容器输出同�
 
 3. **有界缓冲、批量异步推送，从不重试。** `requestLogPusher` 用一个容量 10000（`DefaultRequestLogBufferSize`）的有界 channel 承接中间件产生的记录；后台协程按攒够 500 条（`DefaultRequestLogBatchSize`）或每 5 秒（`DefaultRequestLogFlushInterval`）——以先到者为准——把一批推给控制面的 `POST /internal/v1/requestlogs`（`controlplaneclient.RequestLogsClient`）。**channel 满时丢弃新记录，同时对指标 `gateway_request_log_dropped_total` 自增，不阻塞正在处理的推理请求**——这是「任何一跳都不得无界缓冲」这条安全要求的落实，请求记录是诊断性数据，允许极端负载下的少量丢失。一批推送失败（网络层错误）时整批本地丢弃，不重试——重试请求记录只会造成无界的本地积压。Gateway 优雅停止时对现有缓冲做一次尽力而为的 flush，不保证清空。
 4. **上报字段。** 每条记录都有 `request_id`（`common/reqid` 铸造，同时是控制面 `request_logs` 表的主键，天然防重）、`tenant_id`、`apikey.Display(key)` 的展示形式（前缀 + 明文前 8 位，不存完整 key 或哈希）、封闭 `endpoint` 枚举、原始状态码、`Outcome`、耗时毫秒数与创建时间。不记录请求体、响应体、Prompt 片段或鉴权头。
-5. **失败请求另记排错信息（2026-11-13）。** 状态码 ≥ 400 的请求另外记录四个字段，成功请求不记，也不上报：
+5. **失败请求另记排错信息。** 状态码 ≥ 400 的请求记录以下四个字段。
    - `model`：客户端请求的模型名（≤128 字节）。`prepareRequest`（Messages、Chat、Responses）以及 embeddings、rerank、images、音频、Ollama 各 handler 在解析出模型后调用 `noteRequestModel`，写入中间件放在 context 里的 `requestLogNote`。
    - `error_code`、`error_message`：答复客户端的错误码与错误信息（≤64、≤512 字节）。中间件用 `requestLogWriter` 保留错误响应的前 4KB，按 OpenAI、Anthropic、Ollama、Gemini 四种错误体形状解析，因此任何写出错误体的路径都不用改。错误码优先取派发分类给出的码（`model_not_found`、`model_unavailable`、`internal_error`、运行时错误码等）；没有时取错误体里的 `code`，再没有就取 `type`。
    - `error_detail`：派发失败背后的服务端错误，也就是 `dispatchErrorDetails` 写进日志的那个 `err.Error()`（≤1024 字节）。客户端只看到 "internal error" 这类泛化信息，排错需要这一项。`handleDispatchError`、`handleAnthropicDispatchError`、`handleOllamaDispatchError`、原生 Messages 的派发错误和上游错误透传都会调用 `noteDispatchError`，以第一次记下的为准。
 
-   所有截断都在 rune 边界上进行。已知限制：流式响应在 200 响应头发出之后才出错的（SSE `error` 事件），状态码仍是 200，按成功记录，不带这些字段。原生 Messages 路径（含其 Chat/Responses 兼容层）的这类失败改由 Gateway 的 WARN 日志 `native Messages relay failed` 记录（2026-11-30），携带 `reason`、`last_event`、服务端 `error`、`request_id` 与节点/运行时，字段说明见 [Agent claudecode README](../aiServeWeaveAgent/claudecode/README.md)；Gateway 收到的有效上游 `error` 事件也改为按上游错误文档透传。Gateway 默认测试通过，生产部署待验收。
+   所有截断都在 rune 边界上进行。对话推理流在发出 HTTP 200 后失败时，请求检索保留 `status_code=200`，并按流终态写入 `outcome`、请求模型、固定 `stream_*` 错误码与文案。上游异常和超时归为 `upstream_unavailable`，上游限流归为 `rate_limited`，客户端取消、写出失败、开流后拒绝及 Responses `response.incomplete` 归为 `error`。流输出和上游错误正文不入请求检索。原生 Messages 的详细诊断仍可按 `request_id` 查询 Gateway 的 `native Messages relay failed` 日志。控制面沿用现有字段和检索筛选。
 
 6. **Messages 请求体解析（2026-11-24）。** `POST /v1/messages` 在运维检索的 `error_detail` 中记录脱敏原因：空请求体、提前结束、JSON 语法或类型错误及字节位置、多个 JSON 值、读取失败或超过大小上限。声明 gzip 时记录固定的 gzip 标记，不记录请求正文或解析器原始错误。校验首个 JSON 值后的内容时若触发大小上限，也返回 413 `request_too_large`。其余 JSON 解析失败继续返回 400 `invalid_request_error`。Gateway 默认测试通过，生产部署待验收，已有请求记录无法补写此次解析详情。
 
@@ -1134,13 +1134,42 @@ Agent 在心跳中上报实时 CPU、内存与准入判断（`Heartbeat.load`，
 
 ComfyUI 适配器自身的队列深度指标（`comfyui_queue_running`/`comfyui_queue_pending`，`runtime_id` 标签）记在 Agent 侧，不在这份表里——见 [Agent STATUS](../aiServeWeaveAgent/STATUS.md#当前实现) 的对应小节；控制面侦测的存储用量指标（`controlplane_artifact_storage_bytes`）同理，见 [ControlPlane STATUS](../aiServeWeaveControlPlane/STATUS.md)。三者合起来是 STATUS.md A06 要求的"队列长度、任务时长、成功率、OOM、产物传输与存储用量"六项观测。
 
-**模型名不进任何标签，请求路径也不进。** 两者都是调用方在公开 API 的请求体/URL 里给的自由文本，进了标签就等于让单个客户端决定指标后端里有多少条序列。按模型记账属于用量记录，那里由本部署实际拥有的模型目录来约束。这条规则有可执行版本：`scheduler` 与 `tunnelserver` 各有一个标签基数测试，任何记录点开始传模型名都会当场失败。
+请求路径和自由填写的模型名不进入指标标签。新流式指标的 `route` 只接受运维配置的路由别名。其他指标沿用各自的标签集合，`scheduler` 与 `tunnelserver` 的标签基数测试继续约束模型维度。按模型记账使用用量记录。
 
 排查要点：
 
 - `tunnel_server_stream_first_event_seconds` 与 `gateway_http_ttft_seconds` 之差是前门自己的开销；前者与 Agent 侧 `tunnel_stream_first_event_seconds` 之差是隧道那一跳的开销。三个数字放在一起，"慢在哪一段"就不再需要猜。
 - `gateway_scheduler_breaker_open` 持续为 1 而 `gateway_scheduler_breaker_trips_total` 不再增长，说明该候选是持续损坏而不是抖动；反过来跳闸计数斜率高而 gauge 反复归零，就是抖动。
 - `aisw_metric_conflicts_total` 应当永远为 0。不为 0 说明某个包用与声明不符的类型记录了某个指标，那条序列的数据正在被丢弃。
+
+### 有效首内容与流终态
+
+覆盖 Chat Completions、Responses、Anthropic Messages、Ollama Chat/Generate 和 Gemini 流式生成（SSE 与 JSON 数组），含通过原生 Messages 转接的路径。从相应处理器开始计时，含解析和调度等待。有效内容是写出并成功 `Flush` 的非空文本、思考文本或工具调用。角色、心跳、空增量、签名、用量和结束元数据均跳过。Gemini 在输出完整函数调用时才计时。
+
+| 指标 | 标签 | 说明 |
+| --- | --- | --- |
+| `gateway_http_stream_first_content_seconds` | `endpoint,route` | 每条流至多一个有效首内容耗时样本，首内容发出后失败的请求仍有样本 |
+| `gateway_http_stream_results_total` | `endpoint,route,result,content` | 每个进入流式处理的请求记一次终态。`content` 为 `flushed` 或 `missing`，可区分首内容前的超时和流中超时 |
+
+`route` 取请求开始派发前的已配置路由别名。未配置路由时的直通模型和未知别名统一记为 `route=""`。`result` 取 `completed`、`incomplete`（Responses 明确返回截断）、`upstream_error`、`timeout`、`rate_limited`、`rejected`、`client_cancelled` 或 `write_error`。兼容推理运行时通过隧道报告的正常 EOF 仍代表上游结束。原生 Messages 另外检查 `message_stop`。进入流式处理前被鉴权或租户配额拒绝的请求由 HTTP 指标记录。旧的 `gateway_http_ttft_seconds` 沿用各协议自己的计时口径。
+
+按路由查看一小时的有效首内容 p95，p99 将 `0.95` 换成 `0.99`。
+
+```promql
+histogram_quantile(0.95, sum by (le, endpoint, route) (
+  rate(gateway_http_stream_first_content_seconds_bucket[1h])
+))
+```
+
+同一窗口查看终态样本数。用 `result="timeout",content="missing"` 识别首内容前超时，用 `result="completed",content="flushed"` 统计有有效内容且完整结束的请求。
+
+```promql
+sum by (endpoint, route, result, content) (
+  increase(gateway_http_stream_results_total[1h])
+)
+```
+
+仅需更新 Gateway。Prometheus 抓取更新后的 Gateway `/metrics` 可开始采集。生产流量的 p95、p99 和完整成功率待采集。
 
 ## Agent 公开安装入口（`/agent/*`）
 

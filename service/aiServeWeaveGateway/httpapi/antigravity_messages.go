@@ -161,7 +161,7 @@ func (s *antigravityMessagesStream) addChatEvent(event runtime.ChatEvent) error 
 		if call.ID != "" {
 			call.ID = antigravityToolIDPrefix + strings.TrimPrefix(call.ID, "call_")
 		}
-		if err := s.blocks.toolCall(call); err != nil {
+		if _, err := s.blocks.toolCall(call); err != nil {
 			return err
 		}
 	}

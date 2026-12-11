@@ -347,6 +347,9 @@ func New(server *tunnelserver.Server, cfg Config) *Scheduler {
 // SetRoutes atomically replaces routes for future requests. / SetRoutes 原子替换后续请求使用的路由。
 func (s *Scheduler) SetRoutes(table *routing.Table) { s.routes.Store(table) }
 
+// HasModelRoute reports whether model is an operator-configured routing alias.
+func (s *Scheduler) HasModelRoute(model string) bool { return s.routes.Load().Has(model) }
+
 // logDispatchDecision logs one dispatch attempt's outcome, keyed by the
 // request_id carried on ctx — the same one tunnelserver.Dispatch reads back
 // off ctx (common/reqid), so this line and the tunnel-side dispatch lines it

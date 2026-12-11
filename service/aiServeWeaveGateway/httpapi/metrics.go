@@ -23,7 +23,8 @@ import (
 //   - The model name. It is free text in a request body: one client asking for
 //     a thousand misspelled models would mint a thousand series. Per-model
 //     accounting belongs in usage records, which are bounded by a catalogue of
-//     models this deployment actually has.
+//     models this deployment actually has. The stream baseline uses only
+//     aliases present in the operator's route table.
 //   - The request path. Only the routes this package serves become endpoint
 //     values, and the two that carry an identifier are matched by shape so the
 //     identifier never enters the label; anything else is "other", so a scan
@@ -71,7 +72,9 @@ const (
 	//
 	// MetricTTFTSeconds 观测首 token 延迟：从本处理器收到请求，到第一个字节的内容
 	// 到达客户端。它与隧道自己的首帧指标之差，就是前门在这段延迟里所占的份额。
-	MetricTTFTSeconds = "gateway_http_ttft_seconds"
+	MetricTTFTSeconds               = "gateway_http_ttft_seconds"
+	MetricStreamFirstContentSeconds = "gateway_http_stream_first_content_seconds"
+	MetricStreamResultsTotal        = "gateway_http_stream_results_total"
 	// MetricTokensTotal counts tokens by direction, as reported by the
 	// backend. It is a backend's count, not this Gateway's: nothing here
 	// tokenizes anything, and a total that disagreed with the backend's own
@@ -234,6 +237,8 @@ const (
 // 标签键。集合是封闭的，并且刻意没有为模型名或原始路径留位置。
 const (
 	LabelEndpoint  = "endpoint"
+	LabelRoute     = "route"
+	LabelContent   = "content"
 	LabelStatus    = "status"
 	LabelDirection = "direction"
 	// LabelReason names the quota dimension that rejected a request. Its
@@ -370,6 +375,15 @@ func Descriptions() metrics.Descriptions {
 			Kind:    metrics.KindHistogram,
 			Help:    "Time from receiving a request to the first byte of content reaching the client.",
 			Buckets: metrics.SecondsBuckets(),
+		},
+		MetricStreamFirstContentSeconds: {
+			Kind:    metrics.KindHistogram,
+			Help:    "Time until the first effective model content was flushed, by endpoint and configured route.",
+			Buckets: []float64{0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 7.5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600},
+		},
+		MetricStreamResultsTotal: {
+			Kind: metrics.KindCounter,
+			Help: "Inference stream results by endpoint, configured route, and whether effective content was flushed.",
 		},
 		MetricTokensTotal: {
 			Kind: metrics.KindCounter,
@@ -599,6 +613,20 @@ func (r *recorder) addInflight(endpoint string, delta int) {
 // TTFT 观测到第一个内容字节的时间。
 func (r *recorder) TTFT(endpoint string, d time.Duration) {
 	r.sink.Histogram(MetricTTFTSeconds, map[string]string{LabelEndpoint: endpoint}).Observe(d.Seconds())
+}
+
+func (r *recorder) StreamFirstContent(endpoint, route string, d time.Duration) {
+	r.sink.Histogram(MetricStreamFirstContentSeconds, map[string]string{LabelEndpoint: endpoint, LabelRoute: route}).Observe(d.Seconds())
+}
+
+func (r *recorder) StreamResult(endpoint, route string, result streamResult, firstContent bool) {
+	content := "missing"
+	if firstContent {
+		content = "flushed"
+	}
+	r.sink.Counter(MetricStreamResultsTotal, map[string]string{
+		LabelEndpoint: endpoint, LabelRoute: route, LabelResult: string(result), LabelContent: content,
+	}).Add(1)
 }
 
 // Usage records the token counts a backend reported for one request, and the

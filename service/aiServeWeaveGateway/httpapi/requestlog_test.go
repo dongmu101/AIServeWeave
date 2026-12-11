@@ -9,7 +9,9 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 
+	"AIServeWeave/common/metrics/metricstest"
 	"AIServeWeave/common/runtime"
 )
 
@@ -73,6 +75,54 @@ type fakeRequestLogSink struct {
 func (s *fakeRequestLogSink) enqueue(r RequestLogRecord) bool {
 	s.records = append(s.records, r)
 	return true
+}
+
+type failingFlushWriter struct{ *httptest.ResponseRecorder }
+
+func (w failingFlushWriter) FlushError() error { return io.ErrClosedPipe }
+
+func TestStreamLogDistinguishesFailedFlushAndClientCancellation(t *testing.T) {
+	for _, tc := range []struct {
+		name, result, code string
+		flushFails         bool
+	}{
+		{name: "flush failed", result: "write_error", code: "stream_write_error", flushFails: true},
+		{name: "client cancelled", result: "client_cancelled", code: "stream_client_cancelled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sink, metrics := &fakeRequestLogSink{}, metricstest.New()
+			h := &handlers{requestLogs: sink, metrics: newRecorder(metrics), clock: runtime.NewSystemClock()}
+			req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+			ctx, cancel := context.WithCancel(context.WithValue(req.Context(), identityKey{}, Identity{TenantID: "tenant"}))
+			defer cancel()
+			response := httptest.NewRecorder()
+			var w http.ResponseWriter = response
+			if tc.flushFails {
+				w = failingFlushWriter{response}
+			}
+			next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				stream := h.observeInferenceStream(w, r, EndpointChatCompletions, "model", time.Now())
+				defer stream.finish()
+				stream.WriteHeader(http.StatusOK)
+				if tc.flushFails {
+					_, _ = io.WriteString(stream, "data: text\n\n")
+					stream.Flush()
+					stream.content()
+					stream.end(streamCompleted)
+				} else {
+					cancel()
+					stream.fail(context.Canceled)
+				}
+			})
+			h.requestLogMiddleware(next).ServeHTTP(w, req.WithContext(ctx))
+			if got := sink.records; len(got) != 1 || got[0].StatusCode != 200 || got[0].Outcome != OutcomeError || got[0].ErrorCode != tc.code {
+				t.Fatalf("request log = %+v, want HTTP 200 with %s", got, tc.code)
+			}
+			if metrics.SeriesCount(MetricStreamFirstContentSeconds) != 0 || metrics.Sum(MetricStreamResultsTotal, map[string]string{"result": tc.result, "content": "missing"}) != 1 {
+				t.Fatalf("unexpected metrics: %v", metrics.All())
+			}
+		})
+	}
 }
 
 func TestRequestLogMiddlewareRecordsOnlyAuthenticatedFrontDoorRequests(t *testing.T) {

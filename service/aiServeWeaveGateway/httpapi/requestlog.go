@@ -2,19 +2,17 @@
 // a finished, authenticated front-door request into the closed vocabulary
 // the design doc requires, and defines the record shape the background
 // pusher (requestlogpush.go) batches to the control plane. A successful
-// request records only its path, status and timing. A failed one (status 400
-// and up) also records, for troubleshooting, the model it asked for, the
-// error code and message the client was answered with, and — on dispatch
-// failures — the server-side error behind that answer, each truncated to a
-// fixed length. No request or response body beyond the error answer itself is
-// ever read.
+// request records only its path, status and timing. Failed requests also
+// record the model and diagnostic fields. Stream failures after the HTTP
+// response started use fixed codes and messages. HTTP error responses keep
+// the response's code and message and any dispatch detail, each truncated
+// to a fixed length.
 //
 // requestlog.go 是 Gateway 一侧对 STATUS.md P09/C28 的实现：把一次已完成、
 // 已鉴权的前门请求，分类进设计文档要求的封闭词汇表，并定义后台推送器
 // (requestlogpush.go)批量发往控制面所用的记录形状。成功的请求只记录路径、
-// 状态码与耗时。失败的请求（状态码 400 及以上）为便于排错另外记录：所请求的
-// 模型、答复客户端的错误码与错误信息，以及派发失败时这一答复背后的服务端错误，
-// 各自截断到固定长度。除错误答复本身外，从不读取任何请求体或响应体。
+// 状态码与耗时。失败的请求另记模型和排错字段。HTTP 响应开始后的流失败使用固定错误码和文案；
+// HTTP 错误答复保留错误码、错误信息与派发详情，各自截断到固定长度。
 package httpapi
 
 import (
@@ -237,6 +235,7 @@ type requestLogNote struct {
 	model     string
 	errorCode string
 	detail    string
+	stream    streamResult
 }
 
 type requestLogNoteKey struct{}
@@ -257,15 +256,14 @@ func noteRequestErrorDetail(ctx context.Context, detail string) {
 	}
 }
 
-// noteDispatchError records the classification code and the server-side
-// error of a dispatch failure on w's request log, if w is (or wraps) the
-// request-log writer. The first failure noted wins: it is the one the client
-// was answered with.
+// noteDispatchError records a dispatch failure for stream metrics and request
+// search. The first logged failure is the one the client was answered with.
 //
 // noteDispatchError 在 w 是（或包装了）请求日志 writer 时，把一次派发失败的分类
 // 错误码与服务端错误记到它的请求日志上。以第一次记下的失败为准：那正是答复客户端
 // 的那一次。
 func noteDispatchError(w http.ResponseWriter, code string, err error) {
+	observedStream(w).fail(err)
 	for w != nil {
 		if lw, ok := w.(*requestLogWriter); ok {
 			if lw.note.errorCode == "" && lw.note.detail == "" {
@@ -452,10 +450,38 @@ func (h *handlers) serveLogged(endpoint string, start time.Time, w http.Response
 			record.ErrorCode = truncateRunes(code, requestLogErrorCodeMax)
 			record.ErrorMessage = truncateRunes(message, requestLogErrorMessageMax)
 			record.ErrorDetail = truncateRunes(note.detail, requestLogErrorDetailMax)
+		} else if outcome, code, message := streamLogError(note.stream); code != "" {
+			record.Outcome = outcome
+			record.Model = truncateRunes(note.model, requestLogModelMax)
+			record.ErrorCode = code
+			record.ErrorMessage = message
 		}
 		if !h.requestLogs.enqueue(record) {
 			h.metrics.RequestLogDropped()
 		}
+	}
+}
+
+// streamLogError keeps the HTTP status on the record and classifies failures
+// reported after the response was committed using the existing outcome values.
+func streamLogError(result streamResult) (outcome, code, message string) {
+	switch result {
+	case streamUpstreamError:
+		return OutcomeUpstreamUnavailable, "stream_upstream_error", "The upstream stream ended with an error."
+	case streamTimeout:
+		return OutcomeUpstreamUnavailable, "stream_timeout", "The stream timed out."
+	case streamRateLimited:
+		return OutcomeRateLimited, "stream_rate_limited", "The upstream rate limit ended the stream."
+	case streamIncomplete:
+		return OutcomeError, "stream_incomplete", "The stream reported an incomplete response."
+	case streamRejected:
+		return OutcomeError, "stream_rejected", "The stream was rejected after the response started."
+	case streamClientCancelled:
+		return OutcomeError, "stream_client_cancelled", "The client cancelled the stream."
+	case streamWriteError:
+		return OutcomeError, "stream_write_error", "The Gateway could not write the stream to the client."
+	default:
+		return "", "", ""
 	}
 }
 

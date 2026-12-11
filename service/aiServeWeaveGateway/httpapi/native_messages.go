@@ -249,7 +249,9 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	started := false
+	observed := observedStream(w)
 	fail := func(status int, errType, code, message string) {
+		observed.end(streamResultForHTTPError(status))
 		if out != nil {
 			out.fail(status, errType, code, message)
 		} else if started {
@@ -289,6 +291,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			return false
 		}
 		errType, message := runtime.UpstreamErrorDetail(upstream.Body)
+		observed.end(streamResultForHTTPError(upstream.StatusCode))
 		h.logger.Warn("native Messages upstream error passed through", "status", upstream.StatusCode, "error_type", errType)
 		noteDispatchError(w, errType, err)
 		if w.Header().Get("Retry-After") == "" {
@@ -505,15 +508,11 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 	// lastEvent 是最后一个解析成功的事件类型，失败日志据此显示流走到了哪一步（处理某个事件
 	// 时失败则为该事件）。
 	lastEvent := ""
-	// streamFailed logs why the relay ended with an error before answering
-	// the client with it. Once the stream has started the response is a 200,
-	// so neither the access log nor the request log records the failure; this
-	// line is the only server-side trace. cause is the server-side error, nil
-	// when the Gateway itself rejected an event.
-	// streamFailed 在用错误答复客户端之前记录转发失败的原因。流开始后响应已是 200，访问日志
-	// 与请求日志都不会记录这次失败，这条日志是服务端唯一的痕迹。cause 为服务端错误，
-	// Gateway 自己拒绝事件时为 nil。
+	// streamFailed adds the last upstream event and the internal cause to
+	// service logs. Request search receives the closed stream outcome.
+	// streamFailed 在服务日志中补充最后一个上游事件与内部原因。请求检索只接收固定的流终态。
 	streamFailed := func(message string, cause error) {
+		observed.fail(cause)
 		attrs := []any{"reason", message, "request_id", requestIDFrom(r.Context()), "model", req.Model,
 			"node_id", record.Candidate.NodeID, "runtime_id", record.Candidate.RuntimeID,
 			"last_event", lastEvent, "received", received, "stream", req.Stream}
@@ -545,6 +544,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 					w.Header().Set("Content-Type", "application/json")
 					_ = json.NewEncoder(w).Encode(response)
 				}
+				observed.end(streamCompleted)
 				h.recordUsageOn(r.Context(), record.Candidate.NodeID, usage, time.Since(start), endpoint, req.Model)
 				return
 			}
@@ -594,6 +594,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		lastEvent = event.Type
 		data := item.JSON
 		known := true
+		effectiveContent := false
 		switch event.Type {
 		case "message_start":
 			if event.Message == nil || len(response) != 0 {
@@ -636,6 +637,14 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			// The event is written below before the next heartbeat can run.
 			// 该事件在下面写出，之后下一次心跳才可能执行。
 			openIndex, openType = event.Index, event.Block.Type
+			switch event.Block.Type {
+			case "text":
+				effectiveContent = event.Block.Text != ""
+			case "thinking":
+				effectiveContent = event.Block.Thinking != nil && *event.Block.Thinking != ""
+			case "tool_use", "server_tool_use":
+				effectiveContent = event.Block.Name != "" || event.Block.ID != ""
+			}
 		case "content_block_delta":
 			if event.Index < 0 || event.Index >= len(content) {
 				protocolError("invalid native Messages block index")
@@ -655,6 +664,14 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			}
 			if !req.Stream {
 				pending[event.Index].apply(&content[event.Index], event.Delta.Type, event.Delta.Text, event.Delta.Thinking, event.Delta.Signature, event.Delta.PartialJSON)
+			}
+			switch event.Delta.Type {
+			case "text_delta":
+				effectiveContent = event.Delta.Text != ""
+			case "thinking_delta":
+				effectiveContent = event.Delta.Thinking != ""
+			case "input_json_delta":
+				effectiveContent = event.Delta.PartialJSON != ""
 			}
 		case "content_block_stop":
 			openIndex, openType = -1, ""
@@ -793,6 +810,9 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			}
 			if http.NewResponseController(w).Flush() != nil {
 				return
+			}
+			if effectiveContent {
+				observed.content()
 			}
 		}
 	}

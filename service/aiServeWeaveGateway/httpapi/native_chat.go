@@ -232,7 +232,19 @@ func (o *nativeChatOutput) chunk(delta chatMessageDeltaJSON, finish *string, usa
 	if err := writeSSE(o.w, chunk); err != nil {
 		return err
 	}
-	return http.NewResponseController(o.w).Flush()
+	if err := http.NewResponseController(o.w).Flush(); err != nil {
+		return err
+	}
+	if delta.Content != "" || delta.ReasoningContent != "" {
+		observedStream(o.w).content()
+	}
+	for _, call := range delta.ToolCalls {
+		if call.ID != "" || call.Function.Name != "" || call.Function.Arguments != "" {
+			observedStream(o.w).content()
+			break
+		}
+	}
+	return nil
 }
 
 // event renders one native event as Chat chunks: text as content, thinking

@@ -120,9 +120,11 @@ func (r *responseItems) text(delta string) {
 	}
 	r.msgText.WriteString(delta)
 	r.allText.WriteString(delta)
-	r.em.event("response.output_text.delta", map[string]any{
+	if r.em.event("response.output_text.delta", map[string]any{
 		"item_id": r.msgID, "output_index": r.msgIndex, "content_index": 0, "delta": delta,
-	})
+	}) {
+		observedStream(r.em.w).content()
+	}
 }
 
 // closeMessage finishes the open message item, if any.
@@ -183,9 +185,11 @@ func (r *responseItems) reasoning(delta string) {
 		})
 	}
 	r.rsText.WriteString(delta)
-	r.em.event("response.reasoning_text.delta", map[string]any{
+	if r.em.event("response.reasoning_text.delta", map[string]any{
 		"item_id": r.rsID, "output_index": r.rsIndex, "content_index": 0, "delta": delta,
-	})
+	}) {
+		observedStream(r.em.w).content()
+	}
 }
 
 // closeReasoning finishes the open reasoning item, if any.
@@ -274,19 +278,23 @@ func (r *responseItems) open(c *streamedCall) {
 	c.itemID = newItemID(r.toolset.itemPrefix(c.name))
 	c.outputIndex = len(r.output)
 	r.output = append(r.output, responseOutputRaw{})
-	r.em.event("response.output_item.added", map[string]any{
+	if r.em.event("response.output_item.added", map[string]any{
 		"output_index": c.outputIndex,
 		"item":         r.toolset.callItem(c.itemID, c.callID, c.name, "", "in_progress"),
-	})
+	}) && c.name != "" {
+		observedStream(r.em.w).content()
+	}
 	if c.args.Len() > 0 && r.toolset.wantsArgumentDeltas(c.name) {
 		r.argumentsDelta(c, c.args.String())
 	}
 }
 
 func (r *responseItems) argumentsDelta(c *streamedCall, delta string) {
-	r.em.event("response.function_call_arguments.delta", map[string]any{
+	if r.em.event("response.function_call_arguments.delta", map[string]any{
 		"item_id": c.itemID, "output_index": c.outputIndex, "delta": delta,
-	})
+	}) {
+		observedStream(r.em.w).content()
+	}
 }
 
 // finish closes every open item and returns the completed output array.

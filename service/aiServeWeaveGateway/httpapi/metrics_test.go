@@ -17,6 +17,8 @@ var httpapiMetrics = []string{
 	MetricRequestDurationSeconds,
 	MetricInflightRequests,
 	MetricTTFTSeconds,
+	MetricStreamFirstContentSeconds,
+	MetricStreamResultsTotal,
 	MetricTokensTotal,
 	MetricOutputTokensPerSecond,
 	MetricRateLimitedTotal,

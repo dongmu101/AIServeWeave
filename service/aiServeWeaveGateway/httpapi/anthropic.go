@@ -819,6 +819,11 @@ func (h *handlers) anthropicMessages(w http.ResponseWriter, r *http.Request) {
 		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "max_tokens is required and must be greater than zero")
 		return
 	}
+	if req.Stream {
+		stream := h.observeInferenceStream(w, r, EndpointAnthropicMessages, req.Model, start)
+		defer stream.finish()
+		w = stream
+	}
 	capability, err := h.awaitAnthropicMessagesCapability(r.Context(), req)
 	if err != nil {
 		handleAnthropicDispatchError(w, h.logger, err)
@@ -1048,10 +1053,12 @@ func (h *handlers) anthropicMessagesStream(w http.ResponseWriter, r *http.Reques
 			})
 			_ = writeAnthropicSSE(w, "message_stop", anthropicMessageStopEvent{Type: "message_stop"})
 			flusher.Flush()
+			observedStream(w).end(streamCompleted)
 			h.recordUsageOn(r.Context(), candidate.NodeID, usage, time.Since(start), UsageEndpointAnthropicMessages, canonical.Model)
 			return
 		}
 		if err != nil {
+			observedStream(w).fail(err)
 			// The stream already wrote at least the SSE header; an
 			// Anthropic-shaped JSON error body would not parse as an SSE
 			// event, so the failure is reported as an event instead of a
@@ -1093,12 +1100,18 @@ func (h *handlers) anthropicMessagesStream(w http.ResponseWriter, r *http.Reques
 				return
 			}
 		}
+		effectiveContent := ev.Delta.ReasoningContent != "" || ev.Delta.Content != ""
 		for _, td := range ev.Delta.ToolCalls {
-			if err := blocks.toolCall(td); err != nil {
+			delivered, err := blocks.toolCall(td)
+			if err != nil {
 				return
 			}
+			effectiveContent = effectiveContent || delivered
 		}
 		flusher.Flush()
+		if effectiveContent {
+			observedStream(w).content()
+		}
 		if !loggedTTFT && (ev.Delta.ReasoningContent != "" || ev.Delta.Content != "") {
 			loggedTTFT = true
 			h.logTTFT(r, canonical.Model, candidate.NodeID, start, true)
@@ -1230,7 +1243,7 @@ func (b *anthropicBlocks) text(text string) error {
 // time its index is seen.
 //
 // toolCall 写出一个工具调用 delta；某个下标第一次出现时开始一个 tool_use 块。
-func (b *anthropicBlocks) toolCall(td runtime.ToolCallDelta) error {
+func (b *anthropicBlocks) toolCall(td runtime.ToolCallDelta) (bool, error) {
 	if !b.textStarted {
 		b.start(anthropicContentBlockJSON{Type: "text", Text: ""})
 	}
@@ -1243,9 +1256,9 @@ func (b *anthropicBlocks) toolCall(td runtime.ToolCallDelta) error {
 		b.tools[td.Index] = idx
 	}
 	if td.Function.Arguments == "" {
-		return nil
+		return !seen && (td.ID != "" || td.Function.Name != ""), nil
 	}
-	return b.delta(idx, anthropicInputJSONDelta{Type: "input_json_delta", PartialJSON: td.Function.Arguments})
+	return true, b.delta(idx, anthropicInputJSONDelta{Type: "input_json_delta", PartialJSON: td.Function.Arguments})
 }
 
 // finish makes sure a text block exists and stops the open block.

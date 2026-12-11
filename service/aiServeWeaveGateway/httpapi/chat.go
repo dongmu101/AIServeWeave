@@ -424,6 +424,11 @@ func (h *handlers) chatCompletions(w http.ResponseWriter, r *http.Request) {
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", "model and a non-empty messages array are required")
 		return
 	}
+	if req.Stream {
+		stream := h.observeInferenceStream(w, r, EndpointChatCompletions, req.Model, start)
+		defer stream.finish()
+		w = stream
+	}
 	if err := h.awaitConversationModel(r.Context(), req.Model, req.Stream); err != nil {
 		handleDispatchError(w, h.logger, err)
 		return
@@ -546,10 +551,12 @@ func (h *handlers) chatStream(w http.ResponseWriter, r *http.Request, canonical 
 		if errors.Is(err, io.EOF) {
 			_, _ = w.Write([]byte("data: [DONE]\n\n"))
 			flusher.Flush()
+			observedStream(w).end(streamCompleted)
 			h.recordUsageOn(r.Context(), candidate.NodeID, usage, time.Since(start), UsageEndpointChat, canonical.Model)
 			return
 		}
 		if err != nil {
+			observedStream(w).fail(err)
 			// The stream already wrote at least the SSE header; an
 			// OpenAI-shaped JSON error body would not parse as an SSE
 			// event, so the failure is reported as an event instead of a
@@ -587,6 +594,9 @@ func (h *handlers) chatStream(w http.ResponseWriter, r *http.Request, canonical 
 			return
 		}
 		flusher.Flush()
+		if ev.Delta.Content != "" || ev.Delta.ReasoningContent != "" || hasToolCallContent(ev.Delta.ToolCalls) {
+			observedStream(w).content()
+		}
 		if !loggedTTFT {
 			loggedTTFT = true
 			h.logTTFT(r, canonical.Model, candidate.NodeID, start, true)

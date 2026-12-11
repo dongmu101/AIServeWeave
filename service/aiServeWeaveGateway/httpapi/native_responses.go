@@ -308,6 +308,7 @@ func (o *nativeResponsesOutput) finish(response map[string]any, content []anthro
 		terminal := "response.completed"
 		if obj.Status == "incomplete" {
 			terminal = "response.incomplete"
+			observedStream(o.w).end(streamIncomplete)
 		}
 		o.em.event(terminal, map[string]any{"response": obj})
 		if reply, produced := o.items.assistantMessage(); produced && o.persist != nil {

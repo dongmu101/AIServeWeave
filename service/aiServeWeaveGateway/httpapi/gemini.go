@@ -1052,6 +1052,11 @@ func (h *handlers) geminiGenerate(w http.ResponseWriter, r *http.Request, rawMod
 	if suffix != nil {
 		conv.chat.Reasoning = suffix
 	}
+	if stream {
+		observed := h.observeInferenceStream(w, r, EndpointGeminiGenerate, model, start)
+		defer observed.finish()
+		w = observed
+	}
 	if err := h.awaitConversationModel(r.Context(), model, stream); err != nil {
 		handleGeminiDispatchError(w, h.logger, err)
 		return
@@ -1197,13 +1202,18 @@ func (h *handlers) geminiGenerateStream(w http.ResponseWriter, r *http.Request, 
 			if len(parts) == 0 {
 				parts = []geminiPart{geminiText("")}
 			}
-			_ = out.write(chunk(parts, geminiFinishReason(finish), geminiUsageFrom(usage)))
+			writeErr := out.write(chunk(parts, geminiFinishReason(finish), geminiUsageFrom(usage)))
 			out.close()
 			flusher.Flush()
+			if writeErr == nil && len(calls) != 0 {
+				observedStream(w).content()
+			}
+			observedStream(w).end(streamCompleted)
 			h.recordUsageOn(r.Context(), candidate.NodeID, usage, time.Since(start), UsageEndpointGeminiGenerate, canonical.Model)
 			return
 		}
 		if err != nil {
+			observedStream(w).fail(err)
 			// The status line is already written, so the failure becomes one
 			// more element of the stream, as chat.go's chatStream reports it.
 			// 状态行已经写出，因此失败作为流中的又一个元素报告，与 chat.go 的 chatStream 一致。
@@ -1250,6 +1260,7 @@ func (h *handlers) geminiGenerateStream(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		flusher.Flush()
+		observedStream(w).content()
 		if !loggedTTFT {
 			loggedTTFT = true
 			h.logTTFT(r, canonical.Model, candidate.NodeID, start, true)
