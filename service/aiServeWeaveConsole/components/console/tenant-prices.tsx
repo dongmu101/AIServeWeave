@@ -19,12 +19,10 @@ import { basePrice, parseTenantPrices, priceTiers, type PriceTier, type TenantPr
 import { formatRate } from "@/lib/console/usage-records";
 
 /** COLUMNS are the meters every model's base tier is shown with; the rest
- * (one-hour cache writes, reasoning, long-context tiers, service tiers) are
- * under "show all tiers".
+ * (reasoning, long-context tiers, service tiers) are under "show all tiers".
  *
- * COLUMNS 是每个模型基础档直接显示的计量项；其余（1 小时缓存写入、推理、长上下文档位、
- * 服务等级）放在「查看全部档位」里。 */
-const COLUMNS = ["input", "output", "input.cache_read", "input.cache_write"] as const;
+ * COLUMNS 是每个模型基础档直接显示的计量项；推理、长上下文档位和服务等级放在「查看全部档位」里。 */
+const COLUMNS: readonly string[] = ["input", "output", "input.cache_read", "input.cache_write", "input.cache_write.1h"];
 
 /**
  * TenantPrices lists the sale prices of every model this tenant may use, on
@@ -55,32 +53,35 @@ export function TenantPrices({ optional = false, hideNote = false }: { optional?
           : prices.loading || !prices.data ? <LoadingState label={t("tenant.billingPricesLoading")} rows={3} />
           : prices.data.length === 0 ? <EmptyState title={t("tenant.billingPricesEmpty")} />
           : (
-            <div className="overflow-hidden rounded-lg border">
-              <Table>
-                <TableHeader className="bg-muted/40">
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead className="pl-4"><Message id="tenant.models_98fd0c" /></TableHead>
-                    {COLUMNS.map((meter) => <TableHead key={meter} className="text-right">{meterLabel(meter, t)}</TableHead>)}
-                    <TableHead className="pr-4"><span className="sr-only"><Message id="tenant.billingPriceShowTiers" /></span></TableHead>
-                  </TableRow>
-                </TableHeader>
-                {groupByFamily(prices.data, (price) => price.model).map((group) => (
-                  <TableBody key={group.id} className="border-b last:border-b-0">
-                    <TableRow className="border-b bg-muted/20 hover:bg-muted/20">
-                      <TableHead scope="rowgroup" colSpan={COLUMNS.length + 2} className="h-auto px-4 py-2.5 text-foreground">
-                        <div className="flex items-center gap-2.5">
-                          <ModelFamilyIcon family={group.family} />
-                          <span className="text-sm font-semibold">{group.family?.name ?? t("tenant.billingPriceOtherFamily")}</span>
-                          {group.family && group.family.vendor !== group.family.name ? <span className="text-xs font-normal text-muted-foreground">{group.family.vendor}</span> : null}
-                          <Badge variant="secondary" className="ml-auto font-normal">{t("tenant.models_4678e8", { count: group.items.length })}</Badge>
-                        </div>
-                      </TableHead>
+            <>
+              <div className="overflow-hidden rounded-lg border">
+                <Table>
+                  <TableHeader className="bg-muted/40">
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="pl-4"><Message id="tenant.models_98fd0c" /></TableHead>
+                      {COLUMNS.map((meter) => <TableHead key={meter} className="text-right">{meterLabel(meter, t)}</TableHead>)}
+                      <TableHead className="pr-4"><span className="sr-only"><Message id="tenant.billingPriceShowTiers" /></span></TableHead>
                     </TableRow>
-                    {group.items.map((price) => <PriceRow key={price.model} price={price} expanded={open === price.model} onToggle={(next) => setOpen(next ? price.model : null)} />)}
-                  </TableBody>
-                ))}
-              </Table>
-            </div>
+                  </TableHeader>
+                  {groupByFamily(prices.data, (price) => price.model).map((group) => (
+                    <TableBody key={group.id} className="border-b last:border-b-0">
+                      <TableRow className="border-b bg-muted/20 hover:bg-muted/20">
+                        <TableHead scope="rowgroup" colSpan={COLUMNS.length + 2} className="h-auto px-4 py-2.5 text-foreground">
+                          <div className="flex items-center gap-2.5">
+                            <ModelFamilyIcon family={group.family} />
+                            <span className="text-sm font-semibold">{group.family?.name ?? t("tenant.billingPriceOtherFamily")}</span>
+                            {group.family && group.family.vendor !== group.family.name ? <span className="text-xs font-normal text-muted-foreground">{group.family.vendor}</span> : null}
+                            <Badge variant="secondary" className="ml-auto font-normal">{t("tenant.models_4678e8", { count: group.items.length })}</Badge>
+                          </div>
+                        </TableHead>
+                      </TableRow>
+                      {group.items.map((price) => <PriceRow key={price.model} price={price} expanded={open === price.model} onToggle={(next) => setOpen(next ? price.model : null)} />)}
+                    </TableBody>
+                  ))}
+                </Table>
+              </div>
+              <p className="text-sm text-muted-foreground"><Message id="tenant.billingPricesClaudeHourNote" /></p>
+            </>
           )}
       </CardContent>
     </Card>
@@ -94,7 +95,7 @@ export function TenantPrices({ optional = false, hideNote = false }: { optional?
 function PriceRow({ price, expanded, onToggle }: { price: TenantPrice; expanded: boolean; onToggle: (expanded: boolean) => void }) {
   const { t, locale } = useI18n();
   const tiers = priceTiers(price);
-  const more = tiers.length > 1 || (tiers[0]?.items.some((item) => !(COLUMNS as readonly string[]).includes(item.meter)) ?? false);
+  const more = tiers.some((tier) => tier.variant !== "" || tier.aboveInputTokens > 0 || tier.items.some((item) => !COLUMNS.includes(item.meter)));
   return (
     <>
       <TableRow className="align-top">

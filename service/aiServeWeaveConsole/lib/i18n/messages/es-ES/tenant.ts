@@ -1026,6 +1026,7 @@ const tenant = {
   "tenant.meterReasoning": "Razonamiento",
   "tenant.billingPrices": "Precios de modelos",
   "tenant.billingPricesNote": "Precios de venta de cada modelo en tu plan, en créditos por millón de tokens (1 crédito = 1 dólar estadounidense). La entrada en caché se factura al precio de caché; por encima de cierta longitud de entrada, toda la solicitud pasa a un tramo superior.",
+  "tenant.billingPricesClaudeHourNote": "Si activas la caché de una hora en Cuotas, los tokens escritos en ella por solicitudes nativas de Claude Messages sin safeguards se facturan al doble del precio de entrada del mismo tramo.",
   "tenant.billingPricesLoading": "Cargando precios de modelos…",
   "tenant.billingPricesEmpty": "Todavía no hay precios de modelos",
   "tenant.billingPriceRate": "Multiplicador {rate}",

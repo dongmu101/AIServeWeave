@@ -1026,6 +1026,7 @@ const tenant = {
   "tenant.meterReasoning": "推理",
   "tenant.billingPrices": "模型价格",
   "tenant.billingPricesNote": "你的方案下各模型的售价，单位为点 / 百万 token（1 点 = 1 美元）。命中缓存的输入按缓存单价计费；输入超过某个长度时，整次请求改用更高一档的单价。",
+  "tenant.billingPricesClaudeHourNote": "在「配额」中启用 1 小时缓存后，不带 safeguards 的原生 Claude Messages 请求写入 1 小时缓存的 token 按同档输入售价的 2 倍计费。",
   "tenant.billingPricesLoading": "正在载入模型价格…",
   "tenant.billingPricesEmpty": "目前没有可用模型的价格",
   "tenant.billingPriceRate": "倍率 {rate}",

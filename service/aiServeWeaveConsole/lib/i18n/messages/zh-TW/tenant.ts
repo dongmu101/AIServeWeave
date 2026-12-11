@@ -1026,6 +1026,7 @@ const tenant = {
   "tenant.meterReasoning": "推理",
   "tenant.billingPrices": "模型價格",
   "tenant.billingPricesNote": "你的方案下各模型的售價，單位為點 / 百萬 token（1 點 = 1 美元）。命中快取的輸入依快取單價計費；輸入超過某個長度時，整次請求改用更高一檔的單價。",
+  "tenant.billingPricesClaudeHourNote": "在「配額」中啟用 1 小時快取後，不帶 safeguards 的原生 Claude Messages 請求寫入 1 小時快取的 token，依同一級距輸入售價的 2 倍計費。",
   "tenant.billingPricesLoading": "正在載入模型價格…",
   "tenant.billingPricesEmpty": "目前沒有可用模型的價格",
   "tenant.billingPriceRate": "倍率 {rate}",

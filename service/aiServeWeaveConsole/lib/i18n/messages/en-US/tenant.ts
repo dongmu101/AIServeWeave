@@ -1038,6 +1038,7 @@ const tenant = {
   "tenant.meterReasoning": "Reasoning",
   "tenant.billingPrices": "Model prices",
   "tenant.billingPricesNote": "Sale prices of each model on your plan, in credits per million tokens (1 credit = 1 US dollar). Cached input is billed at the cache price; above a certain input length, the whole request moves to a higher tier.",
+  "tenant.billingPricesClaudeHourNote": "With one-hour caching enabled in Quotas, tokens written to the one-hour cache by native Claude Messages requests without safeguards are billed at twice the input rate for the same tier.",
   "tenant.billingPricesLoading": "Loading model prices…",
   "tenant.billingPricesEmpty": "No model prices yet",
   "tenant.billingPriceRate": "Rate {rate}",

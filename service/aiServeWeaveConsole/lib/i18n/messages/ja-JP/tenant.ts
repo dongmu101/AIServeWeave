@@ -1026,6 +1026,7 @@ const tenant = {
   "tenant.meterReasoning": "推論",
   "tenant.billingPrices": "モデル価格",
   "tenant.billingPricesNote": "ご利用プランでの各モデルの販売価格です。単位はクレジット / 100 万トークン（1 クレジット = 1 米ドル）。キャッシュされた入力はキャッシュ単価で課金され、入力が一定の長さを超えるとリクエスト全体が上位の料金になります。",
+  "tenant.billingPricesClaudeHourNote": "「クォータ」で 1 時間キャッシュを有効にすると、safeguards を含まないネイティブ Claude Messages リクエストで 1 時間キャッシュに書き込まれたトークンは、同じ段階の入力単価の 2 倍で課金されます。",
   "tenant.billingPricesLoading": "モデル価格を読み込み中…",
   "tenant.billingPricesEmpty": "利用可能なモデルの価格はまだありません",
   "tenant.billingPriceRate": "倍率 {rate}",

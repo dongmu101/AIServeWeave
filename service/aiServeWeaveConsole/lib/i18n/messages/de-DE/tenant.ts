@@ -1038,6 +1038,7 @@ const tenant = {
   "tenant.meterReasoning": "Reasoning",
   "tenant.billingPrices": "Modellpreise",
   "tenant.billingPricesNote": "Verkaufspreise je Modell in Ihrem Tarif, in Credits pro Million Tokens (1 Credit = 1 US-Dollar). Zwischengespeicherte Eingaben werden zum Cache-Preis berechnet; ab einer bestimmten Eingabelänge gilt für die gesamte Anfrage eine höhere Stufe.",
+  "tenant.billingPricesClaudeHourNote": "Ist der Ein-Stunden-Cache unter „Kontingente“ aktiviert, kosten Schreibvorgänge in diesen Cache bei nativen Claude-Messages-Anfragen ohne safeguards das Doppelte des Eingabepreises derselben Stufe.",
   "tenant.billingPricesLoading": "Modellpreise werden geladen …",
   "tenant.billingPricesEmpty": "Noch keine Modellpreise",
   "tenant.billingPriceRate": "Faktor {rate}",

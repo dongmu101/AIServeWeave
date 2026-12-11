@@ -1026,6 +1026,7 @@ const tenant = {
   "tenant.meterReasoning": "추론",
   "tenant.billingPrices": "모델 가격",
   "tenant.billingPricesNote": "요금제 기준 각 모델의 판매 가격이며 단위는 크레딧 / 100만 토큰입니다(1 크레딧 = 1 미국 달러). 캐시된 입력은 캐시 단가로 과금되고, 입력이 일정 길이를 넘으면 요청 전체에 상위 구간 단가가 적용됩니다.",
+  "tenant.billingPricesClaudeHourNote": "‘할당량’에서 1시간 캐시를 활성화하면 safeguards가 없는 네이티브 Claude Messages 요청에서 1시간 캐시에 기록된 토큰에 같은 구간의 입력 단가가 두 배로 적용됩니다.",
   "tenant.billingPricesLoading": "모델 가격을 불러오는 중…",
   "tenant.billingPricesEmpty": "아직 사용 가능한 모델 가격이 없습니다",
   "tenant.billingPriceRate": "배율 {rate}",

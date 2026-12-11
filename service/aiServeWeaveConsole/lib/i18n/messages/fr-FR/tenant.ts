@@ -1038,6 +1038,7 @@ const tenant = {
   "tenant.meterReasoning": "Raisonnement",
   "tenant.billingPrices": "Prix des modèles",
   "tenant.billingPricesNote": "Prix de vente de chaque modèle selon votre forfait, en crédits par million de jetons (1 crédit = 1 dollar américain). L'entrée en cache est facturée au prix du cache ; au-delà d'une certaine longueur d'entrée, toute la requête passe à un palier supérieur.",
+  "tenant.billingPricesClaudeHourNote": "Lorsque le cache d’une heure est activé dans Quotas, les jetons que les requêtes Claude Messages natives sans safeguards y écrivent sont facturés au double du tarif d’entrée du même palier.",
   "tenant.billingPricesLoading": "Chargement des prix des modèles…",
   "tenant.billingPricesEmpty": "Aucun prix de modèle pour l'instant",
   "tenant.billingPriceRate": "Coefficient {rate}",

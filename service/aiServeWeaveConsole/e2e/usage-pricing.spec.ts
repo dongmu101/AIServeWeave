@@ -101,34 +101,59 @@ test("the ledger shows pending usage and links a sealed usage entry to its reque
   expect(recordQueries.at(-1)?.get("since")).toBe("2026-11-16T00:50:00.000Z");
 });
 
-test("model prices list base-tier sale prices and expand to every tier", async ({ page }) => {
+test("model prices list both cache write durations and expand to every tier", async ({ page }) => {
   await page.route("**/api/admin/admin/v1/billing/prices", route => route.fulfill({ json: { items: [{
     model: "claude-x", routed: false, source: "catalog", rate_ppm: 800_000,
     items: [
       { meter: "input", base_micro_per_m: 3_000_000, sale_micro_per_m: 2_400_000 },
       { meter: "input.cache_read", base_micro_per_m: 300_000, sale_micro_per_m: 240_000 },
+      { meter: "input.cache_write", base_micro_per_m: 3_750_000, sale_micro_per_m: 3_000_000 },
+      { meter: "input.cache_write.1h", base_micro_per_m: 6_000_000, sale_micro_per_m: 4_800_000 },
       { meter: "output", base_micro_per_m: 15_000_000, sale_micro_per_m: 12_000_000 },
       { meter: "input", above_input_tokens: 200_000, base_micro_per_m: 6_000_000, sale_micro_per_m: 4_800_000 },
+      { meter: "input.cache_write.1h", above_input_tokens: 200_000, base_micro_per_m: 12_000_000, sale_micro_per_m: 9_600_000 },
+    ],
+  }, {
+    model: "claude-base", source: "override", rate_ppm: 1_000_000,
+    items: [
+      { meter: "input", sale_micro_per_m: 500_000 },
+      { meter: "output", sale_micro_per_m: 2_500_000 },
+      { meter: "input.cache_write.1h", sale_micro_per_m: 1_000_000 },
+    ],
+  }, {
+    model: "local-llama", source: "default", rate_ppm: 1_000_000,
+    items: [
+      { meter: "input", sale_micro_per_m: 500_000 },
+      { meter: "output", sale_micro_per_m: 2_500_000 },
     ],
   }] } }));
   await page.goto("/console/billing?tab=prices");
   await expect(page.getByRole("tab", { name: "模型价格", exact: true })).toHaveAttribute("aria-selected", "true");
   const priceNote = page.getByText(/^你的方案下各模型的售价/);
+  const claudeHourNote = page.getByText(/不带 safeguards 的原生 Claude Messages 请求写入 1 小时缓存的 token 按同档输入售价的 2 倍计费/);
   await expect(priceNote).toBeVisible();
-  await expect(page.getByRole("columnheader").filter({ hasText: /^(输入|输出|缓存读取|缓存写入（5 分钟）)$/ })).toHaveText([
-    "输入", "输出", "缓存读取", "缓存写入（5 分钟）",
+  await expect(claudeHourNote).toBeVisible();
+  await expect(page.getByRole("columnheader").filter({ hasText: /^(输入|输出|缓存读取|缓存写入（5 分钟）|缓存写入（1 小时）)$/ })).toHaveText([
+    "输入", "输出", "缓存读取", "缓存写入（5 分钟）", "缓存写入（1 小时）",
   ]);
   await expect(page.getByText("倍率 0.8×", { exact: true })).toBeVisible();
   const modelRow = page.getByRole("row").filter({ hasText: "claude-x" });
   await expect(modelRow.getByRole("cell").nth(1)).toHaveText("2.4");
   await expect(modelRow.getByRole("cell").nth(2)).toHaveText("12");
-  await page.getByRole("button", { name: "查看全部档位" }).click();
+  await expect(modelRow.getByRole("cell").nth(4)).toHaveText("3");
+  await expect(modelRow.getByRole("cell").nth(5)).toHaveText("4.8");
+  await expect(page.getByRole("row").filter({ hasText: "local-llama" }).getByRole("cell").nth(5)).toHaveText("—");
+  await expect(page.getByRole("button", { name: "查看全部档位" })).toHaveCount(1);
+  await modelRow.getByRole("button", { name: "查看全部档位" }).click();
   await expect(page.getByText("输入超过 200,000 token", { exact: true })).toBeVisible();
-  await expect(page.getByText("4.8", { exact: true })).toBeVisible();
+  await expect(page.getByText("9.6", { exact: true })).toBeVisible();
 
+  await page.setViewportSize({ width: 320, height: 720 });
   await page.goto("/console");
-  await expect(modelRow.getByRole("cell").nth(1)).toHaveText("2.4");
+  await expect(modelRow.getByRole("cell").nth(5)).toHaveText("4.8");
   await expect(priceNote).toHaveCount(0);
+  await expect(claudeHourNote).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
 });
 
 test("usage, prices and the ledger fit a 320px screen without scrolling sideways", async ({ page }) => {
