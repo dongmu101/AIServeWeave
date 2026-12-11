@@ -9,13 +9,15 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/console/state
 import { ModelFamilyIcon } from "@/components/console/model-family-icon";
 import { meterLabel } from "@/components/console/usage-labels";
 import { useResource } from "@/components/console/use-resource";
+import { ModelPriceCells, ModelPriceHeaders, ModelPriceNote } from "@/components/pricing/model-price";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatCredits } from "@/lib/console/billing";
 import { groupByFamily } from "@/lib/console/model-family";
-import { basePrice, MODEL_PRICE_METERS, parseTenantPrices, priceTiers, type PriceTier, type TenantPrice } from "@/lib/console/tenant-prices";
+import { baseTierPrices, MODEL_PRICE_METERS } from "@/lib/console/model-prices";
+import { parseTenantPrices, priceTiers, type PriceTier, type TenantPrice } from "@/lib/console/tenant-prices";
 import { formatRate } from "@/lib/console/usage-records";
 
 /**
@@ -53,7 +55,7 @@ export function TenantPrices({ optional = false, hideNote = false }: { optional?
                   <TableHeader className="bg-muted/40">
                     <TableRow className="hover:bg-transparent">
                       <TableHead className="pl-4"><Message id="tenant.models_98fd0c" /></TableHead>
-                      {MODEL_PRICE_METERS.map((meter) => <TableHead key={meter} className="text-right">{meterLabel(meter, t)}</TableHead>)}
+                      <ModelPriceHeaders t={t} />
                       <TableHead className="pr-4"><span className="sr-only"><Message id="tenant.billingPriceShowTiers" /></span></TableHead>
                     </TableRow>
                   </TableHeader>
@@ -74,7 +76,7 @@ export function TenantPrices({ optional = false, hideNote = false }: { optional?
                   ))}
                 </Table>
               </div>
-              <p className="text-sm text-muted-foreground"><Message id="tenant.billingPricesClaudeHourNote" /></p>
+              <ModelPriceNote t={t} />
             </>
           )}
       </CardContent>
@@ -88,8 +90,7 @@ export function TenantPrices({ optional = false, hideNote = false }: { optional?
  * PriceRow 是一个模型的基础档单价，展开时附上其余档位。模型名缩进到与系列名称对齐。 */
 function PriceRow({ price, expanded, onToggle }: { price: TenantPrice; expanded: boolean; onToggle: (expanded: boolean) => void }) {
   const { t, locale } = useI18n();
-  const tiers = priceTiers(price);
-  const more = tiers.some((tier) => tier.variant !== "" || tier.aboveInputTokens > 0 || tier.items.some((item) => !MODEL_PRICE_METERS.includes(item.meter)));
+  const more = price.items.some(item => item.variant !== "" || item.aboveInputTokens > 0 || !MODEL_PRICE_METERS.some(meter => meter === item.meter));
   return (
     <>
       <TableRow className="align-top">
@@ -97,14 +98,7 @@ function PriceRow({ price, expanded, onToggle }: { price: TenantPrice; expanded:
           <code className="font-mono text-[13px] break-all">{price.model}</code>
           {price.ratePpm !== 1_000_000 ? <span className="mt-0.5 block text-xs text-muted-foreground">{t("tenant.billingPriceRate", { rate: formatRate(price.ratePpm, locale) })}</span> : null}
         </TableCell>
-        {MODEL_PRICE_METERS.map((meter) => {
-          const value = basePrice(price, meter);
-          return (
-            <TableCell key={meter} className="py-2.5 text-right font-mono tabular-nums">
-              {value === null ? <span className="text-muted-foreground/60">—</span> : formatCredits(value, locale)}
-            </TableCell>
-          );
-        })}
+        <ModelPriceCells prices={baseTierPrices(price.items)} locale={locale} className="py-2.5" />
         <TableCell className="py-1.5 pr-4 text-right">
           {more ? (
             <Button type="button" size="sm" variant="ghost" aria-expanded={expanded} onClick={() => onToggle(!expanded)}>
@@ -117,7 +111,7 @@ function PriceRow({ price, expanded, onToggle }: { price: TenantPrice; expanded:
         <TableRow className="hover:bg-transparent">
           <TableCell colSpan={MODEL_PRICE_METERS.length + 2} className="bg-muted/30 px-4 sm:pl-13.5">
             <div className="grid gap-3 py-1 sm:grid-cols-2">
-              {tiers.map((tier) => <TierList key={`${tier.variant}|${tier.aboveInputTokens}`} tier={tier} />)}
+              {priceTiers(price).map((tier) => <TierList key={`${tier.variant}|${tier.aboveInputTokens}`} tier={tier} />)}
             </div>
           </TableCell>
         </TableRow>

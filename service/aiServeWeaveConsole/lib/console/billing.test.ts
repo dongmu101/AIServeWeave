@@ -432,10 +432,11 @@ test("parseCatalog keeps the default base-tier cache prices and accepts older ca
     { model: "local-llama", input_micro_per_mtok: 1_000_000, output_micro_per_mtok: 2_000_000 },
   ] });
   assert.deepEqual(catalog.prices, [
-    { model: "claude-x", inputMicroPerMTok: 3_000_000, outputMicroPerMTok: 15_000_000, cachePrices: {
+    { model: "claude-x", baseTierPrices: {
+      input: 3_000_000, output: 15_000_000,
       "input.cache_read": 0, "input.cache_write": 3_750_000, "input.cache_write.1h": 6_000_000,
     } },
-    { model: "local-llama", inputMicroPerMTok: 1_000_000, outputMicroPerMTok: 2_000_000, cachePrices: {} },
+    { model: "local-llama", baseTierPrices: { input: 1_000_000, output: 2_000_000 } },
   ]);
 });
 

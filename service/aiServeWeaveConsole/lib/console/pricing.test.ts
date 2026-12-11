@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { ApiError } from "./errors.ts";
+import { findPriceItem } from "./model-prices.ts";
 import {
   catalogItems,
   emptyPlanDraft,
   emptyPlanTerm,
   emptyPriceDraft,
-  findViewItem,
   formatMaxChange,
   formatRate,
   isConflict,
@@ -69,7 +69,7 @@ test("effective prices parse with sources and the unpriced report", () => {
   });
   assert.deepEqual(prices.unpricedAliases, ["local-llama"]);
   assert.equal(prices.unpricedRequests24h, 7);
-  assert.equal(findViewItem(prices.items[0].items, "input", 200_000)?.baseMicroPerM, 6_000_000);
+  assert.equal(findPriceItem(prices.items[0].items, "input", 200_000)?.baseMicroPerM, 6_000_000);
   assert.deepEqual(tiersOf(prices.items[0].items), [0, 200_000]);
   assert.throws(() => parseEffectivePrices({ items: [{ model: "x", source: "free", rate_ppm: 0, items: [] }] }));
 });

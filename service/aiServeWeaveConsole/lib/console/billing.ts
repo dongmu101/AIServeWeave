@@ -1,6 +1,7 @@
 import { ApiError } from "./errors.ts";
 import type { Page } from "./contract.ts";
 import { isSupportedCurrency } from "./currencies.ts";
+import { MODEL_CACHE_PRICE_METERS, type BaseTierPrices } from "./model-prices.ts";
 import { EZFP_PAY_TYPES, withPayChoice, type EzfpPayType, type PayChoice } from "./payment-choice.ts";
 
 /**
@@ -63,10 +64,6 @@ export const EZFP_CURRENCY = "CNY";
  * DEFAULT_PRICE_MODEL 镜像 model.DefaultPriceModel：其单价适用于所有没有单独定价的
  * 别名。 */
 export const DEFAULT_PRICE_MODEL = "*";
-
-/** Cache meters shown beside input and output prices, in display order.
- * 与输入、输出售价一起显示的缓存计量项，按展示顺序排列。 */
-export const MODEL_CACHE_PRICE_METERS = ["input.cache_read", "input.cache_write", "input.cache_write.1h"] as const;
 
 /** TENANT_ACCOUNT_SALES_VISIBLE says whether tenants are shown in-stock
  * monthly accounts: the billing tab and the pricing page section. It is a
@@ -308,17 +305,6 @@ export interface CheckoutOrder {
   provider: OrderProvider | string;
   payType: EzfpPayType | string;
   createdAt: string;
-  updatedAt: string;
-}
-
-/** ModelPrice mirrors types.ModelPrice.
- *
- * ModelPrice 镜像 types.ModelPrice。 */
-export interface ModelPrice {
-  model: string;
-  inputMicroPerMTok: number;
-  outputMicroPerMTok: number;
-  updatedBy: string;
   updatedAt: string;
 }
 
@@ -580,9 +566,7 @@ export interface Catalog {
    *
    * `remaining` 是仍未被占用的名额数；早于该字段的控制面不发送，此时为 null。 */
   presales: { id: string; kind: "claude" | "codex"; name: string; priceMinor: number; currency: string; available: boolean; remaining: number | null }[];
-  prices: (Pick<ModelPrice, "model" | "inputMicroPerMTok" | "outputMicroPerMTok"> & {
-    cachePrices: Partial<Record<(typeof MODEL_CACHE_PRICE_METERS)[number], number>>;
-  })[];
+  prices: { model: string; baseTierPrices: BaseTierPrices }[];
 }
 
 /** parseCatalog validates GET /billing/v1/catalog.
@@ -630,19 +614,17 @@ export function parseCatalog(value: unknown): Catalog {
     }),
     prices: list(source.prices, entry => {
       const price = record(entry);
-      const cachePrices: Catalog["prices"][number]["cachePrices"] = {};
+      const baseTierPrices: BaseTierPrices = {
+        input: count(price, "input_micro_per_mtok"),
+        output: count(price, "output_micro_per_mtok"),
+      };
       for (const item of list(price.items, record)) {
         const meter = MODEL_CACHE_PRICE_METERS.find(meter => meter === item.meter);
         if (meter && (item.variant == null || item.variant === "") && optionalCount(item, "above_input_tokens") === 0) {
-          cachePrices[meter] = count(item, "price_micro_per_m");
+          baseTierPrices[meter] = count(item, "price_micro_per_m");
         }
       }
-      return {
-        model: required(price, "model"),
-        inputMicroPerMTok: count(price, "input_micro_per_mtok"),
-        outputMicroPerMTok: count(price, "output_micro_per_mtok"),
-        cachePrices,
-      };
+      return { model: required(price, "model"), baseTierPrices };
     }),
   };
 }

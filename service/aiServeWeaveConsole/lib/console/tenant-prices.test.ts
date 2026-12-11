@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { ApiError } from "./errors.ts";
-import { basePrice, parseTenantPrices, priceTiers } from "./tenant-prices.ts";
+import { baseTierPrices } from "./model-prices.ts";
+import { parseTenantPrices, priceTiers } from "./tenant-prices.ts";
 
 test("parses tenant prices and groups them into tiers", () => {
   const prices = parseTenantPrices({
@@ -22,8 +23,7 @@ test("parses tenant prices and groups them into tiers", () => {
   const tiers = priceTiers(price);
   assert.deepEqual(tiers.map((tier) => [tier.variant, tier.aboveInputTokens]), [["", 0], ["", 200_000], ["priority", 0]]);
   assert.deepEqual(tiers[0]?.items.map((item) => item.meter), ["input", "input.cache_read", "output"]);
-  assert.equal(basePrice(price, "input"), 2_400_000);
-  assert.equal(basePrice(price, "input.cache_write"), null);
+  assert.deepEqual(baseTierPrices(price.items), { input: 2_400_000, output: 12_000_000, "input.cache_read": 240_000 });
 });
 
 test("an empty response is no prices, and malformed items are rejected", () => {

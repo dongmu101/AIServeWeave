@@ -14,6 +14,7 @@
 import { boolean, count, integer, list, MAX_PRICE_MICRO_PER_MTOK, page, parseScaled, formatScaled, record, required, text, timestamp } from "./billing.ts";
 import type { Page } from "./contract.ts";
 import { ApiError } from "./errors.ts";
+import type { ModelPriceItem } from "./model-prices.ts";
 
 /** RATE_ONE is a 1x rate in parts per million.
  *
@@ -111,12 +112,8 @@ const PRICE_SOURCES: readonly PriceSource[] = ["override", "catalog", "default",
 /** PriceViewItem is one resolved price: base and sale, per meter and tier.
  *
  * PriceViewItem 是一条解析后的单价：按计量项与档位给出基础价与售价。 */
-export interface PriceViewItem {
-  meter: string;
-  variant: string;
-  aboveInputTokens: number;
+export interface PriceViewItem extends ModelPriceItem {
   baseMicroPerM: number;
-  saleMicroPerM: number;
 }
 
 /** PriceView mirrors types.PriceView.
@@ -600,14 +597,6 @@ export function priceItemsBody(items: readonly PriceItem[]): { meter: string; va
  * tiersOf 返回列表中互不相同的档位，升序，基础档在前。 */
 export function tiersOf(items: readonly { aboveInputTokens: number }[]): number[] {
   return [...new Set([0, ...items.map((item) => item.aboveInputTokens)])].sort((a, b) => a - b);
-}
-
-/** findViewItem returns the default-variant price of meter at exactly tier,
- * or undefined.
- *
- * findViewItem 返回计量项 meter 在恰好 tier 档、默认变体下的单价；没有时返回 undefined。 */
-export function findViewItem<T extends { meter: string; variant: string; aboveInputTokens: number }>(items: readonly T[], meter: string, tier = 0): T | undefined {
-  return items.find((item) => item.meter === meter && item.variant === "" && item.aboveInputTokens === tier);
 }
 
 /** PriceChange is one price's before and after in a catalog review; change is

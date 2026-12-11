@@ -1,6 +1,6 @@
-import { meterLabel } from "@/components/console/usage-labels";
+import { ModelPriceCells, ModelPriceHeaders, ModelPriceNote } from "@/components/pricing/model-price";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { DEFAULT_PRICE_MODEL, formatCredits, MODEL_CACHE_PRICE_METERS, type Catalog } from "@/lib/console/billing";
+import { DEFAULT_PRICE_MODEL, type Catalog } from "@/lib/console/billing";
 import type { Locale } from "@/lib/i18n/locale";
 import type { Translator } from "@/lib/i18n/translate";
 
@@ -22,9 +22,7 @@ export function ModelPriceTable({ prices, locale, t }: { prices: Catalog["prices
           <TableHeader>
             <TableRow>
               <TableHead>{t("pricing.model")}</TableHead>
-              <TableHead className="h-auto py-2 text-right whitespace-normal">{t("pricing.input")}</TableHead>
-              <TableHead className="h-auto py-2 text-right whitespace-normal">{t("pricing.output")}</TableHead>
-              {MODEL_CACHE_PRICE_METERS.map(meter => <TableHead key={meter} className="h-auto py-2 text-right whitespace-normal">{meterLabel(meter, t)}</TableHead>)}
+              <ModelPriceHeaders t={t} labels={{ input: t("pricing.input"), output: t("pricing.output") }} className="h-auto py-2 whitespace-normal" />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -33,18 +31,13 @@ export function ModelPriceTable({ prices, locale, t }: { prices: Catalog["prices
                 <TableCell className="whitespace-normal wrap-anywhere">
                   {price.model === DEFAULT_PRICE_MODEL ? t("pricing.defaultModel") : price.model}
                 </TableCell>
-                <TableCell className="text-right">{formatCredits(price.inputMicroPerMTok, locale)}</TableCell>
-                <TableCell className="text-right">{formatCredits(price.outputMicroPerMTok, locale)}</TableCell>
-                {MODEL_CACHE_PRICE_METERS.map(meter => {
-                  const value = price.cachePrices[meter];
-                  return <TableCell key={meter} className="text-right">{value === undefined ? "—" : formatCredits(value, locale)}</TableCell>;
-                })}
+                <ModelPriceCells prices={price.baseTierPrices} locale={locale} />
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </div>
-      <p className="text-sm text-muted-foreground">{t("tenant.billingPricesClaudeHourNote")}</p>
+      <ModelPriceNote t={t} />
     </>
   );
 }

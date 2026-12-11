@@ -1,4 +1,5 @@
-import { integer, list, MODEL_CACHE_PRICE_METERS, record, required, text } from "./billing.ts";
+import { integer, list, record, required, text } from "./billing.ts";
+import type { ModelPriceItem } from "./model-prices.ts";
 import { compareMeters } from "./usage-records.ts";
 
 /**
@@ -12,29 +13,16 @@ import { compareMeters } from "./usage-records.ts";
  * 即每百万 token）；1 点 = 1 美元。
  */
 
-/** Base-tier meters shown in the tenant price table and model dialog.
- * 租户价格表和模型弹窗显示的基础档计量项。 */
-export const MODEL_PRICE_METERS: readonly string[] = ["input", "output", ...MODEL_CACHE_PRICE_METERS];
-
-/** TenantPriceItem is one sale price.
- * TenantPriceItem 是一条售价。 */
-export interface TenantPriceItem {
-  meter: string;
-  variant: string;
-  aboveInputTokens: number;
-  saleMicroPerM: number;
-}
-
 /** TenantPrice is one model's sale prices and the tenant's combined rate.
  * TenantPrice 是一个模型的售价，以及本租户的总倍率。 */
 export interface TenantPrice {
   model: string;
   source: string;
   ratePpm: number;
-  items: TenantPriceItem[];
+  items: ModelPriceItem[];
 }
 
-function parseItem(value: unknown): TenantPriceItem {
+function parseItem(value: unknown): ModelPriceItem {
   const source = record(value);
   const above = source.above_input_tokens;
   return {
@@ -69,7 +57,7 @@ export function parseTenantPrices(value: unknown): TenantPrice[] {
 export interface PriceTier {
   variant: string;
   aboveInputTokens: number;
-  items: TenantPriceItem[];
+  items: ModelPriceItem[];
 }
 
 /** priceTiers groups a model's prices into tiers: the default variant's base
@@ -99,12 +87,4 @@ export function priceTiers(price: Pick<TenantPrice, "items">): PriceTier[] {
     }
     return a.aboveInputTokens - b.aboveInputTokens;
   });
-}
-
-/** basePrice returns the default variant's base-tier price of a meter, or
- * null when the model has none for it.
- *
- * basePrice 返回某计量项在默认变体基础档的单价；模型没有该单价时为 null。 */
-export function basePrice(price: Pick<TenantPrice, "items">, meter: string): number | null {
-  return price.items.find((item) => item.meter === meter && item.variant === "" && item.aboveInputTokens === 0)?.saleMicroPerM ?? null;
 }
