@@ -929,7 +929,7 @@ Gateway 在当前请求的首个模型事件前遇到上游额度拒绝时会换
 
 新的 Chat Completions、Responses（`Chat`/`ChatStream`）与原生 Messages 会话（`MessagesStart`）在一轮派发里尝试过的每个候选都繁忙时，会进入 `waitqueue/` 中由所有副本共享的 Redis FIFO 等待，而不是立即返回 429。**派发始终留在持有客户端连接的副本上**：队列只决定何时可以再试，不决定请求去哪里，因此隧道「不转发」的约束不变。
 
-- **开启方式与默认值。** `-chat-queue-max-wait > 0` 开启，并且**必须同时配置 `-redis-addr`**，否则拒绝启动。默认 `0`：候选全忙立即返回 429。
+- **开启方式与默认值。** 配置 `-redis-addr` 时默认最长等待 20 秒。未配置 Redis 时默认关闭。显式设置 `-chat-queue-max-wait > 0` 必须同时配置 Redis，显式设为 `0` 会关闭队列。Compose 可用 `GATEWAY_CHAT_QUEUE_MAX_WAIT` 覆盖等待时长。
 - **只等「繁忙」。** 只有每个被尝试的候选都返回 `ErrorBackpressure` 时才排队，包括 Gateway 找不到空闲隧道槽，以及 Agent 的运行时并发上限、整机准入或 CLI 会话池已满。以下情况都立即返回，因为等几秒改变不了结果：
   - 限流（`rate_limited`）
   - 连接故障

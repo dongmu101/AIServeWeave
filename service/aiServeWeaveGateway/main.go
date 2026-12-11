@@ -165,8 +165,8 @@ func run() error {
 		"how many queued workflow tasks this replica's workers hold at once; a worker re-polls a held task for up to 10s before handing it back; ignored when -workflow-queue-max-wait is zero")
 	workflowQueueName := flag.String("workflow-queue-name", "aisw-workflow",
 		"name isolating this deployment's workflow queue in a shared Redis; every replica of one fleet must use the same name")
-	chatQueueMaxWait := flag.Duration("chat-queue-max-wait", 0,
-		"turns on the cluster-wide chat wait queue (requires -redis-addr): a new Chat Completions, Responses or Messages request whose every candidate was busy (no idle slot, or the Agent's concurrency, admission or CLI session limit reached) takes a ticket in a Redis FIFO shared by all replicas and waits at most this long, re-polling from the head of the queue, before the 429 is returned; dispatch stays on the replica holding the connection; zero disables queueing and returns the 429 immediately (the default); continuations and rate-limited candidates never wait")
+	chatQueueMaxWait := flag.Duration(chatQueueMaxWaitFlag, defaultChatQueueMaxWait,
+		"maximum wait for a new Chat Completions, Responses or Messages request when every candidate is busy; defaults to 20s with -redis-addr and zero otherwise; zero disables queueing; continuations and rate-limited candidates never wait")
 	chatQueueRetryInterval := flag.Duration("chat-queue-retry-interval", waitqueue.DefaultRetryInterval,
 		"how often a queued chat request polls the queue, at least 50ms; ignored when -chat-queue-max-wait is zero")
 	chatQueueMaxWaiters := flag.Int("chat-queue-max-waiters", waitqueue.DefaultMaxWaiters,
@@ -277,7 +277,8 @@ func run() error {
 	// traffic.
 	// 要求排队却没有队列所需的共享存储时，副本拒绝启动，而不是悄悄地立即回答 429：运维已经
 	// 明确开启，在启动时发现好过从流量里发现。
-	if err := validateQueueFlags(*workflowQueueMaxWait, *chatQueueMaxWait, *redisAddr); err != nil {
+	chatMaxWait := effectiveChatQueueMaxWait(flag.CommandLine, *redisAddr, *chatQueueMaxWait)
+	if err := validateQueueFlags(*workflowQueueMaxWait, chatMaxWait, *redisAddr); err != nil {
 		return err
 	}
 	// One Redis pool serves rate limiting, Messages continuations and both
@@ -322,8 +323,8 @@ func run() error {
 		// 测量每个节点的链路 RTT，使调度器在负载相同的节点中优先选近的；每节点每 15 秒一个小帧。
 		PingInterval: 15 * time.Second,
 		SlotHint: &tunnelv1.SlotHint{
-			MinSlots:  2,
-			MaxSlots:  8,
+			MinSlots:  4,
+			MaxSlots:  32,
 			BulkSlots: 1,
 		},
 	})
@@ -456,7 +457,7 @@ func run() error {
 		return err
 	}
 
-	chatQueue, err := buildChatQueue(sharedRedis, id, *chatQueueName, *chatQueueMaxWait, *chatQueueRetryInterval, *chatQueueMaxWaiters, *chatQueueHeadWindow, registry, logger)
+	chatQueue, err := buildChatQueue(sharedRedis, id, *chatQueueName, chatMaxWait, *chatQueueRetryInterval, *chatQueueMaxWaiters, *chatQueueHeadWindow, registry, logger)
 	if err != nil {
 		return err
 	}
@@ -1236,6 +1237,26 @@ func rateLimiter(client *redis.Client, logger *slog.Logger) (ratelimit.Limiter, 
 
 // jobqueueDefaultMaxLength is -workflow-queue-max-waiters' default.
 const jobqueueDefaultMaxLength = 64
+
+const (
+	chatQueueMaxWaitFlag    = "chat-queue-max-wait"
+	defaultChatQueueMaxWait = 20 * time.Second
+)
+
+// The implicit default needs Redis. Keep an explicit value so validation can
+// reject a positive wait when the operator has not configured Redis.
+func effectiveChatQueueMaxWait(flags *flag.FlagSet, redisAddr string, maxWait time.Duration) time.Duration {
+	if redisAddr != "" {
+		return maxWait
+	}
+	var explicitWait time.Duration
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == chatQueueMaxWaitFlag {
+			explicitWait = maxWait
+		}
+	})
+	return explicitWait
+}
 
 // validateQueueFlags refuses a queue that is turned on without -redis-addr:
 // both queues are cluster-wide and live in Redis.

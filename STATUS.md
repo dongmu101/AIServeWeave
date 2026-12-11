@@ -152,7 +152,7 @@ Gateway 按剩余额度与重置时间调度 Claude Code 和 Codex 账户，Agen
 
 ## Gateway Redis 队列与 Agent 整机准入（2026-11-14）
 
-工作流和对话支持跨副本排队，Agent 支持实时负载上报与整机准入。默认测试、竞态检查和 Redis 7 的 live 用例通过。队列默认关闭，开启前须升级全部 Gateway 副本。真实多副本部署、真实 ComfyUI 的排队与崩溃恢复、负载阈值校准和 Windows 实机采样尚未验收。节点已接单但绑定未写入的孤儿运行仍缺对账。详见 [工作流队列](service/aiServeWeaveGateway/STATUS.md#工作流-job-的持久队列asynq2026-11-14)、[对话队列](service/aiServeWeaveGateway/STATUS.md#对话请求的全集群等待队列redis2026-11-14) 和 [Agent](service/aiServeWeaveAgent/README.md#整机准入与负载上报)。
+工作流和对话支持跨副本排队，Agent 支持实时负载上报与整机准入。默认测试、竞态检查和 Redis 7 的 live 用例通过。Gateway 配置 Redis 时默认开启对话队列，最长等待 20 秒。工作流队列按需开启。真实多副本部署、真实 ComfyUI 的排队与崩溃恢复、负载阈值校准和 Windows 实机采样尚未验收。节点已接单但绑定未写入的孤儿运行仍缺对账。详见 [工作流队列](service/aiServeWeaveGateway/STATUS.md#工作流-job-的持久队列asynq2026-11-14)、[对话队列](service/aiServeWeaveGateway/STATUS.md#对话请求的全集群等待队列redis2026-11-14) 和 [Agent](service/aiServeWeaveAgent/README.md#整机准入与负载上报)。
 
 ## 商户订单删除（2026-11-13）
 

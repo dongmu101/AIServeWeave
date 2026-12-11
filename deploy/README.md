@@ -22,6 +22,10 @@ deploy/upgrade.sh
 
 升级会重建 Gateway。Compose 给 Gateway 的 `stop_grace_period` 为 75 秒：Gateway 收到 SIGTERM 后先等进行中的请求结束，再关闭 Agent 隧道，每段最多 30 秒，空闲时立即退出。新容器开始监听并等 Agent 重新连上之前，单副本部署的新请求会短暂收到 502 或 503，客户端重试即可。
 
+## 对话等待队列
+
+Compose 默认使用 Redis 为候选全部繁忙的新对话请求排队，最长等待 20 秒。可在 `deploy/.env` 设置 `GATEWAY_CHAT_QUEUE_MAX_WAIT` 并重建 Gateway。设为 `0` 可关闭排队。多副本部署需让所有副本支持 Redis 对话队列，并使用相同的 `-chat-queue-name`。详见 [Gateway 对话等待队列](../service/aiServeWeaveGateway/STATUS.md#对话请求的全集群等待队列redis2026-11-14)。
+
 ## 跨地域隧道网络调优
 
 Agent 与 Gateway 分处不同地域时，隧道 RTT 常在 100–300ms，跨境链路还伴随丢包。请求体（Claude Code 一轮可达数 MB）由 Gateway 发往 Agent，Gateway 是发送方，以下调优以 Gateway 宿主机为主。
