@@ -414,6 +414,8 @@ const tenant = {
   "tenant.result": "결과",
   "tenant.endpoint": "API",
   "tenant.duration": "소요 시간",
+  "tenant.queueWaitDuration": "대기열 대기 시간",
+  "tenant.claudeCliDuration": "Claude CLI 실행 시간",
   "tenant.searchRequestsAcrossTenantsForTroubleshootingAndCustomer": "문제 조사 및 고객 지원을 위해 테넌트 전체의 요청을 검색합니다.",
   "tenant.redactedMetadataForThisTenantSAuthenticatedChat": "현재 테넌트에서 인증된 chat/responses/embeddings/models 요청의 민감 정보를 제거한 메타데이터로, 최근 30일만 포함합니다.",
   "tenant.requestId": "요청 ID",

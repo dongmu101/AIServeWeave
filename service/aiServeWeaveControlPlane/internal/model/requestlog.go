@@ -37,14 +37,16 @@ import "time"
 // Gateway 按 HTTP 状态或流终态设置 Outcome。已知请求模型时填写 Model，HTTP 或流式失败时
 // 记录 ErrorCode 和 ErrorMessage。ErrorDetail 是派发失败的内部原因，只在运维检索中显示。
 type RequestLog struct {
-	ID         string    `gorm:"primaryKey;size:64"`
-	TenantID   string    `gorm:"size:40;not null"`
-	KeyDisplay string    `gorm:"size:64;not null"`
-	Endpoint   string    `gorm:"size:16;not null"`
-	StatusCode int       `gorm:"not null"`
-	Outcome    string    `gorm:"size:24;not null"`
-	DurationMS int64     `gorm:"not null"`
-	CreatedAt  time.Time `gorm:"primaryKey;not null"`
+	ID          string `gorm:"primaryKey;size:64"`
+	TenantID    string `gorm:"size:40;not null"`
+	KeyDisplay  string `gorm:"size:64;not null"`
+	Endpoint    string `gorm:"size:16;not null"`
+	StatusCode  int    `gorm:"not null"`
+	Outcome     string `gorm:"size:24;not null"`
+	DurationMS  int64  `gorm:"not null"`
+	QueueWaitMS *int64
+	ClaudeCLIMS *int64    `gorm:"column:claude_cli_ms"`
+	CreatedAt   time.Time `gorm:"primaryKey;not null"`
 
 	Model        string `gorm:"size:128;not null;default:''"`
 	ErrorCode    string `gorm:"size:64;not null;default:''"`

@@ -414,6 +414,8 @@ const tenant = {
   "tenant.result": "结果",
   "tenant.endpoint": "接口",
   "tenant.duration": "耗时",
+  "tenant.queueWaitDuration": "排队耗时",
+  "tenant.claudeCliDuration": "Claude CLI 耗时",
   "tenant.searchRequestsAcrossTenantsForTroubleshootingAndCustomer": "跨用户的请求检索，用于排查与客户支持。",
   "tenant.redactedMetadataForThisTenantSAuthenticatedChat": "当前用户已通过鉴权的 chat/responses/embeddings/models 请求，脱敏元数据，仅覆盖最近 30 天。",
   "tenant.requestId": "请求 ID",

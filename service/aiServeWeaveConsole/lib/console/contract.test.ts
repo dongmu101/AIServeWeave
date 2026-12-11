@@ -208,6 +208,8 @@ test("request log entries keep the fields the API actually returns", () => {
     statusCode: 200,
     outcome: "ok",
     durationMs: 842,
+    queueWaitMs: null,
+    claudeCliMs: null,
     createdAt: "2026-09-11T08:00:00Z",
     model: "",
     errorCode: "",
@@ -215,6 +217,24 @@ test("request log entries keep the fields the API actually returns", () => {
     errorDetail: "",
   });
   assert.equal(page.nextCursor, null);
+});
+
+test("request log timing fields preserve zero and measured durations", () => {
+  const entry = {
+    request_id: "req_timing",
+    key_display: "aisw-abcd1234",
+    endpoint: "messages",
+    status_code: 200,
+    outcome: "ok",
+    duration_ms: 842,
+    created_at: "2026-09-11T08:00:00Z",
+    queue_wait_ms: 0,
+    claude_cli_ms: 710,
+  };
+  const [parsed] = parseRequestLogEntries({ items: [entry] }).items;
+  assert.equal(parsed?.queueWaitMs, 0);
+  assert.equal(parsed?.claudeCliMs, 710);
+  assert.throws(() => parseRequestLogEntries({ items: [{ ...entry, queue_wait_ms: -1 }] }), ApiError);
 });
 
 test("a request log entry the Console cannot trust is refused", () => {

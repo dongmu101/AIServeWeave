@@ -108,16 +108,21 @@ function outcomeLabel(value: string, t: Translator): string {
 
 /** GRID_TENANT and GRID_OPERATOR are the shared column geometry for the
  * header and every row, on the tenant surface and the operator surface
- * respectively. The operator grid adds model and tenant columns.
+ * respectively. The operator grid adds timing, model and tenant columns.
  * Both end with the widest track, the error column.
  *
  * GRID_TENANT 与 GRID_OPERATOR 分别是租户视角与运维视角下、表头与每一行共用的
- * 列几何。运维视角的网格还包含请求模型和租户列。两者都以最宽的错误信息列结尾。 */
+ * 列几何。运维视角的网格还包含分段耗时、请求模型和租户列。两者都以最宽的错误信息列结尾。 */
 const GRID_BASE =
-  "minmax(9.5rem,10rem) minmax(5rem,6rem) minmax(7rem,9rem) minmax(7rem,9rem) minmax(5rem,6rem) minmax(9rem,1fr)";
+  "minmax(9.5rem,10rem) minmax(5rem,6rem) minmax(7rem,9rem) minmax(7rem,9rem) minmax(5rem,6rem)";
+const GRID_KEY = "minmax(9rem,1fr)";
 const GRID_ERROR = "minmax(14rem,2fr)";
-const GRID_TENANT = `${GRID_BASE} ${GRID_ERROR}`;
-const GRID_OPERATOR = `${GRID_BASE} minmax(12rem,1.5fr) minmax(8rem,9rem) ${GRID_ERROR}`;
+const GRID_TENANT = `${GRID_BASE} ${GRID_KEY} ${GRID_ERROR}`;
+const GRID_OPERATOR = `${GRID_BASE} minmax(7rem,8rem) minmax(9rem,12rem) ${GRID_KEY} minmax(12rem,1.5fr) minmax(8rem,9rem) ${GRID_ERROR}`;
+
+function recordedDuration(ms: number | null) {
+  return ms === null ? "—" : `${ms} ms`;
+}
 
 /** errorSummary is the one-line text of a failed request's error column: the
  * model it asked for, then what it was answered with. A successful request
@@ -213,11 +218,11 @@ export function RequestLogView({ surface = "admin" }: { surface?: "admin" | "ope
         header: t("tenant.duration"),
         cell: (info) => `${info.getValue()} ms`,
       }),
-      helper.accessor("keyDisplay", {
-        header: "Key",
-        cell: (info) => <span className="font-mono text-xs">{info.getValue()}</span>,
-      }),
     ];
+    const key = helper.accessor("keyDisplay", {
+      header: "Key",
+      cell: (info) => <span className="font-mono text-xs">{info.getValue()}</span>,
+    });
     const error = helper.display({
       id: "error",
       header: t("tenant.errorInfo"),
@@ -243,10 +248,19 @@ export function RequestLogView({ surface = "admin" }: { surface?: "admin" | "ope
       },
     });
     if (surface !== "operator") {
-      return helper.columns([...base, error]);
+      return helper.columns([...base, key, error]);
     }
     return helper.columns([
       ...base,
+      helper.accessor("queueWaitMs", {
+        header: t("tenant.queueWaitDuration"),
+        cell: (info) => recordedDuration(info.getValue()),
+      }),
+      helper.accessor("claudeCliMs", {
+        header: t("tenant.claudeCliDuration"),
+        cell: (info) => recordedDuration(info.getValue()),
+      }),
+      key,
       helper.accessor("model", {
         header: t("tenant.requestedModel"),
         cell: (info) => {
@@ -439,7 +453,7 @@ export function RequestLogView({ surface = "admin" }: { surface?: "admin" | "ope
       ) : (
         <div className="min-h-0 rounded-xl border bg-card" role="table" aria-label={t("tenant.requestSearchResults")}>
           <div className={cn("overflow-x-auto", fillViewport && "@container h-full")}>
-            <div className={fillViewport ? "grid h-full min-w-[83rem] grid-rows-[auto_minmax(0,1fr)]" : "min-w-[80rem]"}>
+            <div className={fillViewport ? "grid h-full min-w-[100rem] grid-rows-[auto_minmax(0,1fr)]" : "min-w-[80rem]"}>
               {table.getHeaderGroups().map((group) => (
                 <div
                   key={group.id}

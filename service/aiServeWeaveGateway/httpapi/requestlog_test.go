@@ -43,7 +43,7 @@ func TestOutcomeForStatusIsAClosedMapping(t *testing.T) {
 	}
 }
 
-func TestRequestLogEndpointOnlyMatchesTheFourFrontDoorRoutes(t *testing.T) {
+func TestRequestLogEndpointMatchesFrontDoorRoutes(t *testing.T) {
 	tests := []struct {
 		name   string
 		path   string
@@ -54,6 +54,8 @@ func TestRequestLogEndpointOnlyMatchesTheFourFrontDoorRoutes(t *testing.T) {
 		{name: "chat completions", path: "/v1/chat/completions", wantEP: "chat", wantOK: true},
 		{name: "embeddings", path: "/v1/embeddings", wantEP: "embeddings", wantOK: true},
 		{name: "responses", path: "/v1/responses", wantEP: "responses", wantOK: true},
+		{name: "native messages", path: "/v1/messages", wantEP: "messages", wantOK: true},
+		{name: "native token count", path: "/v1/messages/count_tokens", wantEP: "messages_count", wantOK: true},
 		{name: "job status is out of scope", path: "/v1/jobs/job_1", wantOK: false},
 		{name: "workflow run submission is out of scope", path: "/v1/workflows/wf_1/runs", wantOK: false},
 		{name: "an unrecognized path is out of scope", path: "/wp-admin.php", wantOK: false},

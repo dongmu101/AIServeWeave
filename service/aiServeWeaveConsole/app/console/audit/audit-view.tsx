@@ -100,10 +100,6 @@ const columns = (t: Translator, locale: Locale) => (helper.columns([
       );
     },
   }),
-  helper.accessor("ip", {
-    header: "IP",
-    cell: (info) => <span className="font-mono text-xs">{info.getValue()}</span>,
-  }),
 ]));
 
 /** PAGE_SIZES is what the person may ask one page to hold.
@@ -115,7 +111,7 @@ const PAGE_SIZES = ["50", "100", "200"] as const;
  *
  * GRID 是表头与每一行共用的列几何。 */
 const GRID =
-  "minmax(9.5rem,10rem) minmax(8rem,9rem) minmax(9rem,11rem) minmax(9rem,11rem) minmax(10rem,1fr) minmax(6rem,7rem)";
+  "minmax(9.5rem,10rem) minmax(8rem,9rem) minmax(9rem,11rem) minmax(9rem,11rem) minmax(10rem,1fr)";
 
 /** ROW_HEIGHT keeps every row one line tall, so the virtualizer needs no
  * measurement pass and scrolling does not shift under the pointer.

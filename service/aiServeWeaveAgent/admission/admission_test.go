@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"AIServeWeave/common/nodeload"
@@ -208,21 +209,35 @@ func TestAcquireFailFastWhenNoWait(t *testing.T) {
 }
 
 func TestAcquireWaitsThenAdmits(t *testing.T) {
-	c := New(Config{Sampler: &scriptedSampler{}, Clock: newFakeClock(), CLIMax: 1, QueueMaxWait: 5 * time.Second})
-	release, _ := c.Acquire(context.Background(), ClassCLI)
-	done := make(chan error, 1)
-	go func() {
-		r, err := c.Acquire(context.Background(), ClassCLI)
-		if r != nil {
-			r()
+	synctest.Test(t, func(t *testing.T) {
+		clock := newFakeClock()
+		c := New(Config{Sampler: &scriptedSampler{}, Clock: clock, CLIMax: 1, QueueMaxWait: 5 * time.Second})
+		release, err := c.Acquire(t.Context(), ClassCLI)
+		if err != nil {
+			t.Fatal(err)
 		}
-		done <- err
-	}()
-	waitFor(t, func() bool { return c.Waiting() == 1 })
-	release()
-	if err := <-done; err != nil {
-		t.Fatalf("waiter should be admitted after release: %v", err)
-	}
+		var waited time.Duration
+		ctx := runtime.WithRequestTimingObserver(t.Context(), func(timing runtime.RequestTiming) {
+			waited += timing.QueueWait
+		})
+		done := make(chan error, 1)
+		go func() {
+			r, err := c.Acquire(ctx, ClassCLI)
+			if r != nil {
+				r()
+			}
+			done <- err
+		}()
+		synctest.Wait()
+		clock.Advance(2 * time.Second)
+		release()
+		if err := <-done; err != nil {
+			t.Fatalf("waiter should be admitted after release: %v", err)
+		}
+		if waited != 2*time.Second {
+			t.Errorf("recorded wait = %v, want 2s", waited)
+		}
+	})
 }
 
 func TestAcquireWaitTimesOut(t *testing.T) {

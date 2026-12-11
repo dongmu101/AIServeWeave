@@ -313,6 +313,7 @@ message AgentFrame {
     DataChunk data = 4;                 // stream event or artifact part
     ResponseEnd end = 5;
     Pong pong = 6;
+    RequestTiming timing = 7;           // elapsed time reported by the Agent
   }
 }
 
@@ -462,6 +463,13 @@ message DataChunk {
 // ResponseEnd terminates a request. An unset error means success.
 message ResponseEnd {
   TunnelError error = 1;
+}
+
+// RequestTiming reports completed intervals for the current request. It
+// carries no response data. Older Gateways ignore this frame.
+message RequestTiming {
+  int64 queue_wait_nanos = 1;
+  int64 claude_cli_nanos = 2;
 }
 
 // TunnelError is the wire mirror of runtime.RuntimeError, so an error code,

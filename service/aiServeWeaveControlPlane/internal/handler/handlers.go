@@ -1880,7 +1880,7 @@ func createRequestLogs(ctx *svc.ServiceContext) http.HandlerFunc {
 			batch[i] = logic.CreateRequestLogParams{
 				RequestID: rec.RequestID, TenantID: rec.TenantID, KeyDisplay: rec.KeyDisplay,
 				Endpoint: rec.Endpoint, StatusCode: rec.StatusCode, Outcome: rec.Outcome,
-				DurationMS: rec.DurationMS, CreatedAt: rec.CreatedAt,
+				DurationMS: rec.DurationMS, QueueWaitMS: rec.QueueWaitMS, ClaudeCLIMS: rec.ClaudeCLIMS, CreatedAt: rec.CreatedAt,
 				Model: rec.Model, ErrorCode: rec.ErrorCode, ErrorMessage: rec.ErrorMessage, ErrorDetail: rec.ErrorDetail,
 			}
 		}
@@ -1910,6 +1910,8 @@ func renderRequestLog(r model.RequestLog, includeTenant bool) types.RequestLogRe
 	}
 	if includeTenant {
 		out.TenantID = r.TenantID
+		out.QueueWaitMS = r.QueueWaitMS
+		out.ClaudeCLIMS = r.ClaudeCLIMS
 		out.ErrorDetail = r.ErrorDetail
 	}
 	return out

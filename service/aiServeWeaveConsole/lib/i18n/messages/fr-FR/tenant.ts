@@ -414,6 +414,8 @@ const tenant = {
   "tenant.result": "Résultat",
   "tenant.endpoint": "Point de terminaison",
   "tenant.duration": "Durée",
+  "tenant.queueWaitDuration": "Attente en file",
+  "tenant.claudeCliDuration": "Durée Claude CLI",
   "tenant.searchRequestsAcrossTenantsForTroubleshootingAndCustomer": "Recherche de requêtes entre locataires pour le diagnostic et l’assistance client.",
   "tenant.redactedMetadataForThisTenantSAuthenticatedChat": "Requêtes chat/responses/embeddings/models authentifiées du locataire actuel. Métadonnées expurgées, limitées aux 30 derniers jours.",
   "tenant.requestId": "ID de requête",

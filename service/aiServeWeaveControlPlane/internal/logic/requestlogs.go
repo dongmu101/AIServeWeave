@@ -18,14 +18,16 @@ import (
 //
 // CreateRequestLogParams 是一条由 Gateway 副本上报的记录。
 type CreateRequestLogParams struct {
-	RequestID  string
-	TenantID   string
-	KeyDisplay string
-	Endpoint   string
-	StatusCode int
-	Outcome    string
-	DurationMS int64
-	CreatedAt  time.Time
+	RequestID   string
+	TenantID    string
+	KeyDisplay  string
+	Endpoint    string
+	StatusCode  int
+	Outcome     string
+	DurationMS  int64
+	QueueWaitMS *int64
+	ClaudeCLIMS *int64
+	CreatedAt   time.Time
 
 	Model        string
 	ErrorCode    string
@@ -57,15 +59,23 @@ func (s *Service) CreateRequestLogs(ctx context.Context, batch []CreateRequestLo
 		if p.RequestID == "" || p.TenantID == "" || p.Endpoint == "" {
 			continue
 		}
+		if p.QueueWaitMS != nil && *p.QueueWaitMS < 0 {
+			p.QueueWaitMS = nil
+		}
+		if p.ClaudeCLIMS != nil && *p.ClaudeCLIMS < 0 {
+			p.ClaudeCLIMS = nil
+		}
 		records = append(records, model.RequestLog{
-			ID:         p.RequestID,
-			TenantID:   p.TenantID,
-			KeyDisplay: p.KeyDisplay,
-			Endpoint:   p.Endpoint,
-			StatusCode: p.StatusCode,
-			Outcome:    p.Outcome,
-			DurationMS: p.DurationMS,
-			CreatedAt:  p.CreatedAt,
+			ID:          p.RequestID,
+			TenantID:    p.TenantID,
+			KeyDisplay:  p.KeyDisplay,
+			Endpoint:    p.Endpoint,
+			StatusCode:  p.StatusCode,
+			Outcome:     p.Outcome,
+			DurationMS:  p.DurationMS,
+			QueueWaitMS: p.QueueWaitMS,
+			ClaudeCLIMS: p.ClaudeCLIMS,
+			CreatedAt:   p.CreatedAt,
 
 			Model:        truncate(p.Model, model.RequestLogModelMax),
 			ErrorCode:    truncate(p.ErrorCode, model.RequestLogErrorCodeMax),

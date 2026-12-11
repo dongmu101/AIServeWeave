@@ -304,7 +304,7 @@ test("creation error is readable, retry succeeds, and the one-time dialog restor
   expect(writes).toBe(2);
 });
 
-test("/operator/requests shows the requested model and handles older records", async ({ page }) => {
+test("/operator/requests shows the model and timings and handles older records", async ({ page }) => {
   const model = `provider/${"test-model-".repeat(9)}`;
   const entry = {
     tenant_id: "tnt_p10",
@@ -317,17 +317,21 @@ test("/operator/requests shows the requested model and handles older records", a
   };
   await page.route("**/api/operator/operator/v1/requests*", route => route.fulfill({ json: {
     items: [
-      { ...entry, request_id: "req_success", model },
+      { ...entry, request_id: "req_success", model, duration_ms: 842, queue_wait_ms: 130, claude_cli_ms: 710 },
       { ...entry, request_id: "req_old" },
       { ...entry, request_id: "req_failed", status_code: 404, outcome: "not_found", model: "missing-model", error_message: "Model unavailable" },
     ],
   } }));
   await page.goto("/operator/requests");
   await expect(page.getByRole("columnheader", { name: "请求模型", exact: true })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "排队耗时", exact: true })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Claude CLI 耗时", exact: true })).toBeVisible();
   const rows = page.locator('[role="row"][data-index]');
   await expect(rows.nth(0).getByRole("cell", { name: model, exact: true }).getByTitle(model)).toBeVisible();
   await expect(rows.nth(0).getByRole("button")).toHaveCount(0);
-  await expect(rows.nth(1).getByRole("cell", { name: "—", exact: true })).toBeVisible();
+  await expect(rows.nth(0).getByRole("cell", { name: "130 ms", exact: true })).toBeVisible();
+  await expect(rows.nth(0).getByRole("cell", { name: "710 ms", exact: true })).toBeVisible();
+  await expect(rows.nth(1).getByRole("cell", { name: "—", exact: true })).toHaveCount(3);
   await expect(rows.nth(2).getByRole("cell", { name: "missing-model", exact: true })).toBeVisible();
   await rows.nth(2).getByRole("button", { name: "Model unavailable" }).click();
   await expect(page.getByRole("dialog").getByText("missing-model", { exact: true })).toBeVisible();

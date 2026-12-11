@@ -64,6 +64,7 @@ func (r *Runtime) CountMessagesTokens(parent context.Context, req runtime.Messag
 		apiVersion: req.APIVersion, betaFeatures: req.BetaFeatures, protocolHeaders: req.Headers.Clone(), count: count,
 		Messages:       []bridgeMessage{{Role: "user", Content: json.RawMessage(`"Count tokens."`)}},
 		nativeDocument: map[string]json.RawMessage{"messages": seed, "max_tokens": json.RawMessage("1")}}
+	started := r.bridge.clock.Now()
 	session, err := r.bridge.acquire(principal{req.TenantID, req.KeyID}, parsed)
 	if err != nil {
 		switch {
@@ -76,6 +77,9 @@ func (r *Runtime) CountMessagesTokens(parent context.Context, req runtime.Messag
 		}
 	}
 	defer func() { session.cancel(); <-session.done }()
+	defer func() {
+		runtime.RecordRequestTiming(parent, runtime.RequestTiming{ClaudeCLI: r.bridge.clock.Now().Sub(started)})
+	}()
 	stopRoot := context.AfterFunc(r.root, session.cancel)
 	defer stopRoot()
 	ctx, cancel := context.WithTimeout(parent, r.cfg.RequestTimeout)

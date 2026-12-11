@@ -17,10 +17,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
 	"AIServeWeave/common/apikey"
+	"AIServeWeave/common/runtime"
 )
 
 // Outcome values. Closed by design: STATUS.md's P09/C28 requires that no
@@ -68,6 +70,7 @@ const (
 	requestLogEndpointTranscriptions = "transcriptions"
 	requestLogEndpointTranslations   = "translations"
 	requestLogEndpointRerank         = "rerank"
+	requestLogEndpointMessagesCount  = "messages_count"
 	requestLogEndpointOllamaChat     = "ollama_chat"
 	requestLogEndpointOllamaGenerate = "ollama_generate"
 	requestLogEndpointOllamaEmbed    = "ollama_embed"
@@ -138,6 +141,8 @@ func requestLogEndpoint(path string) (string, bool) {
 		return requestLogEndpointImages, true
 	case "/v1/messages":
 		return requestLogEndpointMessages, true
+	case anthropicCountPath:
+		return requestLogEndpointMessagesCount, true
 	case "/v1/audio/transcriptions":
 		return requestLogEndpointTranscriptions, true
 	case "/v1/audio/translations":
@@ -180,14 +185,16 @@ func requestLogEndpoint(path string) (string, bool) {
 // ErrorDetail 只为失败请求设置。它被特意导出，正是为了让本包之外、RequestLogClient 的实现方
 // controlplaneclient 的 RequestLogsClient 能够以它为类型。
 type RequestLogRecord struct {
-	RequestID  string
-	TenantID   string
-	KeyDisplay string
-	Endpoint   string
-	StatusCode int
-	Outcome    string
-	DurationMS int64
-	CreatedAt  time.Time
+	RequestID   string
+	TenantID    string
+	KeyDisplay  string
+	Endpoint    string
+	StatusCode  int
+	Outcome     string
+	DurationMS  int64
+	QueueWaitMS *int64
+	ClaudeCLIMS *int64
+	CreatedAt   time.Time
 	// Model is the model the client asked for, as sent.
 	// Model 是客户端请求的模型，按原样记录。
 	Model string
@@ -234,6 +241,27 @@ type requestLogNote struct {
 }
 
 type requestLogNoteKey struct{}
+
+type requestTimingKey struct{}
+
+type requestTimingTotals struct {
+	queueWait atomic.Int64
+	claudeCLI atomic.Int64
+}
+
+// withRequestTiming reuses the totals for Studio calls that log one record
+// after several attempts.
+func withRequestTiming(ctx context.Context) (context.Context, *requestTimingTotals) {
+	if total, ok := ctx.Value(requestTimingKey{}).(*requestTimingTotals); ok {
+		return ctx, total
+	}
+	total := &requestTimingTotals{}
+	ctx = context.WithValue(ctx, requestTimingKey{}, total)
+	return runtime.WithRequestTimingObserver(ctx, func(timing runtime.RequestTiming) {
+		total.queueWait.Add(int64(timing.QueueWait))
+		total.claudeCLI.Add(int64(timing.ClaudeCLI))
+	}), total
+}
 
 // noteRequestModel records the model a request asked for. It is a no-op
 // when the request is not being logged.
@@ -419,23 +447,31 @@ func (h *handlers) serveLogged(endpoint string, start time.Time, w http.Response
 	}
 	note := &requestLogNote{}
 	sw := &requestLogWriter{statusWriter: &statusWriter{ResponseWriter: w, status: http.StatusOK}, note: note}
-	next.ServeHTTP(sw, r.WithContext(context.WithValue(r.Context(), requestLogNoteKey{}, note)))
+	ctx, timing := withRequestTiming(r.Context())
+	next.ServeHTTP(sw, r.WithContext(context.WithValue(ctx, requestLogNoteKey{}, note)))
 	status := statusOf(sw.statusWriter)
 	return func() {
 		var keyDisplay string
 		if key, ok := requestKey(r); ok {
 			keyDisplay = apikey.Display(key)
 		}
+		durationMS := h.clock.Now().Sub(start).Milliseconds()
+		queueWaitMS := max(0, min(durationMS, time.Duration(timing.queueWait.Load()).Milliseconds()))
 		record := RequestLogRecord{
-			RequestID:  requestIDFrom(r.Context()),
-			TenantID:   identity.TenantID,
-			KeyDisplay: keyDisplay,
-			Endpoint:   endpoint,
-			StatusCode: status,
-			Outcome:    outcomeForStatus(status),
-			DurationMS: h.clock.Now().Sub(start).Milliseconds(),
-			CreatedAt:  start,
-			Model:      truncateRunes(note.model, requestLogModelMax),
+			RequestID:   requestIDFrom(r.Context()),
+			TenantID:    identity.TenantID,
+			KeyDisplay:  keyDisplay,
+			Endpoint:    endpoint,
+			StatusCode:  status,
+			Outcome:     outcomeForStatus(status),
+			DurationMS:  durationMS,
+			QueueWaitMS: &queueWaitMS,
+			CreatedAt:   start,
+			Model:       truncateRunes(note.model, requestLogModelMax),
+		}
+		if elapsed := time.Duration(timing.claudeCLI.Load()); elapsed > 0 {
+			cliMS := max(0, min(durationMS, elapsed.Milliseconds()))
+			record.ClaudeCLIMS = &cliMS
 		}
 		if status >= http.StatusBadRequest {
 			code, message := errorBodyFields(sw.body)

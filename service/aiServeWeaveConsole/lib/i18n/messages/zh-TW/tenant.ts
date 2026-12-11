@@ -414,6 +414,8 @@ const tenant = {
   "tenant.result": "結果",
   "tenant.endpoint": "端點",
   "tenant.duration": "耗時",
+  "tenant.queueWaitDuration": "排隊耗時",
+  "tenant.claudeCliDuration": "Claude CLI 耗時",
   "tenant.searchRequestsAcrossTenantsForTroubleshootingAndCustomer": "跨用戶查詢請求，用於問題排查與客戶支援。",
   "tenant.redactedMetadataForThisTenantSAuthenticatedChat": "目前用戶已通過驗證的 chat/responses/embeddings/models 請求，僅含去識別化後設資料，範圍為最近 30 天。",
   "tenant.requestId": "請求 ID",

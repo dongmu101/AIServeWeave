@@ -229,7 +229,7 @@ func (s *slot) readLoop() error {
 			// Application-level keepalive; the RTT is recorded on the
 			// control plane, where heartbeats already live.
 
-		case *tunnelv1.AgentFrame_Headers, *tunnelv1.AgentFrame_Data, *tunnelv1.AgentFrame_End:
+		case *tunnelv1.AgentFrame_Headers, *tunnelv1.AgentFrame_Data, *tunnelv1.AgentFrame_End, *tunnelv1.AgentFrame_Timing:
 			if err := s.route(frame); err != nil {
 				return err
 			}

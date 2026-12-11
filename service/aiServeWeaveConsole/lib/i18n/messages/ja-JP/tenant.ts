@@ -414,6 +414,8 @@ const tenant = {
   "tenant.result": "結果",
   "tenant.endpoint": "API",
   "tenant.duration": "所要時間",
+  "tenant.queueWaitDuration": "キュー待機時間",
+  "tenant.claudeCliDuration": "Claude CLI 実行時間",
   "tenant.searchRequestsAcrossTenantsForTroubleshootingAndCustomer": "問題調査やカスタマーサポート向けに、テナントを横断してリクエストを検索します。",
   "tenant.redactedMetadataForThisTenantSAuthenticatedChat": "現在のテナントで認証済みの chat/responses/embeddings/models リクエストを表示します。機密情報を除去したメタデータで、直近 30 日間のみが対象です。",
   "tenant.requestId": "リクエスト ID",

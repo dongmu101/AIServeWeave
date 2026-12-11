@@ -2218,6 +2218,7 @@ type AgentFrame struct {
 	//	*AgentFrame_Data
 	//	*AgentFrame_End
 	//	*AgentFrame_Pong
+	//	*AgentFrame_Timing
 	Body          isAgentFrame_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2312,6 +2313,15 @@ func (x *AgentFrame) GetPong() *Pong {
 	return nil
 }
 
+func (x *AgentFrame) GetTiming() *RequestTiming {
+	if x != nil {
+		if x, ok := x.Body.(*AgentFrame_Timing); ok {
+			return x.Timing
+		}
+	}
+	return nil
+}
+
 type isAgentFrame_Body interface {
 	isAgentFrame_Body()
 }
@@ -2336,6 +2346,10 @@ type AgentFrame_Pong struct {
 	Pong *Pong `protobuf:"bytes,6,opt,name=pong,proto3,oneof"`
 }
 
+type AgentFrame_Timing struct {
+	Timing *RequestTiming `protobuf:"bytes,7,opt,name=timing,proto3,oneof"` // elapsed time reported by the Agent
+}
+
 func (*AgentFrame_Ready) isAgentFrame_Body() {}
 
 func (*AgentFrame_Headers) isAgentFrame_Body() {}
@@ -2345,6 +2359,8 @@ func (*AgentFrame_Data) isAgentFrame_Body() {}
 func (*AgentFrame_End) isAgentFrame_Body() {}
 
 func (*AgentFrame_Pong) isAgentFrame_Body() {}
+
+func (*AgentFrame_Timing) isAgentFrame_Body() {}
 
 // Ready parks a slot in the idle pool, waiting for a request.
 type Ready struct {
@@ -3114,6 +3130,60 @@ func (x *ResponseEnd) GetError() *TunnelError {
 	return nil
 }
 
+// RequestTiming reports completed intervals for the current request. It
+// carries no response data. Older Gateways ignore this frame.
+type RequestTiming struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	QueueWaitNanos int64                  `protobuf:"varint,1,opt,name=queue_wait_nanos,json=queueWaitNanos,proto3" json:"queue_wait_nanos,omitempty"`
+	ClaudeCliNanos int64                  `protobuf:"varint,2,opt,name=claude_cli_nanos,json=claudeCliNanos,proto3" json:"claude_cli_nanos,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *RequestTiming) Reset() {
+	*x = RequestTiming{}
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RequestTiming) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RequestTiming) ProtoMessage() {}
+
+func (x *RequestTiming) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RequestTiming.ProtoReflect.Descriptor instead.
+func (*RequestTiming) Descriptor() ([]byte, []int) {
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *RequestTiming) GetQueueWaitNanos() int64 {
+	if x != nil {
+		return x.QueueWaitNanos
+	}
+	return 0
+}
+
+func (x *RequestTiming) GetClaudeCliNanos() int64 {
+	if x != nil {
+		return x.ClaudeCliNanos
+	}
+	return 0
+}
+
 // TunnelError is the wire mirror of runtime.RuntimeError, so an error code,
 // its retryable flag and its sanitized message cross the tunnel intact.
 type TunnelError struct {
@@ -3144,7 +3214,7 @@ type TunnelError struct {
 
 func (x *TunnelError) Reset() {
 	*x = TunnelError{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[38]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3156,7 +3226,7 @@ func (x *TunnelError) String() string {
 func (*TunnelError) ProtoMessage() {}
 
 func (x *TunnelError) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[38]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3169,7 +3239,7 @@ func (x *TunnelError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TunnelError.ProtoReflect.Descriptor instead.
 func (*TunnelError) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{38}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *TunnelError) GetCode() string {
@@ -3263,7 +3333,7 @@ type AgentControl struct {
 
 func (x *AgentControl) Reset() {
 	*x = AgentControl{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[39]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3275,7 +3345,7 @@ func (x *AgentControl) String() string {
 func (*AgentControl) ProtoMessage() {}
 
 func (x *AgentControl) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[39]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3288,7 +3358,7 @@ func (x *AgentControl) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentControl.ProtoReflect.Descriptor instead.
 func (*AgentControl) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{39}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *AgentControl) GetBody() isAgentControl_Body {
@@ -3475,7 +3545,7 @@ type GatewayControl struct {
 
 func (x *GatewayControl) Reset() {
 	*x = GatewayControl{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[40]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3487,7 +3557,7 @@ func (x *GatewayControl) String() string {
 func (*GatewayControl) ProtoMessage() {}
 
 func (x *GatewayControl) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[40]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3500,7 +3570,7 @@ func (x *GatewayControl) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GatewayControl.ProtoReflect.Descriptor instead.
 func (*GatewayControl) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{40}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *GatewayControl) GetBody() isGatewayControl_Body {
@@ -3719,7 +3789,7 @@ type Hello struct {
 
 func (x *Hello) Reset() {
 	*x = Hello{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[41]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3731,7 +3801,7 @@ func (x *Hello) String() string {
 func (*Hello) ProtoMessage() {}
 
 func (x *Hello) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[41]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3744,7 +3814,7 @@ func (x *Hello) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Hello.ProtoReflect.Descriptor instead.
 func (*Hello) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{41}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *Hello) GetNodeId() string {
@@ -3796,7 +3866,7 @@ type NodeResources struct {
 
 func (x *NodeResources) Reset() {
 	*x = NodeResources{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[42]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3808,7 +3878,7 @@ func (x *NodeResources) String() string {
 func (*NodeResources) ProtoMessage() {}
 
 func (x *NodeResources) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[42]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3821,7 +3891,7 @@ func (x *NodeResources) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeResources.ProtoReflect.Descriptor instead.
 func (*NodeResources) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{42}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *NodeResources) GetCpuCores() int32 {
@@ -3876,7 +3946,7 @@ type HelloAck struct {
 
 func (x *HelloAck) Reset() {
 	*x = HelloAck{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[43]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3888,7 +3958,7 @@ func (x *HelloAck) String() string {
 func (*HelloAck) ProtoMessage() {}
 
 func (x *HelloAck) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[43]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3901,7 +3971,7 @@ func (x *HelloAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HelloAck.ProtoReflect.Descriptor instead.
 func (*HelloAck) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{43}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *HelloAck) GetReplicaId() string {
@@ -3932,7 +4002,7 @@ type Heartbeat struct {
 
 func (x *Heartbeat) Reset() {
 	*x = Heartbeat{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[44]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3944,7 +4014,7 @@ func (x *Heartbeat) String() string {
 func (*Heartbeat) ProtoMessage() {}
 
 func (x *Heartbeat) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[44]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3957,7 +4027,7 @@ func (x *Heartbeat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Heartbeat.ProtoReflect.Descriptor instead.
 func (*Heartbeat) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{44}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *Heartbeat) GetSentUnixMs() int64 {
@@ -4008,7 +4078,7 @@ type NodeLoad struct {
 
 func (x *NodeLoad) Reset() {
 	*x = NodeLoad{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[45]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4020,7 +4090,7 @@ func (x *NodeLoad) String() string {
 func (*NodeLoad) ProtoMessage() {}
 
 func (x *NodeLoad) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[45]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4033,7 +4103,7 @@ func (x *NodeLoad) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeLoad.ProtoReflect.Descriptor instead.
 func (*NodeLoad) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{45}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *NodeLoad) GetSampledUnixMs() int64 {
@@ -4109,7 +4179,7 @@ type HeartbeatAck struct {
 
 func (x *HeartbeatAck) Reset() {
 	*x = HeartbeatAck{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[46]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4121,7 +4191,7 @@ func (x *HeartbeatAck) String() string {
 func (*HeartbeatAck) ProtoMessage() {}
 
 func (x *HeartbeatAck) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[46]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4134,7 +4204,7 @@ func (x *HeartbeatAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeartbeatAck.ProtoReflect.Descriptor instead.
 func (*HeartbeatAck) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{46}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *HeartbeatAck) GetSentUnixMs() int64 {
@@ -4163,7 +4233,7 @@ type Draining struct {
 
 func (x *Draining) Reset() {
 	*x = Draining{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[47]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4175,7 +4245,7 @@ func (x *Draining) String() string {
 func (*Draining) ProtoMessage() {}
 
 func (x *Draining) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[47]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4188,7 +4258,7 @@ func (x *Draining) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Draining.ProtoReflect.Descriptor instead.
 func (*Draining) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{47}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *Draining) GetReason() string {
@@ -4216,7 +4286,7 @@ type Shutdown struct {
 
 func (x *Shutdown) Reset() {
 	*x = Shutdown{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[48]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4228,7 +4298,7 @@ func (x *Shutdown) String() string {
 func (*Shutdown) ProtoMessage() {}
 
 func (x *Shutdown) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[48]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4241,7 +4311,7 @@ func (x *Shutdown) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Shutdown.ProtoReflect.Descriptor instead.
 func (*Shutdown) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{48}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *Shutdown) GetReason() string {
@@ -4271,7 +4341,7 @@ type SlotHint struct {
 
 func (x *SlotHint) Reset() {
 	*x = SlotHint{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[49]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4283,7 +4353,7 @@ func (x *SlotHint) String() string {
 func (*SlotHint) ProtoMessage() {}
 
 func (x *SlotHint) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[49]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4296,7 +4366,7 @@ func (x *SlotHint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SlotHint.ProtoReflect.Descriptor instead.
 func (*SlotHint) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{49}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *SlotHint) GetMinSlots() int32 {
@@ -4347,7 +4417,7 @@ type GatewayRoster struct {
 
 func (x *GatewayRoster) Reset() {
 	*x = GatewayRoster{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[50]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4359,7 +4429,7 @@ func (x *GatewayRoster) String() string {
 func (*GatewayRoster) ProtoMessage() {}
 
 func (x *GatewayRoster) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[50]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4372,7 +4442,7 @@ func (x *GatewayRoster) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GatewayRoster.ProtoReflect.Descriptor instead.
 func (*GatewayRoster) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{50}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *GatewayRoster) GetReplicas() []*GatewayReplica {
@@ -4414,7 +4484,7 @@ type GatewayReplica struct {
 
 func (x *GatewayReplica) Reset() {
 	*x = GatewayReplica{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[51]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4426,7 +4496,7 @@ func (x *GatewayReplica) String() string {
 func (*GatewayReplica) ProtoMessage() {}
 
 func (x *GatewayReplica) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[51]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4439,7 +4509,7 @@ func (x *GatewayReplica) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GatewayReplica.ProtoReflect.Descriptor instead.
 func (*GatewayReplica) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{51}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *GatewayReplica) GetReplicaId() string {
@@ -4479,7 +4549,7 @@ type JoinRequest struct {
 
 func (x *JoinRequest) Reset() {
 	*x = JoinRequest{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[52]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4491,7 +4561,7 @@ func (x *JoinRequest) String() string {
 func (*JoinRequest) ProtoMessage() {}
 
 func (x *JoinRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[52]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4504,7 +4574,7 @@ func (x *JoinRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JoinRequest.ProtoReflect.Descriptor instead.
 func (*JoinRequest) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{52}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *JoinRequest) GetReplicaId() string {
@@ -4544,7 +4614,7 @@ type RuntimeStatus struct {
 
 func (x *RuntimeStatus) Reset() {
 	*x = RuntimeStatus{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[53]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4556,7 +4626,7 @@ func (x *RuntimeStatus) String() string {
 func (*RuntimeStatus) ProtoMessage() {}
 
 func (x *RuntimeStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[53]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4569,7 +4639,7 @@ func (x *RuntimeStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuntimeStatus.ProtoReflect.Descriptor instead.
 func (*RuntimeStatus) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{53}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *RuntimeStatus) GetSnapshots() []*RuntimeSnapshot {
@@ -4606,7 +4676,7 @@ type RuntimeConfig struct {
 
 func (x *RuntimeConfig) Reset() {
 	*x = RuntimeConfig{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[54]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4618,7 +4688,7 @@ func (x *RuntimeConfig) String() string {
 func (*RuntimeConfig) ProtoMessage() {}
 
 func (x *RuntimeConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[54]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4631,7 +4701,7 @@ func (x *RuntimeConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuntimeConfig.ProtoReflect.Descriptor instead.
 func (*RuntimeConfig) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{54}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *RuntimeConfig) GetAction() ConfigAction {
@@ -4676,7 +4746,7 @@ type ModelPullTrigger struct {
 
 func (x *ModelPullTrigger) Reset() {
 	*x = ModelPullTrigger{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[55]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4688,7 +4758,7 @@ func (x *ModelPullTrigger) String() string {
 func (*ModelPullTrigger) ProtoMessage() {}
 
 func (x *ModelPullTrigger) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[55]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4701,7 +4771,7 @@ func (x *ModelPullTrigger) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelPullTrigger.ProtoReflect.Descriptor instead.
 func (*ModelPullTrigger) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{55}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *ModelPullTrigger) GetNames() []string {
@@ -4734,7 +4804,7 @@ type ModelPullReport struct {
 
 func (x *ModelPullReport) Reset() {
 	*x = ModelPullReport{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[56]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4746,7 +4816,7 @@ func (x *ModelPullReport) String() string {
 func (*ModelPullReport) ProtoMessage() {}
 
 func (x *ModelPullReport) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[56]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4759,7 +4829,7 @@ func (x *ModelPullReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelPullReport.ProtoReflect.Descriptor instead.
 func (*ModelPullReport) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{56}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *ModelPullReport) GetPulls() []*ModelPullStatus {
@@ -4783,7 +4853,7 @@ type ModelPullStatus struct {
 
 func (x *ModelPullStatus) Reset() {
 	*x = ModelPullStatus{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[57]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4795,7 +4865,7 @@ func (x *ModelPullStatus) String() string {
 func (*ModelPullStatus) ProtoMessage() {}
 
 func (x *ModelPullStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[57]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4808,7 +4878,7 @@ func (x *ModelPullStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelPullStatus.ProtoReflect.Descriptor instead.
 func (*ModelPullStatus) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{57}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *ModelPullStatus) GetName() string {
@@ -4877,7 +4947,7 @@ type ComfyUIManagedAction struct {
 
 func (x *ComfyUIManagedAction) Reset() {
 	*x = ComfyUIManagedAction{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[58]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4889,7 +4959,7 @@ func (x *ComfyUIManagedAction) String() string {
 func (*ComfyUIManagedAction) ProtoMessage() {}
 
 func (x *ComfyUIManagedAction) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[58]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4902,7 +4972,7 @@ func (x *ComfyUIManagedAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ComfyUIManagedAction.ProtoReflect.Descriptor instead.
 func (*ComfyUIManagedAction) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{58}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *ComfyUIManagedAction) GetAction() ComfyUIManagedActionType {
@@ -4936,7 +5006,7 @@ type ComfyUIManagedReport struct {
 
 func (x *ComfyUIManagedReport) Reset() {
 	*x = ComfyUIManagedReport{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[59]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4948,7 +5018,7 @@ func (x *ComfyUIManagedReport) String() string {
 func (*ComfyUIManagedReport) ProtoMessage() {}
 
 func (x *ComfyUIManagedReport) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[59]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4961,7 +5031,7 @@ func (x *ComfyUIManagedReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ComfyUIManagedReport.ProtoReflect.Descriptor instead.
 func (*ComfyUIManagedReport) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{59}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *ComfyUIManagedReport) GetInstances() []*ComfyUIManagedStatus {
@@ -4983,7 +5053,7 @@ type ComfyUIManagedStatus struct {
 
 func (x *ComfyUIManagedStatus) Reset() {
 	*x = ComfyUIManagedStatus{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[60]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4995,7 +5065,7 @@ func (x *ComfyUIManagedStatus) String() string {
 func (*ComfyUIManagedStatus) ProtoMessage() {}
 
 func (x *ComfyUIManagedStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[60]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5008,7 +5078,7 @@ func (x *ComfyUIManagedStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ComfyUIManagedStatus.ProtoReflect.Descriptor instead.
 func (*ComfyUIManagedStatus) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{60}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *ComfyUIManagedStatus) GetContainerName() string {
@@ -5060,7 +5130,7 @@ type ComfyUIManagedCustomNodeInstallTrigger struct {
 
 func (x *ComfyUIManagedCustomNodeInstallTrigger) Reset() {
 	*x = ComfyUIManagedCustomNodeInstallTrigger{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[61]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5072,7 +5142,7 @@ func (x *ComfyUIManagedCustomNodeInstallTrigger) String() string {
 func (*ComfyUIManagedCustomNodeInstallTrigger) ProtoMessage() {}
 
 func (x *ComfyUIManagedCustomNodeInstallTrigger) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[61]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5085,7 +5155,7 @@ func (x *ComfyUIManagedCustomNodeInstallTrigger) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use ComfyUIManagedCustomNodeInstallTrigger.ProtoReflect.Descriptor instead.
 func (*ComfyUIManagedCustomNodeInstallTrigger) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{61}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *ComfyUIManagedCustomNodeInstallTrigger) GetName() string {
@@ -5132,7 +5202,7 @@ type AgentUpgradeAction struct {
 
 func (x *AgentUpgradeAction) Reset() {
 	*x = AgentUpgradeAction{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[62]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5144,7 +5214,7 @@ func (x *AgentUpgradeAction) String() string {
 func (*AgentUpgradeAction) ProtoMessage() {}
 
 func (x *AgentUpgradeAction) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[62]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5157,7 +5227,7 @@ func (x *AgentUpgradeAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentUpgradeAction.ProtoReflect.Descriptor instead.
 func (*AgentUpgradeAction) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{62}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *AgentUpgradeAction) GetAction() AgentUpgradeActionType {
@@ -5194,7 +5264,7 @@ type AgentUpgradeReport struct {
 
 func (x *AgentUpgradeReport) Reset() {
 	*x = AgentUpgradeReport{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[63]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5206,7 +5276,7 @@ func (x *AgentUpgradeReport) String() string {
 func (*AgentUpgradeReport) ProtoMessage() {}
 
 func (x *AgentUpgradeReport) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[63]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5219,7 +5289,7 @@ func (x *AgentUpgradeReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentUpgradeReport.ProtoReflect.Descriptor instead.
 func (*AgentUpgradeReport) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{63}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *AgentUpgradeReport) GetCurrentVersion() string {
@@ -5267,7 +5337,7 @@ type CLIUsageReport struct {
 
 func (x *CLIUsageReport) Reset() {
 	*x = CLIUsageReport{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[64]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5279,7 +5349,7 @@ func (x *CLIUsageReport) String() string {
 func (*CLIUsageReport) ProtoMessage() {}
 
 func (x *CLIUsageReport) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[64]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5292,7 +5362,7 @@ func (x *CLIUsageReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CLIUsageReport.ProtoReflect.Descriptor instead.
 func (*CLIUsageReport) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{64}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *CLIUsageReport) GetAccounts() []*CLIUsageAccount {
@@ -5320,7 +5390,7 @@ type CLIUsageAccount struct {
 
 func (x *CLIUsageAccount) Reset() {
 	*x = CLIUsageAccount{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[65]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5332,7 +5402,7 @@ func (x *CLIUsageAccount) String() string {
 func (*CLIUsageAccount) ProtoMessage() {}
 
 func (x *CLIUsageAccount) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[65]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5345,7 +5415,7 @@ func (x *CLIUsageAccount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CLIUsageAccount.ProtoReflect.Descriptor instead.
 func (*CLIUsageAccount) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{65}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *CLIUsageAccount) GetKind() string {
@@ -5397,7 +5467,7 @@ type CLIUsageWindow struct {
 
 func (x *CLIUsageWindow) Reset() {
 	*x = CLIUsageWindow{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[66]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5409,7 +5479,7 @@ func (x *CLIUsageWindow) String() string {
 func (*CLIUsageWindow) ProtoMessage() {}
 
 func (x *CLIUsageWindow) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[66]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5422,7 +5492,7 @@ func (x *CLIUsageWindow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CLIUsageWindow.ProtoReflect.Descriptor instead.
 func (*CLIUsageWindow) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{66}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *CLIUsageWindow) GetName() string {
@@ -5476,7 +5546,7 @@ type ComfyUIManagedCustomNode struct {
 
 func (x *ComfyUIManagedCustomNode) Reset() {
 	*x = ComfyUIManagedCustomNode{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[67]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5488,7 +5558,7 @@ func (x *ComfyUIManagedCustomNode) String() string {
 func (*ComfyUIManagedCustomNode) ProtoMessage() {}
 
 func (x *ComfyUIManagedCustomNode) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[67]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5501,7 +5571,7 @@ func (x *ComfyUIManagedCustomNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ComfyUIManagedCustomNode.ProtoReflect.Descriptor instead.
 func (*ComfyUIManagedCustomNode) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{67}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *ComfyUIManagedCustomNode) GetName() string {
@@ -5543,7 +5613,7 @@ type RuntimeSpec struct {
 
 func (x *RuntimeSpec) Reset() {
 	*x = RuntimeSpec{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[68]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5555,7 +5625,7 @@ func (x *RuntimeSpec) String() string {
 func (*RuntimeSpec) ProtoMessage() {}
 
 func (x *RuntimeSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[68]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5568,7 +5638,7 @@ func (x *RuntimeSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuntimeSpec.ProtoReflect.Descriptor instead.
 func (*RuntimeSpec) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{68}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *RuntimeSpec) GetId() string {
@@ -5680,7 +5750,7 @@ type TLSSpec struct {
 
 func (x *TLSSpec) Reset() {
 	*x = TLSSpec{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[69]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5692,7 +5762,7 @@ func (x *TLSSpec) String() string {
 func (*TLSSpec) ProtoMessage() {}
 
 func (x *TLSSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[69]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5705,7 +5775,7 @@ func (x *TLSSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TLSSpec.ProtoReflect.Descriptor instead.
 func (*TLSSpec) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{69}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *TLSSpec) GetCaFile() string {
@@ -5747,7 +5817,7 @@ type RuntimeSnapshot struct {
 
 func (x *RuntimeSnapshot) Reset() {
 	*x = RuntimeSnapshot{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[70]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5759,7 +5829,7 @@ func (x *RuntimeSnapshot) String() string {
 func (*RuntimeSnapshot) ProtoMessage() {}
 
 func (x *RuntimeSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[70]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5772,7 +5842,7 @@ func (x *RuntimeSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuntimeSnapshot.ProtoReflect.Descriptor instead.
 func (*RuntimeSnapshot) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{70}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *RuntimeSnapshot) GetDescriptor_() *RuntimeDescriptor {
@@ -5844,7 +5914,7 @@ type RuntimeDescriptor struct {
 
 func (x *RuntimeDescriptor) Reset() {
 	*x = RuntimeDescriptor{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[71]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5856,7 +5926,7 @@ func (x *RuntimeDescriptor) String() string {
 func (*RuntimeDescriptor) ProtoMessage() {}
 
 func (x *RuntimeDescriptor) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[71]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5869,7 +5939,7 @@ func (x *RuntimeDescriptor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuntimeDescriptor.ProtoReflect.Descriptor instead.
 func (*RuntimeDescriptor) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{71}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *RuntimeDescriptor) GetId() string {
@@ -5920,7 +5990,7 @@ type ProbeResult struct {
 
 func (x *ProbeResult) Reset() {
 	*x = ProbeResult{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[72]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5932,7 +6002,7 @@ func (x *ProbeResult) String() string {
 func (*ProbeResult) ProtoMessage() {}
 
 func (x *ProbeResult) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[72]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5945,7 +6015,7 @@ func (x *ProbeResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProbeResult.ProtoReflect.Descriptor instead.
 func (*ProbeResult) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{72}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *ProbeResult) GetKind() string {
@@ -6001,7 +6071,7 @@ type HealthReport struct {
 
 func (x *HealthReport) Reset() {
 	*x = HealthReport{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[73]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6013,7 +6083,7 @@ func (x *HealthReport) String() string {
 func (*HealthReport) ProtoMessage() {}
 
 func (x *HealthReport) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[73]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6026,7 +6096,7 @@ func (x *HealthReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthReport.ProtoReflect.Descriptor instead.
 func (*HealthReport) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{73}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *HealthReport) GetState() string {
@@ -6085,7 +6155,7 @@ type Discovery struct {
 
 func (x *Discovery) Reset() {
 	*x = Discovery{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[74]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6097,7 +6167,7 @@ func (x *Discovery) String() string {
 func (*Discovery) ProtoMessage() {}
 
 func (x *Discovery) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[74]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6110,7 +6180,7 @@ func (x *Discovery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Discovery.ProtoReflect.Descriptor instead.
 func (*Discovery) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{74}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *Discovery) GetVersion() string {
@@ -6167,7 +6237,7 @@ type CapabilityEvidence struct {
 
 func (x *CapabilityEvidence) Reset() {
 	*x = CapabilityEvidence{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[75]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6179,7 +6249,7 @@ func (x *CapabilityEvidence) String() string {
 func (*CapabilityEvidence) ProtoMessage() {}
 
 func (x *CapabilityEvidence) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[75]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6192,7 +6262,7 @@ func (x *CapabilityEvidence) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CapabilityEvidence.ProtoReflect.Descriptor instead.
 func (*CapabilityEvidence) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{75}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *CapabilityEvidence) GetCapability() string {
@@ -6236,7 +6306,7 @@ type Model struct {
 
 func (x *Model) Reset() {
 	*x = Model{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[76]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6248,7 +6318,7 @@ func (x *Model) String() string {
 func (*Model) ProtoMessage() {}
 
 func (x *Model) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[76]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6261,7 +6331,7 @@ func (x *Model) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Model.ProtoReflect.Descriptor instead.
 func (*Model) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{76}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *Model) GetId() string {
@@ -6303,7 +6373,7 @@ type ModelList struct {
 
 func (x *ModelList) Reset() {
 	*x = ModelList{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[77]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6315,7 +6385,7 @@ func (x *ModelList) String() string {
 func (*ModelList) ProtoMessage() {}
 
 func (x *ModelList) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[77]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6328,7 +6398,7 @@ func (x *ModelList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelList.ProtoReflect.Descriptor instead.
 func (*ModelList) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{77}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *ModelList) GetModels() []*Model {
@@ -6366,7 +6436,7 @@ type ChatRequest struct {
 
 func (x *ChatRequest) Reset() {
 	*x = ChatRequest{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[78]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6378,7 +6448,7 @@ func (x *ChatRequest) String() string {
 func (*ChatRequest) ProtoMessage() {}
 
 func (x *ChatRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[78]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6391,7 +6461,7 @@ func (x *ChatRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatRequest.ProtoReflect.Descriptor instead.
 func (*ChatRequest) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{78}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *ChatRequest) GetModel() string {
@@ -6508,7 +6578,7 @@ type ChatMessage struct {
 
 func (x *ChatMessage) Reset() {
 	*x = ChatMessage{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[79]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6520,7 +6590,7 @@ func (x *ChatMessage) String() string {
 func (*ChatMessage) ProtoMessage() {}
 
 func (x *ChatMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[79]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6533,7 +6603,7 @@ func (x *ChatMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatMessage.ProtoReflect.Descriptor instead.
 func (*ChatMessage) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{79}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *ChatMessage) GetRole() string {
@@ -6606,7 +6676,7 @@ type ReasoningBlock struct {
 
 func (x *ReasoningBlock) Reset() {
 	*x = ReasoningBlock{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[80]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6618,7 +6688,7 @@ func (x *ReasoningBlock) String() string {
 func (*ReasoningBlock) ProtoMessage() {}
 
 func (x *ReasoningBlock) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[80]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6631,7 +6701,7 @@ func (x *ReasoningBlock) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReasoningBlock.ProtoReflect.Descriptor instead.
 func (*ReasoningBlock) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{80}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *ReasoningBlock) GetType() string {
@@ -6675,7 +6745,7 @@ type ReasoningConfig struct {
 
 func (x *ReasoningConfig) Reset() {
 	*x = ReasoningConfig{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[81]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6687,7 +6757,7 @@ func (x *ReasoningConfig) String() string {
 func (*ReasoningConfig) ProtoMessage() {}
 
 func (x *ReasoningConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[81]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6700,7 +6770,7 @@ func (x *ReasoningConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReasoningConfig.ProtoReflect.Descriptor instead.
 func (*ReasoningConfig) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{81}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *ReasoningConfig) GetEnabled() bool {
@@ -6740,7 +6810,7 @@ type ContentPart struct {
 
 func (x *ContentPart) Reset() {
 	*x = ContentPart{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[82]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6752,7 +6822,7 @@ func (x *ContentPart) String() string {
 func (*ContentPart) ProtoMessage() {}
 
 func (x *ContentPart) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[82]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6765,7 +6835,7 @@ func (x *ContentPart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContentPart.ProtoReflect.Descriptor instead.
 func (*ContentPart) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{82}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *ContentPart) GetType() string {
@@ -6816,7 +6886,7 @@ type ContentImageURL struct {
 
 func (x *ContentImageURL) Reset() {
 	*x = ContentImageURL{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[83]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6828,7 +6898,7 @@ func (x *ContentImageURL) String() string {
 func (*ContentImageURL) ProtoMessage() {}
 
 func (x *ContentImageURL) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[83]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6841,7 +6911,7 @@ func (x *ContentImageURL) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContentImageURL.ProtoReflect.Descriptor instead.
 func (*ContentImageURL) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{83}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *ContentImageURL) GetUrl() string {
@@ -6870,7 +6940,7 @@ type ContentAudio struct {
 
 func (x *ContentAudio) Reset() {
 	*x = ContentAudio{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[84]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6882,7 +6952,7 @@ func (x *ContentAudio) String() string {
 func (*ContentAudio) ProtoMessage() {}
 
 func (x *ContentAudio) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[84]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6895,7 +6965,7 @@ func (x *ContentAudio) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContentAudio.ProtoReflect.Descriptor instead.
 func (*ContentAudio) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{84}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *ContentAudio) GetData() string {
@@ -6925,7 +6995,7 @@ type ContentFile struct {
 
 func (x *ContentFile) Reset() {
 	*x = ContentFile{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[85]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6937,7 +7007,7 @@ func (x *ContentFile) String() string {
 func (*ContentFile) ProtoMessage() {}
 
 func (x *ContentFile) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[85]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6950,7 +7020,7 @@ func (x *ContentFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContentFile.ProtoReflect.Descriptor instead.
 func (*ContentFile) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{85}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *ContentFile) GetUrl() string {
@@ -6978,7 +7048,7 @@ type ToolCall struct {
 
 func (x *ToolCall) Reset() {
 	*x = ToolCall{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[86]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6990,7 +7060,7 @@ func (x *ToolCall) String() string {
 func (*ToolCall) ProtoMessage() {}
 
 func (x *ToolCall) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[86]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7003,7 +7073,7 @@ func (x *ToolCall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolCall.ProtoReflect.Descriptor instead.
 func (*ToolCall) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{86}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *ToolCall) GetId() string {
@@ -7037,7 +7107,7 @@ type FunctionCall struct {
 
 func (x *FunctionCall) Reset() {
 	*x = FunctionCall{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[87]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[88]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7049,7 +7119,7 @@ func (x *FunctionCall) String() string {
 func (*FunctionCall) ProtoMessage() {}
 
 func (x *FunctionCall) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[87]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[88]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7062,7 +7132,7 @@ func (x *FunctionCall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FunctionCall.ProtoReflect.Descriptor instead.
 func (*FunctionCall) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{87}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{88}
 }
 
 func (x *FunctionCall) GetName() string {
@@ -7089,7 +7159,7 @@ type Tool struct {
 
 func (x *Tool) Reset() {
 	*x = Tool{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[88]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7101,7 +7171,7 @@ func (x *Tool) String() string {
 func (*Tool) ProtoMessage() {}
 
 func (x *Tool) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[88]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7114,7 +7184,7 @@ func (x *Tool) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Tool.ProtoReflect.Descriptor instead.
 func (*Tool) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{88}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *Tool) GetType() string {
@@ -7142,7 +7212,7 @@ type FunctionDefinition struct {
 
 func (x *FunctionDefinition) Reset() {
 	*x = FunctionDefinition{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[89]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7154,7 +7224,7 @@ func (x *FunctionDefinition) String() string {
 func (*FunctionDefinition) ProtoMessage() {}
 
 func (x *FunctionDefinition) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[89]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7167,7 +7237,7 @@ func (x *FunctionDefinition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FunctionDefinition.ProtoReflect.Descriptor instead.
 func (*FunctionDefinition) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{89}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{90}
 }
 
 func (x *FunctionDefinition) GetName() string {
@@ -7201,7 +7271,7 @@ type ResponseFormat struct {
 
 func (x *ResponseFormat) Reset() {
 	*x = ResponseFormat{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[90]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[91]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7213,7 +7283,7 @@ func (x *ResponseFormat) String() string {
 func (*ResponseFormat) ProtoMessage() {}
 
 func (x *ResponseFormat) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[90]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[91]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7226,7 +7296,7 @@ func (x *ResponseFormat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResponseFormat.ProtoReflect.Descriptor instead.
 func (*ResponseFormat) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{90}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{91}
 }
 
 func (x *ResponseFormat) GetType() string {
@@ -7254,7 +7324,7 @@ type JSONSchemaFormat struct {
 
 func (x *JSONSchemaFormat) Reset() {
 	*x = JSONSchemaFormat{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[91]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[92]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7266,7 +7336,7 @@ func (x *JSONSchemaFormat) String() string {
 func (*JSONSchemaFormat) ProtoMessage() {}
 
 func (x *JSONSchemaFormat) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[91]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[92]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7279,7 +7349,7 @@ func (x *JSONSchemaFormat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JSONSchemaFormat.ProtoReflect.Descriptor instead.
 func (*JSONSchemaFormat) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{91}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{92}
 }
 
 func (x *JSONSchemaFormat) GetName() string {
@@ -7317,7 +7387,7 @@ type ChatResponse struct {
 
 func (x *ChatResponse) Reset() {
 	*x = ChatResponse{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[92]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[93]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7329,7 +7399,7 @@ func (x *ChatResponse) String() string {
 func (*ChatResponse) ProtoMessage() {}
 
 func (x *ChatResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[92]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[93]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7342,7 +7412,7 @@ func (x *ChatResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatResponse.ProtoReflect.Descriptor instead.
 func (*ChatResponse) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{92}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{93}
 }
 
 func (x *ChatResponse) GetId() string {
@@ -7400,7 +7470,7 @@ type ChatEvent struct {
 
 func (x *ChatEvent) Reset() {
 	*x = ChatEvent{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[93]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[94]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7412,7 +7482,7 @@ func (x *ChatEvent) String() string {
 func (*ChatEvent) ProtoMessage() {}
 
 func (x *ChatEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[93]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[94]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7425,7 +7495,7 @@ func (x *ChatEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatEvent.ProtoReflect.Descriptor instead.
 func (*ChatEvent) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{93}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{94}
 }
 
 func (x *ChatEvent) GetId() string {
@@ -7476,7 +7546,7 @@ type ChatMessageDelta struct {
 
 func (x *ChatMessageDelta) Reset() {
 	*x = ChatMessageDelta{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[94]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7488,7 +7558,7 @@ func (x *ChatMessageDelta) String() string {
 func (*ChatMessageDelta) ProtoMessage() {}
 
 func (x *ChatMessageDelta) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[94]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7501,7 +7571,7 @@ func (x *ChatMessageDelta) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatMessageDelta.ProtoReflect.Descriptor instead.
 func (*ChatMessageDelta) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{94}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{95}
 }
 
 func (x *ChatMessageDelta) GetRole() string {
@@ -7551,7 +7621,7 @@ type ToolCallDelta struct {
 
 func (x *ToolCallDelta) Reset() {
 	*x = ToolCallDelta{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[95]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7563,7 +7633,7 @@ func (x *ToolCallDelta) String() string {
 func (*ToolCallDelta) ProtoMessage() {}
 
 func (x *ToolCallDelta) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[95]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7576,7 +7646,7 @@ func (x *ToolCallDelta) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolCallDelta.ProtoReflect.Descriptor instead.
 func (*ToolCallDelta) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{95}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{96}
 }
 
 func (x *ToolCallDelta) GetIndex() int64 {
@@ -7617,7 +7687,7 @@ type FunctionCallDelta struct {
 
 func (x *FunctionCallDelta) Reset() {
 	*x = FunctionCallDelta{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[96]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7629,7 +7699,7 @@ func (x *FunctionCallDelta) String() string {
 func (*FunctionCallDelta) ProtoMessage() {}
 
 func (x *FunctionCallDelta) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[96]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7642,7 +7712,7 @@ func (x *FunctionCallDelta) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FunctionCallDelta.ProtoReflect.Descriptor instead.
 func (*FunctionCallDelta) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{96}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{97}
 }
 
 func (x *FunctionCallDelta) GetName() string {
@@ -7678,7 +7748,7 @@ type Usage struct {
 
 func (x *Usage) Reset() {
 	*x = Usage{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[97]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7690,7 +7760,7 @@ func (x *Usage) String() string {
 func (*Usage) ProtoMessage() {}
 
 func (x *Usage) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[97]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7703,7 +7773,7 @@ func (x *Usage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Usage.ProtoReflect.Descriptor instead.
 func (*Usage) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{97}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{98}
 }
 
 func (x *Usage) GetPromptTokens() int64 {
@@ -7759,7 +7829,7 @@ type EmbeddingRequest struct {
 
 func (x *EmbeddingRequest) Reset() {
 	*x = EmbeddingRequest{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[98]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[99]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7771,7 +7841,7 @@ func (x *EmbeddingRequest) String() string {
 func (*EmbeddingRequest) ProtoMessage() {}
 
 func (x *EmbeddingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[98]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[99]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7784,7 +7854,7 @@ func (x *EmbeddingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EmbeddingRequest.ProtoReflect.Descriptor instead.
 func (*EmbeddingRequest) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{98}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{99}
 }
 
 func (x *EmbeddingRequest) GetModel() string {
@@ -7819,7 +7889,7 @@ type EmbeddingResponse struct {
 
 func (x *EmbeddingResponse) Reset() {
 	*x = EmbeddingResponse{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[99]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[100]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7831,7 +7901,7 @@ func (x *EmbeddingResponse) String() string {
 func (*EmbeddingResponse) ProtoMessage() {}
 
 func (x *EmbeddingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[99]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[100]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7844,7 +7914,7 @@ func (x *EmbeddingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EmbeddingResponse.ProtoReflect.Descriptor instead.
 func (*EmbeddingResponse) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{99}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{100}
 }
 
 func (x *EmbeddingResponse) GetModel() string {
@@ -7878,7 +7948,7 @@ type Embedding struct {
 
 func (x *Embedding) Reset() {
 	*x = Embedding{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[100]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[101]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7890,7 +7960,7 @@ func (x *Embedding) String() string {
 func (*Embedding) ProtoMessage() {}
 
 func (x *Embedding) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[100]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[101]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7903,7 +7973,7 @@ func (x *Embedding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Embedding.ProtoReflect.Descriptor instead.
 func (*Embedding) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{100}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{101}
 }
 
 func (x *Embedding) GetIndex() int64 {
@@ -7933,7 +8003,7 @@ type WorkflowRequest struct {
 
 func (x *WorkflowRequest) Reset() {
 	*x = WorkflowRequest{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[101]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[102]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7945,7 +8015,7 @@ func (x *WorkflowRequest) String() string {
 func (*WorkflowRequest) ProtoMessage() {}
 
 func (x *WorkflowRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[101]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[102]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7958,7 +8028,7 @@ func (x *WorkflowRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowRequest.ProtoReflect.Descriptor instead.
 func (*WorkflowRequest) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{101}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{102}
 }
 
 func (x *WorkflowRequest) GetClientId() string {
@@ -7986,7 +8056,7 @@ type WorkflowRun struct {
 
 func (x *WorkflowRun) Reset() {
 	*x = WorkflowRun{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[102]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[103]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7998,7 +8068,7 @@ func (x *WorkflowRun) String() string {
 func (*WorkflowRun) ProtoMessage() {}
 
 func (x *WorkflowRun) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[102]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[103]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8011,7 +8081,7 @@ func (x *WorkflowRun) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowRun.ProtoReflect.Descriptor instead.
 func (*WorkflowRun) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{102}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{103}
 }
 
 func (x *WorkflowRun) GetId() string {
@@ -8046,7 +8116,7 @@ type RunRef struct {
 
 func (x *RunRef) Reset() {
 	*x = RunRef{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[103]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[104]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8058,7 +8128,7 @@ func (x *RunRef) String() string {
 func (*RunRef) ProtoMessage() {}
 
 func (x *RunRef) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[103]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[104]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8071,7 +8141,7 @@ func (x *RunRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunRef.ProtoReflect.Descriptor instead.
 func (*RunRef) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{103}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{104}
 }
 
 func (x *RunRef) GetRunId() string {
@@ -8094,7 +8164,7 @@ type WorkflowEvent struct {
 
 func (x *WorkflowEvent) Reset() {
 	*x = WorkflowEvent{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[104]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[105]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8106,7 +8176,7 @@ func (x *WorkflowEvent) String() string {
 func (*WorkflowEvent) ProtoMessage() {}
 
 func (x *WorkflowEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[104]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[105]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8119,7 +8189,7 @@ func (x *WorkflowEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowEvent.ProtoReflect.Descriptor instead.
 func (*WorkflowEvent) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{104}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{105}
 }
 
 func (x *WorkflowEvent) GetType() string {
@@ -8171,7 +8241,7 @@ type WorkflowStatus struct {
 
 func (x *WorkflowStatus) Reset() {
 	*x = WorkflowStatus{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[105]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[106]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8183,7 +8253,7 @@ func (x *WorkflowStatus) String() string {
 func (*WorkflowStatus) ProtoMessage() {}
 
 func (x *WorkflowStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[105]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[106]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8196,7 +8266,7 @@ func (x *WorkflowStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowStatus.ProtoReflect.Descriptor instead.
 func (*WorkflowStatus) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{105}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{106}
 }
 
 func (x *WorkflowStatus) GetState() string {
@@ -8253,7 +8323,7 @@ type ArtifactRef struct {
 
 func (x *ArtifactRef) Reset() {
 	*x = ArtifactRef{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[106]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8265,7 +8335,7 @@ func (x *ArtifactRef) String() string {
 func (*ArtifactRef) ProtoMessage() {}
 
 func (x *ArtifactRef) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[106]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8278,7 +8348,7 @@ func (x *ArtifactRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArtifactRef.ProtoReflect.Descriptor instead.
 func (*ArtifactRef) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{106}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{107}
 }
 
 func (x *ArtifactRef) GetRunId() string {
@@ -8327,7 +8397,7 @@ type ArtifactList struct {
 
 func (x *ArtifactList) Reset() {
 	*x = ArtifactList{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[107]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[108]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8339,7 +8409,7 @@ func (x *ArtifactList) String() string {
 func (*ArtifactList) ProtoMessage() {}
 
 func (x *ArtifactList) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[107]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[108]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8352,7 +8422,7 @@ func (x *ArtifactList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArtifactList.ProtoReflect.Descriptor instead.
 func (*ArtifactList) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{107}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{108}
 }
 
 func (x *ArtifactList) GetArtifacts() []*ArtifactRef {
@@ -8387,7 +8457,7 @@ type InputUploadRequest struct {
 
 func (x *InputUploadRequest) Reset() {
 	*x = InputUploadRequest{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[108]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[109]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8399,7 +8469,7 @@ func (x *InputUploadRequest) String() string {
 func (*InputUploadRequest) ProtoMessage() {}
 
 func (x *InputUploadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[108]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[109]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8412,7 +8482,7 @@ func (x *InputUploadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InputUploadRequest.ProtoReflect.Descriptor instead.
 func (*InputUploadRequest) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{108}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{109}
 }
 
 func (x *InputUploadRequest) GetFilename() string {
@@ -8457,7 +8527,7 @@ type InputUploadResult struct {
 
 func (x *InputUploadResult) Reset() {
 	*x = InputUploadResult{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[109]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[110]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8469,7 +8539,7 @@ func (x *InputUploadResult) String() string {
 func (*InputUploadResult) ProtoMessage() {}
 
 func (x *InputUploadResult) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[109]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[110]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8482,7 +8552,7 @@ func (x *InputUploadResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InputUploadResult.ProtoReflect.Descriptor instead.
 func (*InputUploadResult) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{109}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{110}
 }
 
 func (x *InputUploadResult) GetInputRef() string {
@@ -8512,7 +8582,7 @@ type AudioTranscriptionRequest struct {
 
 func (x *AudioTranscriptionRequest) Reset() {
 	*x = AudioTranscriptionRequest{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[110]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[111]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8524,7 +8594,7 @@ func (x *AudioTranscriptionRequest) String() string {
 func (*AudioTranscriptionRequest) ProtoMessage() {}
 
 func (x *AudioTranscriptionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[110]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[111]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8537,7 +8607,7 @@ func (x *AudioTranscriptionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AudioTranscriptionRequest.ProtoReflect.Descriptor instead.
 func (*AudioTranscriptionRequest) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{110}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{111}
 }
 
 func (x *AudioTranscriptionRequest) GetModel() string {
@@ -8603,7 +8673,7 @@ type AudioTranscriptionResponse struct {
 
 func (x *AudioTranscriptionResponse) Reset() {
 	*x = AudioTranscriptionResponse{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[111]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[112]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8615,7 +8685,7 @@ func (x *AudioTranscriptionResponse) String() string {
 func (*AudioTranscriptionResponse) ProtoMessage() {}
 
 func (x *AudioTranscriptionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[111]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[112]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8628,7 +8698,7 @@ func (x *AudioTranscriptionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AudioTranscriptionResponse.ProtoReflect.Descriptor instead.
 func (*AudioTranscriptionResponse) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{111}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{112}
 }
 
 func (x *AudioTranscriptionResponse) GetText() string {
@@ -8665,7 +8735,7 @@ type RerankRequest struct {
 
 func (x *RerankRequest) Reset() {
 	*x = RerankRequest{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[112]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[113]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8677,7 +8747,7 @@ func (x *RerankRequest) String() string {
 func (*RerankRequest) ProtoMessage() {}
 
 func (x *RerankRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[112]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[113]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8690,7 +8760,7 @@ func (x *RerankRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RerankRequest.ProtoReflect.Descriptor instead.
 func (*RerankRequest) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{112}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{113}
 }
 
 func (x *RerankRequest) GetModel() string {
@@ -8731,7 +8801,7 @@ type RerankResponse struct {
 
 func (x *RerankResponse) Reset() {
 	*x = RerankResponse{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[113]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[114]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8743,7 +8813,7 @@ func (x *RerankResponse) String() string {
 func (*RerankResponse) ProtoMessage() {}
 
 func (x *RerankResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[113]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[114]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8756,7 +8826,7 @@ func (x *RerankResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RerankResponse.ProtoReflect.Descriptor instead.
 func (*RerankResponse) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{113}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{114}
 }
 
 func (x *RerankResponse) GetModel() string {
@@ -8785,7 +8855,7 @@ type RerankResult struct {
 
 func (x *RerankResult) Reset() {
 	*x = RerankResult{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[114]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[115]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8797,7 +8867,7 @@ func (x *RerankResult) String() string {
 func (*RerankResult) ProtoMessage() {}
 
 func (x *RerankResult) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[114]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[115]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8810,7 +8880,7 @@ func (x *RerankResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RerankResult.ProtoReflect.Descriptor instead.
 func (*RerankResult) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{114}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{115}
 }
 
 func (x *RerankResult) GetIndex() int64 {
@@ -8853,7 +8923,7 @@ type RemoteProviders struct {
 
 func (x *RemoteProviders) Reset() {
 	*x = RemoteProviders{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[115]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[116]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8865,7 +8935,7 @@ func (x *RemoteProviders) String() string {
 func (*RemoteProviders) ProtoMessage() {}
 
 func (x *RemoteProviders) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[115]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[116]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8878,7 +8948,7 @@ func (x *RemoteProviders) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoteProviders.ProtoReflect.Descriptor instead.
 func (*RemoteProviders) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{115}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{116}
 }
 
 func (x *RemoteProviders) GetVersion() uint64 {
@@ -8914,7 +8984,7 @@ type RemoteProvidersReport struct {
 
 func (x *RemoteProvidersReport) Reset() {
 	*x = RemoteProvidersReport{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[116]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[117]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8926,7 +8996,7 @@ func (x *RemoteProvidersReport) String() string {
 func (*RemoteProvidersReport) ProtoMessage() {}
 
 func (x *RemoteProvidersReport) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[116]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[117]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8939,7 +9009,7 @@ func (x *RemoteProvidersReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoteProvidersReport.ProtoReflect.Descriptor instead.
 func (*RemoteProvidersReport) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{116}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{117}
 }
 
 func (x *RemoteProvidersReport) GetAppliedVersion() uint64 {
@@ -8990,7 +9060,7 @@ type RemoteRuntimeResult struct {
 
 func (x *RemoteRuntimeResult) Reset() {
 	*x = RemoteRuntimeResult{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[117]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[118]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9002,7 +9072,7 @@ func (x *RemoteRuntimeResult) String() string {
 func (*RemoteRuntimeResult) ProtoMessage() {}
 
 func (x *RemoteRuntimeResult) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[117]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[118]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9015,7 +9085,7 @@ func (x *RemoteRuntimeResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoteRuntimeResult.ProtoReflect.Descriptor instead.
 func (*RemoteRuntimeResult) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{117}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{118}
 }
 
 func (x *RemoteRuntimeResult) GetId() string {
@@ -9056,7 +9126,7 @@ type ImageGenerateRequest struct {
 
 func (x *ImageGenerateRequest) Reset() {
 	*x = ImageGenerateRequest{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[118]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[119]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9068,7 +9138,7 @@ func (x *ImageGenerateRequest) String() string {
 func (*ImageGenerateRequest) ProtoMessage() {}
 
 func (x *ImageGenerateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[118]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[119]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9081,7 +9151,7 @@ func (x *ImageGenerateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImageGenerateRequest.ProtoReflect.Descriptor instead.
 func (*ImageGenerateRequest) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{118}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{119}
 }
 
 func (x *ImageGenerateRequest) GetModel() string {
@@ -9138,7 +9208,7 @@ type ImageGenerateInput struct {
 
 func (x *ImageGenerateInput) Reset() {
 	*x = ImageGenerateInput{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[119]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[120]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9150,7 +9220,7 @@ func (x *ImageGenerateInput) String() string {
 func (*ImageGenerateInput) ProtoMessage() {}
 
 func (x *ImageGenerateInput) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[119]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[120]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9163,7 +9233,7 @@ func (x *ImageGenerateInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImageGenerateInput.ProtoReflect.Descriptor instead.
 func (*ImageGenerateInput) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{119}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{120}
 }
 
 func (x *ImageGenerateInput) GetContentType() string {
@@ -9196,7 +9266,7 @@ type ImageGenerateEvent struct {
 
 func (x *ImageGenerateEvent) Reset() {
 	*x = ImageGenerateEvent{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[120]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[121]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9208,7 +9278,7 @@ func (x *ImageGenerateEvent) String() string {
 func (*ImageGenerateEvent) ProtoMessage() {}
 
 func (x *ImageGenerateEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[120]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[121]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9221,7 +9291,7 @@ func (x *ImageGenerateEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImageGenerateEvent.ProtoReflect.Descriptor instead.
 func (*ImageGenerateEvent) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{120}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{121}
 }
 
 func (x *ImageGenerateEvent) GetBody() isImageGenerateEvent_Body {
@@ -9279,7 +9349,7 @@ type ImageGenerateMeta struct {
 
 func (x *ImageGenerateMeta) Reset() {
 	*x = ImageGenerateMeta{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[121]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[122]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9291,7 +9361,7 @@ func (x *ImageGenerateMeta) String() string {
 func (*ImageGenerateMeta) ProtoMessage() {}
 
 func (x *ImageGenerateMeta) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[121]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[122]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9304,7 +9374,7 @@ func (x *ImageGenerateMeta) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImageGenerateMeta.ProtoReflect.Descriptor instead.
 func (*ImageGenerateMeta) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{121}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{122}
 }
 
 func (x *ImageGenerateMeta) GetContentType() string {
@@ -9345,7 +9415,7 @@ type MessagesTokenCount struct {
 
 func (x *MessagesTokenCount) Reset() {
 	*x = MessagesTokenCount{}
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[122]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[123]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9357,7 +9427,7 @@ func (x *MessagesTokenCount) String() string {
 func (*MessagesTokenCount) ProtoMessage() {}
 
 func (x *MessagesTokenCount) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[122]
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[123]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9370,7 +9440,7 @@ func (x *MessagesTokenCount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MessagesTokenCount.ProtoReflect.Descriptor instead.
 func (*MessagesTokenCount) Descriptor() ([]byte, []int) {
-	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{122}
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{123}
 }
 
 func (x *MessagesTokenCount) GetInputTokens() int64 {
@@ -9457,7 +9527,7 @@ const file_api_proto_tunnel_v1_tunnel_proto_rawDesc = "" +
 	"\x03end\x18\x04 \x01(\v2\x15.tunnel.v1.RequestEndH\x00R\x03end\x12+\n" +
 	"\x06cancel\x18\x05 \x01(\v2\x11.tunnel.v1.CancelH\x00R\x06cancel\x12%\n" +
 	"\x04ping\x18\x06 \x01(\v2\x0f.tunnel.v1.PingH\x00R\x04pingB\x06\n" +
-	"\x04body\"\x94\x02\n" +
+	"\x04body\"\xc8\x02\n" +
 	"\n" +
 	"AgentFrame\x12\x1d\n" +
 	"\n" +
@@ -9466,7 +9536,8 @@ const file_api_proto_tunnel_v1_tunnel_proto_rawDesc = "" +
 	"\aheaders\x18\x03 \x01(\v2\x1a.tunnel.v1.ResponseHeadersH\x00R\aheaders\x12*\n" +
 	"\x04data\x18\x04 \x01(\v2\x14.tunnel.v1.DataChunkH\x00R\x04data\x12*\n" +
 	"\x03end\x18\x05 \x01(\v2\x16.tunnel.v1.ResponseEndH\x00R\x03end\x12%\n" +
-	"\x04pong\x18\x06 \x01(\v2\x0f.tunnel.v1.PongH\x00R\x04pongB\x06\n" +
+	"\x04pong\x18\x06 \x01(\v2\x0f.tunnel.v1.PongH\x00R\x04pong\x122\n" +
+	"\x06timing\x18\a \x01(\v2\x18.tunnel.v1.RequestTimingH\x00R\x06timingB\x06\n" +
 	"\x04body\"\xae\x01\n" +
 	"\x05Ready\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x17\n" +
@@ -9523,7 +9594,10 @@ const file_api_proto_tunnel_v1_tunnel_proto_rawDesc = "" +
 	"\tDataChunk\x12\x18\n" +
 	"\apayload\x18\x01 \x01(\fR\apayload\";\n" +
 	"\vResponseEnd\x12,\n" +
-	"\x05error\x18\x01 \x01(\v2\x16.tunnel.v1.TunnelErrorR\x05error\"\xd6\x02\n" +
+	"\x05error\x18\x01 \x01(\v2\x16.tunnel.v1.TunnelErrorR\x05error\"c\n" +
+	"\rRequestTiming\x12(\n" +
+	"\x10queue_wait_nanos\x18\x01 \x01(\x03R\x0equeueWaitNanos\x12(\n" +
+	"\x10claude_cli_nanos\x18\x02 \x01(\x03R\x0eclaudeCliNanos\"\xd6\x02\n" +
 	"\vTunnelError\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x1d\n" +
 	"\n" +
@@ -10176,7 +10250,7 @@ func file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP() []byte {
 }
 
 var file_api_proto_tunnel_v1_tunnel_proto_enumTypes = make([]protoimpl.EnumInfo, 16)
-var file_api_proto_tunnel_v1_tunnel_proto_msgTypes = make([]protoimpl.MessageInfo, 132)
+var file_api_proto_tunnel_v1_tunnel_proto_msgTypes = make([]protoimpl.MessageInfo, 133)
 var file_api_proto_tunnel_v1_tunnel_proto_goTypes = []any{
 	(PayloadEncoding)(0),                           // 0: tunnel.v1.PayloadEncoding
 	(SlotClass)(0),                                 // 1: tunnel.v1.SlotClass
@@ -10232,111 +10306,112 @@ var file_api_proto_tunnel_v1_tunnel_proto_goTypes = []any{
 	(*ResponseHeaders)(nil),                        // 51: tunnel.v1.ResponseHeaders
 	(*DataChunk)(nil),                              // 52: tunnel.v1.DataChunk
 	(*ResponseEnd)(nil),                            // 53: tunnel.v1.ResponseEnd
-	(*TunnelError)(nil),                            // 54: tunnel.v1.TunnelError
-	(*AgentControl)(nil),                           // 55: tunnel.v1.AgentControl
-	(*GatewayControl)(nil),                         // 56: tunnel.v1.GatewayControl
-	(*Hello)(nil),                                  // 57: tunnel.v1.Hello
-	(*NodeResources)(nil),                          // 58: tunnel.v1.NodeResources
-	(*HelloAck)(nil),                               // 59: tunnel.v1.HelloAck
-	(*Heartbeat)(nil),                              // 60: tunnel.v1.Heartbeat
-	(*NodeLoad)(nil),                               // 61: tunnel.v1.NodeLoad
-	(*HeartbeatAck)(nil),                           // 62: tunnel.v1.HeartbeatAck
-	(*Draining)(nil),                               // 63: tunnel.v1.Draining
-	(*Shutdown)(nil),                               // 64: tunnel.v1.Shutdown
-	(*SlotHint)(nil),                               // 65: tunnel.v1.SlotHint
-	(*GatewayRoster)(nil),                          // 66: tunnel.v1.GatewayRoster
-	(*GatewayReplica)(nil),                         // 67: tunnel.v1.GatewayReplica
-	(*JoinRequest)(nil),                            // 68: tunnel.v1.JoinRequest
-	(*RuntimeStatus)(nil),                          // 69: tunnel.v1.RuntimeStatus
-	(*RuntimeConfig)(nil),                          // 70: tunnel.v1.RuntimeConfig
-	(*ModelPullTrigger)(nil),                       // 71: tunnel.v1.ModelPullTrigger
-	(*ModelPullReport)(nil),                        // 72: tunnel.v1.ModelPullReport
-	(*ModelPullStatus)(nil),                        // 73: tunnel.v1.ModelPullStatus
-	(*ComfyUIManagedAction)(nil),                   // 74: tunnel.v1.ComfyUIManagedAction
-	(*ComfyUIManagedReport)(nil),                   // 75: tunnel.v1.ComfyUIManagedReport
-	(*ComfyUIManagedStatus)(nil),                   // 76: tunnel.v1.ComfyUIManagedStatus
-	(*ComfyUIManagedCustomNodeInstallTrigger)(nil), // 77: tunnel.v1.ComfyUIManagedCustomNodeInstallTrigger
-	(*AgentUpgradeAction)(nil),                     // 78: tunnel.v1.AgentUpgradeAction
-	(*AgentUpgradeReport)(nil),                     // 79: tunnel.v1.AgentUpgradeReport
-	(*CLIUsageReport)(nil),                         // 80: tunnel.v1.CLIUsageReport
-	(*CLIUsageAccount)(nil),                        // 81: tunnel.v1.CLIUsageAccount
-	(*CLIUsageWindow)(nil),                         // 82: tunnel.v1.CLIUsageWindow
-	(*ComfyUIManagedCustomNode)(nil),               // 83: tunnel.v1.ComfyUIManagedCustomNode
-	(*RuntimeSpec)(nil),                            // 84: tunnel.v1.RuntimeSpec
-	(*TLSSpec)(nil),                                // 85: tunnel.v1.TLSSpec
-	(*RuntimeSnapshot)(nil),                        // 86: tunnel.v1.RuntimeSnapshot
-	(*RuntimeDescriptor)(nil),                      // 87: tunnel.v1.RuntimeDescriptor
-	(*ProbeResult)(nil),                            // 88: tunnel.v1.ProbeResult
-	(*HealthReport)(nil),                           // 89: tunnel.v1.HealthReport
-	(*Discovery)(nil),                              // 90: tunnel.v1.Discovery
-	(*CapabilityEvidence)(nil),                     // 91: tunnel.v1.CapabilityEvidence
-	(*Model)(nil),                                  // 92: tunnel.v1.Model
-	(*ModelList)(nil),                              // 93: tunnel.v1.ModelList
-	(*ChatRequest)(nil),                            // 94: tunnel.v1.ChatRequest
-	(*ChatMessage)(nil),                            // 95: tunnel.v1.ChatMessage
-	(*ReasoningBlock)(nil),                         // 96: tunnel.v1.ReasoningBlock
-	(*ReasoningConfig)(nil),                        // 97: tunnel.v1.ReasoningConfig
-	(*ContentPart)(nil),                            // 98: tunnel.v1.ContentPart
-	(*ContentImageURL)(nil),                        // 99: tunnel.v1.ContentImageURL
-	(*ContentAudio)(nil),                           // 100: tunnel.v1.ContentAudio
-	(*ContentFile)(nil),                            // 101: tunnel.v1.ContentFile
-	(*ToolCall)(nil),                               // 102: tunnel.v1.ToolCall
-	(*FunctionCall)(nil),                           // 103: tunnel.v1.FunctionCall
-	(*Tool)(nil),                                   // 104: tunnel.v1.Tool
-	(*FunctionDefinition)(nil),                     // 105: tunnel.v1.FunctionDefinition
-	(*ResponseFormat)(nil),                         // 106: tunnel.v1.ResponseFormat
-	(*JSONSchemaFormat)(nil),                       // 107: tunnel.v1.JSONSchemaFormat
-	(*ChatResponse)(nil),                           // 108: tunnel.v1.ChatResponse
-	(*ChatEvent)(nil),                              // 109: tunnel.v1.ChatEvent
-	(*ChatMessageDelta)(nil),                       // 110: tunnel.v1.ChatMessageDelta
-	(*ToolCallDelta)(nil),                          // 111: tunnel.v1.ToolCallDelta
-	(*FunctionCallDelta)(nil),                      // 112: tunnel.v1.FunctionCallDelta
-	(*Usage)(nil),                                  // 113: tunnel.v1.Usage
-	(*EmbeddingRequest)(nil),                       // 114: tunnel.v1.EmbeddingRequest
-	(*EmbeddingResponse)(nil),                      // 115: tunnel.v1.EmbeddingResponse
-	(*Embedding)(nil),                              // 116: tunnel.v1.Embedding
-	(*WorkflowRequest)(nil),                        // 117: tunnel.v1.WorkflowRequest
-	(*WorkflowRun)(nil),                            // 118: tunnel.v1.WorkflowRun
-	(*RunRef)(nil),                                 // 119: tunnel.v1.RunRef
-	(*WorkflowEvent)(nil),                          // 120: tunnel.v1.WorkflowEvent
-	(*WorkflowStatus)(nil),                         // 121: tunnel.v1.WorkflowStatus
-	(*ArtifactRef)(nil),                            // 122: tunnel.v1.ArtifactRef
-	(*ArtifactList)(nil),                           // 123: tunnel.v1.ArtifactList
-	(*InputUploadRequest)(nil),                     // 124: tunnel.v1.InputUploadRequest
-	(*InputUploadResult)(nil),                      // 125: tunnel.v1.InputUploadResult
-	(*AudioTranscriptionRequest)(nil),              // 126: tunnel.v1.AudioTranscriptionRequest
-	(*AudioTranscriptionResponse)(nil),             // 127: tunnel.v1.AudioTranscriptionResponse
-	(*RerankRequest)(nil),                          // 128: tunnel.v1.RerankRequest
-	(*RerankResponse)(nil),                         // 129: tunnel.v1.RerankResponse
-	(*RerankResult)(nil),                           // 130: tunnel.v1.RerankResult
-	(*RemoteProviders)(nil),                        // 131: tunnel.v1.RemoteProviders
-	(*RemoteProvidersReport)(nil),                  // 132: tunnel.v1.RemoteProvidersReport
-	(*RemoteRuntimeResult)(nil),                    // 133: tunnel.v1.RemoteRuntimeResult
-	(*ImageGenerateRequest)(nil),                   // 134: tunnel.v1.ImageGenerateRequest
-	(*ImageGenerateInput)(nil),                     // 135: tunnel.v1.ImageGenerateInput
-	(*ImageGenerateEvent)(nil),                     // 136: tunnel.v1.ImageGenerateEvent
-	(*ImageGenerateMeta)(nil),                      // 137: tunnel.v1.ImageGenerateMeta
-	(*MessagesTokenCount)(nil),                     // 138: tunnel.v1.MessagesTokenCount
-	nil,                                            // 139: tunnel.v1.RequestHeaders.TraceEntry
-	nil,                                            // 140: tunnel.v1.Hello.LabelsEntry
-	nil,                                            // 141: tunnel.v1.RuntimeSpec.HeadersEntry
-	nil,                                            // 142: tunnel.v1.RuntimeSpec.CapabilityOverridesEntry
-	nil,                                            // 143: tunnel.v1.Discovery.CapabilitiesEntry
-	nil,                                            // 144: tunnel.v1.Model.CapabilitiesEntry
-	nil,                                            // 145: tunnel.v1.ChatRequest.ExtraEntry
-	nil,                                            // 146: tunnel.v1.Usage.DetailsEntry
-	nil,                                            // 147: tunnel.v1.Usage.AttributesEntry
-	(*timestamppb.Timestamp)(nil),                  // 148: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),                    // 149: google.protobuf.Duration
+	(*RequestTiming)(nil),                          // 54: tunnel.v1.RequestTiming
+	(*TunnelError)(nil),                            // 55: tunnel.v1.TunnelError
+	(*AgentControl)(nil),                           // 56: tunnel.v1.AgentControl
+	(*GatewayControl)(nil),                         // 57: tunnel.v1.GatewayControl
+	(*Hello)(nil),                                  // 58: tunnel.v1.Hello
+	(*NodeResources)(nil),                          // 59: tunnel.v1.NodeResources
+	(*HelloAck)(nil),                               // 60: tunnel.v1.HelloAck
+	(*Heartbeat)(nil),                              // 61: tunnel.v1.Heartbeat
+	(*NodeLoad)(nil),                               // 62: tunnel.v1.NodeLoad
+	(*HeartbeatAck)(nil),                           // 63: tunnel.v1.HeartbeatAck
+	(*Draining)(nil),                               // 64: tunnel.v1.Draining
+	(*Shutdown)(nil),                               // 65: tunnel.v1.Shutdown
+	(*SlotHint)(nil),                               // 66: tunnel.v1.SlotHint
+	(*GatewayRoster)(nil),                          // 67: tunnel.v1.GatewayRoster
+	(*GatewayReplica)(nil),                         // 68: tunnel.v1.GatewayReplica
+	(*JoinRequest)(nil),                            // 69: tunnel.v1.JoinRequest
+	(*RuntimeStatus)(nil),                          // 70: tunnel.v1.RuntimeStatus
+	(*RuntimeConfig)(nil),                          // 71: tunnel.v1.RuntimeConfig
+	(*ModelPullTrigger)(nil),                       // 72: tunnel.v1.ModelPullTrigger
+	(*ModelPullReport)(nil),                        // 73: tunnel.v1.ModelPullReport
+	(*ModelPullStatus)(nil),                        // 74: tunnel.v1.ModelPullStatus
+	(*ComfyUIManagedAction)(nil),                   // 75: tunnel.v1.ComfyUIManagedAction
+	(*ComfyUIManagedReport)(nil),                   // 76: tunnel.v1.ComfyUIManagedReport
+	(*ComfyUIManagedStatus)(nil),                   // 77: tunnel.v1.ComfyUIManagedStatus
+	(*ComfyUIManagedCustomNodeInstallTrigger)(nil), // 78: tunnel.v1.ComfyUIManagedCustomNodeInstallTrigger
+	(*AgentUpgradeAction)(nil),                     // 79: tunnel.v1.AgentUpgradeAction
+	(*AgentUpgradeReport)(nil),                     // 80: tunnel.v1.AgentUpgradeReport
+	(*CLIUsageReport)(nil),                         // 81: tunnel.v1.CLIUsageReport
+	(*CLIUsageAccount)(nil),                        // 82: tunnel.v1.CLIUsageAccount
+	(*CLIUsageWindow)(nil),                         // 83: tunnel.v1.CLIUsageWindow
+	(*ComfyUIManagedCustomNode)(nil),               // 84: tunnel.v1.ComfyUIManagedCustomNode
+	(*RuntimeSpec)(nil),                            // 85: tunnel.v1.RuntimeSpec
+	(*TLSSpec)(nil),                                // 86: tunnel.v1.TLSSpec
+	(*RuntimeSnapshot)(nil),                        // 87: tunnel.v1.RuntimeSnapshot
+	(*RuntimeDescriptor)(nil),                      // 88: tunnel.v1.RuntimeDescriptor
+	(*ProbeResult)(nil),                            // 89: tunnel.v1.ProbeResult
+	(*HealthReport)(nil),                           // 90: tunnel.v1.HealthReport
+	(*Discovery)(nil),                              // 91: tunnel.v1.Discovery
+	(*CapabilityEvidence)(nil),                     // 92: tunnel.v1.CapabilityEvidence
+	(*Model)(nil),                                  // 93: tunnel.v1.Model
+	(*ModelList)(nil),                              // 94: tunnel.v1.ModelList
+	(*ChatRequest)(nil),                            // 95: tunnel.v1.ChatRequest
+	(*ChatMessage)(nil),                            // 96: tunnel.v1.ChatMessage
+	(*ReasoningBlock)(nil),                         // 97: tunnel.v1.ReasoningBlock
+	(*ReasoningConfig)(nil),                        // 98: tunnel.v1.ReasoningConfig
+	(*ContentPart)(nil),                            // 99: tunnel.v1.ContentPart
+	(*ContentImageURL)(nil),                        // 100: tunnel.v1.ContentImageURL
+	(*ContentAudio)(nil),                           // 101: tunnel.v1.ContentAudio
+	(*ContentFile)(nil),                            // 102: tunnel.v1.ContentFile
+	(*ToolCall)(nil),                               // 103: tunnel.v1.ToolCall
+	(*FunctionCall)(nil),                           // 104: tunnel.v1.FunctionCall
+	(*Tool)(nil),                                   // 105: tunnel.v1.Tool
+	(*FunctionDefinition)(nil),                     // 106: tunnel.v1.FunctionDefinition
+	(*ResponseFormat)(nil),                         // 107: tunnel.v1.ResponseFormat
+	(*JSONSchemaFormat)(nil),                       // 108: tunnel.v1.JSONSchemaFormat
+	(*ChatResponse)(nil),                           // 109: tunnel.v1.ChatResponse
+	(*ChatEvent)(nil),                              // 110: tunnel.v1.ChatEvent
+	(*ChatMessageDelta)(nil),                       // 111: tunnel.v1.ChatMessageDelta
+	(*ToolCallDelta)(nil),                          // 112: tunnel.v1.ToolCallDelta
+	(*FunctionCallDelta)(nil),                      // 113: tunnel.v1.FunctionCallDelta
+	(*Usage)(nil),                                  // 114: tunnel.v1.Usage
+	(*EmbeddingRequest)(nil),                       // 115: tunnel.v1.EmbeddingRequest
+	(*EmbeddingResponse)(nil),                      // 116: tunnel.v1.EmbeddingResponse
+	(*Embedding)(nil),                              // 117: tunnel.v1.Embedding
+	(*WorkflowRequest)(nil),                        // 118: tunnel.v1.WorkflowRequest
+	(*WorkflowRun)(nil),                            // 119: tunnel.v1.WorkflowRun
+	(*RunRef)(nil),                                 // 120: tunnel.v1.RunRef
+	(*WorkflowEvent)(nil),                          // 121: tunnel.v1.WorkflowEvent
+	(*WorkflowStatus)(nil),                         // 122: tunnel.v1.WorkflowStatus
+	(*ArtifactRef)(nil),                            // 123: tunnel.v1.ArtifactRef
+	(*ArtifactList)(nil),                           // 124: tunnel.v1.ArtifactList
+	(*InputUploadRequest)(nil),                     // 125: tunnel.v1.InputUploadRequest
+	(*InputUploadResult)(nil),                      // 126: tunnel.v1.InputUploadResult
+	(*AudioTranscriptionRequest)(nil),              // 127: tunnel.v1.AudioTranscriptionRequest
+	(*AudioTranscriptionResponse)(nil),             // 128: tunnel.v1.AudioTranscriptionResponse
+	(*RerankRequest)(nil),                          // 129: tunnel.v1.RerankRequest
+	(*RerankResponse)(nil),                         // 130: tunnel.v1.RerankResponse
+	(*RerankResult)(nil),                           // 131: tunnel.v1.RerankResult
+	(*RemoteProviders)(nil),                        // 132: tunnel.v1.RemoteProviders
+	(*RemoteProvidersReport)(nil),                  // 133: tunnel.v1.RemoteProvidersReport
+	(*RemoteRuntimeResult)(nil),                    // 134: tunnel.v1.RemoteRuntimeResult
+	(*ImageGenerateRequest)(nil),                   // 135: tunnel.v1.ImageGenerateRequest
+	(*ImageGenerateInput)(nil),                     // 136: tunnel.v1.ImageGenerateInput
+	(*ImageGenerateEvent)(nil),                     // 137: tunnel.v1.ImageGenerateEvent
+	(*ImageGenerateMeta)(nil),                      // 138: tunnel.v1.ImageGenerateMeta
+	(*MessagesTokenCount)(nil),                     // 139: tunnel.v1.MessagesTokenCount
+	nil,                                            // 140: tunnel.v1.RequestHeaders.TraceEntry
+	nil,                                            // 141: tunnel.v1.Hello.LabelsEntry
+	nil,                                            // 142: tunnel.v1.RuntimeSpec.HeadersEntry
+	nil,                                            // 143: tunnel.v1.RuntimeSpec.CapabilityOverridesEntry
+	nil,                                            // 144: tunnel.v1.Discovery.CapabilitiesEntry
+	nil,                                            // 145: tunnel.v1.Model.CapabilitiesEntry
+	nil,                                            // 146: tunnel.v1.ChatRequest.ExtraEntry
+	nil,                                            // 147: tunnel.v1.Usage.DetailsEntry
+	nil,                                            // 148: tunnel.v1.Usage.AttributesEntry
+	(*timestamppb.Timestamp)(nil),                  // 149: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),                    // 150: google.protobuf.Duration
 }
 var file_api_proto_tunnel_v1_tunnel_proto_depIdxs = []int32{
-	148, // 0: tunnel.v1.RegisterResponse.not_after:type_name -> google.protobuf.Timestamp
-	148, // 1: tunnel.v1.RenewResponse.not_after:type_name -> google.protobuf.Timestamp
-	149, // 2: tunnel.v1.MintTokenRequest.ttl:type_name -> google.protobuf.Duration
-	148, // 3: tunnel.v1.MintTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
+	149, // 0: tunnel.v1.RegisterResponse.not_after:type_name -> google.protobuf.Timestamp
+	149, // 1: tunnel.v1.RenewResponse.not_after:type_name -> google.protobuf.Timestamp
+	150, // 2: tunnel.v1.MintTokenRequest.ttl:type_name -> google.protobuf.Duration
+	149, // 3: tunnel.v1.MintTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
 	38,  // 4: tunnel.v1.ListNodeStatesResponse.states:type_name -> tunnel.v1.NodeState
-	148, // 5: tunnel.v1.NodeState.first_seen_at:type_name -> google.protobuf.Timestamp
-	148, // 6: tunnel.v1.NodeState.last_seen_at:type_name -> google.protobuf.Timestamp
+	149, // 5: tunnel.v1.NodeState.first_seen_at:type_name -> google.protobuf.Timestamp
+	149, // 6: tunnel.v1.NodeState.last_seen_at:type_name -> google.protobuf.Timestamp
 	42,  // 7: tunnel.v1.GatewayFrame.headers:type_name -> tunnel.v1.RequestHeaders
 	52,  // 8: tunnel.v1.GatewayFrame.data:type_name -> tunnel.v1.DataChunk
 	47,  // 9: tunnel.v1.GatewayFrame.end:type_name -> tunnel.v1.RequestEnd
@@ -10347,159 +10422,160 @@ var file_api_proto_tunnel_v1_tunnel_proto_depIdxs = []int32{
 	52,  // 14: tunnel.v1.AgentFrame.data:type_name -> tunnel.v1.DataChunk
 	53,  // 15: tunnel.v1.AgentFrame.end:type_name -> tunnel.v1.ResponseEnd
 	50,  // 16: tunnel.v1.AgentFrame.pong:type_name -> tunnel.v1.Pong
-	1,   // 17: tunnel.v1.Ready.class:type_name -> tunnel.v1.SlotClass
-	0,   // 18: tunnel.v1.Ready.payload_encodings:type_name -> tunnel.v1.PayloadEncoding
-	2,   // 19: tunnel.v1.RequestHeaders.operation:type_name -> tunnel.v1.Operation
-	139, // 20: tunnel.v1.RequestHeaders.trace:type_name -> tunnel.v1.RequestHeaders.TraceEntry
-	0,   // 21: tunnel.v1.RequestHeaders.payload_encoding:type_name -> tunnel.v1.PayloadEncoding
-	45,  // 22: tunnel.v1.MessagesRequest.anthropic_headers:type_name -> tunnel.v1.UpstreamHeader
-	45,  // 23: tunnel.v1.MessagesEvent.upstream_headers:type_name -> tunnel.v1.UpstreamHeader
-	45,  // 24: tunnel.v1.UpstreamResponse.headers:type_name -> tunnel.v1.UpstreamHeader
-	54,  // 25: tunnel.v1.ResponseEnd.error:type_name -> tunnel.v1.TunnelError
-	149, // 26: tunnel.v1.TunnelError.retry_after:type_name -> google.protobuf.Duration
-	46,  // 27: tunnel.v1.TunnelError.upstream:type_name -> tunnel.v1.UpstreamResponse
-	57,  // 28: tunnel.v1.AgentControl.hello:type_name -> tunnel.v1.Hello
-	60,  // 29: tunnel.v1.AgentControl.heartbeat:type_name -> tunnel.v1.Heartbeat
-	69,  // 30: tunnel.v1.AgentControl.status:type_name -> tunnel.v1.RuntimeStatus
-	63,  // 31: tunnel.v1.AgentControl.draining:type_name -> tunnel.v1.Draining
-	50,  // 32: tunnel.v1.AgentControl.pong:type_name -> tunnel.v1.Pong
-	72,  // 33: tunnel.v1.AgentControl.model_pull:type_name -> tunnel.v1.ModelPullReport
-	75,  // 34: tunnel.v1.AgentControl.comfyui_managed:type_name -> tunnel.v1.ComfyUIManagedReport
-	79,  // 35: tunnel.v1.AgentControl.agent_upgrade:type_name -> tunnel.v1.AgentUpgradeReport
-	80,  // 36: tunnel.v1.AgentControl.cli_usage:type_name -> tunnel.v1.CLIUsageReport
-	132, // 37: tunnel.v1.AgentControl.remote_providers:type_name -> tunnel.v1.RemoteProvidersReport
-	59,  // 38: tunnel.v1.GatewayControl.ack:type_name -> tunnel.v1.HelloAck
-	62,  // 39: tunnel.v1.GatewayControl.hb_ack:type_name -> tunnel.v1.HeartbeatAck
-	70,  // 40: tunnel.v1.GatewayControl.config:type_name -> tunnel.v1.RuntimeConfig
-	65,  // 41: tunnel.v1.GatewayControl.slot_hint:type_name -> tunnel.v1.SlotHint
-	66,  // 42: tunnel.v1.GatewayControl.roster:type_name -> tunnel.v1.GatewayRoster
-	64,  // 43: tunnel.v1.GatewayControl.shutdown:type_name -> tunnel.v1.Shutdown
-	49,  // 44: tunnel.v1.GatewayControl.ping:type_name -> tunnel.v1.Ping
-	71,  // 45: tunnel.v1.GatewayControl.model_pull_trigger:type_name -> tunnel.v1.ModelPullTrigger
-	74,  // 46: tunnel.v1.GatewayControl.comfyui_managed_action:type_name -> tunnel.v1.ComfyUIManagedAction
-	77,  // 47: tunnel.v1.GatewayControl.comfyui_managed_custom_node_install:type_name -> tunnel.v1.ComfyUIManagedCustomNodeInstallTrigger
-	78,  // 48: tunnel.v1.GatewayControl.agent_upgrade_action:type_name -> tunnel.v1.AgentUpgradeAction
-	131, // 49: tunnel.v1.GatewayControl.remote_providers:type_name -> tunnel.v1.RemoteProviders
-	58,  // 50: tunnel.v1.Hello.resources:type_name -> tunnel.v1.NodeResources
-	140, // 51: tunnel.v1.Hello.labels:type_name -> tunnel.v1.Hello.LabelsEntry
-	61,  // 52: tunnel.v1.Heartbeat.load:type_name -> tunnel.v1.NodeLoad
-	3,   // 53: tunnel.v1.NodeLoad.pressure_reasons:type_name -> tunnel.v1.LoadPressureReason
-	149, // 54: tunnel.v1.Shutdown.grace_period:type_name -> google.protobuf.Duration
-	67,  // 55: tunnel.v1.GatewayRoster.replicas:type_name -> tunnel.v1.GatewayReplica
-	4,   // 56: tunnel.v1.GatewayReplica.state:type_name -> tunnel.v1.ReplicaState
-	4,   // 57: tunnel.v1.JoinRequest.state:type_name -> tunnel.v1.ReplicaState
-	86,  // 58: tunnel.v1.RuntimeStatus.snapshots:type_name -> tunnel.v1.RuntimeSnapshot
-	148, // 59: tunnel.v1.RuntimeStatus.reported_at:type_name -> google.protobuf.Timestamp
-	5,   // 60: tunnel.v1.RuntimeConfig.action:type_name -> tunnel.v1.ConfigAction
-	84,  // 61: tunnel.v1.RuntimeConfig.spec:type_name -> tunnel.v1.RuntimeSpec
-	73,  // 62: tunnel.v1.ModelPullReport.pulls:type_name -> tunnel.v1.ModelPullStatus
-	6,   // 63: tunnel.v1.ModelPullStatus.state:type_name -> tunnel.v1.ModelPullState
-	7,   // 64: tunnel.v1.ModelPullStatus.reason:type_name -> tunnel.v1.ModelPullFailureReason
-	8,   // 65: tunnel.v1.ComfyUIManagedAction.action:type_name -> tunnel.v1.ComfyUIManagedActionType
-	76,  // 66: tunnel.v1.ComfyUIManagedReport.instances:type_name -> tunnel.v1.ComfyUIManagedStatus
-	9,   // 67: tunnel.v1.ComfyUIManagedStatus.state:type_name -> tunnel.v1.ComfyUIManagedState
-	83,  // 68: tunnel.v1.ComfyUIManagedStatus.custom_nodes:type_name -> tunnel.v1.ComfyUIManagedCustomNode
-	10,  // 69: tunnel.v1.AgentUpgradeAction.action:type_name -> tunnel.v1.AgentUpgradeActionType
-	11,  // 70: tunnel.v1.AgentUpgradeReport.state:type_name -> tunnel.v1.AgentUpgradeState
-	12,  // 71: tunnel.v1.AgentUpgradeReport.reason:type_name -> tunnel.v1.AgentUpgradeFailureReason
-	81,  // 72: tunnel.v1.CLIUsageReport.accounts:type_name -> tunnel.v1.CLIUsageAccount
-	82,  // 73: tunnel.v1.CLIUsageAccount.windows:type_name -> tunnel.v1.CLIUsageWindow
-	141, // 74: tunnel.v1.RuntimeSpec.headers:type_name -> tunnel.v1.RuntimeSpec.HeadersEntry
-	149, // 75: tunnel.v1.RuntimeSpec.probe_timeout:type_name -> google.protobuf.Duration
-	149, // 76: tunnel.v1.RuntimeSpec.request_timeout:type_name -> google.protobuf.Duration
-	149, // 77: tunnel.v1.RuntimeSpec.stream_idle_timeout:type_name -> google.protobuf.Duration
-	149, // 78: tunnel.v1.RuntimeSpec.health_interval:type_name -> google.protobuf.Duration
-	149, // 79: tunnel.v1.RuntimeSpec.discovery_interval:type_name -> google.protobuf.Duration
-	85,  // 80: tunnel.v1.RuntimeSpec.tls:type_name -> tunnel.v1.TLSSpec
-	142, // 81: tunnel.v1.RuntimeSpec.capability_overrides:type_name -> tunnel.v1.RuntimeSpec.CapabilityOverridesEntry
-	87,  // 82: tunnel.v1.RuntimeSnapshot.descriptor:type_name -> tunnel.v1.RuntimeDescriptor
-	88,  // 83: tunnel.v1.RuntimeSnapshot.probe:type_name -> tunnel.v1.ProbeResult
-	89,  // 84: tunnel.v1.RuntimeSnapshot.health:type_name -> tunnel.v1.HealthReport
-	90,  // 85: tunnel.v1.RuntimeSnapshot.discovery:type_name -> tunnel.v1.Discovery
-	148, // 86: tunnel.v1.RuntimeSnapshot.updated_at:type_name -> google.protobuf.Timestamp
-	148, // 87: tunnel.v1.ProbeResult.probed_at:type_name -> google.protobuf.Timestamp
-	149, // 88: tunnel.v1.HealthReport.latency:type_name -> google.protobuf.Duration
-	148, // 89: tunnel.v1.HealthReport.checked_at:type_name -> google.protobuf.Timestamp
-	92,  // 90: tunnel.v1.Discovery.models:type_name -> tunnel.v1.Model
-	143, // 91: tunnel.v1.Discovery.capabilities:type_name -> tunnel.v1.Discovery.CapabilitiesEntry
-	148, // 92: tunnel.v1.Discovery.discovered_at:type_name -> google.protobuf.Timestamp
-	144, // 93: tunnel.v1.Model.capabilities:type_name -> tunnel.v1.Model.CapabilitiesEntry
-	92,  // 94: tunnel.v1.ModelList.models:type_name -> tunnel.v1.Model
-	95,  // 95: tunnel.v1.ChatRequest.messages:type_name -> tunnel.v1.ChatMessage
-	104, // 96: tunnel.v1.ChatRequest.tools:type_name -> tunnel.v1.Tool
-	106, // 97: tunnel.v1.ChatRequest.response_format:type_name -> tunnel.v1.ResponseFormat
-	145, // 98: tunnel.v1.ChatRequest.extra:type_name -> tunnel.v1.ChatRequest.ExtraEntry
-	97,  // 99: tunnel.v1.ChatRequest.reasoning:type_name -> tunnel.v1.ReasoningConfig
-	102, // 100: tunnel.v1.ChatMessage.tool_calls:type_name -> tunnel.v1.ToolCall
-	98,  // 101: tunnel.v1.ChatMessage.content_parts:type_name -> tunnel.v1.ContentPart
-	96,  // 102: tunnel.v1.ChatMessage.reasoning_blocks:type_name -> tunnel.v1.ReasoningBlock
-	99,  // 103: tunnel.v1.ContentPart.image_url:type_name -> tunnel.v1.ContentImageURL
-	100, // 104: tunnel.v1.ContentPart.input_audio:type_name -> tunnel.v1.ContentAudio
-	101, // 105: tunnel.v1.ContentPart.file:type_name -> tunnel.v1.ContentFile
-	103, // 106: tunnel.v1.ToolCall.function:type_name -> tunnel.v1.FunctionCall
-	105, // 107: tunnel.v1.Tool.function:type_name -> tunnel.v1.FunctionDefinition
-	107, // 108: tunnel.v1.ResponseFormat.json_schema:type_name -> tunnel.v1.JSONSchemaFormat
-	95,  // 109: tunnel.v1.ChatResponse.message:type_name -> tunnel.v1.ChatMessage
-	113, // 110: tunnel.v1.ChatResponse.usage:type_name -> tunnel.v1.Usage
-	148, // 111: tunnel.v1.ChatResponse.created_at:type_name -> google.protobuf.Timestamp
-	110, // 112: tunnel.v1.ChatEvent.delta:type_name -> tunnel.v1.ChatMessageDelta
-	113, // 113: tunnel.v1.ChatEvent.usage:type_name -> tunnel.v1.Usage
-	111, // 114: tunnel.v1.ChatMessageDelta.tool_calls:type_name -> tunnel.v1.ToolCallDelta
-	96,  // 115: tunnel.v1.ChatMessageDelta.reasoning_block:type_name -> tunnel.v1.ReasoningBlock
-	112, // 116: tunnel.v1.ToolCallDelta.function:type_name -> tunnel.v1.FunctionCallDelta
-	146, // 117: tunnel.v1.Usage.details:type_name -> tunnel.v1.Usage.DetailsEntry
-	147, // 118: tunnel.v1.Usage.attributes:type_name -> tunnel.v1.Usage.AttributesEntry
-	116, // 119: tunnel.v1.EmbeddingResponse.data:type_name -> tunnel.v1.Embedding
-	113, // 120: tunnel.v1.EmbeddingResponse.usage:type_name -> tunnel.v1.Usage
-	148, // 121: tunnel.v1.WorkflowRun.submitted_at:type_name -> google.protobuf.Timestamp
-	148, // 122: tunnel.v1.WorkflowEvent.received_at:type_name -> google.protobuf.Timestamp
-	148, // 123: tunnel.v1.WorkflowStatus.started_at:type_name -> google.protobuf.Timestamp
-	148, // 124: tunnel.v1.WorkflowStatus.finished_at:type_name -> google.protobuf.Timestamp
-	122, // 125: tunnel.v1.ArtifactList.artifacts:type_name -> tunnel.v1.ArtifactRef
-	13,  // 126: tunnel.v1.AudioTranscriptionRequest.task:type_name -> tunnel.v1.AudioTask
-	130, // 127: tunnel.v1.RerankResponse.results:type_name -> tunnel.v1.RerankResult
-	14,  // 128: tunnel.v1.RemoteProvidersReport.outcome:type_name -> tunnel.v1.RemoteProvidersOutcome
-	133, // 129: tunnel.v1.RemoteProvidersReport.runtimes:type_name -> tunnel.v1.RemoteRuntimeResult
-	15,  // 130: tunnel.v1.RemoteRuntimeResult.state:type_name -> tunnel.v1.RemoteRuntimeState
-	135, // 131: tunnel.v1.ImageGenerateRequest.images:type_name -> tunnel.v1.ImageGenerateInput
-	137, // 132: tunnel.v1.ImageGenerateEvent.meta:type_name -> tunnel.v1.ImageGenerateMeta
-	113, // 133: tunnel.v1.ImageGenerateMeta.usage:type_name -> tunnel.v1.Usage
-	45,  // 134: tunnel.v1.MessagesTokenCount.upstream_headers:type_name -> tunnel.v1.UpstreamHeader
-	91,  // 135: tunnel.v1.Discovery.CapabilitiesEntry.value:type_name -> tunnel.v1.CapabilityEvidence
-	91,  // 136: tunnel.v1.Model.CapabilitiesEntry.value:type_name -> tunnel.v1.CapabilityEvidence
-	55,  // 137: tunnel.v1.Tunnel.Control:input_type -> tunnel.v1.AgentControl
-	40,  // 138: tunnel.v1.Tunnel.Serve:input_type -> tunnel.v1.AgentFrame
-	16,  // 139: tunnel.v1.NodeIdentity.Register:input_type -> tunnel.v1.RegisterRequest
-	18,  // 140: tunnel.v1.NodeIdentity.RenewCertificate:input_type -> tunnel.v1.RenewRequest
-	68,  // 141: tunnel.v1.GatewayDirectory.Join:input_type -> tunnel.v1.JoinRequest
-	20,  // 142: tunnel.v1.TokenAdmin.MintToken:input_type -> tunnel.v1.MintTokenRequest
-	22,  // 143: tunnel.v1.TokenAdmin.RevokeToken:input_type -> tunnel.v1.RevokeTokenRequest
-	24,  // 144: tunnel.v1.TokenAdmin.DisableNode:input_type -> tunnel.v1.DisableNodeRequest
-	26,  // 145: tunnel.v1.TokenAdmin.EnableNode:input_type -> tunnel.v1.EnableNodeRequest
-	28,  // 146: tunnel.v1.TokenAdmin.DeleteNode:input_type -> tunnel.v1.DeleteNodeRequest
-	30,  // 147: tunnel.v1.TokenAdmin.ApproveNode:input_type -> tunnel.v1.ApproveNodeRequest
-	32,  // 148: tunnel.v1.TokenAdmin.SetMaintenance:input_type -> tunnel.v1.SetMaintenanceRequest
-	34,  // 149: tunnel.v1.TokenAdmin.ClearMaintenance:input_type -> tunnel.v1.ClearMaintenanceRequest
-	36,  // 150: tunnel.v1.TokenAdmin.ListNodeStates:input_type -> tunnel.v1.ListNodeStatesRequest
-	56,  // 151: tunnel.v1.Tunnel.Control:output_type -> tunnel.v1.GatewayControl
-	39,  // 152: tunnel.v1.Tunnel.Serve:output_type -> tunnel.v1.GatewayFrame
-	17,  // 153: tunnel.v1.NodeIdentity.Register:output_type -> tunnel.v1.RegisterResponse
-	19,  // 154: tunnel.v1.NodeIdentity.RenewCertificate:output_type -> tunnel.v1.RenewResponse
-	66,  // 155: tunnel.v1.GatewayDirectory.Join:output_type -> tunnel.v1.GatewayRoster
-	21,  // 156: tunnel.v1.TokenAdmin.MintToken:output_type -> tunnel.v1.MintTokenResponse
-	23,  // 157: tunnel.v1.TokenAdmin.RevokeToken:output_type -> tunnel.v1.RevokeTokenResponse
-	25,  // 158: tunnel.v1.TokenAdmin.DisableNode:output_type -> tunnel.v1.DisableNodeResponse
-	27,  // 159: tunnel.v1.TokenAdmin.EnableNode:output_type -> tunnel.v1.EnableNodeResponse
-	29,  // 160: tunnel.v1.TokenAdmin.DeleteNode:output_type -> tunnel.v1.DeleteNodeResponse
-	31,  // 161: tunnel.v1.TokenAdmin.ApproveNode:output_type -> tunnel.v1.ApproveNodeResponse
-	33,  // 162: tunnel.v1.TokenAdmin.SetMaintenance:output_type -> tunnel.v1.SetMaintenanceResponse
-	35,  // 163: tunnel.v1.TokenAdmin.ClearMaintenance:output_type -> tunnel.v1.ClearMaintenanceResponse
-	37,  // 164: tunnel.v1.TokenAdmin.ListNodeStates:output_type -> tunnel.v1.ListNodeStatesResponse
-	151, // [151:165] is the sub-list for method output_type
-	137, // [137:151] is the sub-list for method input_type
-	137, // [137:137] is the sub-list for extension type_name
-	137, // [137:137] is the sub-list for extension extendee
-	0,   // [0:137] is the sub-list for field type_name
+	54,  // 17: tunnel.v1.AgentFrame.timing:type_name -> tunnel.v1.RequestTiming
+	1,   // 18: tunnel.v1.Ready.class:type_name -> tunnel.v1.SlotClass
+	0,   // 19: tunnel.v1.Ready.payload_encodings:type_name -> tunnel.v1.PayloadEncoding
+	2,   // 20: tunnel.v1.RequestHeaders.operation:type_name -> tunnel.v1.Operation
+	140, // 21: tunnel.v1.RequestHeaders.trace:type_name -> tunnel.v1.RequestHeaders.TraceEntry
+	0,   // 22: tunnel.v1.RequestHeaders.payload_encoding:type_name -> tunnel.v1.PayloadEncoding
+	45,  // 23: tunnel.v1.MessagesRequest.anthropic_headers:type_name -> tunnel.v1.UpstreamHeader
+	45,  // 24: tunnel.v1.MessagesEvent.upstream_headers:type_name -> tunnel.v1.UpstreamHeader
+	45,  // 25: tunnel.v1.UpstreamResponse.headers:type_name -> tunnel.v1.UpstreamHeader
+	55,  // 26: tunnel.v1.ResponseEnd.error:type_name -> tunnel.v1.TunnelError
+	150, // 27: tunnel.v1.TunnelError.retry_after:type_name -> google.protobuf.Duration
+	46,  // 28: tunnel.v1.TunnelError.upstream:type_name -> tunnel.v1.UpstreamResponse
+	58,  // 29: tunnel.v1.AgentControl.hello:type_name -> tunnel.v1.Hello
+	61,  // 30: tunnel.v1.AgentControl.heartbeat:type_name -> tunnel.v1.Heartbeat
+	70,  // 31: tunnel.v1.AgentControl.status:type_name -> tunnel.v1.RuntimeStatus
+	64,  // 32: tunnel.v1.AgentControl.draining:type_name -> tunnel.v1.Draining
+	50,  // 33: tunnel.v1.AgentControl.pong:type_name -> tunnel.v1.Pong
+	73,  // 34: tunnel.v1.AgentControl.model_pull:type_name -> tunnel.v1.ModelPullReport
+	76,  // 35: tunnel.v1.AgentControl.comfyui_managed:type_name -> tunnel.v1.ComfyUIManagedReport
+	80,  // 36: tunnel.v1.AgentControl.agent_upgrade:type_name -> tunnel.v1.AgentUpgradeReport
+	81,  // 37: tunnel.v1.AgentControl.cli_usage:type_name -> tunnel.v1.CLIUsageReport
+	133, // 38: tunnel.v1.AgentControl.remote_providers:type_name -> tunnel.v1.RemoteProvidersReport
+	60,  // 39: tunnel.v1.GatewayControl.ack:type_name -> tunnel.v1.HelloAck
+	63,  // 40: tunnel.v1.GatewayControl.hb_ack:type_name -> tunnel.v1.HeartbeatAck
+	71,  // 41: tunnel.v1.GatewayControl.config:type_name -> tunnel.v1.RuntimeConfig
+	66,  // 42: tunnel.v1.GatewayControl.slot_hint:type_name -> tunnel.v1.SlotHint
+	67,  // 43: tunnel.v1.GatewayControl.roster:type_name -> tunnel.v1.GatewayRoster
+	65,  // 44: tunnel.v1.GatewayControl.shutdown:type_name -> tunnel.v1.Shutdown
+	49,  // 45: tunnel.v1.GatewayControl.ping:type_name -> tunnel.v1.Ping
+	72,  // 46: tunnel.v1.GatewayControl.model_pull_trigger:type_name -> tunnel.v1.ModelPullTrigger
+	75,  // 47: tunnel.v1.GatewayControl.comfyui_managed_action:type_name -> tunnel.v1.ComfyUIManagedAction
+	78,  // 48: tunnel.v1.GatewayControl.comfyui_managed_custom_node_install:type_name -> tunnel.v1.ComfyUIManagedCustomNodeInstallTrigger
+	79,  // 49: tunnel.v1.GatewayControl.agent_upgrade_action:type_name -> tunnel.v1.AgentUpgradeAction
+	132, // 50: tunnel.v1.GatewayControl.remote_providers:type_name -> tunnel.v1.RemoteProviders
+	59,  // 51: tunnel.v1.Hello.resources:type_name -> tunnel.v1.NodeResources
+	141, // 52: tunnel.v1.Hello.labels:type_name -> tunnel.v1.Hello.LabelsEntry
+	62,  // 53: tunnel.v1.Heartbeat.load:type_name -> tunnel.v1.NodeLoad
+	3,   // 54: tunnel.v1.NodeLoad.pressure_reasons:type_name -> tunnel.v1.LoadPressureReason
+	150, // 55: tunnel.v1.Shutdown.grace_period:type_name -> google.protobuf.Duration
+	68,  // 56: tunnel.v1.GatewayRoster.replicas:type_name -> tunnel.v1.GatewayReplica
+	4,   // 57: tunnel.v1.GatewayReplica.state:type_name -> tunnel.v1.ReplicaState
+	4,   // 58: tunnel.v1.JoinRequest.state:type_name -> tunnel.v1.ReplicaState
+	87,  // 59: tunnel.v1.RuntimeStatus.snapshots:type_name -> tunnel.v1.RuntimeSnapshot
+	149, // 60: tunnel.v1.RuntimeStatus.reported_at:type_name -> google.protobuf.Timestamp
+	5,   // 61: tunnel.v1.RuntimeConfig.action:type_name -> tunnel.v1.ConfigAction
+	85,  // 62: tunnel.v1.RuntimeConfig.spec:type_name -> tunnel.v1.RuntimeSpec
+	74,  // 63: tunnel.v1.ModelPullReport.pulls:type_name -> tunnel.v1.ModelPullStatus
+	6,   // 64: tunnel.v1.ModelPullStatus.state:type_name -> tunnel.v1.ModelPullState
+	7,   // 65: tunnel.v1.ModelPullStatus.reason:type_name -> tunnel.v1.ModelPullFailureReason
+	8,   // 66: tunnel.v1.ComfyUIManagedAction.action:type_name -> tunnel.v1.ComfyUIManagedActionType
+	77,  // 67: tunnel.v1.ComfyUIManagedReport.instances:type_name -> tunnel.v1.ComfyUIManagedStatus
+	9,   // 68: tunnel.v1.ComfyUIManagedStatus.state:type_name -> tunnel.v1.ComfyUIManagedState
+	84,  // 69: tunnel.v1.ComfyUIManagedStatus.custom_nodes:type_name -> tunnel.v1.ComfyUIManagedCustomNode
+	10,  // 70: tunnel.v1.AgentUpgradeAction.action:type_name -> tunnel.v1.AgentUpgradeActionType
+	11,  // 71: tunnel.v1.AgentUpgradeReport.state:type_name -> tunnel.v1.AgentUpgradeState
+	12,  // 72: tunnel.v1.AgentUpgradeReport.reason:type_name -> tunnel.v1.AgentUpgradeFailureReason
+	82,  // 73: tunnel.v1.CLIUsageReport.accounts:type_name -> tunnel.v1.CLIUsageAccount
+	83,  // 74: tunnel.v1.CLIUsageAccount.windows:type_name -> tunnel.v1.CLIUsageWindow
+	142, // 75: tunnel.v1.RuntimeSpec.headers:type_name -> tunnel.v1.RuntimeSpec.HeadersEntry
+	150, // 76: tunnel.v1.RuntimeSpec.probe_timeout:type_name -> google.protobuf.Duration
+	150, // 77: tunnel.v1.RuntimeSpec.request_timeout:type_name -> google.protobuf.Duration
+	150, // 78: tunnel.v1.RuntimeSpec.stream_idle_timeout:type_name -> google.protobuf.Duration
+	150, // 79: tunnel.v1.RuntimeSpec.health_interval:type_name -> google.protobuf.Duration
+	150, // 80: tunnel.v1.RuntimeSpec.discovery_interval:type_name -> google.protobuf.Duration
+	86,  // 81: tunnel.v1.RuntimeSpec.tls:type_name -> tunnel.v1.TLSSpec
+	143, // 82: tunnel.v1.RuntimeSpec.capability_overrides:type_name -> tunnel.v1.RuntimeSpec.CapabilityOverridesEntry
+	88,  // 83: tunnel.v1.RuntimeSnapshot.descriptor:type_name -> tunnel.v1.RuntimeDescriptor
+	89,  // 84: tunnel.v1.RuntimeSnapshot.probe:type_name -> tunnel.v1.ProbeResult
+	90,  // 85: tunnel.v1.RuntimeSnapshot.health:type_name -> tunnel.v1.HealthReport
+	91,  // 86: tunnel.v1.RuntimeSnapshot.discovery:type_name -> tunnel.v1.Discovery
+	149, // 87: tunnel.v1.RuntimeSnapshot.updated_at:type_name -> google.protobuf.Timestamp
+	149, // 88: tunnel.v1.ProbeResult.probed_at:type_name -> google.protobuf.Timestamp
+	150, // 89: tunnel.v1.HealthReport.latency:type_name -> google.protobuf.Duration
+	149, // 90: tunnel.v1.HealthReport.checked_at:type_name -> google.protobuf.Timestamp
+	93,  // 91: tunnel.v1.Discovery.models:type_name -> tunnel.v1.Model
+	144, // 92: tunnel.v1.Discovery.capabilities:type_name -> tunnel.v1.Discovery.CapabilitiesEntry
+	149, // 93: tunnel.v1.Discovery.discovered_at:type_name -> google.protobuf.Timestamp
+	145, // 94: tunnel.v1.Model.capabilities:type_name -> tunnel.v1.Model.CapabilitiesEntry
+	93,  // 95: tunnel.v1.ModelList.models:type_name -> tunnel.v1.Model
+	96,  // 96: tunnel.v1.ChatRequest.messages:type_name -> tunnel.v1.ChatMessage
+	105, // 97: tunnel.v1.ChatRequest.tools:type_name -> tunnel.v1.Tool
+	107, // 98: tunnel.v1.ChatRequest.response_format:type_name -> tunnel.v1.ResponseFormat
+	146, // 99: tunnel.v1.ChatRequest.extra:type_name -> tunnel.v1.ChatRequest.ExtraEntry
+	98,  // 100: tunnel.v1.ChatRequest.reasoning:type_name -> tunnel.v1.ReasoningConfig
+	103, // 101: tunnel.v1.ChatMessage.tool_calls:type_name -> tunnel.v1.ToolCall
+	99,  // 102: tunnel.v1.ChatMessage.content_parts:type_name -> tunnel.v1.ContentPart
+	97,  // 103: tunnel.v1.ChatMessage.reasoning_blocks:type_name -> tunnel.v1.ReasoningBlock
+	100, // 104: tunnel.v1.ContentPart.image_url:type_name -> tunnel.v1.ContentImageURL
+	101, // 105: tunnel.v1.ContentPart.input_audio:type_name -> tunnel.v1.ContentAudio
+	102, // 106: tunnel.v1.ContentPart.file:type_name -> tunnel.v1.ContentFile
+	104, // 107: tunnel.v1.ToolCall.function:type_name -> tunnel.v1.FunctionCall
+	106, // 108: tunnel.v1.Tool.function:type_name -> tunnel.v1.FunctionDefinition
+	108, // 109: tunnel.v1.ResponseFormat.json_schema:type_name -> tunnel.v1.JSONSchemaFormat
+	96,  // 110: tunnel.v1.ChatResponse.message:type_name -> tunnel.v1.ChatMessage
+	114, // 111: tunnel.v1.ChatResponse.usage:type_name -> tunnel.v1.Usage
+	149, // 112: tunnel.v1.ChatResponse.created_at:type_name -> google.protobuf.Timestamp
+	111, // 113: tunnel.v1.ChatEvent.delta:type_name -> tunnel.v1.ChatMessageDelta
+	114, // 114: tunnel.v1.ChatEvent.usage:type_name -> tunnel.v1.Usage
+	112, // 115: tunnel.v1.ChatMessageDelta.tool_calls:type_name -> tunnel.v1.ToolCallDelta
+	97,  // 116: tunnel.v1.ChatMessageDelta.reasoning_block:type_name -> tunnel.v1.ReasoningBlock
+	113, // 117: tunnel.v1.ToolCallDelta.function:type_name -> tunnel.v1.FunctionCallDelta
+	147, // 118: tunnel.v1.Usage.details:type_name -> tunnel.v1.Usage.DetailsEntry
+	148, // 119: tunnel.v1.Usage.attributes:type_name -> tunnel.v1.Usage.AttributesEntry
+	117, // 120: tunnel.v1.EmbeddingResponse.data:type_name -> tunnel.v1.Embedding
+	114, // 121: tunnel.v1.EmbeddingResponse.usage:type_name -> tunnel.v1.Usage
+	149, // 122: tunnel.v1.WorkflowRun.submitted_at:type_name -> google.protobuf.Timestamp
+	149, // 123: tunnel.v1.WorkflowEvent.received_at:type_name -> google.protobuf.Timestamp
+	149, // 124: tunnel.v1.WorkflowStatus.started_at:type_name -> google.protobuf.Timestamp
+	149, // 125: tunnel.v1.WorkflowStatus.finished_at:type_name -> google.protobuf.Timestamp
+	123, // 126: tunnel.v1.ArtifactList.artifacts:type_name -> tunnel.v1.ArtifactRef
+	13,  // 127: tunnel.v1.AudioTranscriptionRequest.task:type_name -> tunnel.v1.AudioTask
+	131, // 128: tunnel.v1.RerankResponse.results:type_name -> tunnel.v1.RerankResult
+	14,  // 129: tunnel.v1.RemoteProvidersReport.outcome:type_name -> tunnel.v1.RemoteProvidersOutcome
+	134, // 130: tunnel.v1.RemoteProvidersReport.runtimes:type_name -> tunnel.v1.RemoteRuntimeResult
+	15,  // 131: tunnel.v1.RemoteRuntimeResult.state:type_name -> tunnel.v1.RemoteRuntimeState
+	136, // 132: tunnel.v1.ImageGenerateRequest.images:type_name -> tunnel.v1.ImageGenerateInput
+	138, // 133: tunnel.v1.ImageGenerateEvent.meta:type_name -> tunnel.v1.ImageGenerateMeta
+	114, // 134: tunnel.v1.ImageGenerateMeta.usage:type_name -> tunnel.v1.Usage
+	45,  // 135: tunnel.v1.MessagesTokenCount.upstream_headers:type_name -> tunnel.v1.UpstreamHeader
+	92,  // 136: tunnel.v1.Discovery.CapabilitiesEntry.value:type_name -> tunnel.v1.CapabilityEvidence
+	92,  // 137: tunnel.v1.Model.CapabilitiesEntry.value:type_name -> tunnel.v1.CapabilityEvidence
+	56,  // 138: tunnel.v1.Tunnel.Control:input_type -> tunnel.v1.AgentControl
+	40,  // 139: tunnel.v1.Tunnel.Serve:input_type -> tunnel.v1.AgentFrame
+	16,  // 140: tunnel.v1.NodeIdentity.Register:input_type -> tunnel.v1.RegisterRequest
+	18,  // 141: tunnel.v1.NodeIdentity.RenewCertificate:input_type -> tunnel.v1.RenewRequest
+	69,  // 142: tunnel.v1.GatewayDirectory.Join:input_type -> tunnel.v1.JoinRequest
+	20,  // 143: tunnel.v1.TokenAdmin.MintToken:input_type -> tunnel.v1.MintTokenRequest
+	22,  // 144: tunnel.v1.TokenAdmin.RevokeToken:input_type -> tunnel.v1.RevokeTokenRequest
+	24,  // 145: tunnel.v1.TokenAdmin.DisableNode:input_type -> tunnel.v1.DisableNodeRequest
+	26,  // 146: tunnel.v1.TokenAdmin.EnableNode:input_type -> tunnel.v1.EnableNodeRequest
+	28,  // 147: tunnel.v1.TokenAdmin.DeleteNode:input_type -> tunnel.v1.DeleteNodeRequest
+	30,  // 148: tunnel.v1.TokenAdmin.ApproveNode:input_type -> tunnel.v1.ApproveNodeRequest
+	32,  // 149: tunnel.v1.TokenAdmin.SetMaintenance:input_type -> tunnel.v1.SetMaintenanceRequest
+	34,  // 150: tunnel.v1.TokenAdmin.ClearMaintenance:input_type -> tunnel.v1.ClearMaintenanceRequest
+	36,  // 151: tunnel.v1.TokenAdmin.ListNodeStates:input_type -> tunnel.v1.ListNodeStatesRequest
+	57,  // 152: tunnel.v1.Tunnel.Control:output_type -> tunnel.v1.GatewayControl
+	39,  // 153: tunnel.v1.Tunnel.Serve:output_type -> tunnel.v1.GatewayFrame
+	17,  // 154: tunnel.v1.NodeIdentity.Register:output_type -> tunnel.v1.RegisterResponse
+	19,  // 155: tunnel.v1.NodeIdentity.RenewCertificate:output_type -> tunnel.v1.RenewResponse
+	67,  // 156: tunnel.v1.GatewayDirectory.Join:output_type -> tunnel.v1.GatewayRoster
+	21,  // 157: tunnel.v1.TokenAdmin.MintToken:output_type -> tunnel.v1.MintTokenResponse
+	23,  // 158: tunnel.v1.TokenAdmin.RevokeToken:output_type -> tunnel.v1.RevokeTokenResponse
+	25,  // 159: tunnel.v1.TokenAdmin.DisableNode:output_type -> tunnel.v1.DisableNodeResponse
+	27,  // 160: tunnel.v1.TokenAdmin.EnableNode:output_type -> tunnel.v1.EnableNodeResponse
+	29,  // 161: tunnel.v1.TokenAdmin.DeleteNode:output_type -> tunnel.v1.DeleteNodeResponse
+	31,  // 162: tunnel.v1.TokenAdmin.ApproveNode:output_type -> tunnel.v1.ApproveNodeResponse
+	33,  // 163: tunnel.v1.TokenAdmin.SetMaintenance:output_type -> tunnel.v1.SetMaintenanceResponse
+	35,  // 164: tunnel.v1.TokenAdmin.ClearMaintenance:output_type -> tunnel.v1.ClearMaintenanceResponse
+	37,  // 165: tunnel.v1.TokenAdmin.ListNodeStates:output_type -> tunnel.v1.ListNodeStatesResponse
+	152, // [152:166] is the sub-list for method output_type
+	138, // [138:152] is the sub-list for method input_type
+	138, // [138:138] is the sub-list for extension type_name
+	138, // [138:138] is the sub-list for extension extendee
+	0,   // [0:138] is the sub-list for field type_name
 }
 
 func init() { file_api_proto_tunnel_v1_tunnel_proto_init() }
@@ -10520,8 +10596,9 @@ func file_api_proto_tunnel_v1_tunnel_proto_init() {
 		(*AgentFrame_Data)(nil),
 		(*AgentFrame_End)(nil),
 		(*AgentFrame_Pong)(nil),
+		(*AgentFrame_Timing)(nil),
 	}
-	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[39].OneofWrappers = []any{
+	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[40].OneofWrappers = []any{
 		(*AgentControl_Hello)(nil),
 		(*AgentControl_Heartbeat)(nil),
 		(*AgentControl_Status)(nil),
@@ -10533,7 +10610,7 @@ func file_api_proto_tunnel_v1_tunnel_proto_init() {
 		(*AgentControl_CliUsage)(nil),
 		(*AgentControl_RemoteProviders)(nil),
 	}
-	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[40].OneofWrappers = []any{
+	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[41].OneofWrappers = []any{
 		(*GatewayControl_Ack)(nil),
 		(*GatewayControl_HbAck)(nil),
 		(*GatewayControl_Config)(nil),
@@ -10547,24 +10624,24 @@ func file_api_proto_tunnel_v1_tunnel_proto_init() {
 		(*GatewayControl_AgentUpgradeAction)(nil),
 		(*GatewayControl_RemoteProviders)(nil),
 	}
-	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[45].OneofWrappers = []any{}
-	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[78].OneofWrappers = []any{}
-	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[98].OneofWrappers = []any{}
-	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[110].OneofWrappers = []any{}
+	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[46].OneofWrappers = []any{}
+	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[79].OneofWrappers = []any{}
+	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[99].OneofWrappers = []any{}
 	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[111].OneofWrappers = []any{}
 	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[112].OneofWrappers = []any{}
-	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[120].OneofWrappers = []any{
+	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[113].OneofWrappers = []any{}
+	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[121].OneofWrappers = []any{
 		(*ImageGenerateEvent_Meta)(nil),
 		(*ImageGenerateEvent_Data)(nil),
 	}
-	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[122].OneofWrappers = []any{}
+	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[123].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_proto_tunnel_v1_tunnel_proto_rawDesc), len(file_api_proto_tunnel_v1_tunnel_proto_rawDesc)),
 			NumEnums:      16,
-			NumMessages:   132,
+			NumMessages:   133,
 			NumExtensions: 0,
 			NumServices:   4,
 		},

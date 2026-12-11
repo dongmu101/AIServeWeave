@@ -667,6 +667,11 @@ ALTER TABLE schema_migrations_request_logs
     MODIFY COLUMN dirty BOOLEAN NOT NULL DEFAULT FALSE COMMENT '迁移是否仍未完成',
     COMMENT = '请求日志迁移的版本账本', ALGORITHM=INPLACE, LOCK=NONE;
 
+-- request_logs/mysql/0007_add_request_timings.sql
+ALTER TABLE request_logs
+  ADD COLUMN queue_wait_ms BIGINT NULL,
+  ADD COLUMN claude_cli_ms BIGINT NULL;
+
 -- ============================================================
 -- alerting
 -- ============================================================

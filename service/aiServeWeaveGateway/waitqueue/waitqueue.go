@@ -291,6 +291,12 @@ func (q *Queue) Wait(ctx context.Context, key string, firstErr error, attempt fu
 	}()
 
 	start := q.clock.Now()
+	waitStarted := start
+	defer func() {
+		if queued {
+			runtime.RecordRequestTiming(ctx, runtime.RequestTiming{QueueWait: q.clock.Now().Sub(waitStarted)})
+		}
+	}()
 	deadline := start.Add(q.cfg.MaxWait)
 	lastErr := firstErr
 	for {
@@ -324,20 +330,20 @@ func (q *Queue) Wait(ctx context.Context, key string, firstErr error, attempt fu
 			q.metrics.wait(q.clock.Now().Sub(start), OutcomeStoreError)
 			return lastErr
 		}
-		switch standing {
-		case pollLost:
+		if standing == pollWait {
+			continue
+		}
+		runtime.RecordRequestTiming(ctx, runtime.RequestTiming{QueueWait: q.clock.Now().Sub(waitStarted)})
+		queued = false
+		if standing == pollLost {
 			// The lease expired (a pause longer than the lease, or Redis
 			// lost the key). Rejoining would jump the queue's order, so the
 			// request gets its 429 like any other wait that ran out.
-			queued = false
 			q.metrics.wait(q.clock.Now().Sub(start), OutcomeLost)
 			return lastErr
-		case pollWait:
-			continue
 		}
 
 		// Claimed: the ticket is out of the lane while the pass runs.
-		queued = false
 		err, busy := attempt()
 		if err == nil {
 			_ = q.call(context.WithoutCancel(ctx), func(cctx context.Context) error { return q.store.progress(cctx, lane) })
@@ -358,6 +364,7 @@ func (q *Queue) Wait(ctx context.Context, key string, firstErr error, attempt fu
 			q.metrics.wait(q.clock.Now().Sub(start), OutcomeStoreError)
 			return lastErr
 		}
+		waitStarted = q.clock.Now()
 		queued = true
 	}
 }

@@ -420,6 +420,8 @@ Job 事件逐条消费，页面离开时取消订阅，断线恢复依赖明确�
 
 ### C28（请求检索）实现位置
 
+运维请求列表显示「排队耗时」与「Claude CLI 耗时」，单位为毫秒。历史记录或其他未采集到的计时显示 `—`。
+
 | 层 | 落点 |
 | --- | --- |
 | 契约 | `internal/types.RequestLogResponse`/`RequestLogListResponse`（控制面）、`lib/console/contract.ts` 的 `RequestLogEntry`/`parseRequestLogEntries`（Console） |

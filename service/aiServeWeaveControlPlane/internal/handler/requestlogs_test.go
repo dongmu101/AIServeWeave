@@ -20,7 +20,7 @@ func TestCreateRequestLogsAcceptsAValidEntryAndSkipsAnInvalidOne(t *testing.T) {
 	st := memstore.New()
 	ctx := &svc.ServiceContext{Logic: logic.New(st, runtime.NewSystemClock())}
 	body := `{"records":[
-		{"request_id":"req_ok","tenant_id":"tnt_1","endpoint":"chat","status_code":200,"outcome":"ok","duration_ms":10,"created_at":"2026-09-11T08:00:00Z","model":"fixture-model"},
+		{"request_id":"req_ok","tenant_id":"tnt_1","endpoint":"messages","status_code":200,"outcome":"ok","duration_ms":10,"queue_wait_ms":0,"claude_cli_ms":7,"created_at":"2026-09-11T08:00:00Z","model":"fixture-model"},
 		{"endpoint":"chat"}
 	]}`
 	req := httptest.NewRequest(http.MethodPost, "/internal/v1/requestlogs", strings.NewReader(body))
@@ -47,6 +47,9 @@ func TestCreateRequestLogsAcceptsAValidEntryAndSkipsAnInvalidOne(t *testing.T) {
 	}
 	if len(page.Items) != 1 || page.Items[0].Model != "fixture-model" {
 		t.Fatalf("request logs = %+v, want one successful request with model fixture-model", page.Items)
+	}
+	if got := page.Items[0]; got.QueueWaitMS == nil || *got.QueueWaitMS != 0 || got.ClaudeCLIMS == nil || *got.ClaudeCLIMS != 7 {
+		t.Fatalf("request log = %s, want explicit zero queue wait and 7ms CLI duration", w.Body)
 	}
 }
 

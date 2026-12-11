@@ -178,6 +178,8 @@ export interface RequestLogEntry {
   statusCode: number;
   outcome: string;
   durationMs: number;
+  queueWaitMs: number | null;
+  claudeCliMs: number | null;
   createdAt: string;
   /** model is set when the requested model is known. errorCode and errorMessage
    * are set only for a failed request;
@@ -596,6 +598,8 @@ export function parseRequestLogEntries(value: unknown): Page<RequestLogEntry> {
       statusCode: count(source, "status_code"),
       outcome: text(source, "outcome"),
       durationMs: count(source, "duration_ms"),
+      queueWaitMs: source.queue_wait_ms == null ? null : count(source, "queue_wait_ms"),
+      claudeCliMs: source.claude_cli_ms == null ? null : count(source, "claude_cli_ms"),
       createdAt: timestamp(source, "created_at"),
       model: optionalText(source, "model"),
       errorCode: optionalText(source, "error_code"),

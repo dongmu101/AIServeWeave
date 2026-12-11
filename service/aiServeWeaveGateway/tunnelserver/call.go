@@ -334,6 +334,13 @@ func (r *Response) Recv() ([]byte, error) {
 		select {
 		case frame := <-r.call.frames:
 			switch {
+			case frame.GetTiming() != nil:
+				elapsed := r.clock.Now().Sub(r.started)
+				timing := frame.GetTiming()
+				runtime.RecordRequestTiming(r.ctx, runtime.RequestTiming{
+					QueueWait: min(elapsed, time.Duration(timing.GetQueueWaitNanos())),
+					ClaudeCLI: min(elapsed, time.Duration(timing.GetClaudeCliNanos())),
+				})
 			case frame.GetHeaders() != nil:
 				// ResponseHeaders precede an artifact body; record and
 				// keep reading so a caller only ever sees payloads.

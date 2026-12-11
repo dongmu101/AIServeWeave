@@ -695,14 +695,16 @@ type JobHistoryListResponse struct {
 // RequestLogRecordRequest 是一次 POST /internal/v1/requestlogs 批量推送里的
 // 一条记录。
 type RequestLogRecordRequest struct {
-	RequestID  string    `json:"request_id"`
-	TenantID   string    `json:"tenant_id"`
-	KeyDisplay string    `json:"key_display,omitempty"`
-	Endpoint   string    `json:"endpoint"`
-	StatusCode int       `json:"status_code"`
-	Outcome    string    `json:"outcome"`
-	DurationMS int64     `json:"duration_ms"`
-	CreatedAt  time.Time `json:"created_at"`
+	RequestID   string    `json:"request_id"`
+	TenantID    string    `json:"tenant_id"`
+	KeyDisplay  string    `json:"key_display,omitempty"`
+	Endpoint    string    `json:"endpoint"`
+	StatusCode  int       `json:"status_code"`
+	Outcome     string    `json:"outcome"`
+	DurationMS  int64     `json:"duration_ms"`
+	QueueWaitMS *int64    `json:"queue_wait_ms,omitempty"`
+	ClaudeCLIMS *int64    `json:"claude_cli_ms,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
 	// Model is sent when the requested model is known. Error fields are sent for failed requests.
 	// 已知请求模型时发送 Model。错误字段随失败请求发送。
 	Model        string `json:"model,omitempty"`
@@ -739,14 +741,16 @@ type CreateRequestLogsResponse struct {
 // 这个形状渲染它。已知请求模型时返回 Model。错误字段只在失败请求上出现；服务端原因 ErrorDetail 只在运维
 // 端点渲染，因为它可能指名平台的节点与运行时。
 type RequestLogResponse struct {
-	RequestID  string    `json:"request_id"`
-	TenantID   string    `json:"tenant_id,omitempty"`
-	KeyDisplay string    `json:"key_display"`
-	Endpoint   string    `json:"endpoint"`
-	StatusCode int       `json:"status_code"`
-	Outcome    string    `json:"outcome"`
-	DurationMS int64     `json:"duration_ms"`
-	CreatedAt  time.Time `json:"created_at"`
+	RequestID   string    `json:"request_id"`
+	TenantID    string    `json:"tenant_id,omitempty"`
+	KeyDisplay  string    `json:"key_display"`
+	Endpoint    string    `json:"endpoint"`
+	StatusCode  int       `json:"status_code"`
+	Outcome     string    `json:"outcome"`
+	DurationMS  int64     `json:"duration_ms"`
+	QueueWaitMS *int64    `json:"queue_wait_ms,omitempty"`
+	ClaudeCLIMS *int64    `json:"claude_cli_ms,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
 
 	Model        string `json:"model,omitempty"`
 	ErrorCode    string `json:"error_code,omitempty"`

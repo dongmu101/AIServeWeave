@@ -1023,7 +1023,7 @@ request_logs(
   id           VARCHAR(64) PRIMARY KEY,  -- Gateway 侧 common/reqid 铸造的 request_id，不是代理键
   tenant_id    VARCHAR(40) NOT NULL,     -- request_logs/0005 由 32 加宽
   key_display  VARCHAR(64) NOT NULL,     -- apikey.Display 的展示形式，不是完整 key 或哈希
-  endpoint     VARCHAR(16) NOT NULL,     -- 封闭枚举，Gateway requestLogEndpoint 的短名：models/chat/embeddings/responses/images/messages/transcriptions/translations/rerank/ollama_chat/ollama_generate/ollama_embed/gemini_generate/gemini_embed
+  endpoint     VARCHAR(16) NOT NULL,     -- 封闭枚举，Gateway requestLogEndpoint 的短名：models/chat/embeddings/responses/images/messages/messages_count/transcriptions/translations/rerank/ollama_chat/ollama_generate/ollama_embed/gemini_generate/gemini_embed
   status_code  SMALLINT NOT NULL,
   outcome      VARCHAR(24) NOT NULL,     -- 封闭枚举，Gateway 按 HTTP 状态或流终态生成
   duration_ms  BIGINT NOT NULL,
@@ -1032,7 +1032,10 @@ request_logs(
   model          VARCHAR(128)  NOT NULL DEFAULT '',  -- 客户端请求的模型
   error_code     VARCHAR(64)   NOT NULL DEFAULT '',  -- 答复客户端的错误码
   error_message  VARCHAR(512)  NOT NULL DEFAULT '',  -- 答复客户端的错误信息
-  error_detail   VARCHAR(1024) NOT NULL DEFAULT ''   -- 服务端错误详情，只在运维检索中返回
+  error_detail   VARCHAR(1024) NOT NULL DEFAULT '',  -- 服务端错误详情，只在运维检索中返回
+  -- 以下两列由迁移 0007 增加，只在运维检索中返回。
+  queue_wait_ms  BIGINT NULL,   -- Gateway 与 Agent 已记录的排队时间
+  claude_cli_ms  BIGINT NULL    -- 已记录的 Claude Code CLI 回合时间
 );
 -- 索引比照 jobs 表按 (tenant_id, created_at) 与 (tenant_id, status) 的既有模式：
 CREATE INDEX idx_request_logs_tenant_created         ON request_logs (tenant_id, created_at, id);
@@ -1047,6 +1050,8 @@ CREATE INDEX idx_request_logs_tenant_outcome_created ON request_logs (tenant_id,
 - `GET /operator/v1/requests`——`requirePlatformSession` 守卫，可用 `tenant_id` 收窄到单个租户，响应保留 `tenant_id` 字段。可用 `model` 按记录中的请求模型名或路由别名完整匹配，区分大小写，筛选在游标分页前执行。省略任一参数或传空值时，该维度不限定。
 
 两个端点都返回已记录的 `model`，以及失败记录的 `error_code`、`error_message`。`error_detail` 只在运维端点返回，因为它可能提到平台节点和运行时，属于内部信息。Gateway 流式失败在 HTTP 200 已发出的情况下仍保留 `status_code=200`，按流终态设置 `outcome` 和固定错误码。空字段在响应中省略。`CreateRequestLogs` 写入前按列宽在 rune 边界截断，过长的值不会导致整批写入失败。运维请求列表有单独的「请求模型」列，可点击「错误信息」查看请求 ID、模型、错误码、错误信息和服务端错误详情。
+
+`GET /operator/v1/requests` 还返回已记录的 `queue_wait_ms` 与 `claude_cli_ms`，单位为毫秒。迁移 `request_logs/0007` 在 MySQL 与 PostgreSQL 上新增两个可空字段，历史记录保持缺省。滚动更新时先让 ControlPlane 完成迁移并接收新字段，再更新 Gateway 的日志推送。
 
 **保留期默认 30 天**（`config.DefaultRequestLogRetention`，`Config.RequestLogRetention` 可覆盖）——比 `metrics_history` 的 90 天短，因为这是逐请求明细而非 5 分钟聚合桶，同等时间窗口下行数级别不同。`internal/requestlogretention` 是一个独立的后台协程，每 24 小时运行一次，按创建时间批量删除过期行；与 `MetricsHistory` 需要显式配置才启动不同，这个清理协程**只要表已迁移就无条件运行**——填充这张表的内部推送 API 只要设置了 `InternalToken` 就已经挂载，不存在一个独立的「是否配置了」的问题。
 

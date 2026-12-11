@@ -116,6 +116,8 @@ type requestLogRecordWire struct {
 	StatusCode   int       `json:"status_code"`
 	Outcome      string    `json:"outcome"`
 	DurationMS   int64     `json:"duration_ms"`
+	QueueWaitMS  *int64    `json:"queue_wait_ms,omitempty"`
+	ClaudeCLIMS  *int64    `json:"claude_cli_ms,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
 	Model        string    `json:"model,omitempty"`
 	ErrorCode    string    `json:"error_code,omitempty"`
@@ -138,14 +140,16 @@ func (c *RequestLogsClient) PushRequestLogs(ctx context.Context, records []httpa
 	wireRecords := make([]requestLogRecordWire, len(records))
 	for i, r := range records {
 		wireRecords[i] = requestLogRecordWire{
-			RequestID:  r.RequestID,
-			TenantID:   r.TenantID,
-			KeyDisplay: r.KeyDisplay,
-			Endpoint:   r.Endpoint,
-			StatusCode: r.StatusCode,
-			Outcome:    r.Outcome,
-			DurationMS: r.DurationMS,
-			CreatedAt:  r.CreatedAt,
+			RequestID:   r.RequestID,
+			TenantID:    r.TenantID,
+			KeyDisplay:  r.KeyDisplay,
+			Endpoint:    r.Endpoint,
+			StatusCode:  r.StatusCode,
+			Outcome:     r.Outcome,
+			DurationMS:  r.DurationMS,
+			QueueWaitMS: r.QueueWaitMS,
+			ClaudeCLIMS: r.ClaudeCLIMS,
+			CreatedAt:   r.CreatedAt,
 
 			Model:        r.Model,
 			ErrorCode:    r.ErrorCode,

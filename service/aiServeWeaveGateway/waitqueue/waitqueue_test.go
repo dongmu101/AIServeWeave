@@ -210,9 +210,14 @@ func TestWaitResolvesWhenCapacityFreesUp(t *testing.T) {
 	store := newMemStore(clock)
 	q := newTestQueue(t, clock, store, "r1", nil)
 	var attempts atomic.Int32
+	var waited time.Duration
+	ctx := runtime.WithRequestTimingObserver(t.Context(), func(timing runtime.RequestTiming) {
+		waited += timing.QueueWait
+	})
 	done := make(chan error, 1)
 	go func() {
-		done <- q.Wait(context.Background(), "m", errBusy, func() (error, bool) {
+		done <- q.Wait(ctx, "m", errBusy, func() (error, bool) {
+			clock.Advance(100 * time.Millisecond)
 			if attempts.Add(1) < 2 {
 				return errBusy, true
 			}
@@ -223,6 +228,9 @@ func TestWaitResolvesWhenCapacityFreesUp(t *testing.T) {
 	step(t, clock, 1, time.Second)
 	if err := <-done; err != nil {
 		t.Fatalf("Wait = %v, want success", err)
+	}
+	if waited != 2*time.Second {
+		t.Errorf("recorded wait = %v, want 2s outside dispatch attempts", waited)
 	}
 	if store.size() != 0 {
 		t.Fatalf("ticket left behind: %d", store.size())

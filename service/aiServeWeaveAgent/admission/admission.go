@@ -414,6 +414,7 @@ func (c *Controller) Acquire(ctx context.Context, className string) (func(), err
 	cancel()
 	c.removeWaiter(cl)
 	waited := c.clock.Now().Sub(start)
+	runtime.RecordRequestTiming(ctx, runtime.RequestTiming{QueueWait: waited})
 
 	if err != nil {
 		if cerr := ctx.Err(); cerr != nil {

@@ -95,6 +95,9 @@ func (d studioFlowDispatcher) Chat(ctx context.Context, call flow.ChatCall, delt
 		// attempt; the busy refusals waited out are not separate requests.
 		// 请求检索为这次调用记一条，从第一次尝试起计时；等待过去的繁忙拒绝不算单独的请求。
 		start := d.h.clock.Now()
+		if d.h.requestLogs != nil {
+			ctx, _ = withRequestTiming(ctx)
+		}
 		for wait := studioBusyRetryFirst; ; wait = min(wait*2, studioBusyRetryMax) {
 			tap = newChatTap(delta, nil)
 			req := (&http.Request{Method: http.MethodPost, URL: &url.URL{Path: "/v1/chat/completions"}, Header: http.Header{

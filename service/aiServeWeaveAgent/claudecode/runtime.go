@@ -290,6 +290,7 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 		return nil, r.quotaHeld(wait)
 	}
 	parsed.cliModel = req.Model
+	started := r.bridge.clock.Now()
 	s, err := r.bridge.acquire(principal{req.TenantID, req.KeyID}, parsed)
 	if err != nil {
 		code := runtime.ErrorInvalidConfig
@@ -360,6 +361,7 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 		if !keep {
 			s.cancel()
 		}
+		runtime.RecordRequestTiming(parent, runtime.RequestTiming{ClaudeCLI: r.bridge.clock.Now().Sub(started)})
 		if err != nil {
 			failure := withUpstream(r.roundError(err), err, s.upstream)
 			if ctx.Err() == nil {

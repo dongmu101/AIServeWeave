@@ -368,7 +368,16 @@ func (s *slot) invoke(req *slotRequest, headers *tunnelv1.RequestHeaders) (err e
 		}
 	}()
 
-	return s.pool.handler.Handle(req.ctx, &Request{
+	ctx := runtime.WithRequestTimingObserver(req.ctx, func(timing runtime.RequestTiming) {
+		_ = s.send(&tunnelv1.AgentFrame{
+			RequestId: req.id,
+			Body: &tunnelv1.AgentFrame_Timing{Timing: &tunnelv1.RequestTiming{
+				QueueWaitNanos: int64(timing.QueueWait),
+				ClaudeCliNanos: int64(timing.ClaudeCLI),
+			}},
+		})
+	})
+	return s.pool.handler.Handle(ctx, &Request{
 		ID:      req.id,
 		SlotID:  s.id,
 		Class:   s.class,

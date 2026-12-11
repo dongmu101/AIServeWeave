@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveAgent/claudecode"
@@ -346,15 +347,34 @@ func (s *fixtureMessagesStore) Claim(_ context.Context, ids []string, tenant, ke
 	}, nil
 }
 
+type claudeRequestLogFixture chan httpapi.RequestLogRecord
+
+func (c claudeRequestLogFixture) PushRequestLogs(ctx context.Context, records []httpapi.RequestLogRecord) error {
+	for _, record := range records {
+		if record.Endpoint != "messages" {
+			continue
+		}
+		select {
+		case c <- record:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
 // TestClaudeMessagesThroughTunnel verifies native tools across two authenticated mTLS replicas offline.
 // TestClaudeMessagesThroughTunnel 离线验证原生工具跨两个已认证 mTLS 副本续接。
 func TestClaudeMessagesThroughTunnel(t *testing.T) {
 	f := newFleetWithBackend(t, 2, runtime.KindClaude, bridgeOnly(claudecode.NewFactoryWithAttachments(os.Args[0], attachmentFixtureProcessor(t))))
 	f.awaitReady(f.replicas...)
 	store := &fixtureMessagesStore{rounds: make(map[string]messagesession.Record)}
+	logs := make(claudeRequestLogFixture, 1)
 	var servers []*httptest.Server
 	for _, replica := range f.replicas {
-		api := httpapi.New(scheduler.New(replica.server, scheduler.Config{}), httpapi.Config{Verifier: claudeLiveVerifier{}, MessagesSessions: store})
+		api := httpapi.New(scheduler.New(replica.server, scheduler.Config{}), httpapi.Config{
+			Verifier: claudeLiveVerifier{}, MessagesSessions: store, RequestLogClient: logs, RequestLogBatchSize: 1,
+		})
 		t.Cleanup(api.Close)
 		server := httptest.NewServer(api)
 		t.Cleanup(server.Close)
@@ -463,6 +483,15 @@ func TestClaudeMessagesThroughTunnel(t *testing.T) {
 				data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 				if resp.StatusCode != 200 {
 					t.Fatalf("status=%d,want 200", resp.StatusCode)
+				}
+				select {
+				case record := <-logs:
+					if record.Model != tc.model || record.QueueWaitMS == nil || *record.QueueWaitMS != 0 ||
+						record.ClaudeCLIMS == nil || *record.ClaudeCLIMS < 0 || *record.ClaudeCLIMS > record.DurationMS {
+						t.Fatalf("expected zero queue wait and a measured Claude CLI duration, got %+v", record)
+					}
+				case <-time.After(3 * time.Second):
+					t.Fatal("missing Messages request log")
 				}
 				return data
 			}
