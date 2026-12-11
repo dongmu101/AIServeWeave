@@ -175,18 +175,24 @@ func (d *Dispatcher) Handle(ctx context.Context, req *Request, sink ResponseSink
 	}
 	defer cancel()
 
-	// Node-wide admission runs in cheapest-refusal-first order: the pressure
-	// gate never blocks, the per-runtime limiter never blocks, and only then
-	// may the class semaphore wait, so a request never waits just to be
-	// turned away by a check that could have answered at once.
-	//
-	// 整机准入按「最便宜的拒绝在前」排序：资源闸门从不阻塞，按运行时的限流器从不阻塞，
-	// 之后分类信号量才可能等待，这样请求不会先等一阵、再被一个本可以立刻回答的检查拒绝。
 	gate, class := admissionFor(spec.Operation, rt.Descriptor().Kind)
 	if gate && d.cfg.Admission != nil {
 		if err := d.cfg.Admission.CheckPressure(admissionLabel(class)); err != nil {
 			return withRuntimeID(err, id)
 		}
+	}
+
+	// Wait for CLI admission before taking a runtime permit so the local queue
+	// works even when the CLI and runtime concurrency limits match. Release
+	// the runtime permit first so the next admitted request can use it.
+	// CLI 请求先等整机名额，使两层并发上限相同时仍能排队。先释放运行时名额，让下一条
+	// 通过整机准入的请求可以立即使用它。
+	if class == admissionClassCLI && d.cfg.Admission != nil {
+		admitted, err := d.cfg.Admission.Acquire(ctx, class)
+		if err != nil {
+			return withRuntimeID(err, id)
+		}
+		defer admitted()
 	}
 
 	// The quota is released by this defer on every path there is: a normal
@@ -199,7 +205,7 @@ func (d *Dispatcher) Handle(ctx context.Context, req *Request, sink ResponseSink
 	}
 	defer release()
 
-	if class != "" && d.cfg.Admission != nil {
+	if class == admissionClassGeneral && d.cfg.Admission != nil {
 		admitted, err := d.cfg.Admission.Acquire(ctx, class)
 		if err != nil {
 			return withRuntimeID(err, id)

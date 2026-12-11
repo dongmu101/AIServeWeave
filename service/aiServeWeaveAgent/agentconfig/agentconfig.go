@@ -129,18 +129,18 @@ type Config struct {
 	Admission AdmissionConfig `yaml:"admission,omitempty"`
 }
 
-// AdmissionConfig mirrors the -admission-* flags. A zero field leaves its
-// flag alone, so a duration is a string: "0s" explicitly sets zero (for
-// queue_max_wait, refuse at once) while an absent value keeps the flag.
+// AdmissionConfig mirrors the -admission-* flags. A nil CLIMax uses the flag
+// default and an explicit zero disables CLI admission. Duration strings let
+// queue_max_wait use "0s" to refuse at once.
 //
-// AdmissionConfig 对应 -admission-* flag。字段为零值时不改动对应 flag，因此时长用字符串
-// 表示："0s" 明确设为零（对 queue_max_wait 即立刻拒绝），缺席则保留 flag 的值。
+// AdmissionConfig 对应 -admission-* flag。CLIMax 缺席时使用默认值，显式 0 关闭 CLI 准入。
+// 时长用字符串表示，queue_max_wait 设为 "0s" 时立即拒绝超出并发上限的请求。
 type AdmissionConfig struct {
 	SampleInterval    string  `yaml:"sample_interval,omitempty"`
 	CPUHighPercent    float64 `yaml:"cpu_high_percent,omitempty"`
 	MemoryLowPercent  float64 `yaml:"memory_low_percent,omitempty"`
 	HysteresisPercent float64 `yaml:"hysteresis_percent,omitempty"`
-	CLIMax            int     `yaml:"cli_max,omitempty"`
+	CLIMax            *int    `yaml:"cli_max,omitempty"`
 	GeneralMax        int     `yaml:"general_max,omitempty"`
 	QueueMaxWait      string  `yaml:"queue_max_wait,omitempty"`
 	QueueMaxWaiters   int     `yaml:"queue_max_waiters,omitempty"`
@@ -185,7 +185,10 @@ func (a AdmissionConfig) Validate() error {
 	if a.MemoryLowPercent > 0 && a.MemoryLowPercent+hysteresis >= 100 {
 		return fmt.Errorf("admission.memory_low_percent: plus hysteresis_percent (%g) must stay below 100", hysteresis)
 	}
-	for name, value := range map[string]int{"cli_max": a.CLIMax, "general_max": a.GeneralMax, "queue_max_waiters": a.QueueMaxWaiters} {
+	if a.CLIMax != nil && *a.CLIMax < 0 {
+		return fmt.Errorf("admission.cli_max: must not be negative")
+	}
+	for name, value := range map[string]int{"general_max": a.GeneralMax, "queue_max_waiters": a.QueueMaxWaiters} {
 		if value < 0 {
 			return fmt.Errorf("admission.%s: must not be negative", name)
 		}

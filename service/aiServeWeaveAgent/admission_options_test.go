@@ -1,15 +1,36 @@
 package main
 
 import (
+	"flag"
 	"testing"
 	"time"
 
 	"AIServeWeave/service/aiServeWeaveAgent/agentconfig"
 )
 
+func TestAdmissionFlagsEnableCLIQueueByDefault(t *testing.T) {
+	previous := flag.CommandLine
+	flag.CommandLine = flag.NewFlagSet(t.Name(), flag.ContinueOnError)
+	t.Cleanup(func() { flag.CommandLine = previous })
+
+	opts := registerAdmissionFlags()
+	if opts.cliMax != 10 || opts.queueMaxWait != time.Minute || opts.queueMaxWaiters != 32 {
+		t.Fatalf("CLI queue defaults = %d active, %s wait, %d waiting, want 10 active, 1m wait, 32 waiting",
+			opts.cliMax, opts.queueMaxWait, opts.queueMaxWaiters)
+	}
+	cliMax := 0
+	if err := opts.apply(agentconfig.AdmissionConfig{CLIMax: &cliMax}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if opts.cliMax != 0 {
+		t.Fatalf("explicit cli_max: 0 left limit at %d", opts.cliMax)
+	}
+}
+
 func TestAdmissionOptionsApplyKeepsExplicitFlags(t *testing.T) {
 	opts := &admissionOptions{sampleInterval: 5 * time.Second, cliMax: 2, queueMaxWait: 5 * time.Second, hysteresisPercent: 5, queueMaxWaiters: 16}
-	cfg := agentconfig.AdmissionConfig{CLIMax: 8, GeneralMax: 4, CPUHighPercent: 90, QueueMaxWait: "0s"}
+	cliMax := 8
+	cfg := agentconfig.AdmissionConfig{CLIMax: &cliMax, GeneralMax: 4, CPUHighPercent: 90, QueueMaxWait: "0s"}
 	if err := opts.apply(cfg, map[string]bool{"admission-cli-max": true}); err != nil {
 		t.Fatal(err)
 	}

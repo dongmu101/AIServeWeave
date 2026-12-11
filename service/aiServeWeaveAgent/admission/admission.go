@@ -56,7 +56,7 @@ const (
 const (
 	DefaultSampleInterval    = 5 * time.Second
 	DefaultHysteresisPercent = 5
-	DefaultQueueMaxWaiters   = 16
+	DefaultQueueMaxWaiters   = 32
 
 	// minPressureHold keeps a node in pressure at least this long once it
 	// entered, so the Gateway's view does not flap between heartbeats.
@@ -113,7 +113,7 @@ type Config struct {
 	// QueueMaxWait is how long a request may wait for a full class
 	// semaphore before it is refused. 0 refuses immediately.
 	QueueMaxWait time.Duration
-	// QueueMaxWaiters bounds how many requests may wait per class. Default 16.
+	// QueueMaxWaiters bounds how many requests may wait per class. Default 32.
 	QueueMaxWaiters int
 	Sampler         Sampler
 	Clock           runtime.Clock

@@ -188,13 +188,11 @@ func registerModelPullFlags() *modelPullOptions {
 
 // admissionOptions configures node-wide admission (see the admission
 // package): a resource-pressure gate and two local semaphores, one for local
-// CLI runtimes and one for other local backends. Every limit defaults to off,
-// so upgrading changes nothing until an operator sets one; sampling and the
-// heartbeat report always run.
+// CLI runtimes and one for other local backends. The CLI queue is enabled by
+// default. Sampling and the heartbeat report always run.
 //
 // admissionOptions 配置整机准入（见 admission 包）：一道资源紧张闸门与两个本地信号量，
-// 一个给本地 CLI 运行时，一个给其他本地后端。所有限制默认关闭，升级后在运维设置之前
-// 不改变任何行为；采样与心跳上报始终运行。
+// 一个给本地 CLI 运行时，一个给其他本地后端。本地 CLI 队列默认开启，采样与心跳上报始终运行。
 type admissionOptions struct {
 	sampleInterval    time.Duration
 	cpuHighPercent    float64
@@ -216,11 +214,11 @@ func registerAdmissionFlags() *admissionOptions {
 		"refuse new heavy work while available memory is at or below this percent of total; 0 disables")
 	flag.Float64Var(&opts.hysteresisPercent, "admission-hysteresis", admission.DefaultHysteresisPercent,
 		"percentage points a value must move back past its threshold before pressure clears")
-	flag.IntVar(&opts.cliMax, "admission-cli-max", 0,
+	flag.IntVar(&opts.cliMax, "admission-cli-max", 10,
 		"maximum concurrent requests across all local CLI runtimes (claude, codex, gemini-cli, ...); 0 is unlimited")
 	flag.IntVar(&opts.generalMax, "admission-general-max", 0,
 		"maximum concurrent requests across all other local backends (ollama, vllm, ...); 0 is unlimited")
-	flag.DurationVar(&opts.queueMaxWait, "admission-queue-max-wait", 5*time.Second,
+	flag.DurationVar(&opts.queueMaxWait, "admission-queue-max-wait", time.Minute,
 		"how long a request may wait for a full -admission-*-max semaphore before it is refused with backpressure; 0 refuses at once")
 	flag.IntVar(&opts.queueMaxWaiters, "admission-queue-max-waiters", admission.DefaultQueueMaxWaiters,
 		"maximum requests waiting per semaphore; more are refused at once")
@@ -247,8 +245,8 @@ func (o *admissionOptions) apply(cfg agentconfig.AdmissionConfig, explicit map[s
 	if !explicit["admission-hysteresis"] && cfg.HysteresisPercent != 0 {
 		o.hysteresisPercent = cfg.HysteresisPercent
 	}
-	if !explicit["admission-cli-max"] && cfg.CLIMax != 0 {
-		o.cliMax = cfg.CLIMax
+	if !explicit["admission-cli-max"] && cfg.CLIMax != nil {
+		o.cliMax = *cfg.CLIMax
 	}
 	if !explicit["admission-general-max"] && cfg.GeneralMax != 0 {
 		o.generalMax = cfg.GeneralMax
@@ -267,7 +265,7 @@ func (o *admissionOptions) apply(cfg agentconfig.AdmissionConfig, explicit map[s
 func (o *admissionOptions) validate() error {
 	return agentconfig.AdmissionConfig{
 		CPUHighPercent: o.cpuHighPercent, MemoryLowPercent: o.memoryLowPercent, HysteresisPercent: o.hysteresisPercent,
-		CLIMax: o.cliMax, GeneralMax: o.generalMax, QueueMaxWaiters: o.queueMaxWaiters,
+		CLIMax: &o.cliMax, GeneralMax: o.generalMax, QueueMaxWaiters: o.queueMaxWaiters,
 		SampleInterval: o.sampleInterval.String(), QueueMaxWait: o.queueMaxWait.String(),
 	}.Validate()
 }

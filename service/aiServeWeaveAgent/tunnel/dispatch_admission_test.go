@@ -3,11 +3,15 @@ package tunnel_test
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	tunnelv1 "AIServeWeave/api/proto/tunnel/v1"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/common/tunnelwire"
+	"AIServeWeave/service/aiServeWeaveAgent/admission"
 	"AIServeWeave/service/aiServeWeaveAgent/tunnel"
 	"AIServeWeave/service/aiServeWeaveAgent/tunnel/internal/tunneltest"
 )
@@ -145,6 +149,47 @@ func TestAdmissionSlotRefusalReleasesTheRuntimeLimiter(t *testing.T) {
 	if _, err := f.dispatch(tunnelv1.Operation_OPERATION_CHAT, chatPayload(t), nil); err != nil {
 		t.Fatalf("the runtime limiter leaked its only permit: %v", err)
 	}
+}
+
+func TestAdmissionCLIWaitsAtRuntimeConcurrencyLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		gate := admission.New(admission.Config{CLIMax: 1, QueueMaxWait: time.Second})
+		f := newDispatchFixture(t, func(cfg *tunnel.DispatchConfig) { cfg.Admission = gate })
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		var calls atomic.Int32
+		installKind(f, runtime.KindClaude, 1).ChatFunc = func(context.Context, runtime.ChatRequest) (runtime.ChatResponse, error) {
+			if calls.Add(1) == 1 {
+				close(entered)
+				<-release
+			}
+			return runtime.ChatResponse{}, nil
+		}
+		payload := chatPayload(t)
+		dispatch := func(result chan<- error) {
+			_, err := f.dispatch(tunnelv1.Operation_OPERATION_CHAT, payload, nil)
+			result <- err
+		}
+		first, second := make(chan error, 1), make(chan error, 1)
+		go dispatch(first)
+		<-entered
+		go dispatch(second)
+		synctest.Wait()
+
+		select {
+		case err := <-second:
+			close(release)
+			t.Fatalf("second request returned before a CLI slot became available: %v", err)
+		default:
+		}
+		close(release)
+		if err := <-first; err != nil {
+			t.Fatalf("first request: %v", err)
+		}
+		if err := <-second; err != nil {
+			t.Fatalf("queued request: %v", err)
+		}
+	})
 }
 
 func TestAdmissionExemptsStatusAndListModels(t *testing.T) {

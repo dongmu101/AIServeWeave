@@ -3,25 +3,28 @@ package agentconfig
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
 
 func TestAdmissionConfigRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agent.yaml")
-	want := AdmissionConfig{
-		SampleInterval: "10s", CPUHighPercent: 85, MemoryLowPercent: 10, HysteresisPercent: 4,
-		CLIMax: 4, GeneralMax: 16, QueueMaxWait: "0s", QueueMaxWaiters: 8,
-	}
-	if err := Save(path, &Config{Admission: want}); err != nil {
-		t.Fatal(err)
-	}
-	got, err := Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Admission != want {
-		t.Fatalf("admission settings lost:\nwant %+v\n got %+v", want, got.Admission)
+	for _, cliMax := range []int{0, 4} {
+		want := AdmissionConfig{
+			SampleInterval: "10s", CPUHighPercent: 85, MemoryLowPercent: 10, HysteresisPercent: 4,
+			CLIMax: &cliMax, GeneralMax: 16, QueueMaxWait: "0s", QueueMaxWaiters: 8,
+		}
+		if err := Save(path, &Config{Admission: want}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got.Admission, want) {
+			t.Fatalf("admission settings lost for cli_max %d:\nwant %+v\n got %+v", cliMax, want, got.Admission)
+		}
 	}
 }
 
@@ -40,12 +43,13 @@ func TestSaveOmitsAnEmptyAdmissionSection(t *testing.T) {
 }
 
 func TestAdmissionConfigValidate(t *testing.T) {
+	negativeCLIMax := -1
 	bad := []AdmissionConfig{
 		{SampleInterval: "soon"},
 		{QueueMaxWait: "-1s"},
 		{CPUHighPercent: 120},
 		{MemoryLowPercent: -1},
-		{CLIMax: -1},
+		{CLIMax: &negativeCLIMax},
 		{QueueMaxWaiters: -2},
 	}
 	for _, cfg := range bad {

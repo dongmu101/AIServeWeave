@@ -296,7 +296,7 @@ Claude Code 与 Codex 账号都可经平台[独享包月售卖](../../docs/billi
 
 ## 整机准入与负载上报
 
-Agent 每 `-admission-sample-interval`（默认 5s）采集一次本机实时 CPU 与内存，经每次心跳上报 Gateway（`Heartbeat.load`）。采样与上报始终开启：Gateway 用它把资源紧张的节点排到最后，Console 机群页的「实时负载」也显示它。在此之上，可以选择开启两道本机防线，避免 CLI 或其他任务把机器压垮：
+Agent 每 `-admission-sample-interval`（默认 5s）采集一次本机实时 CPU 与内存，经每次心跳上报 Gateway（`Heartbeat.load`）。Gateway 用它把资源紧张的节点排到最后，Console 机群页的「实时负载」也显示它。Agent 的整机准入包括资源闸门和本机信号量。
 
 1. **资源闸门**：
    - CPU 连续 2 次采样 ≥ `-admission-cpu-high`%，或可用内存 ≤ `-admission-memory-low`%（1 次即触发）时，节点进入「资源紧张」；
@@ -305,16 +305,15 @@ Agent 每 `-admission-sample-interval`（默认 5s）采集一次本机实时 CP
    - 配置校验要求 CPU 阈值大于迟滞、内存阈值加迟滞小于 100，保证退出线可达；
    - 采样连续失败 3 次，或某项指标连续 3 次缺失，会解除对应的资源紧张状态，避免坏掉的探测让节点永远拒绝工作；此后心跳改报「未上报」，不再发送陈旧数值。
 2. **本机信号量**：
-   - `-admission-cli-max` 限制所有本地 CLI 运行时（claude、codex、gemini-cli、cliagent 系列）的同时请求数，`-admission-general-max` 限制其他本地后端（ollama、vllm 等）的同时请求数；
-   - 满了以后最多等待 `-admission-queue-max-wait`（默认 5s），每类最多 `-admission-queue-max-waiters`（默认 16）个请求等待，超时或等待数满时以 `backpressure` 拒绝；请求自身期限先到时返回不可重试的 `timeout`，不会把过期请求推给别的节点；
-   - 等待期间请求仍占着该运行时自己的并发名额；
-   - 这两个上限叠加在每个运行时自己的 `max_concurrent` 之上。
+   - `-admission-cli-max` 默认 10，所有本地 CLI 运行时（claude、codex、gemini-cli、cliagent 系列）共享这 10 个执行名额。设为 `0` 可关闭 CLI 准入队列。`-admission-general-max` 默认 `0`，设置正值可限制其他本地后端（ollama、vllm 等）的同时请求数。
+   - 满载后每个请求最多等待 `-admission-queue-max-wait`（默认 1 分钟）。每类最多 `-admission-queue-max-waiters`（默认 32）个请求等待。队列满或排队超时会返回 `backpressure`。若请求自身期限先到，则返回不可重试的 `timeout`。
+   - 本地 CLI 请求在拿到整机执行名额后检查运行时自己的 `max_concurrent`。其他本地后端先检查运行时的并发名额，等待整机名额期间会占用它。
 
-所有阈值与上限默认为 0（关闭），升级后在设置之前行为不变。
+资源闸门的 CPU 和内存阈值默认 `0`，可按节点配置。
 
 | 操作 | 资源闸门 | 信号量 |
 | --- | --- | --- |
-| Chat、流式 Chat、Messages、图像生成、Embed、Rerank、转录 | 是 | 本地 CLI 占 `cli`，其他本地后端占 `general` |
+| Chat、流式 Chat、Messages、Messages token 计数、图像生成、Embed、Rerank、转录 | 是 | 本地 CLI 占 `cli`，其他本地后端占 `general` |
 | 工作流提交、输入上传 | 是 | 否（提交只持续几毫秒，GPU 工作在 ComfyUI 自己的队列里） |
 | 模型列表、工作流状态/事件/取消、产物读取 | 否 | 否（满载时仍能回应已接下的工作） |
 | 托管供应商（OpenAI、Anthropic 等） | 否 | 否（算力在远端） |
@@ -329,8 +328,8 @@ admission:
   memory_low_percent: 10
   cli_max: 6
   general_max: 16
-  queue_max_wait: 5s      # "0s" 表示立即拒绝
-  queue_max_waiters: 16
+  queue_max_wait: 1m      # "0s" 表示立即拒绝
+  queue_max_waiters: 32
 ```
 
 平台差异：
