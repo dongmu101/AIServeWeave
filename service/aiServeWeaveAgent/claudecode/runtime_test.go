@@ -365,7 +365,8 @@ func TestClaudeCapacityBound(t *testing.T) {
 		configured, want int
 	}{
 		{"unlimited", -1, maxSessions},
-		{"default", 0, defaultSessions},
+		{"default", 0, 10},
+		{"normalized default", (runtime.Config{Kind: runtime.KindClaude}).Normalize().MaxConcurrent, 10},
 		{"one", 1, 1},
 		{"many", 16, 16},
 		{"at cap", maxSessions, maxSessions},

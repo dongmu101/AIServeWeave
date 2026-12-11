@@ -17,6 +17,7 @@ const (
 	defaultHealthInterval    = 10 * time.Second
 	defaultDiscoveryInterval = 5 * time.Minute
 	defaultMaxConcurrent     = 32
+	defaultClaudeConcurrent  = 10
 )
 
 // defaultLocalCLIProbeTimeout bounds one probe of a local CLI runtime.
@@ -86,6 +87,9 @@ func (c Config) Normalize() Config {
 	}
 	if n.MaxConcurrent == 0 {
 		n.MaxConcurrent = defaultMaxConcurrent
+		if n.Kind == KindClaude {
+			n.MaxConcurrent = defaultClaudeConcurrent
+		}
 	}
 
 	n.BaseURL = normalizeBaseURL(n.BaseURL)

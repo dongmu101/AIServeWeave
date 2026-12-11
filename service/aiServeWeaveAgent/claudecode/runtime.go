@@ -61,7 +61,6 @@ func NewFactory(executable string) runtime.Factory {
 // NewFactoryWithAttachments 绑定共享、仅由本地配置的附件转换器。
 func NewFactoryWithAttachments(executable string, processor *attachments.Processor) runtime.Factory {
 	return func(cfg runtime.Config, deps runtime.Dependencies) (runtime.Runtime, error) {
-		requested := cfg.MaxConcurrent // before Normalize fills the generic default / 在 Normalize 填入通用默认值之前读取
 		cfg = cfg.Normalize()
 		if err := cfg.Validate(); err != nil {
 			return nil, err
@@ -69,7 +68,10 @@ func NewFactoryWithAttachments(executable string, processor *attachments.Process
 		if cfg.Kind != runtime.KindClaude || executable == "" || deps.Clock == nil {
 			return nil, claudeError(runtime.ErrorInvalidConfig)
 		}
-		cfg.MaxConcurrent = sessionCapacity(requested)
+		if cfg.MaxConcurrent < 0 {
+			cfg.MaxConcurrent = maxSessions
+		}
+		cfg.MaxConcurrent = min(cfg.MaxConcurrent, maxSessions)
 		root, cancel := context.WithCancel(context.Background())
 		bridge := newMessagesBridge(executable, "sonnet", nil, deps.Clock)
 		if processor != nil {
@@ -122,35 +124,12 @@ func withoutCLITelemetry(env []string) []string {
 	return append(out, cliTelemetryOff...)
 }
 
-// Session capacity. Every session is a resident CLI process that may wait for
-// tool results for hours, so even an unlimited configuration stays bounded.
+// maxSessions bounds resident CLI processes even when max_concurrent is
+// configured as unlimited. A session may wait hours for tool results.
 //
-// 会话容量。每个会话都是一个可能为等待工具结果驻留数小时的 CLI 进程，因此即使配置
-// 为不限并发也保持有界。
-const (
-	// defaultSessions applies when max_concurrent is not configured.
-	// defaultSessions 用于未配置 max_concurrent 的情况。
-	defaultSessions = 8
-	// maxSessions caps any configured value, including the negative "unlimited".
-	// maxSessions 限制任何配置值，包括表示不限并发的负值。
-	maxSessions = 32
-)
-
-// sessionCapacity maps the raw max_concurrent setting to resident sessions:
-// unset uses defaultSessions, and anything else is clamped to maxSessions.
-//
-// sessionCapacity 将原始 max_concurrent 配置换算为驻留会话数：未配置时取
-// defaultSessions，其余值收敛到 maxSessions 以内。
-func sessionCapacity(requested int) int {
-	switch {
-	case requested == 0:
-		return defaultSessions
-	case requested < 0:
-		return maxSessions
-	default:
-		return min(requested, maxSessions)
-	}
-}
+// maxSessions 限制常驻 CLI 进程数，包含 max_concurrent 配置为不限并发的情况。
+// 每个会话都可能等待工具结果数小时。
+const maxSessions = 32
 
 func claudeError(code runtime.ErrorCode) error {
 	return &runtime.RuntimeError{Code: code, Kind: runtime.KindClaude, Operation: "messages", Message: "Claude Messages operation failed: " + string(code)}
