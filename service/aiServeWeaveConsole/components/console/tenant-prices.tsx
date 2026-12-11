@@ -15,14 +15,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatCredits } from "@/lib/console/billing";
 import { groupByFamily } from "@/lib/console/model-family";
-import { basePrice, parseTenantPrices, priceTiers, type PriceTier, type TenantPrice } from "@/lib/console/tenant-prices";
+import { basePrice, MODEL_PRICE_METERS, parseTenantPrices, priceTiers, type PriceTier, type TenantPrice } from "@/lib/console/tenant-prices";
 import { formatRate } from "@/lib/console/usage-records";
-
-/** COLUMNS are the meters every model's base tier is shown with; the rest
- * (reasoning, long-context tiers, service tiers) are under "show all tiers".
- *
- * COLUMNS 是每个模型基础档直接显示的计量项；推理、长上下文档位和服务等级放在「查看全部档位」里。 */
-const COLUMNS: readonly string[] = ["input", "output", "input.cache_read", "input.cache_write", "input.cache_write.1h"];
 
 /**
  * TenantPrices lists the sale prices of every model this tenant may use, on
@@ -59,14 +53,14 @@ export function TenantPrices({ optional = false, hideNote = false }: { optional?
                   <TableHeader className="bg-muted/40">
                     <TableRow className="hover:bg-transparent">
                       <TableHead className="pl-4"><Message id="tenant.models_98fd0c" /></TableHead>
-                      {COLUMNS.map((meter) => <TableHead key={meter} className="text-right">{meterLabel(meter, t)}</TableHead>)}
+                      {MODEL_PRICE_METERS.map((meter) => <TableHead key={meter} className="text-right">{meterLabel(meter, t)}</TableHead>)}
                       <TableHead className="pr-4"><span className="sr-only"><Message id="tenant.billingPriceShowTiers" /></span></TableHead>
                     </TableRow>
                   </TableHeader>
                   {groupByFamily(prices.data, (price) => price.model).map((group) => (
                     <TableBody key={group.id} className="border-b last:border-b-0">
                       <TableRow className="border-b bg-muted/20 hover:bg-muted/20">
-                        <TableHead scope="rowgroup" colSpan={COLUMNS.length + 2} className="h-auto px-4 py-2.5 text-foreground">
+                        <TableHead scope="rowgroup" colSpan={MODEL_PRICE_METERS.length + 2} className="h-auto px-4 py-2.5 text-foreground">
                           <div className="flex items-center gap-2.5">
                             <ModelFamilyIcon family={group.family} />
                             <span className="text-sm font-semibold">{group.family?.name ?? t("tenant.billingPriceOtherFamily")}</span>
@@ -95,7 +89,7 @@ export function TenantPrices({ optional = false, hideNote = false }: { optional?
 function PriceRow({ price, expanded, onToggle }: { price: TenantPrice; expanded: boolean; onToggle: (expanded: boolean) => void }) {
   const { t, locale } = useI18n();
   const tiers = priceTiers(price);
-  const more = tiers.some((tier) => tier.variant !== "" || tier.aboveInputTokens > 0 || tier.items.some((item) => !COLUMNS.includes(item.meter)));
+  const more = tiers.some((tier) => tier.variant !== "" || tier.aboveInputTokens > 0 || tier.items.some((item) => !MODEL_PRICE_METERS.includes(item.meter)));
   return (
     <>
       <TableRow className="align-top">
@@ -103,7 +97,7 @@ function PriceRow({ price, expanded, onToggle }: { price: TenantPrice; expanded:
           <code className="font-mono text-[13px] break-all">{price.model}</code>
           {price.ratePpm !== 1_000_000 ? <span className="mt-0.5 block text-xs text-muted-foreground">{t("tenant.billingPriceRate", { rate: formatRate(price.ratePpm, locale) })}</span> : null}
         </TableCell>
-        {COLUMNS.map((meter) => {
+        {MODEL_PRICE_METERS.map((meter) => {
           const value = basePrice(price, meter);
           return (
             <TableCell key={meter} className="py-2.5 text-right font-mono tabular-nums">
@@ -121,7 +115,7 @@ function PriceRow({ price, expanded, onToggle }: { price: TenantPrice; expanded:
       </TableRow>
       {expanded ? (
         <TableRow className="hover:bg-transparent">
-          <TableCell colSpan={COLUMNS.length + 2} className="bg-muted/30 px-4 sm:pl-13.5">
+          <TableCell colSpan={MODEL_PRICE_METERS.length + 2} className="bg-muted/30 px-4 sm:pl-13.5">
             <div className="grid gap-3 py-1 sm:grid-cols-2">
               {tiers.map((tier) => <TierList key={`${tier.variant}|${tier.aboveInputTokens}`} tier={tier} />)}
             </div>

@@ -22,7 +22,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatCredits } from "@/lib/console/billing";
+import { formatCredits, MODEL_CACHE_PRICE_METERS } from "@/lib/console/billing";
 import { CATALOG_HISTORY_ACTIONS, parseCatalogHistoryDetail, type CatalogHistoryAction } from "@/lib/console/catalog-history";
 import { parseAuditEntries, parsePlatformOperators, type AuditEntry } from "@/lib/console/contract";
 import { formatDateTime } from "@/lib/console/format";
@@ -226,6 +226,7 @@ export function PricingSection() {
             <TableHead className="text-right"><Message id="operator.pricingBaseInputOutput" /></TableHead>
             <TableHead className="text-right"><Message id="operator.pricingModelRate" /></TableHead>
             <TableHead className="text-right"><Message id="operator.pricingSaleInputOutput" /></TableHead>
+            {MODEL_CACHE_PRICE_METERS.map(meter => <TableHead key={meter} className="text-right">{meterLabel(meter, t)}</TableHead>)}
             <TableHead><span className="sr-only"><Message id="tenant.action" /></span></TableHead>
           </TableRow></TableHeader>
           <TableBody>{view.items.map((item) => {
@@ -242,15 +243,20 @@ export function PricingSection() {
                 <TableCell className="text-right font-mono whitespace-nowrap">{input ? formatCredits(input.baseMicroPerM, locale) : "—"} / {output ? formatCredits(output.baseMicroPerM, locale) : "—"}</TableCell>
                 <TableCell className="text-right font-mono">{formatRate(item.modelRatePPM ?? RATE_ONE)}</TableCell>
                 <TableCell className="text-right font-mono whitespace-nowrap">{input ? formatCredits(input.saleMicroPerM, locale) : "—"} / {output ? formatCredits(output.saleMicroPerM, locale) : "—"}</TableCell>
+                {MODEL_CACHE_PRICE_METERS.map(meter => {
+                  const cache = findViewItem(item.items, meter);
+                  return <TableCell key={meter} className="text-right font-mono">{cache ? formatCredits(cache.saleMicroPerM, locale) : "—"}</TableCell>;
+                })}
                 <TableCell><span className="flex flex-wrap gap-2">
                   <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setExpanded(open ? null : item.model)}>{open ? t("operator.pricingHideDetails") : t("operator.pricingDetails")}</Button>
                   <Button size="sm" variant="outline" aria-label={t("operator.pricingEditModel", { model: item.model })} onClick={() => setEditing({ alias: item.model, nonce: Date.now() })}><Message id="common.edit" /></Button>
                 </span></TableCell>
               </TableRow>
-              {open ? <TableRow><TableCell colSpan={6} className="bg-muted/30"><PriceSummary items={item.items} sale /></TableCell></TableRow> : null}
+              {open ? <TableRow><TableCell colSpan={6 + MODEL_CACHE_PRICE_METERS.length} className="bg-muted/30"><PriceSummary items={item.items} sale /></TableCell></TableRow> : null}
             </React.Fragment>;
           })}</TableBody>
         </Table>}
+        {view.items.length > 0 ? <p className="text-sm text-muted-foreground"><Message id="tenant.billingPricesClaudeHourNote" /></p> : null}
       </CardContent>
     </Card>
     {editing ? <ModelPricingDialog

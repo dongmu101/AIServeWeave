@@ -420,6 +420,25 @@ test("parseCatalog reads the public catalog and tolerates null lists", () => {
   assert.deepEqual(catalog.prices, []);
 });
 
+test("parseCatalog keeps the default base-tier cache prices and accepts older catalog entries", () => {
+  const catalog = parseCatalog({ prices: [
+    { model: "claude-x", input_micro_per_mtok: 3_000_000, output_micro_per_mtok: 15_000_000, items: [
+      { meter: "input.cache_read", price_micro_per_m: 0 },
+      { meter: "input.cache_write", price_micro_per_m: 3_750_000 },
+      { meter: "input.cache_write.1h", price_micro_per_m: 6_000_000 },
+      { meter: "input.cache_write.1h", above_input_tokens: 200_000, price_micro_per_m: 12_000_000 },
+      { meter: "input.cache_write.1h", variant: "priority", price_micro_per_m: 9_000_000 },
+    ] },
+    { model: "local-llama", input_micro_per_mtok: 1_000_000, output_micro_per_mtok: 2_000_000 },
+  ] });
+  assert.deepEqual(catalog.prices, [
+    { model: "claude-x", inputMicroPerMTok: 3_000_000, outputMicroPerMTok: 15_000_000, cachePrices: {
+      "input.cache_read": 0, "input.cache_write": 3_750_000, "input.cache_write.1h": 6_000_000,
+    } },
+    { model: "local-llama", inputMicroPerMTok: 1_000_000, outputMicroPerMTok: 2_000_000, cachePrices: {} },
+  ]);
+});
+
 test("parseCatalog rejects malformed entries", () => {
   assert.throws(() => parseCatalog([]));
   assert.throws(() => parseCatalog({ packages: [{ id: "p", name: "n", kind: "weird", currency: "USD" }] }));

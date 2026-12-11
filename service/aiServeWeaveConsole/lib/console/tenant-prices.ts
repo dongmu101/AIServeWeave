@@ -1,4 +1,4 @@
-import { integer, list, record, required, text } from "./billing.ts";
+import { integer, list, MODEL_CACHE_PRICE_METERS, record, required, text } from "./billing.ts";
 import { compareMeters } from "./usage-records.ts";
 
 /**
@@ -11,6 +11,10 @@ import { compareMeters } from "./usage-records.ts";
  * 本租户按其价格方案可用的每个模型的售价。单价是「micro 点 / 百万单位」（token 计量项
  * 即每百万 token）；1 点 = 1 美元。
  */
+
+/** Base-tier meters shown in the tenant price table and model dialog.
+ * 租户价格表和模型弹窗显示的基础档计量项。 */
+export const MODEL_PRICE_METERS: readonly string[] = ["input", "output", ...MODEL_CACHE_PRICE_METERS];
 
 /** TenantPriceItem is one sale price.
  * TenantPriceItem 是一条售价。 */

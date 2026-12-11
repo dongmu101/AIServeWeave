@@ -12,9 +12,14 @@ type Write = { method: string; path: string; body: unknown };
 test("model pricing warns about unpriced aliases, copies the official price and sends the revision", async ({ page }) => {
   const writes: Write[] = [];
   let conflict = false;
+  const [priced] = EFFECTIVE_PRICES.items;
   await page.route("**/api/operator/operator/v1/billing/effective-prices", route => route.fulfill({ json: {
     ...EFFECTIVE_PRICES, unpriced_aliases: ["local-llama"], unpriced_requests_24h: 12,
-    items: [...EFFECTIVE_PRICES.items, { model: "local-llama", routed: true, source: "none", rate_ppm: 1_000_000, items: [] }],
+    items: [{ ...priced, items: [...priced.items,
+      { meter: "input.cache_read", base_micro_per_m: 300_000, sale_micro_per_m: 450_000 },
+      { meter: "input.cache_write", base_micro_per_m: 3_750_000, sale_micro_per_m: 5_625_000 },
+      { meter: "input.cache_write.1h", base_micro_per_m: 6_000_000, sale_micro_per_m: 9_000_000 },
+    ] }, { model: "local-llama", routed: true, source: "none", rate_ppm: 1_000_000, items: [] }],
   } }));
   await page.route("**/api/operator/operator/v1/billing/pricing/models", async route => {
     const request = route.request();
@@ -30,6 +35,9 @@ test("model pricing warns about unpriced aliases, copies the official price and 
   const row = page.getByRole("row").filter({ hasText: `org/${LONG_TEXT}` });
   await expect(row).toContainText("1.5x");
   await expect(row).toContainText("4.5 / 22.5");
+  await expect(page.getByRole("columnheader", { name: "缓存写入（1 小时）", exact: true })).toBeVisible();
+  await expect(row.getByRole("cell", { name: "5.625", exact: true })).toBeVisible();
+  await expect(row.getByRole("cell", { name: "9", exact: true })).toBeVisible();
   await row.getByRole("button", { name: "全部单价", exact: true }).click();
   await expect(page.getByText("输入超过 200,000 token", { exact: true })).toBeVisible();
 

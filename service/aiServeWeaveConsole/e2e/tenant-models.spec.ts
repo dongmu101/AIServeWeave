@@ -21,6 +21,9 @@ for (const width of [1440, 390, 320]) {
       { model: "tenant-agent-model", source: "catalog", rate_ppm: 800_000, items: [
         { meter: "input", base_micro_per_m: 3_000_000, sale_micro_per_m: 2_400_000 },
         { meter: "output", base_micro_per_m: 15_000_000, sale_micro_per_m: 12_000_000 },
+        { meter: "input.cache_read", sale_micro_per_m: 240_000 },
+        { meter: "input.cache_write", sale_micro_per_m: 3_000_000 },
+        { meter: "input.cache_write.1h", sale_micro_per_m: 4_800_000 },
         { meter: "input", above_input_tokens: 200_000, base_micro_per_m: 6_000_000, sale_micro_per_m: 4_800_000 },
       ] },
       { model: "second-model-preview", source: "catalog", rate_ppm: 1_000_000, items: [
@@ -57,10 +60,10 @@ for (const width of [1440, 390, 320]) {
     await expect(dialog.getByText("同名 API 模型在当前方案下的基础档售价（点 / 百万 token）。")).toBeVisible();
     const items = dialog.getByRole("listitem");
     const priced = items.filter({ has: page.getByText("tenant-agent-model", { exact: true }) });
-    await expect(priced.locator("dt")).toHaveText(["输入", "输出"]);
-    await expect(priced.locator("dd")).toHaveText(["2.4", "12"]);
+    await expect(priced.locator("dt")).toHaveText(["输入", "输出", "缓存读取", "缓存写入（5 分钟）", "缓存写入（1 小时）"]);
+    await expect(priced.locator("dd")).toHaveText(["2.4", "12", "0.24", "3", "4.8"]);
     await expect(items.filter({ has: page.getByText("second-model", { exact: true }) }).locator("dd")).toHaveCount(0);
-    await expect(items.filter({ has: page.getByText("third-model", { exact: true }) }).locator("dd")).toHaveText(["0", "0"]);
+    await expect(items.filter({ has: page.getByText("third-model", { exact: true }) }).locator("dd")).toHaveText(["0", "0", "—", "—", "—"]);
     expect(await dialog.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
     await page.keyboard.press("Escape");
     await page.getByRole("textbox", { name: "搜索 AI 服务或模型" }).fill("missing-model");

@@ -64,6 +64,10 @@ export const EZFP_CURRENCY = "CNY";
  * 别名。 */
 export const DEFAULT_PRICE_MODEL = "*";
 
+/** Cache meters shown beside input and output prices, in display order.
+ * 与输入、输出售价一起显示的缓存计量项，按展示顺序排列。 */
+export const MODEL_CACHE_PRICE_METERS = ["input.cache_read", "input.cache_write", "input.cache_write.1h"] as const;
+
 /** TENANT_ACCOUNT_SALES_VISIBLE says whether tenants are shown in-stock
  * monthly accounts: the billing tab and the pricing page section. It is a
  * front-end switch only; the control plane still serves and authorizes the
@@ -576,7 +580,9 @@ export interface Catalog {
    *
    * `remaining` 是仍未被占用的名额数；早于该字段的控制面不发送，此时为 null。 */
   presales: { id: string; kind: "claude" | "codex"; name: string; priceMinor: number; currency: string; available: boolean; remaining: number | null }[];
-  prices: Pick<ModelPrice, "model" | "inputMicroPerMTok" | "outputMicroPerMTok">[];
+  prices: (Pick<ModelPrice, "model" | "inputMicroPerMTok" | "outputMicroPerMTok"> & {
+    cachePrices: Partial<Record<(typeof MODEL_CACHE_PRICE_METERS)[number], number>>;
+  })[];
 }
 
 /** parseCatalog validates GET /billing/v1/catalog.
@@ -622,9 +628,21 @@ export function parseCatalog(value: unknown): Catalog {
       const remaining = presale.remaining === undefined || presale.remaining === null ? null : count(presale, "remaining");
       return { id: required(presale, "id"), kind, name: required(presale, "name"), priceMinor, currency, available: boolean(presale, "available"), remaining };
     }),
-    prices: list(source.prices, item => {
-      const price = record(item);
-      return { model: required(price, "model"), inputMicroPerMTok: count(price, "input_micro_per_mtok"), outputMicroPerMTok: count(price, "output_micro_per_mtok") };
+    prices: list(source.prices, entry => {
+      const price = record(entry);
+      const cachePrices: Catalog["prices"][number]["cachePrices"] = {};
+      for (const item of list(price.items, record)) {
+        const meter = MODEL_CACHE_PRICE_METERS.find(meter => meter === item.meter);
+        if (meter && (item.variant == null || item.variant === "") && optionalCount(item, "above_input_tokens") === 0) {
+          cachePrices[meter] = count(item, "price_micro_per_m");
+        }
+      }
+      return {
+        model: required(price, "model"),
+        inputMicroPerMTok: count(price, "input_micro_per_mtok"),
+        outputMicroPerMTok: count(price, "output_micro_per_mtok"),
+        cachePrices,
+      };
     }),
   };
 }
