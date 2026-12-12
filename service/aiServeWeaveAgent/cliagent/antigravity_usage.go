@@ -54,8 +54,13 @@ func AntigravityUsageReader(executable string) func(context.Context) (cliusage.A
 	spec := specs[runtime.KindAntigravity]
 	source := os.Environ()
 	return func(ctx context.Context) (cliusage.Account, error) {
+		release, err := acquireAntigravityAccount(source)
+		if err != nil {
+			return cliusage.Account{}, err
+		}
+		defer release()
 		var account cliusage.Account
-		err := withHome(spec, executable, source, func(c *call) error {
+		err = withHome(spec, executable, source, func(c *call) error {
 			c.ctx = ctx
 			var out []byte
 			signedOut := false

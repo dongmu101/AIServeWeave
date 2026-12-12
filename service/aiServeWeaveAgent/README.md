@@ -263,6 +263,20 @@ go test ./service/aiServeWeaveAgent/cliusage ./service/aiServeWeaveAgent/codexcl
 
 上游参考：[Codex app-server 账户额度](https://learn.chatgpt.com/docs/app-server#6-rate-limits-chatgpt)、[Claude Code 订阅窗口说明](https://code.claude.com/docs/en/statusline#rate-limit-usage)。真实账户查询与离线解析测试应分别验收，离线通过不代表本机已登录或已获取额度。
 
+## 单账号并发
+
+同一 Agent 进程内，Claude Code、Codex CLI 和 Antigravity CLI 各自按登录目录计数，每个登录目录最多同时运行 8 个 CLI。运行时的 `max_concurrent` 默认为 8，设为 1～7 可以调低该运行时的并发数。设为 0、负值或大于 8 时仍按 8 执行。
+
+| CLI | 登录目录的确定顺序 |
+| --- | --- |
+| Claude Code | `account_dir` → `CLAUDE_CONFIG_DIR` → `~/.claude` |
+| Codex CLI | `account_dir` → `CODEX_HOME` → `~/.codex` |
+| Antigravity CLI | `HOME`，为空时使用 `USERPROFILE` |
+
+同一 CLI 的多个运行时 ID、热重载前后的实例以及后台检查共用登录目录的名额。Agent 解析已有目录的符号链接，无法合并复制到不同目录的凭据，也不统计其他进程启动的 CLI。
+
+所有本地 CLI 请求还受[整机准入](#整机准入与负载上报)限制，默认总共 8 个执行名额。整机满载时可排队等待。拿到整机名额后若账号已满，Agent 直接返回可重试的 `backpressure`，不会再排一次队。账号满载时跳过健康检查，待下次轮询再查。
+
 ## 同一 CLI 的多个账户
 
 `kind: codex` / `kind: claude` 的运行时可以声明 `account_dir`，让同一台机器以多个订阅账户对外服务。Agent 启动该运行时的 CLI 进程时，把它设为 `CODEX_HOME`（Codex）或 `CLAUDE_CONFIG_DIR`（Claude Code），登录、会话与额度都随目录隔离：
@@ -336,7 +350,7 @@ Agent 每 `-admission-sample-interval`（默认 5s）采集一次本机实时 CP
 | 模型列表、工作流状态/事件/取消、产物读取 | 否 | 否（满载时仍能回应已接下的工作） |
 | 托管供应商（OpenAI、Anthropic 等） | 否 | 否（算力在远端） |
 
-健康/inspect 探测、CLI 额度轮询和 Claude 会话在两轮之间的驻留不占整机信号量。Claude 的单登录限制始终生效。下方 YAML 设置修改后需要重启，命令行显式传入的 flag 优先。
+健康/inspect 探测、CLI 额度轮询和 Claude 会话在两轮之间的驻留不占整机信号量。Claude Code、Codex CLI 和 Antigravity CLI 的[单账号并发](#单账号并发)限制始终生效。下方 YAML 设置修改后需要重启，命令行显式传入的 flag 优先。
 
 `sample_interval` 最小 1s。
 

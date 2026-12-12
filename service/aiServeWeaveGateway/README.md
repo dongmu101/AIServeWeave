@@ -7,7 +7,7 @@
 | 租户入口 | 新租户并发 16，同一租户的所有 Key 共享 | 并发满时最多等 10 秒。每个副本每租户最多 8 个等待请求，所有租户合计最多 128 个 |
 | 对话调度 | 已配置 Redis 时全体副本合计最多 128 个等待请求 | 新对话尝试过的候选全部繁忙时，按模型排队，最多等 180 秒 |
 | Agent 整机 | 本地 CLI 共享 8 个执行名额 | 最多 32 个请求等候，每次最多等 30 秒 |
-| Claude Code | 同一 Agent 内每个登录目录最多 8 个 CLI | 无可用名额时向 Gateway 返回 `backpressure` |
+| Claude Code、Codex CLI、Antigravity CLI | 同一 Agent 内各 CLI 每个登录目录最多 8 个名额 | 无可用名额时向 Gateway 返回 `backpressure` |
 
 租户入口的 `-tenant-queue-max-wait` 和 `-tenant-queue-max-waiters` 分别设置等待时间和单租户等待数，任一设为 0 即关闭入口等待。只有并发满才等。每分钟请求数或 Token 数超限仍立即返回 429。等待入口名额时不占租户并发，也不重复消耗请求额度。已进入对话调度的请求会占租户并发，直到响应结束。
 

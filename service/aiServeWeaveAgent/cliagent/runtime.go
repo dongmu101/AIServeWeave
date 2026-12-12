@@ -25,6 +25,7 @@ import (
 
 	"AIServeWeave/common/idgen"
 	"AIServeWeave/common/runtime"
+	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
 
 // errFinished marks an operation that ended normally, so its context cause is
@@ -93,6 +94,9 @@ func NewFactory(executable string) runtime.Factory {
 		if err := cfg.Validate(); err != nil {
 			return nil, err
 		}
+		if cfg.Kind == runtime.KindAntigravity {
+			cfg.MaxConcurrent = cliprocess.AccountConcurrency(cfg.MaxConcurrent)
+		}
 		root, cancel := context.WithCancel(context.Background())
 		return &Runtime{spec: spec, cfg: cfg, deps: deps, executable: executable, env: os.Environ(), root: root, cancel: cancel,
 			limiter: runtime.NewLimiter(cfg.MaxConcurrent)}, nil
@@ -117,6 +121,14 @@ func (r *Runtime) Close() error {
 	return nil
 }
 
+func acquireAntigravityAccount(env []string) (func(), error) {
+	home := envValue(env, "HOME")
+	if home == "" {
+		home = envValue(env, "USERPROFILE")
+	}
+	return cliprocess.AcquireAccount(runtime.KindAntigravity, home)
+}
+
 // operation combines the caller, runtime lifecycle and injected-clock
 // deadlines. touch resets the idle deadline; finish must be called exactly once.
 //
@@ -130,6 +142,14 @@ func (r *Runtime) operation(parent context.Context, timeout, idle time.Duration)
 	}
 	r.wg.Add(1)
 	r.mu.Unlock()
+	var release func()
+	if r.spec.Kind == runtime.KindAntigravity {
+		release, err = acquireAntigravityAccount(r.env)
+		if err != nil {
+			r.wg.Done()
+			return nil, nil, nil, err
+		}
+	}
 	ctx, cancel := context.WithCancelCause(parent)
 	stopRoot := context.AfterFunc(r.root, func() { cancel(runtime.ErrRuntimeClosed) })
 	activity := make(chan struct{}, 1)
@@ -170,7 +190,15 @@ func (r *Runtime) operation(parent context.Context, timeout, idle time.Duration)
 		default:
 		}
 	}
-	finish = func() { cancel(errFinished); stopRoot(); <-done; r.wg.Done() }
+	finish = func() {
+		cancel(errFinished)
+		stopRoot()
+		<-done
+		if release != nil {
+			release()
+		}
+		r.wg.Done()
+	}
 	return ctx, finish, touch, nil
 }
 
@@ -405,6 +433,9 @@ func (r *Runtime) Probe(ctx context.Context) (runtime.ProbeResult, error) {
 func (r *Runtime) Health(ctx context.Context) (runtime.HealthReport, error) {
 	start := r.deps.Clock.Now()
 	_, err := r.inspect(ctx)
+	if errors.Is(err, runtime.ErrConcurrencyLimit) {
+		err = nil // Skip a busy login's health check.
+	}
 	report := runtime.HealthReport{State: runtime.StateHealthy, CheckedAt: r.deps.Clock.Now(), Latency: r.deps.Clock.Now().Sub(start)}
 	if err != nil {
 		report.State = runtime.StateUnhealthy

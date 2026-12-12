@@ -88,6 +88,46 @@ func newFakeAntigravity(t *testing.T, turn ...string) (*Runtime, string) {
 	return r, home
 }
 
+func TestAntigravityAccountConcurrency(t *testing.T) {
+	r, _ := newFakeAntigravity(t, agyInit, agyUser, agyDelta, agyDone, agyResult)
+	rt, err := NewFactory(r.executable)(runtime.Config{ID: "alias", Kind: runtime.KindAntigravity, MaxConcurrent: -1}, r.deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alias := rt.(*Runtime)
+	defer alias.Close()
+	if got := alias.Descriptor().MaxConcurrent; got != 8 {
+		t.Errorf("advertised capacity = %d, want 8", got)
+	}
+	for _, instance := range []*Runtime{r, alias} {
+		if _, err := instance.Discover(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := chatRequest("gem-low", "hi")
+	for i := range 8 {
+		if _, err := r.ChatStream(t.Context(), req); err != nil {
+			t.Fatalf("stream %d: %v", i+1, err)
+		}
+	}
+	if _, err := alias.ChatStream(t.Context(), req); !errors.Is(err, runtime.ErrConcurrencyLimit) {
+		t.Fatalf("ninth stream through alias: %v, want backpressure", err)
+	}
+	if _, err := AntigravityUsageReader(r.executable)(t.Context()); !errors.Is(err, runtime.ErrConcurrencyLimit) {
+		t.Errorf("usage at capacity: %v", err)
+	}
+	if _, err := alias.Discover(t.Context()); !errors.Is(err, runtime.ErrConcurrencyLimit) {
+		t.Errorf("discovery at capacity: %v", err)
+	}
+	if h, err := alias.Health(t.Context()); err != nil || h.State != runtime.StateHealthy {
+		t.Errorf("health at capacity: %+v, %v", h, err)
+	}
+	_ = r.Close()
+	if _, err := alias.ChatStream(t.Context(), req); err != nil {
+		t.Fatalf("after closing original runtime: %v", err)
+	}
+}
+
 func chatRequest(model, text string) runtime.ChatRequest {
 	return runtime.ChatRequest{Model: model, Messages: []runtime.ChatMessage{{Role: "user", Content: text}}}
 }

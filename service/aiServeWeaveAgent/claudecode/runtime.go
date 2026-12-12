@@ -68,9 +68,7 @@ func NewFactoryWithAttachments(executable string, processor *attachments.Process
 		if cfg.Kind != runtime.KindClaude || executable == "" || deps.Clock == nil {
 			return nil, claudeError(runtime.ErrorInvalidConfig)
 		}
-		if cfg.MaxConcurrent < 0 || cfg.MaxConcurrent > maxSessions {
-			cfg.MaxConcurrent = maxSessions
-		}
+		cfg.MaxConcurrent = cliprocess.AccountConcurrency(cfg.MaxConcurrent)
 		root, cancel := context.WithCancel(context.Background())
 		bridge := newMessagesBridge(executable, "sonnet", nil, deps.Clock)
 		bridge.account = guardFor(cfg.AccountDir)
@@ -130,7 +128,7 @@ func withoutCLITelemetry(env []string) []string {
 //
 // maxSessions 限制常驻 CLI 进程数，包含 max_concurrent 配置为不限并发的情况。
 // 每个会话都可能等待工具结果数小时。
-const maxSessions = 8
+const maxSessions = runtime.MaxCLIAccountConcurrency
 
 func claudeError(code runtime.ErrorCode) error {
 	return &runtime.RuntimeError{Code: code, Kind: runtime.KindClaude, Operation: "messages", Message: "Claude Messages operation failed: " + string(code)}

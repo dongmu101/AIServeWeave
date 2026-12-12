@@ -68,14 +68,6 @@ type Runtime struct {
 // app-server。Health 不读取目录（见 checkLogin）。
 const catalogReuse = 5 * time.Second
 
-// defaultMaxConcurrent applies when max_concurrent is not configured. Every
-// request cold-starts its own app-server process, so the generic default of
-// 32 would let a burst of traffic exhaust the host's memory.
-//
-// defaultMaxConcurrent 用于未配置 max_concurrent 的情况。每个请求都会冷启动一个独立的
-// app-server 进程，通用默认值 32 会让突发流量耗尽本机内存。
-const defaultMaxConcurrent = 8
-
 var _ runtime.InferenceRuntime = (*Runtime)(nil)
 
 // New constructs the Agent-local Codex factory without starting a process.
@@ -91,9 +83,6 @@ func NewFactory(executable string) runtime.Factory {
 		if cfg.Kind == "" {
 			cfg.Kind = runtime.KindCodex
 		}
-		if cfg.MaxConcurrent == 0 { // before Normalize fills the generic default / 在 Normalize 填入通用默认值之前处理
-			cfg.MaxConcurrent = defaultMaxConcurrent
-		}
 		cfg = cfg.Normalize()
 		if err := cfg.Validate(); err != nil {
 			return nil, err
@@ -101,6 +90,7 @@ func NewFactory(executable string) runtime.Factory {
 		if cfg.Kind != runtime.KindCodex || deps.Clock == nil || executable == "" {
 			return nil, &runtime.RuntimeError{Code: runtime.ErrorInvalidConfig, Kind: cfg.Kind, RuntimeID: cfg.ID, Message: "invalid local Codex configuration"}
 		}
+		cfg.MaxConcurrent = cliprocess.AccountConcurrency(cfg.MaxConcurrent)
 		root, cancel := context.WithCancel(context.Background())
 		return &Runtime{cfg: cfg, deps: deps, executable: executable, env: withAccountDir(probeEnv(os.Environ()), cfg.AccountDir), root: root, cancel: cancel,
 			limiter: runtime.NewLimiter(cfg.MaxConcurrent)}, nil
@@ -125,6 +115,10 @@ func (r *Runtime) Close() error {
 	return nil
 }
 
+func acquireAccount(env []string) (func(), error) {
+	return cliprocess.AcquireAccount(runtime.KindCodex, codexHomeDir(env))
+}
+
 // operation combines the caller, runtime lifecycle and injected-clock deadlines.
 // operation 合并调用方、运行时生命周期及注入时钟控制的期限。
 func (r *Runtime) operation(parent context.Context, timeout, idle time.Duration) (context.Context, func(), func(), error) {
@@ -135,6 +129,11 @@ func (r *Runtime) operation(parent context.Context, timeout, idle time.Duration)
 	}
 	r.wg.Add(1)
 	r.mu.Unlock()
+	release, err := acquireAccount(r.env)
+	if err != nil {
+		r.wg.Done()
+		return nil, nil, nil, err
+	}
 	ctx, cancel := context.WithCancelCause(parent)
 	stopRoot := context.AfterFunc(r.root, func() { cancel(runtime.ErrRuntimeClosed) })
 	activity := make(chan struct{}, 1)
@@ -175,7 +174,13 @@ func (r *Runtime) operation(parent context.Context, timeout, idle time.Duration)
 		default:
 		}
 	}
-	finish := func() { cancel(errFinished); stopRoot(); <-done; r.wg.Done() }
+	finish := func() {
+		cancel(errFinished)
+		stopRoot()
+		<-done
+		release()
+		r.wg.Done()
+	}
 	return ctx, finish, touch, nil
 }
 
@@ -556,6 +561,9 @@ func (r *Runtime) Probe(ctx context.Context) (runtime.ProbeResult, error) {
 func (r *Runtime) Health(ctx context.Context) (runtime.HealthReport, error) {
 	start := r.deps.Clock.Now()
 	err := r.checkLogin(ctx)
+	if errors.Is(err, runtime.ErrConcurrencyLimit) {
+		err = nil // Skip a busy login's health check.
+	}
 	report := runtime.HealthReport{State: runtime.StateHealthy, CheckedAt: r.deps.Clock.Now(), Latency: r.deps.Clock.Now().Sub(start)}
 	if err != nil {
 		report.State = runtime.StateUnhealthy
@@ -575,7 +583,11 @@ func (r *Runtime) Discover(ctx context.Context) (runtime.Discovery, error) {
 	if err != nil {
 		return runtime.Discovery{Models: models, Capabilities: runtimeCapabilities(models), DiscoveredAt: r.deps.Clock.Now()}, err
 	}
-	version := cliprocess.Version(ctx, r.executable, r.env)
+	var version string
+	if release, err := acquireAccount(r.env); err == nil {
+		version = cliprocess.Version(ctx, r.executable, r.env)
+		release()
+	}
 	return runtime.Discovery{Version: version, Models: models, Capabilities: runtimeCapabilities(models), DiscoveredAt: r.deps.Clock.Now()}, nil
 }
 

@@ -40,6 +40,18 @@ func TestNormalizeFillsZeroValueDefaults(t *testing.T) {
 	}
 }
 
+func TestNormalizeCLIAccountConcurrency(t *testing.T) {
+	for _, kind := range []Kind{KindClaude, KindCodex, KindAntigravity, KindGrok} {
+		want := 8
+		if kind == KindGrok {
+			want = 10
+		}
+		if got := (Config{Kind: kind}).Normalize().MaxConcurrent; got != want {
+			t.Errorf("%s default concurrency = %d, want %d", kind, got, want)
+		}
+	}
+}
+
 func TestNormalizeLeavesNegativeValuesAsExplicitOptOut(t *testing.T) {
 	cfg := validConfig()
 	cfg.MaxConcurrent = -1

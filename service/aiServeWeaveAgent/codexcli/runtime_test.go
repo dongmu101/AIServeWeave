@@ -32,6 +32,53 @@ func fixtureRuntime(t *testing.T) *Runtime {
 	return r
 }
 
+func TestCodexAccountConcurrency(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CODEX_HOME", dir)
+	r := fixtureRuntime(t)
+	rt, err := NewFactory(os.Args[0])(runtime.Config{ID: "alias", Kind: runtime.KindCodex, AccountDir: dir, MaxConcurrent: 32}, r.deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alias := rt.(*Runtime)
+	defer alias.Close()
+	alias.env = append(alias.env, "AISW_CODEX_FIXTURE=runtime")
+	if got := alias.Descriptor().MaxConcurrent; got != 8 {
+		t.Errorf("advertised capacity = %d, want 8", got)
+	}
+
+	// Unread streams keep their slots until Close reaps the fixture process.
+	var streams []runtime.Stream[runtime.ChatEvent]
+	for i := range 8 {
+		s, err := r.ChatStream(t.Context(), chatRequest())
+		if err != nil {
+			t.Fatalf("stream %d: %v", i+1, err)
+		}
+		streams = append(streams, s)
+	}
+	if _, err := alias.ChatStream(t.Context(), chatRequest()); !errors.Is(err, runtime.ErrConcurrencyLimit) {
+		t.Fatalf("ninth stream through alias: %v, want backpressure", err)
+	}
+	if _, err := alias.GenerateImage(t.Context(), runtime.ImageRequest{Model: ImageModelID, Prompt: "hi"}); !errors.Is(err, runtime.ErrConcurrencyLimit) {
+		t.Errorf("image at capacity: %v", err)
+	}
+	if _, err := readAccountUsage(t.Context(), alias.executable, alias.env); !errors.Is(err, runtime.ErrConcurrencyLimit) {
+		t.Errorf("usage at capacity: %v", err)
+	}
+	if h, err := alias.Health(t.Context()); err != nil || h.State != runtime.StateHealthy {
+		t.Errorf("health at capacity: %+v, %v", h, err)
+	}
+	t.Setenv("CODEX_HOME", t.TempDir())
+	other := fixtureRuntime(t)
+	if _, err := other.ChatStream(t.Context(), chatRequest()); err != nil {
+		t.Fatalf("independent login: %v", err)
+	}
+	_ = streams[0].Close()
+	if _, err := alias.ChatStream(t.Context(), chatRequest()); err != nil {
+		t.Fatalf("after releasing a slot: %v", err)
+	}
+}
+
 func chatRequest() runtime.ChatRequest {
 	return runtime.ChatRequest{Model: "fixture-model", Messages: []runtime.ChatMessage{{Role: "user", Content: "Hello"}}, Tools: []runtime.Tool{{Type: "function", Function: runtime.FunctionDefinition{Name: "echo", Parameters: json.RawMessage(`{"type":"object","properties":{}}`)}}}}
 }

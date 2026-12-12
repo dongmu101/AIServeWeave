@@ -10,12 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	goruntime "runtime"
-	"strings"
 	"sync"
 	"time"
 
 	"AIServeWeave/common/runtime"
+	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
 
 // One login may be declared under several IDs or reloaded while a CLI is running.
@@ -49,15 +48,7 @@ func guardFor(dir string) *accountGuard {
 	if dir == "" {
 		dir = filepath.Join(home, ".claude")
 	}
-	if abs, err := filepath.Abs(dir); err == nil {
-		dir = abs
-	}
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = real
-	}
-	if goruntime.GOOS == "windows" {
-		dir = strings.ToLower(dir)
-	}
+	dir = cliprocess.CanonicalDir(dir)
 	if guard, ok := accounts.Load(dir); ok {
 		return guard.(*accountGuard)
 	}

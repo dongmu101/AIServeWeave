@@ -17,8 +17,11 @@ const (
 	defaultHealthInterval    = 10 * time.Second
 	defaultDiscoveryInterval = 5 * time.Minute
 	defaultMaxConcurrent     = 10
-	defaultClaudeConcurrent  = 8
 )
+
+// MaxCLIAccountConcurrency is the per-login ceiling for Claude Code, Codex and Antigravity.
+// MaxCLIAccountConcurrency 是 Claude Code、Codex 和 Antigravity 每个登录目录的并发上限。
+const MaxCLIAccountConcurrency = 8
 
 // defaultLocalCLIProbeTimeout bounds one probe of a local CLI runtime.
 // defaultLocalCLIProbeTimeout 是本地 CLI 运行时单次探测的期限。
@@ -89,9 +92,11 @@ func (c Config) Normalize() Config {
 		n.DiscoveryInterval = defaultDiscoveryInterval
 	}
 	if n.MaxConcurrent == 0 {
-		n.MaxConcurrent = defaultMaxConcurrent
-		if n.Kind == KindClaude {
-			n.MaxConcurrent = defaultClaudeConcurrent
+		switch n.Kind {
+		case KindClaude, KindCodex, KindAntigravity:
+			n.MaxConcurrent = MaxCLIAccountConcurrency
+		default:
+			n.MaxConcurrent = defaultMaxConcurrent
 		}
 	}
 

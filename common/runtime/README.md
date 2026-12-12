@@ -566,7 +566,7 @@ func (c Config) LogValue() slog.Value
 
 `Normalize` 必须在 `Validate` 之前调用，Registry 的 `Create` 内部按此顺序执行，调用方无需自行拼装。URL 拼接统一走 `url.URL.JoinPath`，保留配置中的路径前缀。
 
-`Config.Normalize` 将零值视为未设置。默认探测超时为 `3s`（本地 CLI 为 `60s`，托管 API 为 `10s`），普通请求超时为 `5m`，流空闲超时为 `60s`，健康检查间隔为 `10s`，发现间隔为 `5m`。单实例并发默认值为 `10`，Claude Code 为 `8`。负值可取消通用并发限制，具体适配器仍可设置更低的上限。Claude Code 在同一个 Agent 内每个登录目录最多同时运行 8 个 CLI 进程，详见[账号保护与恢复](../../service/aiServeWeaveAgent/README.md#claude-账号保护与恢复)。
+`Config.Normalize` 将零值视为未设置。默认探测超时为 `3s`（本地 CLI 为 `60s`，托管 API 为 `10s`），普通请求超时为 `5m`，流空闲超时为 `60s`，健康检查间隔为 `10s`，发现间隔为 `5m`。单实例并发默认值为 `10`，Claude Code、Codex CLI 和 Antigravity CLI 为 `8`。负值可取消通用并发限制。这三种适配器仍各自限制同一个 Agent 进程内每个登录目录最多同时运行 8 个 CLI，详见[单账号并发](../../service/aiServeWeaveAgent/README.md#单账号并发)。
 
 ## 后端接入矩阵
 

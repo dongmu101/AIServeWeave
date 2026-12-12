@@ -107,6 +107,11 @@ func probeWithEnv(ctx context.Context, cfg Config, env []string) (Report, error)
 	if cfg.Timeout < 0 || cfg.Timeout > 2*time.Minute {
 		return Report{}, ErrConfig
 	}
+	release, err := acquireAccount(env)
+	if err != nil {
+		return Report{}, err
+	}
+	defer release()
 	ctx, cancel := context.WithTimeout(ctx, cfg.Timeout)
 	defer cancel()
 	if cfg.Executable == "" {

@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Codex CLI 与 Antigravity CLI 单账号并发（2026-12-12）
+
+同一 Agent 进程内，两种 CLI 各自按登录目录共享 8 个并发名额。整机 CLI 准入默认仍为 8。模拟 CLI 和竞态测试通过，未连接真实账号。见 [Agent 单账号并发](service/aiServeWeaveAgent/README.md#单账号并发)。
+
 ## 对话并发与等待（2026-12-12）
 
 新租户默认并发 16。Gateway 的租户入口最多等 10 秒，启用 Redis 的对话队列默认等 180 秒、全局最多 128 个等待请求。Agent 本机等待默认 30 秒。已有租户配额与显式配置保留。使用临时 Redis 和模拟 Agent 验证了 17 个并发请求，未用生产流量验收。见 [Gateway 并发与排队](service/aiServeWeaveGateway/README.md#并发与排队)。
