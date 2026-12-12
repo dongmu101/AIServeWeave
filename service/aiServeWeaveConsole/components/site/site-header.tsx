@@ -14,11 +14,11 @@ import { readLocale } from "@/lib/server/locale";
 import { readSession } from "@/lib/server/session";
 import { cn } from "@/lib/utils";
 
-/** SITE_CONTAINER is the content column every public header, page and footer
- * shares, so their left and right edges line up.
+/** Public pages share the same gutters at both full and constrained widths.
  *
- * SITE_CONTAINER 是所有公开页首、正文与页脚共用的内容栏，使它们的左右边缘对齐。 */
-export const SITE_CONTAINER = "mx-auto w-full max-w-5xl px-4 sm:px-8";
+ * 公开页的全宽和限宽布局共用相同的左右边距。 */
+export const SITE_CONTAINER_FULL = "w-full px-4 sm:px-8";
+export const SITE_CONTAINER = `${SITE_CONTAINER_FULL} mx-auto max-w-5xl`;
 
 /**
  * SiteHeader is the top bar of the public pages: the product name back to the
@@ -31,14 +31,17 @@ export const SITE_CONTAINER = "mx-auto w-full max-w-5xl px-4 sm:px-8";
  * 登录／注册入口。手机上分成两行——上行是名称与语言，下行是右对齐的操作——而不是在溢出处
  * 随意换行。`signInNext` 是登录后返回的地址。
  */
-export async function SiteHeader({ signInNext = DEFAULT_LANDING }: { signInNext?: string }) {
+export async function SiteHeader({
+  signInNext = DEFAULT_LANDING,
+  fullWidth = false,
+}: { signInNext?: string; fullWidth?: boolean }) {
   const locale = await readLocale();
   const t = createTranslator(locale, await loadMessages(locale));
   const session = await readSession();
 
   return (
     <header className="border-b">
-      <div className={cn(SITE_CONTAINER, "flex flex-wrap items-center gap-x-2 gap-y-3 py-3")}>
+      <div className={cn(fullWidth ? SITE_CONTAINER_FULL : SITE_CONTAINER, "flex flex-wrap items-center gap-x-2 gap-y-3 py-3")}>
         <Link href="/" className="mr-auto font-heading text-base font-semibold tracking-tight">{legalEntity().serviceName}</Link>
         <div className="flex items-center gap-1 sm:order-2"><ContactMenu labels={contactMenuLabels(t)} /><LanguageSwitcher /></div>
         <nav className="order-3 flex w-full flex-wrap items-center justify-end gap-2 sm:order-1 sm:w-auto">

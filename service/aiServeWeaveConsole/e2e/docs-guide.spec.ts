@@ -5,6 +5,20 @@ import { test as visitor } from "@playwright/test";
 // contents, against the compiled-in documents served by the fixtures.
 // 总览页错误码表、客户端接入页与页内目录，使用 fixture 提供的编译内置文档。
 
+visitor("homepage content spans the viewport with aligned gutters on wide screens", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto("/");
+  const width = await page.evaluate(() => document.documentElement.clientWidth);
+  for (const selector of ["header > div", "footer > div"]) {
+    expect(await page.locator(selector).boundingBox()).toMatchObject({ x: 0, width });
+  }
+  await expect(page.locator("#models")).toBeVisible();
+  for (const section of await page.locator("main > section").all()) {
+    expect(await section.boundingBox()).toMatchObject({ x: 32, width: width - 64 });
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+});
+
 visitor("visitors can find the model prices and API docs from the homepage", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 760 });
   await page.goto("/");

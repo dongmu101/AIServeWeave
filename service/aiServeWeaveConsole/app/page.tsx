@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 
 import { ModelPriceTable } from "@/components/site/model-price-table";
 import { SiteFooter } from "@/components/site/site-footer";
-import { SITE_CONTAINER, SiteHeader } from "@/components/site/site-header";
+import { SITE_CONTAINER_FULL, SiteHeader } from "@/components/site/site-header";
 import { TrustSummary } from "@/components/site/trust-summary";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -54,9 +54,9 @@ export default async function Home() {
 
   return (
     <>
-      <SiteHeader />
-      <main className={cn(SITE_CONTAINER, "flex flex-1 flex-col gap-12 py-12 sm:py-20")}>
-        <section className="max-w-3xl">
+      <SiteHeader fullWidth />
+      <main className={cn(SITE_CONTAINER_FULL, "flex flex-1 flex-col gap-12 py-12 sm:py-20")}>
+        <section>
           <div className="flex flex-wrap gap-3">
             <Link href="/pricing" className={cn(buttonVariants({ size: "lg" }))}>{t("site.viewPricing")}</Link>
             <Link href={startHref} className={cn(buttonVariants({ variant: "outline", size: "lg" }))}>{t("site.getStarted")}</Link>
@@ -89,7 +89,7 @@ export default async function Home() {
           )}
         </section>
       </main>
-      <SiteFooter />
+      <SiteFooter fullWidth />
     </>
   );
 }

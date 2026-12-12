@@ -4,7 +4,7 @@ import { loadMessages } from "@/lib/i18n/messages";
 import { createTranslator } from "@/lib/i18n/translate";
 import { legalEntity } from "@/lib/server/legal";
 import { readLocale } from "@/lib/server/locale";
-import { SITE_CONTAINER } from "@/components/site/site-header";
+import { SITE_CONTAINER, SITE_CONTAINER_FULL } from "@/components/site/site-header";
 import { cn } from "@/lib/utils";
 
 /** LEGAL_PATHS are the public pages every footer points to.
@@ -44,7 +44,7 @@ function GitHubMark({ className }: { className?: string }) {
  * SiteFooter 是每个公开页面的页脚：价格与法律文件的链接、营运方名称与联系方式。
  * 支付审核人员会在买家可能到达的每个页面上找这些内容。
  */
-export async function SiteFooter({ className }: { className?: string }) {
+export async function SiteFooter({ className, fullWidth = false }: { className?: string; fullWidth?: boolean }) {
   const locale = await readLocale();
   const t = createTranslator(locale, await loadMessages(locale));
   const entity = legalEntity();
@@ -54,7 +54,7 @@ export async function SiteFooter({ className }: { className?: string }) {
 
   return (
     <footer className={cn("border-t py-6 text-xs text-muted-foreground", className)}>
-      <div className={cn(SITE_CONTAINER, "flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between")}>
+      <div className={cn(fullWidth ? SITE_CONTAINER_FULL : SITE_CONTAINER, "flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between")}>
         <nav aria-label={t("site.legalNav")} className="flex flex-wrap gap-x-4 gap-y-1">
           <Link href={LEGAL_PATHS.pricing} className={link}>{t("site.pricing")}</Link>
           <Link href={LEGAL_PATHS.terms} className={link}>{t("site.terms")}</Link>
