@@ -324,7 +324,7 @@ Agent 每 `-admission-sample-interval`（默认 5s）采集一次本机实时 CP
    - 采样连续失败 3 次，或某项指标连续 3 次缺失，会解除对应的资源紧张状态，避免坏掉的探测让节点永远拒绝工作；此后心跳改报「未上报」，不再发送陈旧数值。
 2. **本机信号量**：
    - `-admission-cli-max` 默认 8，所有本地 CLI 运行时（claude、codex、gemini-cli、cliagent 系列）共享这 8 个执行名额。设为 `0` 可关闭 CLI 准入队列。`-admission-general-max` 默认 `0`，设置正值可限制其他本地后端（ollama、vllm 等）的同时请求数。
-   - 满载后每个请求最多等待 `-admission-queue-max-wait`（默认 1 分钟）。每类最多 `-admission-queue-max-waiters`（默认 32）个请求等待。队列满或排队超时会返回 `backpressure`。若请求自身期限先到，则返回不可重试的 `timeout`。
+   - 满载后每个请求最多等待 `-admission-queue-max-wait`（默认 30 秒）。每类最多 `-admission-queue-max-waiters`（默认 32）个请求等待。队列满或排队超时会返回 `backpressure`。若请求自身期限先到，则返回不可重试的 `timeout`。
    - 本地 CLI 请求在拿到整机执行名额后检查运行时自己的 `max_concurrent`。其他本地后端先检查运行时的并发名额，等待整机名额期间会占用它。
 
 资源闸门的 CPU 和内存阈值默认 `0`，可按节点配置。
@@ -346,7 +346,7 @@ admission:
   memory_low_percent: 10
   cli_max: 6
   general_max: 16
-  queue_max_wait: 1m      # "0s" 表示立即拒绝
+  queue_max_wait: 30s     # "0s" 表示立即拒绝
   queue_max_waiters: 32
 ```
 

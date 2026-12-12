@@ -165,8 +165,12 @@ func run() error {
 		"how many queued workflow tasks this replica's workers hold at once; a worker re-polls a held task for up to 10s before handing it back; ignored when -workflow-queue-max-wait is zero")
 	workflowQueueName := flag.String("workflow-queue-name", "aisw-workflow",
 		"name isolating this deployment's workflow queue in a shared Redis; every replica of one fleet must use the same name")
+	tenantQueueMaxWait := flag.Duration("tenant-queue-max-wait", ratelimit.DefaultTenantWait,
+		"maximum wait for tenant concurrency at the Gateway entrance; zero rejects at once")
+	tenantQueueMaxWaiters := flag.Int("tenant-queue-max-waiters", ratelimit.DefaultTenantWaiters,
+		"maximum concurrency waiters per tenant on this replica (128 across tenants); zero disables waiting")
 	chatQueueMaxWait := flag.Duration(chatQueueMaxWaitFlag, defaultChatQueueMaxWait,
-		"maximum wait for a new Chat Completions, Responses or Messages request when every candidate is busy; defaults to 20s with -redis-addr and zero otherwise; zero disables queueing; continuations and rate-limited candidates never wait")
+		"maximum wait for a new Chat Completions, Responses or Messages request when every candidate is busy; defaults to 180s with -redis-addr and zero otherwise; zero disables queueing; continuations and rate-limited candidates never wait")
 	chatQueueRetryInterval := flag.Duration("chat-queue-retry-interval", waitqueue.DefaultRetryInterval,
 		"how often a queued chat request polls the queue, at least 50ms; ignored when -chat-queue-max-wait is zero")
 	chatQueueMaxWaiters := flag.Int("chat-queue-max-waiters", waitqueue.DefaultMaxWaiters,
@@ -277,6 +281,9 @@ func run() error {
 	// traffic.
 	// 要求排队却没有队列所需的共享存储时，副本拒绝启动，而不是悄悄地立即回答 429：运维已经
 	// 明确开启，在启动时发现好过从流量里发现。
+	if *tenantQueueMaxWait < 0 || *tenantQueueMaxWaiters < 0 {
+		return errors.New("tenant queue wait and waiter count must be non-negative")
+	}
 	chatMaxWait := effectiveChatQueueMaxWait(flag.CommandLine, *redisAddr, *chatQueueMaxWait)
 	if err := validateQueueFlags(*workflowQueueMaxWait, chatMaxWait, *redisAddr); err != nil {
 		return err
@@ -456,6 +463,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	limiter = ratelimit.WithConcurrencyWait(limiter, *tenantQueueMaxWait, *tenantQueueMaxWaiters)
 
 	chatQueue, err := buildChatQueue(sharedRedis, id, *chatQueueName, chatMaxWait, *chatQueueRetryInterval, *chatQueueMaxWaiters, *chatQueueHeadWindow, registry, logger)
 	if err != nil {
@@ -1240,7 +1248,7 @@ const jobqueueDefaultMaxLength = 64
 
 const (
 	chatQueueMaxWaitFlag    = "chat-queue-max-wait"
-	defaultChatQueueMaxWait = 20 * time.Second
+	defaultChatQueueMaxWait = 180 * time.Second
 )
 
 // The implicit default needs Redis. Keep an explicit value so validation can

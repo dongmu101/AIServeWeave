@@ -377,7 +377,7 @@ func (a Actor) canManageKeys() bool {
 var DefaultTenantLimits = quota.Limits{
 	RequestsPerMinute: 1200,
 	TokensPerMinute:   100000000,
-	MaxConcurrent:     8,
+	MaxConcurrent:     16,
 }
 
 // CreateTenant creates a tenant together with its first owner, in that order,

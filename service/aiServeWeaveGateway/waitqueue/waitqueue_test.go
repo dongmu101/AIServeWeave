@@ -237,6 +237,30 @@ func TestWaitResolvesWhenCapacityFreesUp(t *testing.T) {
 	}
 }
 
+func TestDefaultQueueHolds128WaitersAcrossReplicas(t *testing.T) {
+	clock := gatewaytest.NewClock()
+	store := newMemStore(clock)
+	defaultCap := func(c *Config) { c.MaxWaiters = 0 }
+	first := newTestQueue(t, clock, store, "r1", defaultCap)
+	second := newTestQueue(t, clock, store, "r2", defaultCap)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	busy := func() (error, bool) { return errBusy, true }
+	var wg sync.WaitGroup
+	for range 128 {
+		wg.Go(func() { _ = first.Wait(ctx, "m", errBusy, busy) })
+	}
+	waitSize(t, store, 128)
+	if err := second.Wait(ctx, "other-model", errBusy, busy); !errors.Is(err, errBusy) {
+		t.Fatalf("request 129: %v", err)
+	}
+	cancel()
+	wg.Wait()
+	if store.size() != 0 {
+		t.Fatalf("left %d tickets after cancellation", store.size())
+	}
+}
+
 func TestWaitRejectsWhenTheClusterQueueIsFull(t *testing.T) {
 	clock := gatewaytest.NewClock()
 	store := newMemStore(clock)

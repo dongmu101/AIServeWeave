@@ -76,7 +76,7 @@ import (
 // Defaults and bounds applied by New.
 const (
 	DefaultRetryInterval = 250 * time.Millisecond
-	DefaultMaxWaiters    = 64
+	DefaultMaxWaiters    = 128
 	DefaultHeadWindow    = 8
 
 	// MinRetryInterval and MaxMaxWaiters bound the Redis load the queue can
@@ -118,7 +118,7 @@ type Config struct {
 	MaxWait time.Duration
 	// RetryInterval is how often a waiter polls. Default 250ms, at least 50ms.
 	RetryInterval time.Duration
-	// MaxWaiters caps waiting requests across the cluster. Default 64, at
+	// MaxWaiters caps waiting requests across the cluster. Default 128, at
 	// most 1024.
 	MaxWaiters int
 	// HeadWindow is how many tickets at the head of a lane may run a

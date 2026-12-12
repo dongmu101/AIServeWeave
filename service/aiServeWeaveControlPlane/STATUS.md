@@ -484,7 +484,7 @@ go run ./service/aiServeWeaveGateway \
 | 常量 | 值 | 含义 |
 | --- | --- | --- |
 | `signupgate.MaxPerHour` | `30` | 全部署每个整点小时的注册尝试上限，在共享 Redis 中计数（`aisw:signup:window:<小时序号>`），成功与否都计入 |
-| `logic.DefaultTenantLimits` | `1200` / `100000000` / `50` | 新租户的起步配额（请求/分钟、token/分钟、并发，含义同 `common/quota`），与 BootstrapToken 路径相同；之后 owner/admin 可自行调整 |
+| `logic.DefaultTenantLimits` | `1200` / `100000000` / `16` | 新租户的起步配额（请求/分钟、token/分钟、并发，含义同 `common/quota`），与 BootstrapToken 路径相同。已有租户保留原配额，之后 owner/admin 可自行调整 |
 
 可配置的只有 `TrustedProxies`（默认空）：可采信其 `X-Forwarded-For` 的对端（IP 或 CIDR），见「注册 IP」。
 

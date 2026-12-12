@@ -8,11 +8,8 @@
 // Which is right depends on the deployment, so the choice is configuration
 // rather than a decision this package makes for everyone.
 //
-// Enforcement is deliberately not queueing. A request over the limit is
-// rejected immediately with a retry hint, matching the Gateway's standing
-// no-queue property: holding it would consume the very capacity the limit
-// exists to protect, and the caller learns nothing until it eventually times
-// out.
+// Memory and Redis reject immediately. WithConcurrencyWait can briefly wait
+// for a concurrent request to finish. Rate bucket refusals never wait.
 //
 // ratelimit 包在 Gateway 的请求路径上执行租户的 quota.Limits。
 //
@@ -21,9 +18,7 @@
 // 在整个集群上精确，代价是每个请求一次往返。哪一个正确取决于部署方式，所以这个选择
 // 是配置项，而不是本包替所有人做的决定。
 //
-// 执行刻意不排队。超限的请求立刻被拒并附带重试提示，这与 Gateway 一贯的「不排队」
-// 性质一致：把它挂住，消耗的正是限制所要保护的那份容量，而调用方在最终超时之前
-// 什么也学不到。
+// Memory 和 Redis 直接返回判断结果。WithConcurrencyWait 只对并发满的租户短暂排队。
 package ratelimit
 
 import (

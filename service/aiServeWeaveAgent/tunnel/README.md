@@ -86,7 +86,7 @@
 2. **一槽一请求。** 每条 gRPC 流同一时刻只服务一个请求，从而直接继承 HTTP/2 的 per-stream 流控，不需要自研 `stream_id` 多路复用和窗口算法，也不会让一次大产物下载阻塞另一个请求的 token 流。
 3. **传运行时语义，不传 HTTP。** 帧的 payload 是 `runtime.ChatRequest` 等类型的 proto 镜像，Agent 侧直接调用 `rt.ChatStream(ctx, req)`，能力门禁、并发限流、错误脱敏全部复用已实现的 `runtime` 层。
 4. **两侧同构。** Gateway 侧的隧道客户端实现与 Agent 本地适配器**完全相同的接口**，调度器因此不感知 Direct 与 Tunnel 的差别。
-5. **快速失败优于排队。** 无空闲槽时立即返回背压错误让调度器换节点，不在隧道层排队。例外有二：产物读取与输入上传绑定单个节点、无处可换，Gateway 会等该节点的批量槽空出，直到调用方放弃（2026-11-30，见 [Gateway STATUS](../../aiServeWeaveGateway/STATUS.md#tunnelserver-的四条约束)）；另一个是运维显式开启的整机准入（`admission/`，2026-11-14）：本机分类信号量满时，请求可以在 Agent 内有界等待（`-admission-queue-max-wait`，等待数受 `-admission-queue-max-waiters` 限制），超时仍返回可重试的背压。等待期间该请求占着一个隧道槽；资源闸门本身从不等待。
+5. **快速失败优于排队。** 无空闲槽时立即返回背压错误让调度器换节点，不在隧道层排队。例外有二：产物读取与输入上传绑定单个节点、无处可换，Gateway 会等该节点的批量槽空出，直到调用方放弃（2026-11-30，见 [Gateway STATUS](../../aiServeWeaveGateway/STATUS.md#tunnelserver-的四条约束)）；另一个是[整机准入](../README.md#整机准入与负载上报)（本地 CLI 默认开启）：本机分类信号量满时，请求可以在 Agent 内有界等待（`-admission-queue-max-wait` 默认 30 秒，`-admission-queue-max-waiters` 默认每类 32 个等待请求），超时仍返回可重试的背压。等待期间该请求占着一个隧道槽；资源闸门本身从不等待。
 6. **状态只有一个来源。** 节点是否可用由控制流心跳决定，Runtime 是否健康由 `runtime.Manager` 决定，隧道层不另建一套健康判断。
 7. **副本之间完全隔离。** 到某个副本的隧道故障，不影响到其他副本的隧道；`runtime.Manager` 和本地 limiter 是所有副本共享的下游，隧道层之上没有任何跨副本协调。
 

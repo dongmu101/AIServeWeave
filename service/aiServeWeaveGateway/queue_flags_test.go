@@ -15,7 +15,7 @@ func TestChatQueueMaxWaitDefaultAndOverrides(t *testing.T) {
 		want      time.Duration
 		wantError bool
 	}{
-		{name: "Redis enables the default", redisAddr: "redis:6379", want: 20 * time.Second},
+		{name: "Redis enables the default", redisAddr: "redis:6379", want: 180 * time.Second},
 		{name: "standalone keeps queue disabled"},
 		{name: "explicit opt out", redisAddr: "redis:6379", argument: "0"},
 		{name: "explicit wait", redisAddr: "redis:6379", argument: "3s", want: 3 * time.Second},

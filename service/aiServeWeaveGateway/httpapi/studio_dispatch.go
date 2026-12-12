@@ -180,6 +180,9 @@ func (h *handlers) withQuota(ctx context.Context, call func(context.Context)) er
 	}
 	lease, err := h.limiter.Acquire(ctx, identity.TenantID, identity.Limits)
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if rejected, isRejection := asRejection(err); isRejection {
 			h.metrics.RateLimited(rejected.Reason)
 			return rejected

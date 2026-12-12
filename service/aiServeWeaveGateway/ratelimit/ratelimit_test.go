@@ -200,6 +200,28 @@ func TestTenantsAreIsolated(t *testing.T) {
 	})
 }
 
+func TestConcurrencyRefusalDoesNotSpendRequestAllowance(t *testing.T) {
+	runSuite(t, 0, func(t *testing.T, l ratelimit.Limiter, _ *gatewaytest.Clock, _ func() int) {
+		limits := quota.Limits{MaxConcurrent: 1, RequestsPerMinute: 2}
+		first, err := l.Acquire(t.Context(), "tenant", limits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 3 {
+			_, err = l.Acquire(t.Context(), "tenant", limits)
+			if got := rejection(t, err).Reason; got != ratelimit.ReasonConcurrency {
+				t.Fatalf("repeated refusal = %s, want max_concurrent", got)
+			}
+		}
+		first.Release(t.Context(), 0)
+		second, err := l.Acquire(t.Context(), "tenant", limits)
+		if err != nil {
+			t.Fatalf("second request lost its allowance: %v", err)
+		}
+		second.Release(t.Context(), 0)
+	})
+}
+
 func TestMaxConcurrentCountsOnlyUnreleasedLeases(t *testing.T) {
 	runSuite(t, 0, func(t *testing.T, l ratelimit.Limiter, clock *gatewaytest.Clock, _ func() int) {
 		limits := quota.Limits{MaxConcurrent: 2}

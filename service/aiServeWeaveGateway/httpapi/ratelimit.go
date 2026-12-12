@@ -176,6 +176,14 @@ func (h *handlers) rateLimit(next http.Handler) http.Handler {
 
 		lease, err := h.limiter.Acquire(r.Context(), identity.TenantID, identity.Limits)
 		if err != nil {
+			// A canceled wait is not a limiter outage. Never dispatch it.
+			// 请求在等待期间已结束，不能作为限流器故障放行。
+			if cause := r.Context().Err(); cause != nil {
+				if errors.Is(cause, context.DeadlineExceeded) {
+					writeOpenAIError(w, http.StatusGatewayTimeout, "timeout_error", "timeout", "request deadline passed while waiting for tenant capacity")
+				}
+				return
+			}
 			if rejected, isRejection := asRejection(err); isRejection {
 				h.metrics.RateLimited(rejected.Reason)
 				writeRateLimited(w, rejected)

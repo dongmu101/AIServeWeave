@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"AIServeWeave/common/metrics/metricstest"
 	"AIServeWeave/common/quota"
@@ -98,6 +99,34 @@ func TestRateLimitRejectsOverTheRequestAllowance(t *testing.T) {
 	}
 	if body.Error.Code != string(ratelimit.ReasonRequests) {
 		t.Errorf("error.code = %q, want %q", body.Error.Code, ratelimit.ReasonRequests)
+	}
+}
+
+func TestTenantConcurrencyWaitTimeoutReturns429AndRecovers(t *testing.T) {
+	limits := quota.Limits{MaxConcurrent: 1, RequestsPerMinute: 2}
+	l := ratelimit.WithConcurrencyWait(ratelimit.NewMemory(ratelimit.MemoryConfig{}), 10*time.Millisecond, 1)
+	first, err := l.Acquire(t.Context(), "tnt_1", limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, h := newServer(t, httpapi.Config{Verifier: limitedVerifier(limits), Limiter: l})
+	connectNode(t, h, "node-a", "backend-1", chatCapableSnapshot("backend-1", "qwen3:8b"), chatHandler)
+	resp := chat(t, srv.URL, goodKey)
+	defer resp.Body.Close()
+	var body struct {
+		Error struct{ Code string }
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") != "1" || body.Error.Code != "max_concurrent" {
+		t.Fatalf("status=%d retry-after=%q error=%q", resp.StatusCode, resp.Header.Get("Retry-After"), body.Error.Code)
+	}
+	first.Release(t.Context(), 0)
+	next := chat(t, srv.URL, goodKey)
+	defer next.Body.Close()
+	if next.StatusCode != http.StatusOK {
+		t.Fatalf("after release: status=%d", next.StatusCode)
 	}
 }
 

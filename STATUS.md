@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## 对话并发与等待（2026-12-12）
+
+新租户默认并发 16。Gateway 的租户入口最多等 10 秒，启用 Redis 的对话队列默认等 180 秒、全局最多 128 个等待请求。Agent 本机等待默认 30 秒。已有租户配额与显式配置保留。使用临时 Redis 和模拟 Agent 验证了 17 个并发请求，未用生产流量验收。见 [Gateway 并发与排队](service/aiServeWeaveGateway/README.md#并发与排队)。
+
 ## Claude Code 账号保护（2026-12-12）
 
 同一 Agent 下，每个 Claude 登录目录默认最多同时运行 8 个 CLI。明确的账号限制提示会触发持久停用。Gateway 排除相应运行时，Console 和本地设置页提供官方复核入口。建议先升级 Gateway 和 Console，再重启升级后的 Agent。无需数据库迁移。模拟 CLI、隧道测试与模拟节点的浏览器验收通过，未连接真实受限账号。见 [Agent 恢复步骤](service/aiServeWeaveAgent/README.md#claude-账号保护与恢复)。

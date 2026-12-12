@@ -218,7 +218,7 @@ func registerAdmissionFlags() *admissionOptions {
 		"maximum concurrent requests across all local CLI runtimes (claude, codex, gemini-cli, ...); 0 is unlimited")
 	flag.IntVar(&opts.generalMax, "admission-general-max", 0,
 		"maximum concurrent requests across all other local backends (ollama, vllm, ...); 0 is unlimited")
-	flag.DurationVar(&opts.queueMaxWait, "admission-queue-max-wait", time.Minute,
+	flag.DurationVar(&opts.queueMaxWait, "admission-queue-max-wait", 30*time.Second,
 		"how long a request may wait for a full -admission-*-max semaphore before it is refused with backpressure; 0 refuses at once")
 	flag.IntVar(&opts.queueMaxWaiters, "admission-queue-max-waiters", admission.DefaultQueueMaxWaiters,
 		"maximum requests waiting per semaphore; more are refused at once")

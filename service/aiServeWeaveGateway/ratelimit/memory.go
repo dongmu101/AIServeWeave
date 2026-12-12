@@ -113,9 +113,12 @@ func (m *Memory) Acquire(ctx context.Context, tenantID string, limits quota.Limi
 	}
 	state.lastSeen = now
 
+	// Commit the request debit only after every check passes, as in Redis.
+	// 与 Redis 一致，所有检查通过后才扣请求数，排队重试不会重复扣费。
+	requests := state.requests
 	if limits.RequestsPerMinute > 0 {
-		state.requests.configure(float64(limits.RequestsPerMinute), now)
-		if wait, ok := state.requests.take(1, now); !ok {
+		requests.configure(float64(limits.RequestsPerMinute), now)
+		if wait, ok := requests.take(1, now); !ok {
 			return nil, &RejectedError{Reason: ReasonRequests, RetryAfter: wait}
 		}
 	}
@@ -141,6 +144,7 @@ func (m *Memory) Acquire(ctx context.Context, tenantID string, limits quota.Limi
 		// 这一侧无法预测。这里的提示取「不至于变成忙重试邀请」的最小值。
 		return nil, &RejectedError{Reason: ReasonConcurrency, RetryAfter: time.Second}
 	}
+	state.requests = requests
 	state.inflight++
 
 	return &memoryLease{owner: m, tenantID: tenantID}, nil

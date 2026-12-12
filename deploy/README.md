@@ -73,7 +73,16 @@ Registry 签发的服务端证书 CN 都是 `aiserveweave-registry`，Gateway �
 
 ## 对话等待队列
 
-Compose 默认使用 Redis 为候选全部繁忙的新对话请求排队，最长等待 600 秒（`.env` 未设置时；Gateway 自身在配置 Redis 时的默认值为 20 秒）。可在 `deploy/.env` 设置 `GATEWAY_CHAT_QUEUE_MAX_WAIT` 并重建 Gateway。设为 `0` 可关闭排队。多副本部署需让所有副本支持 Redis 对话队列，并使用相同的 `-chat-queue-name`。详见 [Gateway 对话等待队列](../service/aiServeWeaveGateway/STATUS.md#对话请求的全集群等待队列redis2026-11-14)。
+Compose 默认启用租户入口等待和 Redis 对话队列。下列参数可在 `deploy/.env` 修改，重建 Gateway 后生效。升级时请检查已有配置，显式设置的旧值（如 `600s`）仍然优先。
+
+| 环境变量 | 默认值 | 作用 |
+| --- | --- | --- |
+| `GATEWAY_TENANT_QUEUE_MAX_WAIT` | `10s` | 租户并发满时入口等待上限，0 关闭 |
+| `GATEWAY_TENANT_QUEUE_MAX_WAITERS` | `8` | 每个副本每租户的入口等待上限，所有租户合计最多 128 个 |
+| `GATEWAY_CHAT_QUEUE_MAX_WAIT` | `180s` | 候选全部繁忙时新对话等待上限，0 关闭 |
+| `GATEWAY_CHAT_QUEUE_MAX_WAITERS` | `128` | 全集群共享的对话等待上限 |
+
+多副本应统一升级，并使用相同的 `-chat-queue-name`。Agent 本地 `admission.queue_max_wait` 默认 `30s`，显式配置优先。已有租户的并发上限不会随新租户默认值变化。详见 [Gateway 并发与排队](../service/aiServeWeaveGateway/README.md#并发与排队)。
 
 ## 跨地域隧道网络调优
 

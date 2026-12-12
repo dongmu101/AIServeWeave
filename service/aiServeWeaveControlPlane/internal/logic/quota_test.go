@@ -93,8 +93,9 @@ func TestVerifyKeyHashDefaultsToBootstrapLimits(t *testing.T) {
 	// gave it.
 	//
 	// 一个没人为它配置过限制的租户，带着 CreateTenant 给它的起步配额。
-	if got.Limits != logic.DefaultTenantLimits {
-		t.Errorf("Limits = %+v, want %+v for an unconfigured tenant", got.Limits, logic.DefaultTenantLimits)
+	want := quota.Limits{RequestsPerMinute: 1200, TokensPerMinute: 100_000_000, MaxConcurrent: 16}
+	if got.Limits != want {
+		t.Errorf("Limits = %+v, want %+v for an unconfigured tenant", got.Limits, want)
 	}
 }
 

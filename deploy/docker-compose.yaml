@@ -689,8 +689,11 @@ services:
       - -artifact-storage-webdav-dir=${AISW_ARTIFACT_STORAGE_WEBDAV_DIR:-}
       - -redis-addr=redis:6379
       # 对话等待队列默认开启，最长等待 600s。工作流队列按需开启。两个队列共用上面的 Redis。
-      # Chat queueing defaults to a 600s wait. The workflow queue is opt-in. Both use the Redis above.
-      - -chat-queue-max-wait=${GATEWAY_CHAT_QUEUE_MAX_WAIT:-600s}
+      # The chat queue is shared by all replicas. The workflow queue is opt-in.
+      - -chat-queue-max-wait=${GATEWAY_CHAT_QUEUE_MAX_WAIT:-180s}
+      - -chat-queue-max-waiters=${GATEWAY_CHAT_QUEUE_MAX_WAITERS:-128}
+      - -tenant-queue-max-wait=${GATEWAY_TENANT_QUEUE_MAX_WAIT:-10s}
+      - -tenant-queue-max-waiters=${GATEWAY_TENANT_QUEUE_MAX_WAITERS:-8}
       # - -workflow-queue-max-wait=5m
       # - -workflow-queue-max-waiters=256
       # 容器内绑 0.0.0.0，但端口只映射到宿主机回环，因此实际暴露面与
