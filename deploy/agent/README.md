@@ -62,7 +62,7 @@ curl -fsSL --proto '=https' https://www.open7x.com/agent/install.sh | bash -s --
 - Windows 不要在管理员窗口运行，脚本会拒绝提权。计划任务在该用户登录后运行，沿用下文 Windows 约定。
 - 已注册的节点不要重新兑换，升级改用 `--upgrade`；从未注册成功的安装可以直接用新码重跑（见上表）。Windows 安装器暂未包含链路检查与未完成安装替换。
 - 默认服务账户是执行安装的账户，直接沿用它已有的 Codex、Claude 登录：`curl … | sudo bash` 时是 `sudo` 的调用者，以 root 登录直接执行时是 root（安装时打印一行警告）。要使用独立账户时显式加 `--user aiserveweave` 等，不存在则创建无登录 shell 的系统账户。Agent 和它启动的每个 CLI 都拥有 root 权限，并读取 root 的家目录与 CLI 登录；从 root 改回普通账户或反之，仍属于需要显式身份迁移的更换。
-- 节点上已装并登录 Codex CLI 时，Agent 启动后两分钟内会自动注册为 `codex-local`，不需要手写 YAML；条件是用 `--user` 指定的服务账户执行过 `codex login`，且 `codex` 在服务的 PATH 里（npm 全局目录等用 `--path` 补上）。其他推理后端（Ollama、vLLM 等）仍要先在节点上装好。
+- 节点上已装并登录 Codex、Claude Code 或 Antigravity CLI 时，Agent 启动后两分钟内会分别自动注册为 `codex-local`、`claude-local`、`antigravity-local`，不需要手写 YAML；条件是服务账户（默认即执行安装的账户，或 `--user` 指定的账户）执行过对应登录（`codex login`、`claude auth login`、`agy` 登录），且可执行文件在服务的 PATH 里（`agy` 也可在 `~/.local/bin`；npm 全局目录、nvm 等用 `--path` 补上）。其他推理后端（Ollama、vLLM 等）仍要先在节点上装好。
 - 一行命令不会取代手动流程，也不改变 CLI 登录、模型安装等节点侧责任。
 
 下文的手动流程（接入包 ZIP、`--file`/`--checksums` 本地制品）保留为高级用法：离线环境、无法访问平台 `/agent/*`、需要提交号版本或审阅每个文件时使用。

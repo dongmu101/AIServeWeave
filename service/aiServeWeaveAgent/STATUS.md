@@ -42,7 +42,7 @@
 | `agentconfig/` | `-config` YAML 覆盖 Gateway 与本地运行时（默认工作目录 `config.yaml`），显式 flag 优先；viper 为记录在案的依赖例外（[依赖边界](../../docs/agents/dependencies.md#agent-本地-yaml-配置例外)） | 已交付 |
 | `configui/` | 随 Agent 启动（仅监听 `127.0.0.1:8899`），编辑 YAML（仅 `runtimes:` 保存后热重载）、展示连接状态/本地模型/CLI 额度；`-config-ui` 仅运行页面，首次无配置自动进入（[README](README.md#本地设置页面)） | 已交付 |
 | `localdiscovery/` | 探测本机 Ollama（11434）、vLLM/TensorRT-LLM/TokenSpeed（8000，按序互斥）、SGLang（30000）；`-auto-discover=false` 关闭；`-ollama-url` 显式注册 Ollama | 已交付 |
-| `clidiscovery/` | 每 2m 检查 PATH 中已登录（ChatGPT）的 `codex` 并注册 `codex-local`（已有 `kind: codex` 或 `allowed_runtimes` 不含 `codex-local` 时跳过）；注册后进入额度监视，热重载不移除；Claude Code 不自动发现 | 未在真实 Codex 上验收 |
+| `clidiscovery/` | 每 2m 检查 PATH 中已登录的 `codex`（ChatGPT）、`claude`（`claude.ai` 订阅）、`agy`（另查 `~/.local/bin`），分别注册 `codex-local`、`claude-local`、`antigravity-local`（已有同 kind 运行时或 `allowed_runtimes` 不含对应 ID 时跳过该 CLI）；注册后进入额度监视，热重载不移除 | 单元测试通过；未在真实 Codex、Claude Code、Antigravity 上验收 |
 | `cliusage/` | 读取本地 Codex / Claude Code 订阅窗口，展示并上报；提供 `cliusage/guard.go` 本地限流防重放（[README](README.md#本地-cli-账户额度)） | 仅一次性测试；真实耗尽未验收 |
 | `tunnel/` | 节点身份注册/续期、多副本连接、槽池、心跳、运行时配置应用、流式请求/产物转发；执行前强制校验 `allowed_runtimes`；支持停止排空与网络直连兜底 | 槽轮换等经实机联调；细节见下 |
 | `hostresources/` + `admission/` | Hello 前用 `os/exec` 探测 CPU/内存/GPU 数量与显存（不引 `gopsutil`/NVML，失败留零不阻塞，macOS 显存留空）；Gateway 仅用 `min_gpu_memory_bytes` 过滤且不排除零显存节点；`usage_*.go` 采实时 CPU/内存/负载供 `admission/` 闸门与分类信号量（[README](README.md#整机准入与负载上报)） | Linux 容器与 macOS 采样实测通过；真实负载与 Windows 未验收 |
@@ -202,7 +202,7 @@ Agent 记录断线清理、实际退避、Control 流建立、TLS 握手和 Hell
 - **Agent 自动升级**：`ROLLBACK`、Gateway 下发入口、控制面聚合与 Console 灰度未做，平台侧尚无法触发升级。
 - **ComfyUI Managed**：单机多实例未做；排空检查只看本副本 Job，且不等待排空即执行。
 - **托管供应商与远程下发**：设置页只读展示远程运行时、本地「忽略某个远程 ID」未做（停用须在 Console 删除或本地同 ID 覆盖）。
-- **其他**：`workflow/` 仍为占位包；Claude Code 不自动发现；本机自动发现 ≠ 进程生命周期管理；隧道文件转发 ≠ 对象存储或原节点离线后文件可用。
+- **其他**：`workflow/` 仍为占位包；本机自动发现 ≠ 进程生命周期管理；隧道文件转发 ≠ 对象存储或原节点离线后文件可用。
 
 ## 真实环境待验收汇总
 

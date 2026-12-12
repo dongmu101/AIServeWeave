@@ -50,7 +50,13 @@ func (f *fixture) scanner(t *testing.T) *Scanner {
 		Declare:         func(cfg runtime.Config) { f.declared[cfg.ID] = cfg },
 		Undeclare:       func(id string) { delete(f.declared, id) },
 		AllowedRuntimes: f.allowed,
-		LookPath:        func(string) (string, error) { f.lookups++; return "/usr/bin/codex", f.lookupErr },
+		LookPath: func(file string) (string, error) {
+			if file != "codex" {
+				return "", errors.New("not found") // only Codex is installed here / 这里只装了 Codex
+			}
+			f.lookups++
+			return "/usr/bin/codex", f.lookupErr
+		},
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)

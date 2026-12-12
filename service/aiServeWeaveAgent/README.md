@@ -109,7 +109,7 @@ CLI 后端都使用运行 Agent 的同一系统账户的登录状态，凭据留
 
 ### Claude Code
 
-先以运行 Agent 的账户执行 `claude auth login`，确认 `claude` 在 Agent 的 PATH 中，然后声明：
+默认不需要手写声明：以运行 Agent 的账户执行 `claude auth login`（订阅登录，`claude auth status` 的 `authMethod` 为 `claude.ai`），且 `claude` 在 Agent 的 PATH 中时，`-auto-discover`（默认开）在两分钟内自动注册 `claude-local`。已有任何 `kind: claude` 运行时就不再自动注册；要显式管理、使用多个账户或调整参数时手写声明：
 
 ```yaml
 runtimes:
@@ -184,7 +184,7 @@ runtimes:
   - {id: codex-local, kind: codex, probe_timeout: 2m}
 ```
 
-本地 CLI 启动较慢时（CLI 本地状态很大，例如 Codex 的 `sessions` 目录积累到 GB 级；机器负载高；网络需走代理），探测会超时，运行时保持未就绪并定期重试。原因会写进 Agent 日志：首次失败、原因变化时各记一条 `runtime not ready; retrying`，原因不变时每 10 分钟重复一次，超时还带 `hint` 字段；已就绪的运行时变为不健康或恢复时也各记一条。自动发现的 `codex-local` 使用默认期限；要调整，就在 `runtimes:` 里显式声明 `kind: codex`。
+本地 CLI 启动较慢时（CLI 本地状态很大，例如 Codex 的 `sessions` 目录积累到 GB 级；机器负载高；网络需走代理），探测会超时，运行时保持未就绪并定期重试。原因会写进 Agent 日志：首次失败、原因变化时各记一条 `runtime not ready; retrying`，原因不变时每 10 分钟重复一次，超时还带 `hint` 字段；已就绪的运行时变为不健康或恢复时也各记一条。自动发现的 `codex-local`、`claude-local`、`antigravity-local` 使用默认期限；要调整，就在 `runtimes:` 里显式声明对应 kind。
 
 ### 共用上游连接
 
@@ -225,7 +225,7 @@ runtimes:
 
 ## 本地 CLI 账户额度
 
-正常运行的 Agent 在本地配置页面（`-config-ui-addr`）的「推理后端」中显示「CLI 账户额度」。只查询本地声明的 `kind: codex` / `kind: claude` / `kind: antigravity`（配置文件声明的，以及 Agent 自动发现并注册的 `codex-local`；后者不会因热重载而被移出），每个运行时一行（名称后附运行时 ID）；声明了不同 `account_dir` 的运行时各自查询自己的账户（见[同一 CLI 的多个账户](#同一-cli-的多个账户)）。仅配置模式尚未启动运行时，不执行账户查询。
+正常运行的 Agent 在本地配置页面（`-config-ui-addr`）的「推理后端」中显示「CLI 账户额度」。只查询本地声明的 `kind: codex` / `kind: claude` / `kind: antigravity`（配置文件声明的，以及 Agent 自动发现并注册的 `codex-local`、`claude-local`、`antigravity-local`；后者不会因热重载而被移出），每个运行时一行（名称后附运行时 ID）；声明了不同 `account_dir` 的运行时各自查询自己的账户（见[同一 CLI 的多个账户](#同一-cli-的多个账户)）。仅配置模式尚未启动运行时，不执行账户查询。
 
 - Codex 使用原生 app-server 的 `account/rateLimits/read`，读取计量桶的主/次窗口、已用比例、窗口时长与重置时间；多桶响应优先于兼容单桶响应。上游未报告重置时间的窗口无法判断何时过期，不显示，其余窗口照常展示。
 - Claude Code 使用原生 stream-json 控制请求 `get_usage`（`skip_behaviors: true`），读取 5 小时、7 天及可用的 Sonnet/Opus 周窗口。该接口是 CLI 的实验能力，旧版本或账户权限可能不提供；可缺失窗口不显示，所有窗口都缺失时显示暂不可用，不推算额度。
@@ -270,7 +270,7 @@ Claude Code 与 Codex 账号都可经平台[独享包月售卖](../../docs/billi
 
 - 文件无法读取、存在重复 ID 或任一运行时配置非法时，本次重新加载整体放弃，运行中的运行时不受影响；越过这一关后各运行时独立调和，个别失败只保留该运行时原状。
 - 只调和文件声明的运行时；`-ollama-url` 声明的、自动发现的与 Gateway 下发的实例不受影响。
-- 自动发现：`-auto-discover`（默认开）下，Agent 还会每两分钟检查本机是否装了并登录了 Codex CLI，是则以 `codex-local` 注册；PATH 里没有 `codex`、未登录、已有 `kind: codex` 声明、或 `allowed_runtimes` 非空且不含 `codex-local` 时都不注册。`-auto-discover=false` 关闭。Ubuntu 服务的 PATH 不含 nvm、npm 全局目录等，安装时用 `--path` 补上。
+- 自动发现：`-auto-discover`（默认开）下，Agent 还会每两分钟检查本机是否装了并登录了订阅 CLI，依次为 Codex（`codex`，ChatGPT 登录，注册为 `codex-local`）、Claude Code（`claude`，`claude.ai` 订阅登录，注册为 `claude-local`）、Antigravity（`agy`，先查 PATH 再查 `~/.local/bin`，注册为 `antigravity-local`）。各 CLI 独立判断：找不到可执行文件、未登录（探测失败）、已有同 kind 的运行时、或 `allowed_runtimes` 非空且不含对应 ID 时，该 CLI 不注册；未登录的下一轮重试。成功注册时日志记一条 `auto-discovered a local … CLI`，未注册的原因只在 Debug 级别记录。`-auto-discover=false` 全部关闭。Ubuntu 服务的 PATH 不含 nvm、npm 全局目录等，安装时用 `--path` 补上。
 - Gateway 端点、证书、运行时白名单、指标与日志等其余设置仍需重启。重新加载出白名单外的运行时 ID 时，日志会给出警告。
 - 没有 `-config` 文件（也没有设置页面的配置路径）时，`SIGHUP` 只记录一条日志，不做任何改动。
 

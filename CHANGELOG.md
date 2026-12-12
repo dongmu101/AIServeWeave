@@ -19,6 +19,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Added
 
+- Agent 的 CLI 自动发现新增 Claude Code 与 Antigravity：`-auto-discover`（默认开）下，服务账户已订阅登录的 `claude` 注册为 `claude-local`，已登录的 `agy`（PATH 或 `~/.local/bin`）注册为 `antigravity-local`，与 `codex-local` 一样每 2 分钟检查、注册后进入额度监视、热重载不移除；已有同 kind 运行时或 `allowed_runtimes` 不含对应 ID 时跳过。**行为变化**：已登录这两种 CLI 的节点升级后会自动上报它们，不想共享时用 `-auto-discover=false` 或 `allowed_runtimes` 排除。只需升级 Agent。见 [Agent README](service/aiServeWeaveAgent/README.md#运行时热重载)。
+
 - 租户自有对象存储与火山方舟 Key 改为始终开启，部署无需配置：`TenantStorage`、`Ark` 未设置主密钥时，控制面用 HKDF-SHA256 从 `Auth.AccessSecret` 派生各自的主密钥（此时更换 `AccessSecret` 会让已保存的凭据需要重新填写；已设置主密钥的部署行为不变）。`TenantStorage.AllowPrivateEndpoints` 不再要求设置主密钥。Console 不再显示「本部署未开启租户自有对象存储」「当前部署未开启火山方舟 Key 配置」，旧控制面下对应表单直接不显示。只需升级控制面与 Console。见 [ControlPlane STATUS](service/aiServeWeaveControlPlane/STATUS.md#租户自有对象存储2026-11-27)。
 
 - Agent 的 Antigravity 运行时为带档位后缀的模型 ID（`gemini-4-hydrogen-low`、`-high` 等）额外发布基础名（`gemini-4-hydrogen`），请求基础名时按请求的思考档位选择变体。修复 Antigravity 应用接入 Gateway 时因请求不带后缀的模型名而收到 404 `the requested model is not available on any connected node`。只需升级 Agent。见 [CLI 包说明](service/aiServeWeaveAgent/cliagent/README.md)。
