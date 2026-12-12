@@ -23,6 +23,14 @@ const STATUS_TEXT: Record<string, Parameters<Translator>[0]> = {
 export function CliQuota({ usage, now }: { usage: CliUsage | null; now: number }) {
   const { locale, t } = useI18n();
   if (!usage) return <span className="text-xs text-muted-foreground">—</span>;
+  if (usage.status === "restricted") {
+    return (
+      <a href="https://claude.ai/restricted" target="_blank" rel="noopener noreferrer"
+        className="text-xs font-medium whitespace-normal text-destructive underline underline-offset-2">
+        {t("tenant.cliQuotaRestricted")}
+      </a>
+    );
+  }
   if (usage.status !== "ready" || usage.windows.length === 0) {
     const key = STATUS_TEXT[usage.status] ?? "tenant.cliQuotaError";
     return <span className="text-xs text-muted-foreground">{t(key)}</span>;

@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"time"
@@ -17,6 +16,12 @@ import (
 )
 
 const accountUsageID = "aisw_account_usage"
+
+// AccountRestriction reads the local hold for the same login as AccountUsageReader.
+// AccountRestriction 读取与 AccountUsageReader 同一登录的本地停用时间。
+func AccountRestriction(accountDir string) func() time.Time {
+	return guardFor(accountDir).restrictedAt
+}
 
 // ReadAccountUsage uses Claude Code's native get_usage control request without inference.
 // ReadAccountUsage 通过 Claude Code 原生 get_usage 控制请求查询额度，不执行推理。
@@ -38,8 +43,19 @@ func ReadAccountUsage(ctx context.Context) (cliusage.Account, error) {
 // 读取功能开关所用的磁盘缓存（见 withoutCLITelemetry）。
 func AccountUsageReader(accountDir string) func(context.Context) (cliusage.Account, error) {
 	env := withAccountDir(probeEnv(os.Environ()), accountDir)
+	account := guardFor(accountDir)
 	return func(ctx context.Context) (cliusage.Account, error) {
-		return readAccountUsage(ctx, "claude", env)
+		ctx, release, err := account.beginCheck(ctx)
+		if err != nil {
+			return cliusage.Account{}, err
+		}
+		defer release()
+		result, err := readAccountUsage(ctx, "claude", env)
+		if errors.Is(err, errAccountRestricted) {
+			account.restrict()
+			return cliusage.Account{}, loginRestricted()
+		}
+		return result, err
 	}
 }
 
@@ -65,13 +81,15 @@ func readAccountUsage(ctx context.Context, program string, env []string) (cliusa
 	_ = encoder.Encode(map[string]any{"type": "control_request", "request_id": accountUsageID, "request": map[string]any{"subtype": "get_usage", "skip_behaviors": true}})
 	cmd := exec.CommandContext(ctx, program, args...)
 	output := boundedCapture{limit: maxEventBytes}
-	cmd.Dir, cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = dir, env, &requests, &output, io.Discard
+	cmd.Dir, cmd.Env, cmd.Stdin = dir, env, &requests
 	cmd.WaitDelay = time.Second
 	if cliprocess.Configure(cmd) != nil {
 		return cliusage.Account{}, errCLIStart
 	}
 	defer func() { _ = cmd.Cancel() }()
-	if cliprocess.Run(cmd) != nil {
+	if err := runCheck(cmd, &output); err == errAccountRestricted {
+		return cliusage.Account{}, err
+	} else if err != nil {
 		return cliusage.Account{}, errCLIExit
 	}
 	return parseAccountUsage(output.buffer.Bytes())

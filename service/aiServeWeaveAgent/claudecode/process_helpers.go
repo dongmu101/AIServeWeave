@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -209,13 +208,16 @@ func checkAuth(ctx context.Context, program string, env []string) error {
 	defer os.RemoveAll(dir)
 	cmd := exec.CommandContext(ctx, program, "auth", "status", "--json")
 	var output = boundedCapture{limit: 64 * 1024}
-	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, env, &output, io.Discard
+	cmd.Dir, cmd.Env = dir, env
 	cmd.WaitDelay = time.Second
 	if err := cliprocess.Configure(cmd); err != nil {
 		return err
 	}
 	defer func() { _ = cmd.Cancel() }()
-	err = cliprocess.Run(cmd)
+	err = runCheck(cmd, &output)
+	if errors.Is(err, errAccountRestricted) {
+		return err
+	}
 	var status struct {
 		LoggedIn   bool   `json:"loggedIn"`
 		AuthMethod string `json:"authMethod"`

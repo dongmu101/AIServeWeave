@@ -377,6 +377,15 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 	}
 	waitErr := cmd.Wait()
 	s.phases.Exited(cmd.ProcessState)
+	if errors.Is(err, errAccountRestricted) || ((err != nil || waitErr != nil) && stderr.Matches(restrictionText)) {
+		b.account.restrict()
+		return errAccountRestricted
+	}
+	if err != nil && !errors.Is(err, errLoginRefreshBusy) {
+		if record := s.upstream.failure(); record != nil {
+			b.account.pauseAuth(record.status, authScope{model: s.request.Model})
+		}
+	}
 	if s.ctx.Err() != nil {
 		return context.Cause(s.ctx)
 	}
@@ -497,7 +506,13 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 			} `json:"rate_limit_info"`
 		}
 		if json.Unmarshal(line, &envelope) != nil {
+			if len(line) <= maxDiagnostic && restrictionText(string(line)) {
+				return nil, errAccountRestricted
+			}
 			return nil, protocolError("invalid_json")
+		}
+		if (envelope.IsError || envelope.Error != "") && restrictedEvent(line) {
+			return nil, errAccountRestricted
 		}
 		// A warning that the account nears its limit, or a refusal, asks the
 		// quota monitor to refresh now, wherever in the round it arrives, so

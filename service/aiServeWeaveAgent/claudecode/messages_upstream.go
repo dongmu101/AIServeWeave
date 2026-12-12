@@ -77,6 +77,7 @@ type upstreamRecord struct {
 // upstreamCapture 保存一个原生会话的最新上游应答。CLI 内部会重试，因此只有最后一次尝试
 // 描述了本回合。
 type upstreamCapture struct {
+	account        *accountGuard
 	mu             sync.Mutex
 	last           *upstreamRecord
 	requestHeaders http.Header
@@ -155,6 +156,7 @@ func (c *upstreamCapture) record(r *upstreamRecord) {
 // fail marks r failed with the upstream's error document.
 // fail 用上游错误文档把 r 标记为失败。
 func (c *upstreamCapture) fail(r *upstreamRecord, status int, body []byte, inStream bool) {
+	c.account.observeUpstream(body, r.header)
 	c.mu.Lock()
 	r.status, r.body, r.inStream = status, append(json.RawMessage(nil), body...), inStream
 	c.mu.Unlock()
@@ -206,6 +208,9 @@ func (c *upstreamCapture) failure() *upstreamRecord {
 // 订阅凭据，客户端会误认为是自己的 Gateway Key 被拒绝）保持原有形式。只有 429 会改变错误码，
 // 与额度拒绝一样成为可重试的 rate_limited。
 func withUpstream(failure, cause error, capture *upstreamCapture) error {
+	if capture != nil && !capture.account.restrictedAt().IsZero() {
+		return accountHeld()
+	}
 	record := capture.failure()
 	var quota *quotaError
 	upstreamCaused := errors.Is(cause, errCLIResult) || errors.Is(cause, errCLIExit) || errors.Is(cause, errMissingResult) ||
@@ -811,6 +816,10 @@ func (p *upstreamProxy) forward(w http.ResponseWriter, r *http.Request, target *
 		return
 	}
 	defer p.handlers.Done()
+	if !p.capture.account.restrictedAt().IsZero() {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
 	count := p.capture.count
 	counting := count != nil && messages
 	if counting && !count.started.CompareAndSwap(false, true) {
@@ -1010,7 +1019,7 @@ func (p *upstreamProxy) forward(w http.ResponseWriter, r *http.Request, target *
 	}
 	defer response.Body.Close()
 	if counting {
-		count.result <- count.capture(response)
+		count.result <- count.capture(response, p.capture.account)
 		// The CLI supplied authentication, but cannot consume a count response
 		// as a model stream. The runtime reads the captured result and stops it.
 		w.WriteHeader(http.StatusBadRequest)

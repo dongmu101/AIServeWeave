@@ -111,6 +111,11 @@ func (s *Scheduler) Messages(ctx context.Context, c Candidate, req runtime.Messa
 	if !s.candidateAllowed(ctx, c) {
 		return nil, ErrNodeNotAllowed
 	}
+	// A continuation can bypass candidate selection via its pinned runtime.
+	// 续接可以绑定旧运行时，绕过候选筛选。
+	if node, ok := s.server.SchedNode(c.NodeID); ok && claudeRestricted(node.CLIUsage, c.RuntimeID) {
+		return nil, ErrModelUnavailable
+	}
 	req.Model = c.Model
 	return s.server.Runtime(c.NodeID, c.RuntimeID).Messages(ctx, req)
 }

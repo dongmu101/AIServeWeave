@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	tunnelv1 "AIServeWeave/api/proto/tunnel/v1"
+	"AIServeWeave/common/cliusagestatus"
 	"AIServeWeave/common/reqid"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/common/tunnelwire"
@@ -618,6 +619,8 @@ func TestChatBackpressureNeverTripsTheBreaker(t *testing.T) {
 
 	sched := scheduler.New(h.Srv, scheduler.Config{Clock: h.Clock, FailureThreshold: 2})
 	for i := range 10 {
+		// Ready follows ResponseEnd asynchronously. Only the handler should return backpressure here.
+		gatewaytest.WaitFor(t, "node-a's slot to re-park", func() bool { return gatewaytest.IdleCount(h, "node-a") == 1 })
 		_, _, err := sched.Chat(context.Background(), runtime.ChatRequest{Model: "qwen3:8b"})
 		var rtErr *runtime.RuntimeError
 		if !errors.As(err, &rtErr) || rtErr.Code != runtime.ErrorBackpressure {
@@ -691,5 +694,41 @@ func TestChatLogsDispatchDecisionWithRequestID(t *testing.T) {
 
 	if !strings.Contains(buf.String(), "sched-req-id") {
 		t.Errorf("scheduler log = %q, want it to contain the ctx request_id", buf.String())
+	}
+}
+func TestRestrictedClaudeAccountStopsDispatchUntilCleared(t *testing.T) {
+	h := gatewaytest.NewHarness(t, tunnelserver.Config{})
+	client := h.Connect("node-a", "claude-a")
+	snapshot := chatCapableSnapshot("claude-a", "sonnet")
+	snapshot.Descriptor.Kind = runtime.KindClaude
+	snapshot.Discovery.Models[0].Capabilities = runtime.CapabilitySet{runtime.CapabilityMessages: {Level: runtime.SupportSupported}}
+	client.Send(t, &tunnelv1.AgentControl{Body: &tunnelv1.AgentControl_Status{Status: &tunnelv1.RuntimeStatus{
+		Full: true, ReportedAt: timestamppb.New(h.Clock.Now()), Snapshots: tunnelwire.SnapshotsToProto([]runtime.Snapshot{snapshot}),
+	}}})
+	sched := scheduler.New(h.Srv, scheduler.Config{Clock: h.Clock})
+	candidates := func() []scheduler.Candidate { return sched.MessagesCandidates(t.Context(), "sonnet") }
+	gatewaytest.WaitFor(t, "Claude discovery", func() bool { return len(candidates()) == 1 })
+	target := candidates()[0]
+	send := func(id, status string) {
+		client.Send(t, &tunnelv1.AgentControl{Body: &tunnelv1.AgentControl_CliUsage{CliUsage: tunnelwire.CLIUsageReportToProto([]cliusagestatus.Account{{RuntimeID: id, Kind: runtime.KindClaude, Status: status}})}})
+		gatewaytest.WaitFor(t, "CLI status", func() bool {
+			info, _ := h.Srv.Node("node-a")
+			return len(info.CLIUsage) == 1 && info.CLIUsage[0].Status == status && info.CLIUsage[0].RuntimeID == id
+		})
+	}
+	send("claude-b", "restricted")
+	if len(candidates()) != 1 {
+		t.Fatal("sibling login blocked")
+	}
+	send("claude-a", "restricted")
+	if len(candidates()) != 0 {
+		t.Fatal("held account was still a candidate")
+	}
+	if _, err := sched.MessagesContinue(t.Context(), target, runtime.MessagesRequest{Model: "sonnet"}); !errors.Is(err, scheduler.ErrModelUnavailable) {
+		t.Fatalf("continuation: %v", err)
+	}
+	send("claude-a", "pending")
+	if len(candidates()) != 1 {
+		t.Fatal("held account not readmitted")
 	}
 }

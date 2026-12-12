@@ -618,6 +618,7 @@ const tenant = {
   "tenant.cliQuotaChecked": "查询：{time}",
   "tenant.cliQuotaWaitingNextCheck": "已到重置时间，等待下次查询",
   "tenant.cliQuotaPending": "待查询",
+  "tenant.cliQuotaRestricted": "Claude 账号受限，已暂停调用。查看详情或申诉",
   "tenant.cliQuotaUnauthorized": "未登录订阅账户",
   "tenant.cliQuotaUnavailable": "CLI 未提供额度",
   "tenant.cliQuotaError": "额度查询失败",

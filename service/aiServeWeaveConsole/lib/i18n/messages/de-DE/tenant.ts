@@ -630,6 +630,7 @@ const tenant = {
   "tenant.cliQuotaChecked": "Abgefragt: {time}",
   "tenant.cliQuotaWaitingNextCheck": "Zurücksetzungszeit erreicht; warte auf die nächste Abfrage",
   "tenant.cliQuotaPending": "Ausstehend",
+  "tenant.cliQuotaRestricted": "Claude-Konto eingeschränkt. Anfragen pausiert. Details ansehen oder Einspruch einlegen",
   "tenant.cliQuotaUnauthorized": "Abo-Konto nicht angemeldet",
   "tenant.cliQuotaUnavailable": "CLI liefert kein Kontingent",
   "tenant.cliQuotaError": "Kontingentabfrage fehlgeschlagen",

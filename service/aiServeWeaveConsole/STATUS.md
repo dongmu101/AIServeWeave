@@ -1,4 +1,8 @@
 
+## Claude Code 受限提示（2026-12-12）
+
+CLI 额度组件支持八种语言的受限提示与固定官方复核链接。生产构建、类型检查、单元测试和模拟节点的 Chromium 机群页测试通过，未使用真实账号。[恢复说明](README.md#claude-code-账号停用)。
+
 ## Gemini Nano Banana 3（2026-12-12，代码已交付，未连接真实付费上游）
 
 平台运维可在 /operator/node-providers 配置 APIMart 密钥，模型和地址固定，租户表单不显示此选项。 [配置与验收说明](../../docs/studio-nano-banana-3.md)。

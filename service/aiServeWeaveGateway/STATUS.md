@@ -1,5 +1,9 @@
 # aiserveweave-gateway
 
+## Claude Code 停用状态（2026-12-12）
+
+调度器排除明确上报 `restricted` 的 Claude 运行时。已有隧道状态字段可承载此值。测试覆盖同节点其他账号、已有续接以及解除后的重新调度，生产未验收。见[调度说明](README.md#claude-code-账号停用)。
+
 ## Gemini Nano Banana 3（2026-12-12，代码已交付，未连接真实付费上游）
 
 图像 API 与编排支持基础生成和参考图。Studio 专用生成请求支持蒙版及多文件输出，并提供个人图片工程、版本与素材接口。详见 [OpenAPI](openapi.yaml)。 [配置与验收说明](../../docs/studio-nano-banana-3.md)。

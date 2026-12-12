@@ -1,5 +1,9 @@
 # AIServeWeave Console
 
+## Claude Code 账号停用
+
+节点和机群的 CLI 额度区域收到 `restricted` 时显示账号受限提示与官方复核链接。请由账号持有人登录 Claude 复核。服务商解除限制后按 [Agent 恢复步骤](../aiServeWeaveAgent/README.md#claude-账号保护与恢复) 操作。
+
 ## Gemini Nano Banana 3
 
 平台运维可在 /operator/node-providers 配置 APIMart 密钥，模型和地址固定，租户表单不显示此选项。 [配置与验收说明](../../docs/studio-nano-banana-3.md)。

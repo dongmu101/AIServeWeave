@@ -50,7 +50,8 @@ func cliUsageProviders(configs []runtime.Config) []cliusage.Provider {
 		case runtime.KindCodex:
 			providers = append(providers, cliusage.Provider{RuntimeID: cfg.ID, Kind: cfg.Kind, Read: codexcli.AccountUsageReader(cfg.AccountDir), Source: cfg.AccountDir})
 		case runtime.KindClaude:
-			providers = append(providers, cliusage.Provider{RuntimeID: cfg.ID, Kind: cfg.Kind, Read: claudecode.AccountUsageReader(cfg.AccountDir), Source: cfg.AccountDir})
+			providers = append(providers, cliusage.Provider{RuntimeID: cfg.ID, Kind: cfg.Kind, Read: claudecode.AccountUsageReader(cfg.AccountDir), Source: cfg.AccountDir,
+				RestrictedAt: claudecode.AccountRestriction(cfg.AccountDir)})
 		case runtime.KindAntigravity:
 			// agy keeps one login per HOME and takes no account directory.
 			// agy 每个 HOME 一份登录，不接受账户目录。

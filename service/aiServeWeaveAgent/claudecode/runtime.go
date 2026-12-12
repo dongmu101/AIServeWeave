@@ -68,12 +68,12 @@ func NewFactoryWithAttachments(executable string, processor *attachments.Process
 		if cfg.Kind != runtime.KindClaude || executable == "" || deps.Clock == nil {
 			return nil, claudeError(runtime.ErrorInvalidConfig)
 		}
-		if cfg.MaxConcurrent < 0 {
+		if cfg.MaxConcurrent < 0 || cfg.MaxConcurrent > maxSessions {
 			cfg.MaxConcurrent = maxSessions
 		}
-		cfg.MaxConcurrent = min(cfg.MaxConcurrent, maxSessions)
 		root, cancel := context.WithCancel(context.Background())
 		bridge := newMessagesBridge(executable, "sonnet", nil, deps.Clock)
+		bridge.account = guardFor(cfg.AccountDir)
 		if processor != nil {
 			bridge.processor = processor
 		}
@@ -97,6 +97,7 @@ func NewFactoryWithAttachments(executable string, processor *attachments.Process
 		if logger == nil {
 			logger = slog.Default()
 		}
+		bridge.account.bindLogger(logger, cfg.ID)
 		return &Runtime{cfg: cfg, bridge: bridge, root: root, cancel: cancel, logger: logger, metrics: deps.Metrics, quota: deps}, nil
 	}
 }
@@ -129,7 +130,7 @@ func withoutCLITelemetry(env []string) []string {
 //
 // maxSessions 限制常驻 CLI 进程数，包含 max_concurrent 配置为不限并发的情况。
 // 每个会话都可能等待工具结果数小时。
-const maxSessions = 32
+const maxSessions = 8
 
 func claudeError(code runtime.ErrorCode) error {
 	return &runtime.RuntimeError{Code: code, Kind: runtime.KindClaude, Operation: "messages", Message: "Claude Messages operation failed: " + string(code)}
@@ -146,6 +147,11 @@ func (r *Runtime) Descriptor() runtime.Descriptor {
 func (r *Runtime) Close() error { r.cancel(); r.bridge.close(); return nil }
 
 func (r *Runtime) inspect(parent context.Context, discover bool) ([]string, error) {
+	parent, release, err := r.bridge.account.beginCheck(parent)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	r.bridge.mu.Lock()
 	if r.bridge.closed {
 		r.bridge.mu.Unlock()
@@ -167,13 +173,21 @@ func (r *Runtime) inspect(parent context.Context, discover bool) ([]string, erro
 		}
 	}()
 	defer func() { cancel(); stopRoot(); stopTimer(); <-done }()
-	if checkAuth(ctx, r.bridge.program, r.bridge.cliEnv()) != nil {
+	if err := checkAuth(ctx, r.bridge.program, r.bridge.cliEnv()); err != nil {
+		if errors.Is(err, errAccountRestricted) {
+			r.bridge.account.restrict()
+			return nil, loginRestricted()
+		}
 		return nil, claudeError(runtime.ErrorUnauthorized)
 	}
 	if !discover {
 		return nil, nil
 	}
 	models, err := discoverModels(ctx, r.bridge.program, r.bridge.cliEnv())
+	if errors.Is(err, errAccountRestricted) {
+		r.bridge.account.restrict()
+		return nil, loginRestricted()
+	}
 	if err != nil {
 		return nil, claudeError(runtime.ErrorProtocol)
 	}
@@ -211,6 +225,9 @@ func (r *Runtime) Probe(ctx context.Context) (runtime.ProbeResult, error) {
 // Health 验证本机订阅登录仍可用。
 func (r *Runtime) Health(ctx context.Context) (runtime.HealthReport, error) {
 	_, err := r.inspect(ctx, false)
+	if errors.Is(err, errCapacity) {
+		err = nil // Skip the probe when there is no free slot.
+	}
 	state := runtime.StateHealthy
 	if err != nil {
 		state = runtime.StateUnhealthy
@@ -240,7 +257,11 @@ func (r *Runtime) Discover(ctx context.Context) (runtime.Discovery, error) {
 	for i, id := range models {
 		list = append(list, runtime.Model{ID: id, DisplayName: id, DisplayOrder: uint32(i + 1), Capabilities: caps})
 	}
-	version := cliprocess.Version(ctx, r.bridge.program, r.bridge.env)
+	var version string
+	if checkCtx, release, err := r.bridge.account.beginCheck(ctx); err == nil {
+		version = cliprocess.Version(checkCtx, r.bridge.program, r.bridge.env)
+		release()
+	}
 	return runtime.Discovery{Version: version, Capabilities: caps, Models: list, DiscoveredAt: r.bridge.clock.Now()}, nil
 }
 
@@ -270,6 +291,9 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 	if len(req.JSON) > tunnelwire.MaxMessagesJSONBytes {
 		return nil, r.rejectMessages(runtime.ErrorInvalidConfig, "request_too_large", nil)
 	}
+	if !r.bridge.account.restrictedAt().IsZero() {
+		return nil, accountHeld()
+	}
 	var parsed messagesRequest
 	if decodeMessagesRequest(req.JSON, req.Native, &parsed) != nil {
 		return nil, r.rejectMessages(runtime.ErrorCapability, "unsupported_request_shape", nil)
@@ -293,6 +317,9 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 	started := r.bridge.clock.Now()
 	s, err := r.bridge.acquire(principal{req.TenantID, req.KeyID}, parsed)
 	if err != nil {
+		if _, ok := err.(*runtime.RuntimeError); ok {
+			return nil, err
+		}
 		code := runtime.ErrorInvalidConfig
 		reason := "session_rejected"
 		switch {
@@ -360,6 +387,7 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 		s.mu.Unlock()
 		if !keep {
 			s.cancel()
+			<-s.done
 		}
 		runtime.RecordRequestTiming(parent, runtime.RequestTiming{ClaudeCLI: r.bridge.clock.Now().Sub(started)})
 		if err != nil {
@@ -387,6 +415,9 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 // 本机 CLI 的设置、隔离、流与结果失败按后端失败报告，会话计时器到期按超时报告，其他失败仍保留
 // 隐去细节的协议错误分类。
 func (r *Runtime) roundError(err error) error {
+	if errors.Is(err, errAccountRestricted) {
+		return accountHeld()
+	}
 	if message := runtime.MessagesRejectionMessage(err); message != "" {
 		var failure *runtime.RuntimeError
 		_ = errors.As(err, &failure)

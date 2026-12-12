@@ -124,10 +124,24 @@ runtimes:
 也可以在设置页面「本地 AI」分组选择 Claude Code CLI。Gateway 必须配置控制面 API Key 校验和共享 `-redis-addr`；静态 key 没有租户归属，不能用于原生 Claude 续接。
 
 - 模型目录由 CLI 的 `initialize` 控制请求获取，不执行推理；只发布 `resolvedModel` 返回的真实 ID，不发布 `default`、`sonnet`、`opus` 等简称，请求的模型 ID 原样传给 `--model`。启用别名路由时，公共别名须指向目录中实际存在的目标。
-- 每个运行时默认 8 个 CLI 会话，`max_concurrent` 最多 32。名额满时淘汰等待工具结果最久的空闲会话。CLI 生成阶段沉默 10 分钟才回收，持续输出的长回合不受限。
+- 每个 Claude 运行时默认最多同时运行 8 个 CLI 会话。`max_concurrent` 设为 1～7 可调低该运行时的上限。设为 0、负值或大于 8 时，上限仍为 8。详见[账号保护与恢复](#claude-账号保护与恢复)。
 - 客户端需要关闭缓存和实验 beta；原版 Claude Code 客户端建议关闭 thinking。
 - 固定 CLI 版本：Agent 启动的 CLI 都带 `DISABLE_AUTOUPDATER=1`，但同一系统账户下交互使用的 Claude Code（包括 IDE 扩展）仍会自动更新 PATH 上的同一份 CLI。生产主机应以专用服务账户运行 Agent，且不在该账户下交互使用 `claude`；也可以把固定版本装到专用目录并放在 Agent PATH 的最前面。升级前先跑门控测试，见 [CLI 版本与工具隔离](claudecode/README.md#cli-版本与工具隔离)。
 - 请求参数、续接规则与联调命令见 [Claude 包说明](claudecode/README.md)。
+
+#### Claude 账号保护与恢复
+
+范围为同一 Agent 进程内的 `kind: claude`。按 `account_dir`、继承的 `CLAUDE_CONFIG_DIR`、用户主目录下的 `.claude` 依次确定登录目录，解析已有目录的符号链接。多个运行时 ID、多个 Gateway 连接和热重载前后的运行时共享该目录的 8 个名额。不同目录独立计数，所有本地 CLI 请求仍受整机 `admission.cli_max` 限制（默认 8）。Agent 不读取登录凭证，无法辨认被复制到不同目录的同一账号，也不控制其他 Agent 进程或手工启动的 CLI。
+
+- 推理和计数各占一个名额。认证、模型发现、版本和额度查询也占用名额，同一目录的后台检查每次只运行一个。兼容桥接等待工具结果期间仍占用名额，原会话可续接。运行时达到会话上限时，新推理可回收该运行时等待工具结果最久的空闲会话。没有可用名额时，账号保护逻辑向新请求返回 `backpressure`，后台检查跳过本轮。
+- 明确的 Claude 账号限制提示（例如 `Your account is on hold and can't use Claude Code.`）会停用整个登录目录。Agent 取消该目录正在运行的推理、计数和后台检查，拒绝启动新的 CLI，额度状态改为 `restricted`，不再显示旧额度。Gateway 收到变更后停止选用对应运行时，含已绑定的工具续接。上报使用现有状态轮询，默认每 2 秒检查一次。传播期间 Agent 本地仍拦截。推理和计数在本地拦截时返回不可重试的后端错误。
+- 原生上游最终鉴权失败时，401 暂停该登录的新推理与计数 1 分钟，403 只暂停同模型的同类操作 1 分钟。两种短暂停用都只保存在内存中。429 继续走[额度冷却](#额度耗尽与限流)。普通模型回复中提到账号受限不会触发熔断。
+
+恢复步骤如下。
+
+1. 在 Agent 本地设置或 Console 节点页查看告警。使用受限账号打开 [Claude 官方复核页面](https://claude.ai/restricted)。日志中的 `marker` 是该登录对应的标记文件名，`request_id` 仅在上游提供可识别的请求 ID 时有值。
+2. 确认限制已由服务商解除后，停止 Agent。以运行 Agent 的系统账户进入 `~/.aiserveweave/claude-holds/`，只将该 `marker` 对应的 `.hold` 文件改名为 `.hold.reviewed`。标记为空文件，不保存账号名、对话或凭证。若日志为 `persisted=false`，本进程仍会停用该登录，但重启前需排查主目录与写权限。
+3. 重新启动 Agent，确认该登录通过探测并恢复模型上报。单独热重载或等待额度重置不会清除停用状态。升级前已出现的报错不会自动从历史日志导入。
 
 ### Codex
 
@@ -322,7 +336,7 @@ Agent 每 `-admission-sample-interval`（默认 5s）采集一次本机实时 CP
 | 模型列表、工作流状态/事件/取消、产物读取 | 否 | 否（满载时仍能回应已接下的工作） |
 | 托管供应商（OpenAI、Anthropic 等） | 否 | 否（算力在远端） |
 
-健康/inspect 探测、CLI 额度轮询和 Claude 会话在两轮之间的驻留不受准入控制，会话数仍由 Claude 运行时自己的上限管。YAML 写法如下，命令行显式传入的 flag 优先，修改后需要重启：
+健康/inspect 探测、CLI 额度轮询和 Claude 会话在两轮之间的驻留不占整机信号量。Claude 的单登录限制始终生效。下方 YAML 设置修改后需要重启，命令行显式传入的 flag 优先。
 
 `sample_interval` 最小 1s。
 

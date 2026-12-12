@@ -214,7 +214,7 @@ func registerAdmissionFlags() *admissionOptions {
 		"refuse new heavy work while available memory is at or below this percent of total; 0 disables")
 	flag.Float64Var(&opts.hysteresisPercent, "admission-hysteresis", admission.DefaultHysteresisPercent,
 		"percentage points a value must move back past its threshold before pressure clears")
-	flag.IntVar(&opts.cliMax, "admission-cli-max", 0,
+	flag.IntVar(&opts.cliMax, "admission-cli-max", 8,
 		"maximum concurrent requests across all local CLI runtimes (claude, codex, gemini-cli, ...); 0 is unlimited")
 	flag.IntVar(&opts.generalMax, "admission-general-max", 0,
 		"maximum concurrent requests across all other local backends (ollama, vllm, ...); 0 is unlimited")

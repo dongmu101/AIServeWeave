@@ -618,6 +618,7 @@ const tenant = {
   "tenant.cliQuotaChecked": "조회: {time}",
   "tenant.cliQuotaWaitingNextCheck": "초기화 시각이 지났습니다. 다음 조회를 기다리는 중",
   "tenant.cliQuotaPending": "조회 대기",
+  "tenant.cliQuotaRestricted": "Claude 계정 제한으로 요청이 중지되었습니다. 세부 정보 확인 또는 이의 제기",
   "tenant.cliQuotaUnauthorized": "구독 계정에 로그인되지 않음",
   "tenant.cliQuotaUnavailable": "CLI가 한도를 제공하지 않음",
   "tenant.cliQuotaError": "한도 조회 실패",

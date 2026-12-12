@@ -119,6 +119,7 @@
   "u.note": "Cuota de suscripción compartida de las CLI declaradas localmente, independiente de los límites del inquilino y los tokens por solicitud. Se consulta como máximo una vez por minuto. El porcentaje restante se calcula del uso informado y no es una cantidad de tokens.",
   "u.pending": "Esperando consulta",
   "u.ready": "Cuota de suscripción disponible",
+  "u.restricted": "Cuenta de Claude restringida. Solicitudes en pausa. Ver detalles o apelar",
   "u.unauthorized": "Inicio de sesión no disponible. Accede a la CLI con la cuenta del sistema que ejecuta el Agent.",
   "u.unavailable": "La CLI no proporcionó la cuota. Revisa la versión y los permisos de la cuenta o actualiza más tarde.",
   "u.error": "Error al consultar la cuota. Revisa la CLI o vuelve a intentarlo más tarde.",

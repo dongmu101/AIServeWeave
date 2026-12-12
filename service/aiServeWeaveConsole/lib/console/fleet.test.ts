@@ -245,6 +245,8 @@ test("fleet parses the CLI subscription quota a node reports", () => {
   const account = parse(usage)?.cliUsage[0];
   assert.equal(account?.runtimeId, "codex-local");
   assert.equal(account?.windows[0].usedPercent, 0);
+  assert.deepEqual(parse([{ runtime_id: "claude-local", kind: "claude", status: "restricted" }])?.cliUsage,
+    [{ runtimeId: "claude-local", kind: "claude", status: "restricted", checkedAt: null, windows: [] }]);
   assert.deepEqual(parse()?.cliUsage, []);
   assert.throws(() => parse([{ status: "ready" }]), ApiError);
 });

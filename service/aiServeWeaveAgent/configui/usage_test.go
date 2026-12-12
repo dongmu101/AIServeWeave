@@ -73,3 +73,14 @@ func TestCLIUsagePercentagesAvoidFloatingPointArtifacts(t *testing.T) {
 		t.Fatalf("used=%s remaining=%s, want 68.9%% and 31.1%%", window.Used, window.Remaining)
 	}
 }
+func TestCLIUsageShowsClaudeReviewWithoutProbing(t *testing.T) {
+	monitor := cliusage.NewMonitor(runtime.NewSystemClock(), []cliusage.Provider{{Kind: runtime.KindClaude, RuntimeID: "a", RestrictedAt: func() time.Time { return time.Unix(1800000000, 0) }, Read: func(context.Context) (cliusage.Account, error) {
+		t.Error("polled a restricted login")
+		return cliusage.Account{}, nil
+	}}})
+	w := httptest.NewRecorder()
+	newUsageHandler(monitor)(w, httptest.NewRequest("GET", "/status/cli-usage", nil))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `href="https://claude.ai/restricted"`) {
+		t.Fatalf("missing Claude review link: %s", w.Body.String())
+	}
+}

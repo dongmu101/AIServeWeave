@@ -58,6 +58,14 @@ var stderrCategories = []struct {
 	{"crashed", []string{"panicked at", "segmentation fault", "fatal error", "uncaught exception"}},
 }
 
+// Matches tests a diagnostic locally without adding raw stderr to an error.
+// Matches 在本地识别诊断，不把标准错误原文带入错误对象。
+func (t *StderrTail) Matches(match func(string) bool) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return match(string(t.data))
+}
+
 // Category reduces the kept standard error to a fixed category: one of
 // stderrCategories, "other" for unrecognized output, or "" when the CLI
 // wrote nothing.

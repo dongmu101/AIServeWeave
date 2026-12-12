@@ -119,6 +119,7 @@
   "u.note": "Quota d’abonnement partagé des CLI déclarées localement, distinct des limites du locataire et des jetons par requête. Une interrogation par minute au maximum. Le pourcentage restant est calculé à partir de l’utilisation déclarée et ne représente pas un nombre de jetons.",
   "u.pending": "En attente de consultation",
   "u.ready": "Quota d’abonnement disponible",
+  "u.restricted": "Compte Claude restreint. Requêtes suspendues. Voir les détails ou faire appel",
   "u.unauthorized": "Connexion à l’abonnement indisponible. Connectez la CLI avec le compte système de l’Agent.",
   "u.unavailable": "La CLI ne fournit pas de quota. Vérifiez sa version et les droits du compte, ou actualisez plus tard.",
   "u.error": "Échec de consultation du quota. Vérifiez la CLI ou réessayez plus tard.",

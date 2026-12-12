@@ -183,3 +183,22 @@ func TestMonitorKeepsSupportedKinds(t *testing.T) {
 		t.Fatalf("snapshot = %+v, want the Antigravity and Claude accounts only", got)
 	}
 }
+func TestMonitorReportsHoldWithoutWaitingForQuotaRefresh(t *testing.T) {
+	clock := &usageClock{now: time.Unix(1800000000, 0)}
+	var held time.Time
+	var reads atomic.Int32
+	m := NewMonitor(clock, []Provider{{Kind: runtime.KindClaude, RuntimeID: "a", RestrictedAt: func() time.Time { return held }, Read: func(context.Context) (Account, error) {
+		reads.Add(1)
+		return Account{Windows: []Window{{Name: "five_hour", UsedPercent: 38}}}, nil
+	}}})
+	m.Refresh(t.Context())
+	held = clock.now
+	if got := m.Snapshot()[0]; got.Status != "restricted" || len(got.Windows) != 0 || got.CheckedAt != held {
+		t.Fatalf("stale quota after hold: %+v", got)
+	}
+	clock.now = clock.now.Add(time.Hour)
+	m.Refresh(t.Context())
+	if reads.Load() != 1 || m.Snapshot()[0].Stale {
+		t.Fatal("a restricted account was polled or expired")
+	}
+}

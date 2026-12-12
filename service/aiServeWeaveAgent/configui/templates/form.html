@@ -494,9 +494,13 @@ document.addEventListener('aisw:locale', () => {
 <div id="cli-usage" role="status" aria-live="polite">
 <div class="quota-grid">
 {{range .Accounts}}
-<section class="runtime-card" data-usage-checked="{{.CheckedAt}}">
+<section class="runtime-card" data-usage-checked="{{if ne .StatusKey "u.restricted"}}{{.CheckedAt}}{{end}}">
 <strong>{{.Name}}</strong>
+{{if eq .StatusKey "u.restricted"}}
+<p class="error"><a href="https://claude.ai/restricted" target="_blank" rel="noopener noreferrer" data-i18n="u.restricted">{{$.Text.Text "u.restricted"}}</a></p>
+{{else}}
 <p class="hint"><span data-i18n="{{.StatusKey}}">{{$.Text.Text .StatusKey}}</span></p>
+{{end}}
 <p class="error" data-usage-stale{{if not .Stale}} hidden{{end}}><span data-i18n="u.stale">{{$.Text.Text "u.stale"}}</span></p>
 {{range .Windows}}
 <div class="quota-window" data-usage-reset="{{.Reset}}">

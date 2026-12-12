@@ -618,6 +618,7 @@ const tenant = {
   "tenant.cliQuotaChecked": "確認：{time}",
   "tenant.cliQuotaWaitingNextCheck": "リセット時刻を過ぎました。次回の確認待ちです",
   "tenant.cliQuotaPending": "確認待ち",
+  "tenant.cliQuotaRestricted": "Claude アカウントの制限によりリクエストを停止しました。詳細の確認・異議申し立て",
   "tenant.cliQuotaUnauthorized": "サブスクリプションにログインしていません",
   "tenant.cliQuotaUnavailable": "CLI が枠を提供していません",
   "tenant.cliQuotaError": "枠の取得に失敗しました",

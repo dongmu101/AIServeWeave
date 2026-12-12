@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"AIServeWeave/common/browserlang"
+	"AIServeWeave/common/cliusagestatus"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveAgent/cliusage"
 )
@@ -49,6 +50,8 @@ func currentCLIUsage(monitor *cliusage.Monitor, locale browserlang.Locale) cliUs
 		switch account.Status {
 		case "ready":
 			entry.StatusKey = "u.ready"
+		case cliusagestatus.StatusRestricted:
+			entry.StatusKey = "u.restricted"
 		case "unauthorized":
 			entry.StatusKey = "u.unauthorized"
 		case "unavailable":

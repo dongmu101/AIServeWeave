@@ -411,7 +411,7 @@ func CLIUsageFromAccounts(accounts []cliusagestatus.Account) []CLIUsage {
 			continue
 		}
 		view := CLIUsage{RuntimeID: account.RuntimeID, Kind: string(account.Kind), Status: "error"}
-		if cliUsageStatuses[account.Status] {
+		if cliUsageStatuses[account.Status] || (account.Kind == runtime.KindClaude && account.Status == cliusagestatus.StatusRestricted) {
 			view.Status = account.Status
 		}
 		if !account.CheckedAt.IsZero() {

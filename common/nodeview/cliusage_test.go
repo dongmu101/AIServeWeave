@@ -22,6 +22,8 @@ func TestCLIUsageFromAccounts(t *testing.T) {
 		want []CLIUsage
 	}{
 		{"nothing reported", nil, nil},
+		{"restricted Claude login", []cliusagestatus.Account{{Kind: runtime.KindClaude, RuntimeID: "a", Status: "restricted"}},
+			[]CLIUsage{{Kind: "claude", RuntimeID: "a", Status: "restricted"}}},
 		{
 			"unsupported kind is dropped",
 			[]cliusagestatus.Account{{Kind: runtime.KindOllama, Status: "ready"}},

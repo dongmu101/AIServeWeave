@@ -119,6 +119,7 @@
   "u.note": "Shared subscription quota for locally declared CLIs, separate from tenant limits and per-request tokens. Queries run at most once a minute. Remaining percentage is derived from reported usage, not a token allowance.",
   "u.pending": "Waiting for query",
   "u.ready": "Subscription quota available",
+  "u.restricted": "Claude account restricted. Requests paused. View details or appeal",
   "u.unauthorized": "Subscription login unavailable. Sign in to the CLI as the system user running the Agent.",
   "u.unavailable": "The CLI has not provided subscription quota. Check its version, account access, or refresh later.",
   "u.error": "Quota query failed. Check the CLI or try again later.",

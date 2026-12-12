@@ -35,12 +35,16 @@ func Supported(kind runtime.Kind) bool {
 	return kind == runtime.KindCodex || kind == runtime.KindClaude || kind == runtime.KindAntigravity
 }
 
+// StatusRestricted is an operator-cleared hold, independent of quota windows.
+// StatusRestricted 表示须手工解除的账户停用，与额度窗口无关。
+const StatusRestricted = "restricted"
+
 // Account is a safe projection of one CLI account's subscription quota.
 // Account 是一个 CLI 账户订阅额度的安全投影。
 type Account struct {
 	RuntimeID string       // locally declared runtime owning this login; empty from older Agents / 持有该登录的本地运行时，旧版 Agent 为空
 	Kind      runtime.Kind // locally declared provider / 本地声明的供应方
-	Status    string       // pending, ready, unauthorized, unavailable or error / 待查询、可用、未登录、未提供或失败
+	Status    string       // pending, ready, restricted, unauthorized, unavailable or error / 待查询、可用、已停用、未登录、未提供或失败
 	Windows   []Window     // bounded upstream quota windows / 有界的上游额度窗口
 	CheckedAt time.Time    // when Status and Windows were read; a ready account whose later queries failed keeps its last success / Status 与 Windows 的读取时间；之后查询失败的 ready 账户保留上次成功的时间
 	Stale     bool         // cached data is older than two minutes / 缓存数据已超过两分钟

@@ -282,3 +282,21 @@ test("node access cannot open manual nodes until the current policies load", asy
   await expect(page.getByRole("button", { name: "打开", exact: true })).toBeDisabled();
   await expect(page.getByRole("radio")).toHaveCount(0);
 });
+
+test("fleet shows a restricted Claude login and links to the official review page", async ({ page }) => {
+  const node_id = "agent-claude";
+  await page.route("**/api/operator/operator/v1/nodes/states", route => route.fulfill({ json: {
+    items: [{ node_id, pending_approval: false, disabled: false, maintenance: false, first_seen_at: at, last_seen_at: at }],
+  } }));
+  await page.route("**/api/operator/operator/v1/nodes", route => route.fulfill({ json: {
+    collected_at: at, replicas: [], partial: false,
+    nodes: [{ node_id, live: true, maintenance: false, observed_at: at,
+      cli_usage: [{ runtime_id: "claude-local", kind: "claude", status: "restricted", checked_at: at }] }],
+  } }));
+
+  await page.goto("/operator/fleet");
+  const review = page.getByRole("link", { name: "Claude 账号受限，已暂停调用。查看详情或申诉" });
+  await expect(review).toBeVisible();
+  await expect(review).toHaveAttribute("href", "https://claude.ai/restricted");
+  await expect(review).toHaveAttribute("rel", "noopener noreferrer");
+});

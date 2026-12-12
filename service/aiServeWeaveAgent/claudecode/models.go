@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -31,13 +30,15 @@ func discoverModels(ctx context.Context, program string, env []string) ([]string
 	request, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": modelDiscoveryID, "request": map[string]string{"subtype": "initialize"}})
 	cmd := exec.CommandContext(ctx, program, args...)
 	output := boundedCapture{limit: maxEventBytes}
-	cmd.Dir, cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = dir, env, bytes.NewReader(append(request, '\n')), &output, io.Discard
+	cmd.Dir, cmd.Env, cmd.Stdin = dir, env, bytes.NewReader(append(request, '\n'))
 	cmd.WaitDelay = time.Second
 	if cliprocess.Configure(cmd) != nil {
 		return nil, errCLIStart
 	}
 	defer func() { _ = cmd.Cancel() }()
-	if cliprocess.Run(cmd) != nil {
+	if err := runCheck(cmd, &output); err == errAccountRestricted {
+		return nil, err
+	} else if err != nil {
 		return nil, errCLIExit
 	}
 	return parseModels(output.buffer.Bytes())

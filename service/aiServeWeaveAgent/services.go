@@ -16,6 +16,7 @@ import (
 	"AIServeWeave/common/metrics"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveAgent/agentupgrade"
+	"AIServeWeave/service/aiServeWeaveAgent/claudecode"
 	"AIServeWeave/service/aiServeWeaveAgent/clidiscovery"
 	"AIServeWeave/service/aiServeWeaveAgent/localdiscovery"
 	"AIServeWeave/service/aiServeWeaveAgent/modelpull"
@@ -69,13 +70,15 @@ func startLocalDiscovery(ctx context.Context, logger *slog.Logger, manager runti
 		close(done)
 		return done
 	}
+	restrictedAt := claudecode.AccountRestriction("")
 	cliScanner, err := clidiscovery.New(clidiscovery.Config{
-		Manager:         manager,
-		Declare:         local.add,
-		Undeclare:       local.remove,
-		Registered:      func(runtime.Config) { registered() },
-		AllowedRuntimes: allowed,
-		Logger:          logger,
+		ClaudeRestricted: func() bool { return !restrictedAt().IsZero() },
+		Manager:          manager,
+		Declare:          local.add,
+		Undeclare:        local.remove,
+		Registered:       func(runtime.Config) { registered() },
+		AllowedRuntimes:  allowed,
+		Logger:           logger,
 	})
 	if err != nil {
 		logger.Error("cli discovery did not start", slog.Any("error", err))

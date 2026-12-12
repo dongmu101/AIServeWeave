@@ -370,6 +370,7 @@ type messagesSession struct {
 }
 
 type messagesBridge struct {
+	account        *accountGuard
 	processor      *attachments.Processor
 	program, model string
 	keys           map[string]principal
@@ -821,7 +822,11 @@ func (b *messagesBridge) acquire(owner principal, req messagesRequest) (*message
 	s := &messagesSession{processor: b.processor, quotaNotice: b.quotaNotice, quotaRefused: b.quotaRefused, owner: owner, request: req, messages: req.Messages, ctx: ctx, cancel: cancel, cancelCause: cancelCause, done: make(chan struct{}), events: make(chan bridgeEvent), busy: true, pending: make(map[string]*pendingTool), changed: make(chan struct{}), activity: make(chan bool, 1)}
 	if req.isNative() {
 		s.phases = cliphase.New(b.clock)
-		s.upstream = &upstreamCapture{phases: s.phases, requestHeaders: req.protocolHeaders, apiVersion: req.apiVersion, betaFeatures: req.betaFeatures, count: req.count}
+		s.upstream = &upstreamCapture{account: b.account, phases: s.phases, requestHeaders: req.protocolHeaders, apiVersion: req.apiVersion, betaFeatures: req.betaFeatures, count: req.count}
+	}
+	if err := b.account.acquire(s); err != nil {
+		cancel()
+		return nil, err
 	}
 	b.sessions[s] = true
 	b.wg.Add(1)
@@ -832,6 +837,7 @@ func (b *messagesBridge) acquire(owner principal, req messagesRequest) (*message
 		timerDone := make(chan struct{})
 		go func() { defer close(timerDone); b.expire(s) }()
 		b.start(s)
+		b.account.release(s)
 		s.cancel()
 		<-timerDone
 	}()

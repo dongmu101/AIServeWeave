@@ -630,6 +630,7 @@ const tenant = {
   "tenant.cliQuotaChecked": "Checked: {time}",
   "tenant.cliQuotaWaitingNextCheck": "Reset time passed; waiting for the next check",
   "tenant.cliQuotaPending": "Pending",
+  "tenant.cliQuotaRestricted": "Claude account restricted. Requests paused. View details or appeal",
   "tenant.cliQuotaUnauthorized": "Subscription account not signed in",
   "tenant.cliQuotaUnavailable": "CLI did not provide quota",
   "tenant.cliQuotaError": "Quota query failed",

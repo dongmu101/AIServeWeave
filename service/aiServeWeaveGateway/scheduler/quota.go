@@ -9,6 +9,18 @@ import (
 	"AIServeWeave/common/runtime"
 )
 
+// A restriction is explicit and persists until replaced. It never expires like
+// a usage window and must not be inferred from legacy kind-only reports.
+// 账户停用仅匹配明确的运行时 ID，不随用量窗口过期，直到新上报替换。
+func claudeRestricted(accounts []cliusagestatus.Account, runtimeID string) bool {
+	for _, a := range accounts {
+		if a.Kind == runtime.KindClaude && a.RuntimeID == runtimeID && runtimeID != "" && a.Status == cliusagestatus.StatusRestricted {
+			return true
+		}
+	}
+	return false
+}
+
 // This file ranks CLI subscription accounts by how much quota they have left,
 // so a request moves to another account before the one it would have used
 // runs out, rather than after a failed attempt. The cooldown in breaker.go is

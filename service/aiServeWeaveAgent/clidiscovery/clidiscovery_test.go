@@ -169,3 +169,22 @@ func TestNewRequiresDependencies(t *testing.T) {
 		})
 	}
 }
+
+func TestDiscoveryKeepsRestrictedClaudeVisible(t *testing.T) {
+	f := newFixture()
+	scanner, err := New(Config{
+		Manager:          f.manager,
+		Declare:          func(cfg runtime.Config) { f.declared[cfg.ID] = cfg },
+		Undeclare:        func(id string) { delete(f.declared, id) },
+		AllowedRuntimes:  []string{ClaudeID},
+		LookPath:         func(string) (string, error) { return "/fixture/claude", nil },
+		ClaudeRestricted: func() bool { return true },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scanner.scanOnce(t.Context())
+	if len(f.manager.added) != 1 || !f.manager.added[0].AllowUnavailable {
+		t.Fatalf("expected restricted login to remain visible as unhealthy, got %+v", f.manager.added)
+	}
+}

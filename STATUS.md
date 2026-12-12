@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Claude Code 账号保护（2026-12-12）
+
+同一 Agent 下，每个 Claude 登录目录默认最多同时运行 8 个 CLI。明确的账号限制提示会触发持久停用。Gateway 排除相应运行时，Console 和本地设置页提供官方复核入口。建议先升级 Gateway 和 Console，再重启升级后的 Agent。无需数据库迁移。模拟 CLI、隧道测试与模拟节点的浏览器验收通过，未连接真实受限账号。见 [Agent 恢复步骤](service/aiServeWeaveAgent/README.md#claude-账号保护与恢复)。
+
 ## Studio 图片编辑与 APIMart（2026-12-12）
 
 [配置与验收说明](docs/studio-nano-banana-3.md)。平台运维可向节点下发 APIMart 配置。Studio 新增基于 Konva 的图层编辑、AI 蒙版、拆层、分层 SVG、超分与个人云端工程，保留 PhotoCraft。部署需先执行控制面迁移。已验证本机模拟上游、浏览器蒙版与保存重载、MySQL 8.0.43 和 PostgreSQL 18 工程迁移与读写。Agent 默认测试中原有的 CLI 并发默认值断言失败。线上配置、实际费用及真实上游画质待验收。

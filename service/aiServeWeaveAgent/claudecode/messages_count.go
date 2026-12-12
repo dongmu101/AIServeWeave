@@ -19,6 +19,7 @@ type tokenCountResult struct {
 }
 
 type upstreamTokenCount struct {
+	model    string
 	document []byte
 	started  atomic.Bool
 	result   chan tokenCountResult
@@ -36,6 +37,9 @@ func (r *Runtime) CountMessagesTokens(parent context.Context, req runtime.Messag
 	}
 	if req.TenantID == "" || req.KeyID == "" || len(req.TenantID) > 256 || len(req.KeyID) > 256 || len(req.JSON) > tunnelwire.MaxMessagesJSONBytes {
 		return runtime.MessagesTokenCount{}, claudeError(runtime.ErrorInvalidConfig)
+	}
+	if !r.bridge.account.restrictedAt().IsZero() {
+		return runtime.MessagesTokenCount{}, accountHeld()
 	}
 	doc, err := runtime.DecodeMessagesDocument(req.JSON)
 	if err != nil {
@@ -56,7 +60,7 @@ func (r *Runtime) CountMessagesTokens(parent context.Context, req runtime.Messag
 	if err != nil || len(body) > tunnelwire.MaxMessagesJSONBytes {
 		return runtime.MessagesTokenCount{}, claudeError(runtime.ErrorInvalidConfig)
 	}
-	count := &upstreamTokenCount{document: body, result: make(chan tokenCountResult, 1)}
+	count := &upstreamTokenCount{model: req.Model, document: body, result: make(chan tokenCountResult, 1)}
 	// The CLI sees only this fixed seed. The caller's document goes to the
 	// count endpoint and never becomes a generation prompt.
 	seed := json.RawMessage(`[{"role":"user","content":"Count tokens."}]`)
@@ -67,6 +71,9 @@ func (r *Runtime) CountMessagesTokens(parent context.Context, req runtime.Messag
 	started := r.bridge.clock.Now()
 	session, err := r.bridge.acquire(principal{req.TenantID, req.KeyID}, parsed)
 	if err != nil {
+		if _, ok := err.(*runtime.RuntimeError); ok {
+			return runtime.MessagesTokenCount{}, err
+		}
 		switch {
 		case errors.Is(err, errClosed):
 			return runtime.MessagesTokenCount{}, claudeError(runtime.ErrorClosed)
@@ -91,6 +98,9 @@ func (r *Runtime) CountMessagesTokens(parent context.Context, req runtime.Messag
 	case <-ctx.Done():
 		return runtime.MessagesTokenCount{}, ctx.Err()
 	case <-session.done:
+		if errors.Is(context.Cause(session.ctx), errAccountRestricted) {
+			return runtime.MessagesTokenCount{}, accountHeld()
+		}
 		failure = claudeError(runtime.ErrorUpstream)
 	case event := <-session.events:
 		failure = claudeError(runtime.ErrorProtocol)
@@ -108,13 +118,17 @@ func (r *Runtime) CountMessagesTokens(parent context.Context, req runtime.Messag
 
 // capture reads one upstream count response without using the CLI's
 // generation response parser.
-func (c *upstreamTokenCount) capture(response *http.Response) tokenCountResult {
+func (c *upstreamTokenCount) capture(response *http.Response, account *accountGuard) tokenCountResult {
 	body, err := io.ReadAll(io.LimitReader(response.Body, runtime.MaxUpstreamErrorBytes+1))
 	if err != nil || len(body) > runtime.MaxUpstreamErrorBytes {
 		return tokenCountResult{err: claudeError(runtime.ErrorUpstream)}
 	}
 	header := runtime.SanitizeUpstreamHeader(response.Header)
 	if response.StatusCode != http.StatusOK {
+		if account.observeUpstream(body, header) {
+			return tokenCountResult{err: accountHeld()}
+		}
+		account.pauseAuth(response.StatusCode, authScope{model: c.model, count: true})
 		failure := &runtime.RuntimeError{Code: runtime.ErrorUpstream, Operation: "messages_count_tokens", Message: "upstream Messages token count failed"}
 		if response.StatusCode == http.StatusTooManyRequests {
 			failure.Code, failure.Retryable = runtime.ErrorRateLimited, true

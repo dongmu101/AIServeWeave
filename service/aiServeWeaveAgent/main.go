@@ -383,13 +383,6 @@ func run(logger *slog.Logger, opts *tunnelOptions, mpOpts *modelPullOptions, cmO
 			go cliUsage.Run(ctx, cliUsageRefreshInterval)
 		}
 	}}
-	if opts.enabled() {
-		// Only a node with a tunnel has anywhere to report the quota to; the
-		// settings page refreshes the cache on its own when it is viewed.
-		//
-		// 只有带隧道的节点才有地方上报额度；设置页被查看时自己会刷新缓存。
-		go cliUsage.Run(ctx, cliUsageRefreshInterval)
-	}
 	uiSources := configui.Sources{
 		Runtimes: manager.Snapshot,
 		CLIUsage: cliUsage,
@@ -429,6 +422,9 @@ func run(logger *slog.Logger, opts *tunnelOptions, mpOpts *modelPullOptions, cmO
 		}
 		configuredRuntimes++
 	}
+	// Initial discovery gets the login before the first background quota query.
+	// 首次启动时先让运行时探测使用登录，再开始后台额度查询。
+	usage.start()
 	// A runtime that is not ready yet has been logged by the Manager with its
 	// reason; the Agent keeps running and retries it.
 	// 尚未就绪的运行时已由 Manager 连同原因记入日志；Agent 继续运行并重试。

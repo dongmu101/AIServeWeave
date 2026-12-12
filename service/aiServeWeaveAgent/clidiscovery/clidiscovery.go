@@ -107,6 +107,10 @@ type Config struct {
 	// 例如额度查询。
 	Registered func(cfg runtime.Config)
 
+	// Keep an already restricted login visible as unhealthy after restart.
+	// 重启后保留已停用登录的不可调度状态，供运维查看。
+	ClaudeRestricted func() bool
+
 	// AllowedRuntimes is the Agent's runtime allowlist. When it is not empty,
 	// a CLI whose id (CodexID, ClaudeID, AntigravityID) it does not list is not
 	// registered, because the tunnel would refuse every request for it anyway.
@@ -230,6 +234,7 @@ func (s *Scanner) register(ctx context.Context, t target) {
 	}
 
 	cfg := runtime.Config{ID: t.id, Kind: t.kind}
+	cfg.AllowUnavailable = t.kind == runtime.KindClaude && s.cfg.ClaudeRestricted != nil && s.cfg.ClaudeRestricted()
 	s.cfg.Declare(cfg)
 	if err := s.cfg.Manager.Add(ctx, cfg); err != nil {
 		// Installed but not logged in is the usual reason; the next scan

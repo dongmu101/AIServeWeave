@@ -1140,6 +1140,9 @@ func (s *Scheduler) collect(ctx context.Context, view *nodeView, target routing.
 			if !runtimeHealthy(snap.State) {
 				continue
 			}
+			if snap.Descriptor.Kind == runtime.KindClaude && claudeRestricted(node.CLIUsage, snap.Descriptor.ID) {
+				continue
+			}
 			if !eligible(snap) {
 				continue
 			}

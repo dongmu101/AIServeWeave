@@ -630,6 +630,7 @@ const tenant = {
   "tenant.cliQuotaChecked": "Vérifié : {time}",
   "tenant.cliQuotaWaitingNextCheck": "Heure de réinitialisation passée ; en attente de la prochaine vérification",
   "tenant.cliQuotaPending": "En attente",
+  "tenant.cliQuotaRestricted": "Compte Claude restreint. Requêtes suspendues. Voir les détails ou faire appel",
   "tenant.cliQuotaUnauthorized": "Compte d’abonnement non connecté",
   "tenant.cliQuotaUnavailable": "Le CLI ne fournit pas de quota",
   "tenant.cliQuotaError": "Échec de la requête de quota",

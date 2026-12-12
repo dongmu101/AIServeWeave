@@ -618,6 +618,7 @@ const tenant = {
   "tenant.cliQuotaChecked": "Consultado: {time}",
   "tenant.cliQuotaWaitingNextCheck": "Se superó la hora de restablecimiento; esperando la próxima consulta",
   "tenant.cliQuotaPending": "Pendiente",
+  "tenant.cliQuotaRestricted": "Cuenta de Claude restringida. Solicitudes en pausa. Ver detalles o apelar",
   "tenant.cliQuotaUnauthorized": "Cuenta de suscripción sin iniciar sesión",
   "tenant.cliQuotaUnavailable": "La CLI no proporciona cuota",
   "tenant.cliQuotaError": "Error al consultar la cuota",

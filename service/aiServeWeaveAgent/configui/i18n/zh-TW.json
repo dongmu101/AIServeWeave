@@ -119,6 +119,7 @@
   "u.note": "顯示 Agent 本機已宣告 CLI 的共用訂閱額度，獨立於平台租戶配額與單次請求 token 用量。每分鐘最多查詢一次；剩餘比例由已用比例計算，不代表可用 token 數。",
   "u.pending": "等待查詢",
   "u.ready": "已取得訂閱額度",
+  "u.restricted": "Claude 帳戶受限，已暫停呼叫。查看詳情或申訴",
   "u.unauthorized": "訂閱登入不可用，請以執行 Agent 的系統帳戶登入 CLI。",
   "u.unavailable": "CLI 暫未提供訂閱額度；請檢查版本、帳戶權限或稍後重新整理。",
   "u.error": "額度查詢失敗，請檢查 CLI 或稍後重試。",

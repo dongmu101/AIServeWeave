@@ -41,6 +41,9 @@ type Provider struct {
 	// Source 指明 Read 从哪里读取，例如运行时的账户目录。只有它不变时 Replace 才保留缓存
 	// 账户，因此换到另一份登录的运行时不会显示旧登录的额度。
 	Source string
+	// RestrictedAt reads the login's local hold without starting a process.
+	// RestrictedAt 只读取本地停用时间，不启动 CLI。
+	RestrictedAt func() time.Time
 }
 
 // key identifies the account a provider reads: one per runtime, so two
@@ -161,6 +164,12 @@ func (m *Monitor) Snapshot() []Account {
 	defer m.mu.Unlock()
 	accounts := slices.Clone(m.accounts)
 	for i := range accounts {
+		if held := m.providers[i].RestrictedAt; held != nil {
+			if since := held(); !since.IsZero() {
+				accounts[i] = Account{RuntimeID: accounts[i].RuntimeID, Kind: accounts[i].Kind, Status: cliusagestatus.StatusRestricted, CheckedAt: since}
+				continue
+			}
+		}
 		accounts[i].Windows = slices.Clone(accounts[i].Windows)
 		for j := range accounts[i].Windows {
 			accounts[i].Windows[j].Expired = !m.clock.Now().Before(accounts[i].Windows[j].ResetsAt)
@@ -308,6 +317,9 @@ func (m *Monitor) Refresh(ctx context.Context) {
 	defer cancel()
 	var wg sync.WaitGroup
 	for _, p := range providers {
+		if p.RestrictedAt != nil && !p.RestrictedAt().IsZero() {
+			continue
+		}
 		wg.Go(func() {
 			account, err := p.Read(ctx)
 			account.RuntimeID, account.Kind, account.CheckedAt, account.Stale = p.RuntimeID, p.Kind, m.clock.Now(), false
