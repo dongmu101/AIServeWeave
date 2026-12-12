@@ -174,6 +174,9 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 			return err
 		}
 		prompt, structured = sessionInput(messages)
+		if !structured && len(prompt) > maxPipedTextBytes {
+			return promptTooLong(http.StatusRequestEntityTooLarge)
+		}
 		if len(prompt) > maxRequestBytes {
 			return &attachmentFailure{attachments.ErrLimit}
 		}
@@ -219,6 +222,9 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 		}
 	}
 	args := probeArgs(model, configPath)
+	if b.noPermissionPrompts.Load() {
+		args = append(args, "--permission-prompts", "none")
+	}
 	var allowed []string
 	if !native {
 		for i := range s.request.Tools {
@@ -539,6 +545,9 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 		// the result still participate in rejection classification below.
 		// 通知可出现在结果之前或之后，不进入推理回复，也不推翻成功结果；结果前的额度
 		// 事件仍参与下方拒绝分类。
+		if !finished && envelope.Type == "system" && envelope.Subtype == "api_retry" {
+			s.noteRetry(line)
+		}
 		if cliNotification(envelope.Type, envelope.Subtype) || (finished && envelope.Type == "rate_limit_event") {
 			continue
 		}
@@ -572,9 +581,12 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 						return nil, unsafeToolError("unexpected_local_tool")
 					}
 				}
+				if err := s.checkInit(line, envelope.Tools, lineNumber); err != nil {
+					return nil, err
+				}
 			}
 		case "assistant":
-			if native && envelope.Error != "" {
+			if envelope.Error != "" {
 				rejection = messagesAPIRejection(line, s.request)
 			}
 			if envelope.Error != "" && loginRefreshBusy(line) {

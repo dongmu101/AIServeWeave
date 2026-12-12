@@ -471,6 +471,9 @@ message ResponseEnd {
 message RequestTiming {
   int64 queue_wait_nanos = 1;
   int64 claude_cli_nanos = 2;
+  // Only CLI-reported retries. Delay is scheduled, not elapsed.
+  optional uint32 claude_retries = 3; // absent on older Agents and non-Claude timings
+  uint64 claude_retry_delay_ms = 4;
 }
 
 // TunnelError is the wire mirror of runtime.RuntimeError, so an error code,

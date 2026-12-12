@@ -10,6 +10,23 @@ Agent 本地 `kind: claude`，标准库实现，无新增第三方依赖。使�
 
 请求只能选择最近一次成功发现的真实模型 ID，传给 CLI 的 `--model` 与请求 ID 完全一致。`default`、`sonnet`、`opus`、`fable`、`haiku` 等简称不进入目录，也不能直接用于请求；同一真实模型经多个简称返回时只发布一次。工具续接保持原会话模型。不能据模型名称推断完整 API 兼容性；兼容桥接路径下，原版 Claude Code 客户端工具流程目前只验收过 `claude-sonnet-4-6`；Chat 兼容层已验证 `claude-sonnet-5-5` 的文本、流式、多轮历史和工具续接。
 
+## 程序化调用与重试
+
+Agent 使用 [Claude Code 程序化模式](https://code.claude.com/docs/en/headless)。首次启动和目录刷新都通过 `initialize` 实测流式协议、隔离选项和 `--permission-prompts none`，不发送用户回合。只有 CLI 明确报告不认识该可选参数才去掉它并重新初始化一次。成功后才对新推理进程使用协商结果。保留现有 `dontAsk`、带 `safeguards` 时的 `auto` 与工具隔离规则。订阅登录路径不加 `--bare`。
+
+- 启动探测失败时不发布新目录。若升级后不再接受必需参数（`cli_required_option_unavailable`）或初始化响应不合规（`cli_invalid_initialize_response`），即便保留旧目录也会停止启动新推理和计数进程，健康检查报错。修复 CLI 后等下一次成功发现即可恢复。其他初始化失败记作 `cli_initialize_failed`。可在 Debug 日志查看版本和 `permission_prompts_none`。
+- 兼容桥接有工具时检查 `system/init` 中的 `aisw_bridge`，接受已连接的 `connected` 和可延迟连接的 `pending`。旧版不报告服务列表时检查桥接工具注册。配置错误、服务缺失或连接异常分别记为 `mcp_bridge_invalid`、`mcp_bridge_missing`、`mcp_bridge_unavailable`。发现意外的本机 MCP 服务或工具时停止回合。插件错误只记数量，初始化模型与请求不一致只记标记，不记录名称、路径或错误原文。
+- 兼容桥接新进程的**最终纯文本 stdin** 最多 10 MiB，按附件转换、拼接历史与指令之后的字节数计算。超过返回 HTTP 413。模型上下文还可能更早用尽，CLI 明确给出本地上下文超限时返回 HTTP 400。两者均返回 `capability_rejected: prompt_too_long`，不触发换节点重试。应缩短输入或压缩历史。此管道限制不套用于原生 Messages 文档、结构化图文输入或存活会话的 MCP 工具结果。原有请求上限 32 MiB 不变。
+- 有 `system/api_retry` 时，回合结束日志给出 `cli_api_retries`、`cli_retry_delay_ms`、`cli_retry_reasons`。每条事件计一次，静默重试无法计入。等待时间取 CLI 声明的计划延迟，单轮累计以 24 小时为限，取消可能导致实际等待更短。重试通知不进入模型输出，也不触发额外调度或账号停用。保留原有最终额度拒绝、首事件前换节点和已提交后不重试规则。
+- Agent 指标 `agent_claude_cli_api_retries_total{runtime_id,reason}` 的原因限定为 `rate_limit`、`overloaded`、`authentication`、`server_error` 和 `other`。计划等待秒数见 `agent_claude_cli_retry_delay_seconds_total{runtime_id}`。跨轮保留的进程按公开回合分别计数。机群汇总见 [Gateway 说明](../../aiServeWeaveGateway/README.md#claude-cli-重试指标)。
+
+在仓库根目录执行以下测试。第二条需要已安装的 CLI，使用临时凭据和回环模拟上游。
+
+```bash
+go test ./service/aiServeWeaveAgent/claudecode ./service/aiServeWeaveGateway/e2e -run 'Test(Headless|ClaudeBridgePromptRejections|ClaudeRetryTimingThroughTunnel|BridgeStdinLimit|BridgePromptTooLong)'
+AISW_CLAUDE_CONTRACT_TEST=1 go test ./service/aiServeWeaveAgent/claudecode -run 'Test(Headless.*Contract|NativeCLISafeguardsContract|NativeCLIHistorySizeContract|NativeCLICallerToolIsolationContract)' -count=1
+```
+
 ## OpenAI Chat Completions 兼容
 
 客户端可保留 OpenAI Chat Completions 类型，Base URL 为 Gateway 地址（通常为 `http://127.0.0.1:8080/v1`），使用控制面签发的 Bearer Key，模型 ID 原样使用目录中的 `claude-sonnet-5-5` 等真实 ID。支持 JSON、SSE、`stream_options.include_usage`、文本、前置 system/developer、function 工具及工具结果续接。Gateway 同样要求身份校验和共享 Redis，工具仍由调用方执行。

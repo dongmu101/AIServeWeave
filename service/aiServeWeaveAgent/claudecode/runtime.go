@@ -181,14 +181,34 @@ func (r *Runtime) inspect(parent context.Context, discover bool) ([]string, erro
 	if !discover {
 		return nil, nil
 	}
-	models, err := discoverModels(ctx, r.bridge.program, r.bridge.cliEnv())
+	models, err := r.bridge.discoverModels(ctx)
 	if errors.Is(err, errAccountRestricted) {
 		r.bridge.account.restrict()
 		return nil, loginRestricted()
 	}
 	if err != nil {
-		return nil, claudeError(runtime.ErrorProtocol)
+		var reason string
+		switch {
+		case errors.Is(err, errRequiredOption):
+			reason = "cli_required_option_unavailable"
+		case errors.Is(err, errCLIProtocol):
+			reason = "cli_invalid_initialize_response"
+		}
+		if reason != "" {
+			// The manager retains the last catalogue on a failed refresh.
+			// 目录刷新失败时管理器保留旧目录，因此需要在本机阻止新进程。
+			r.bridge.mu.Lock()
+			r.bridge.incompatible = reason
+			r.bridge.mu.Unlock()
+		} else {
+			reason = "cli_initialize_failed"
+		}
+		r.logger.Warn("Claude Code compatibility check failed", "runtime_id", r.cfg.ID, "reason", reason)
+		return nil, &runtime.RuntimeError{Code: runtime.ErrorProtocol, Kind: runtime.KindClaude, RuntimeID: r.cfg.ID, Operation: "discover", Message: reason}
 	}
+	r.bridge.mu.Lock()
+	r.bridge.incompatible = ""
+	r.bridge.mu.Unlock()
 	return models, nil
 }
 
@@ -219,6 +239,10 @@ func (r *Runtime) Probe(ctx context.Context) (runtime.ProbeResult, error) {
 	return runtime.ProbeResult{Kind: runtime.KindClaude, IdentityVerified: err == nil, ProbedAt: r.bridge.clock.Now()}, err
 }
 
+func cliUnavailable(reason string) error {
+	return &runtime.RuntimeError{Code: runtime.ErrorClosed, Kind: runtime.KindClaude, Operation: "messages", Message: reason, Retryable: true}
+}
+
 // Health verifies that the local subscription login remains available.
 // Health 验证本机订阅登录仍可用。
 func (r *Runtime) Health(ctx context.Context) (runtime.HealthReport, error) {
@@ -226,6 +250,11 @@ func (r *Runtime) Health(ctx context.Context) (runtime.HealthReport, error) {
 	if errors.Is(err, errCapacity) {
 		err = nil // Skip the probe when there is no free slot.
 	}
+	r.bridge.mu.Lock()
+	if err == nil && r.bridge.incompatible != "" {
+		err = cliUnavailable(r.bridge.incompatible)
+	}
+	r.bridge.mu.Unlock()
 	state := runtime.StateHealthy
 	if err != nil {
 		state = runtime.StateUnhealthy
@@ -260,6 +289,7 @@ func (r *Runtime) Discover(ctx context.Context) (runtime.Discovery, error) {
 		version = cliprocess.Version(checkCtx, r.bridge.program, r.bridge.env)
 		release()
 	}
+	r.logger.Debug("Claude Code compatibility check passed", "runtime_id", r.cfg.ID, "cli_version", version, "permission_prompts_none", r.bridge.noPermissionPrompts.Load())
 	return runtime.Discovery{Version: version, Capabilities: caps, Models: list, DiscoveredAt: r.bridge.clock.Now()}, nil
 }
 
@@ -377,6 +407,8 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 				finished = append(finished, "startup_cache_misses", misses)
 			}
 		}
+		stats := s.takeStats()
+		finished = stats.report(r.metrics, r.cfg.ID, finished)
 		s.phases.Observe(r.metrics, r.cfg.ID, runtime.KindClaude)
 		r.logger.Info("Claude Messages round finished", finished...)
 		s.mu.Lock()
@@ -387,7 +419,11 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 			s.cancel()
 			<-s.done
 		}
-		runtime.RecordRequestTiming(parent, runtime.RequestTiming{ClaudeCLI: r.bridge.clock.Now().Sub(started)})
+		runtime.RecordRequestTiming(parent, runtime.RequestTiming{
+			ClaudeCLI:        r.bridge.clock.Now().Sub(started),
+			ClaudeRetries:    stats.count,
+			ClaudeRetryDelay: stats.delay,
+		})
 		if err != nil {
 			failure := withUpstream(r.roundError(err), err, s.upstream)
 			if ctx.Err() == nil {

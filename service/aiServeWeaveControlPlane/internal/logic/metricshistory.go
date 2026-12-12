@@ -22,6 +22,8 @@ var HistoryMetricNames = []string{
 	"gateway_http_request_duration_seconds_count",
 	"gateway_tokens_total",
 	"tunnel_server_slots_total",
+	"tunnel_server_claude_cli_api_retries_total",
+	"tunnel_server_claude_cli_retry_delay_seconds_total",
 }
 
 // ListMetricsHistory returns every rolled-up point across the metrics

@@ -133,7 +133,14 @@ async function installFixtures(page: Page, unexpected: string[]) {
       else if (path === `/operator/v1/workflow-templates/${LONG_TEXT}`) json = { ...template, graph: { "1": { class_type: "Text", inputs: { text: "synthetic input" } } } };
       else if (path === `/operator/v1/workflow-templates/${LONG_TEXT}/history`) json = { items: [] };
       else if (path === "/operator/v1/workflow-templates/status") json = { desired_template_count: 1, desired_bundle_digest: "d".repeat(64), checked_at: at, complete: false, replicas: [] };
-      else if (path === "/operator/v1/metrics/history") json = { since: at, until: "2026-09-13T00:00:00Z", series: [{ metric: "gateway_http_requests_total", labels: { endpoint: "chat", status: "200" }, points: [{ bucket_at: at, value: 12 }, { bucket_at: "2026-09-12T00:05:00Z", value: 24 }] }] };
+      else if (path === "/operator/v1/metrics/history") {
+        const points = (value: number) => [{ bucket_at: at, value: 12 }, { bucket_at: "2026-09-12T00:05:00Z", value }];
+        json = { since: at, until: "2026-09-13T00:00:00Z", series: [
+          { metric: "gateway_http_requests_total", labels: { endpoint: "chat", status: "200" }, points: points(24) },
+          { metric: "tunnel_server_claude_cli_api_retries_total", labels: {}, points: points(16) },
+          { metric: "tunnel_server_claude_cli_retry_delay_seconds_total", labels: {}, points: points(13.25) },
+        ] };
+      }
     }
     if (json === undefined) {
       unexpected.push(`${method} ${url.pathname}`);

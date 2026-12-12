@@ -110,6 +110,17 @@ func claudeProcessFixture() {
 	if !structuredInput {
 		prompt, _ = io.ReadAll(os.Stdin)
 	}
+	if string(prompt) == "retry-timing" {
+		fmt.Println(`{"type":"system","subtype":"api_retry","error_status":429,"retry_delay_ms":125}`)
+		fmt.Println(`{"type":"system","subtype":"api_retry","error_status":529,"retry_delay_ms":250}`)
+		fmt.Println(`{"type":"result","subtype":"error_during_execution","is_error":true}`)
+		os.Exit(1)
+	}
+	if string(prompt) == "local-context-limit" {
+		fmt.Println(`{"type":"assistant","error":"invalid_request","is_api_error_message":true,"message":{"model":"<synthetic>","content":[{"type":"text","text":"Prompt is too long"}]}}`)
+		fmt.Println(`{"type":"result","subtype":"success","is_error":true}`)
+		os.Exit(1)
+	}
 	var extra map[string]json.RawMessage
 	if json.Unmarshal(claudeFixtureExtraBody(), &extra) == nil && len(extra["safeguards"]) > 0 {
 		claudeSafeguardsProcessFixture(prompt, extra)
@@ -235,6 +246,63 @@ func bridgeOnly(factory runtime.Factory) runtime.Factory {
 	return func(cfg runtime.Config, deps runtime.Dependencies) (runtime.Runtime, error) {
 		cfg.CapabilityOverrides = map[runtime.Capability]runtime.SupportLevel{runtime.CapabilityMessagesNative: runtime.SupportUnsupported}
 		return factory(cfg, deps)
+	}
+}
+
+func TestClaudeRetryTimingThroughTunnel(t *testing.T) {
+	f := newFleetWithBackend(t, 1, runtime.KindClaude, bridgeOnly(claudecode.NewFactory(os.Args[0])))
+	f.awaitReady(f.replicas...)
+	sched := scheduler.New(f.replicas[0].server, scheduler.Config{})
+	var count uint32
+	var delay time.Duration
+	ctx := runtime.WithRequestTimingObserver(t.Context(), func(timing runtime.RequestTiming) {
+		count += timing.ClaudeRetries
+		delay += timing.ClaudeRetryDelay
+	})
+	stream, _, err := sched.MessagesStart(ctx, runtime.MessagesRequest{TenantID: "tenant", KeyID: "key", Model: "claude-sonnet-4-6", JSON: json.RawMessage(`{"model":"claude-sonnet-4-6","max_tokens":1024,"messages":[{"role":"user","content":"retry-timing"}]}`)})
+	if err == nil {
+		stream.Close()
+		t.Fatal("CLI diagnostics were exposed as a model response")
+	}
+	if count != 2 || delay != 375*time.Millisecond {
+		t.Fatalf("CLI retries=%d delay=%v, want 2 and 375ms; failure=%v", count, delay, err)
+	}
+}
+
+// Exercise errors before the first model event, including streaming requests.
+func TestClaudeBridgePromptRejections(t *testing.T) {
+	f := newFleetWithBackend(t, 1, runtime.KindClaude, bridgeOnly(claudecode.NewFactory(os.Args[0])))
+	f.awaitReady(f.replicas...)
+	api := httpapi.New(scheduler.New(f.replicas[0].server, scheduler.Config{}), httpapi.Config{
+		Verifier: claudeLiveVerifier{}, MessagesSessions: &fixtureMessagesStore{rounds: make(map[string]messagesession.Record)},
+	})
+	defer api.Close()
+	server := httptest.NewServer(api)
+	defer server.Close()
+	for _, tc := range []struct {
+		path, text string
+		status     int
+		stream     bool
+	}{
+		{"/v1/messages", "local-context-limit", 400, false},
+		{"/v1/chat/completions", "local-context-limit", 400, true},
+		{"/v1/messages", strings.Repeat("a", (10<<20)+1), 413, true},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			body, _ := json.Marshal(map[string]any{"model": "claude-sonnet-4-6", "max_tokens": 1024, "stream": tc.stream, "messages": []any{map[string]string{"role": "user", "content": tc.text}}})
+			req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+tc.path, bytes.NewReader(body))
+			req.Header.Set("Authorization", "Bearer claude-live-first")
+			req.Header.Set("Content-Type", "application/json")
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			data, _ := io.ReadAll(io.LimitReader(res.Body, 512))
+			if res.StatusCode != tc.status || !bytes.Contains(data, []byte("prompt_too_long")) {
+				t.Fatalf("status %d, response %s", res.StatusCode, data)
+			}
+		})
 	}
 }
 

@@ -82,6 +82,11 @@ func messagesAPIRejection(raw json.RawMessage, req messagesRequest) error {
 		return nil
 	}
 	text, status := envelope.Message.Content[0].Text, envelope.APIErrorStatus
+	// A local context check can reject a prompt before any HTTP exchange.
+	// 本地上下文检查可能在发出 HTTP 请求之前拒绝输入。
+	if status == 0 && envelope.Error == "invalid_request" && text == "Prompt is too long" {
+		return promptTooLong(400)
+	}
 	if prefixed, ok := strings.CutPrefix(text, "API Error: "); ok {
 		code, body, ok := strings.Cut(prefixed, " ")
 		parsed, err := strconv.Atoi(code)

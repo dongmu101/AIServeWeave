@@ -55,3 +55,16 @@ export function approxP95(buckets: MetricsHistorySeries[]): MetricsHistoryPoint[
   }
   return [{ bucketAt, value: Number(sorted[sorted.length - 1]?.labels.le ?? 0) }];
 }
+
+// The collector drops node and replica labels. Each counter is one fleet-wide
+// series. Keep absent data distinct from a measured zero on mixed deployments.
+export function claudeRetryHistory(series: MetricsHistorySeries[]) {
+  const increments = (name: string) => {
+    const counter = series.find((s) => s.metric === name);
+    return counter ? deltaByBucket(counter) : [];
+  };
+  return {
+    retries: increments("tunnel_server_claude_cli_api_retries_total"),
+    delay: increments("tunnel_server_claude_cli_retry_delay_seconds_total"),
+  };
+}

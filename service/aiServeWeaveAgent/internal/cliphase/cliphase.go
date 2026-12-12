@@ -78,12 +78,16 @@ const (
 	// MetricProcessMaxRSSBytes observes one round's CLI process peak memory.
 	// MetricProcessMaxRSSBytes 观测一个回合的 CLI 进程峰值内存。
 	MetricProcessMaxRSSBytes = "agent_cli_process_max_rss_bytes"
+	MetricClaudeRetries      = "agent_claude_cli_api_retries_total"
+	MetricClaudeRetryDelay   = "agent_claude_cli_retry_delay_seconds_total"
 )
 
 // Descriptions is this package's metric catalogue.
 // Descriptions 是本包的指标目录。
 func Descriptions() metrics.Descriptions {
 	return metrics.Descriptions{
+		MetricClaudeRetries:    {Kind: metrics.KindCounter, Help: "Claude CLI API retry events by runtime_id and bounded reason."},
+		MetricClaudeRetryDelay: {Kind: metrics.KindCounter, Help: "Scheduled Claude CLI retry delay in seconds by runtime_id."},
 		MetricPhaseSeconds: {
 			Kind:    metrics.KindHistogram,
 			Help:    "Time from a local CLI round's start to each phase (process_started, cli_ready, request_sent, upstream_headers, first_event, done, exited, and Codex's login_checked, thread_started, history_injected, turn_started), by runtime_id, kind and phase.",

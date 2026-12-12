@@ -74,6 +74,10 @@ for (const width of [1440, 390, 320]) {
         await page.getByRole("button", { name: `${LONG_TEXT} · v1`, exact: true }).click();
         await expect(page.getByRole("heading", { name: "当前发布：版本 1" })).toBeVisible();
       }
+      if (path === "/operator/metrics") {
+        await expect(page.getByText("Claude CLI 重试次数", { exact: true })).toBeVisible();
+        await expect(page.getByText("Claude CLI 计划重试等待时间", { exact: true })).toBeVisible();
+      }
       if (path === "/operator/routes") {
         await expect(page.getByRole("heading", { name: "当前发布：版本 1" })).toBeVisible();
         await expect(page.getByLabel("模型别名", { exact: true })).toHaveValue(LONG_TEXT);

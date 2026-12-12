@@ -141,7 +141,9 @@ const (
 	// caller went away before the response finished.
 	//
 	// MetricCancelsTotal 统计本副本因调用方在响应结束前离开而取消的请求数。
-	MetricCancelsTotal = "tunnel_server_cancels_total"
+	MetricCancelsTotal     = "tunnel_server_cancels_total"
+	MetricClaudeRetries    = "tunnel_server_claude_cli_api_retries_total"
+	MetricClaudeRetryDelay = "tunnel_server_claude_cli_retry_delay_seconds_total"
 )
 
 // Label keys. The set is closed: a metric carries some subset of these and
@@ -311,6 +313,8 @@ func Descriptions() metrics.Descriptions {
 			Help:    "Serialized data-plane frame size, by direction.",
 			Buckets: metrics.BytesBuckets(),
 		},
+		MetricClaudeRetries:    {Kind: metrics.KindCounter, Help: "Claude CLI API retries reported by the Agent, excluding Gateway attempts."},
+		MetricClaudeRetryDelay: {Kind: metrics.KindCounter, Help: "Scheduled Claude CLI API retry delay reported by the Agent in seconds."},
 		MetricCancelsTotal: {
 			Kind: metrics.KindCounter,
 			Help: "Requests cancelled because the caller left before the response finished.",
@@ -469,6 +473,12 @@ func (r *recorder) StreamFirstEvent(op tunnelv1.Operation, d time.Duration) {
 // FrameBytes 观测一个数据面帧的序列化大小。
 func (r *recorder) FrameBytes(direction string, n int) {
 	r.sink.Histogram(MetricFrameBytes, r.link(LabelDirection, direction)).Observe(float64(n))
+}
+
+// ClaudeRetries observes one completed round, including zeroes for a baseline.
+func (r *recorder) ClaudeRetries(count uint32, delay time.Duration) {
+	r.sink.Counter(MetricClaudeRetries, r.link()).Add(float64(count))
+	r.sink.Counter(MetricClaudeRetryDelay, r.link()).Add(delay.Seconds())
 }
 
 // Cancel counts one request cancelled because its caller left.

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { deltaByBucket, approxP95 } from "./metrics-charts.ts";
+import { deltaByBucket, approxP95, claudeRetryHistory } from "./metrics-charts.ts";
 import type { MetricsHistorySeries } from "./metrics.ts";
 
 test("deltaByBucket turns a cumulative counter into per-bucket increments", () => {
@@ -55,4 +55,16 @@ test("approxP95 returns a single zero point for no traffic rather than throwing"
 
 test("approxP95 returns an empty list for no buckets", () => {
   assert.deepEqual(approxP95([]), []);
+});
+
+test("Claude CLI history separates retry counts and scheduled seconds from missing data", () => {
+  assert.deepEqual(claudeRetryHistory([]), { retries: [], delay: [] });
+  const counter = (metric: string, value: number) => ({
+    metric, labels: {}, points: [{ bucketAt: "t1", value: 1 }, { bucketAt: "t2", value }],
+  });
+  assert.deepEqual(claudeRetryHistory([
+    counter("tunnel_server_claude_cli_api_retries_total", 3),
+    counter("tunnel_server_claude_cli_retry_delay_seconds_total", 1.75),
+    counter("gateway_http_requests_total", 50),
+  ]), { retries: [{ bucketAt: "t2", value: 2 }], delay: [{ bucketAt: "t2", value: 0.75 }] });
 });

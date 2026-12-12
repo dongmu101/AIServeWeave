@@ -63,14 +63,15 @@ type Response struct {
 	//
 	// 以下记录状态只会被调用方自己的协程碰到——按契约 Recv 与 Close 本就是单消费者
 	// ——因此不需要为它单独加锁。
-	metrics     *recorder
-	clock       runtime.Clock
-	operation   tunnelv1.Operation
-	started     time.Time
-	progressive bool
-	sawFirst    bool
-	outcome     error
-	recordOnce  sync.Once
+	metrics          *recorder
+	clock            runtime.Clock
+	operation        tunnelv1.Operation
+	started          time.Time
+	progressive      bool
+	sawFirst         bool
+	sawClaudeRetries bool
+	outcome          error
+	recordOnce       sync.Once
 
 	// nodeID, runtimeID and logger exist only so Close can log this
 	// dispatch's completion alongside recording its metric — the metric
@@ -337,7 +338,18 @@ func (r *Response) Recv() ([]byte, error) {
 			case frame.GetTiming() != nil:
 				elapsed := r.clock.Now().Sub(r.started)
 				timing := frame.GetTiming()
+				var count uint32
+				var delay time.Duration
+				if r.operation == tunnelv1.Operation_OPERATION_MESSAGES && timing.ClaudeRetries != nil && !r.sawClaudeRetries {
+					r.sawClaudeRetries = true
+					count = timing.GetClaudeRetries()
+					if count > 0 {
+						delay = time.Duration(min(timing.GetClaudeRetryDelayMs(), uint64((24*time.Hour).Milliseconds()))) * time.Millisecond
+					}
+					r.metrics.ClaudeRetries(count, delay)
+				}
 				runtime.RecordRequestTiming(r.ctx, runtime.RequestTiming{
+					ClaudeRetries: count, ClaudeRetryDelay: delay,
 					QueueWait: min(elapsed, time.Duration(timing.GetQueueWaitNanos())),
 					ClaudeCLI: min(elapsed, time.Duration(timing.GetClaudeCliNanos())),
 				})

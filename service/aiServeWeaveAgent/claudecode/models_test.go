@@ -17,7 +17,22 @@ func modelProcessFixture() {
 		fmt.Println(`{"loggedIn":true,"authMethod":"claude.ai"}`)
 		return
 	}
-	for _, flag := range []string{"--restricted", "--strict-mcp-config", "--disable-slash-commands", "--no-chrome", "--no-session-persistence"} {
+	if slices.Contains(os.Args, "--permission-prompts") {
+		if i := slices.Index(os.Args, "--permission-prompts"); i+1 >= len(os.Args) || os.Args[i+1] != "none" {
+			os.Exit(3)
+		}
+		switch os.Getenv("AISW_CLAUDE_OPTIONS_FIXTURE") {
+		case "old":
+			fmt.Fprintln(os.Stderr, "error: unknown option '--permission-prompts'")
+			os.Exit(1)
+		case "broken":
+			fmt.Fprintln(os.Stderr, "error: unknown option '--restricted'\nPRIVATE")
+			os.Exit(1)
+		}
+	} else if os.Getenv("AISW_CLAUDE_OPTIONS_FIXTURE") != "old" {
+		os.Exit(3)
+	}
+	for _, flag := range []string{"--include-partial-messages", "--disallowedTools", "--restricted", "--strict-mcp-config", "--disable-slash-commands", "--no-chrome", "--no-session-persistence"} {
 		if !slices.Contains(os.Args, flag) {
 			os.Exit(3)
 		}

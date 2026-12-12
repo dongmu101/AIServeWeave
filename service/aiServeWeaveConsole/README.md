@@ -1,5 +1,9 @@
 # AIServeWeave Console
 
+## Claude CLI 重试图表
+
+运维「指标」页 `/operator/metrics` 显示每个采样窗口内的 Claude CLI 重试次数与计划重试等待秒数。图表取连续累计值之差，首次需要两个采样点。未采集时隐藏对应图表。CLI 静默重试、未送达的回合计时和 Gateway 换节点不计入。启用方法见[控制面](../aiServeWeaveControlPlane/README.md#claude-cli-重试历史)。
+
 ## Claude Code 账号停用
 
 节点和机群的 CLI 额度区域收到 `restricted` 时显示账号受限提示与官方复核链接。请由账号持有人登录 Claude 复核。服务商解除限制后按 [Agent 恢复步骤](../aiServeWeaveAgent/README.md#claude-账号保护与恢复) 操作。

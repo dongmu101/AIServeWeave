@@ -369,11 +369,17 @@ func (s *slot) invoke(req *slotRequest, headers *tunnelv1.RequestHeaders) (err e
 	}()
 
 	ctx := runtime.WithRequestTimingObserver(req.ctx, func(timing runtime.RequestTiming) {
+		var retries *uint32
+		if timing.ClaudeCLI > 0 || timing.ClaudeRetries > 0 {
+			retries = &timing.ClaudeRetries
+		}
 		_ = s.send(&tunnelv1.AgentFrame{
 			RequestId: req.id,
 			Body: &tunnelv1.AgentFrame_Timing{Timing: &tunnelv1.RequestTiming{
-				QueueWaitNanos: int64(timing.QueueWait),
-				ClaudeCliNanos: int64(timing.ClaudeCLI),
+				QueueWaitNanos:     int64(timing.QueueWait),
+				ClaudeCliNanos:     int64(timing.ClaudeCLI),
+				ClaudeRetries:      retries,
+				ClaudeRetryDelayMs: uint64(max(0, timing.ClaudeRetryDelay.Milliseconds())),
 			}},
 		})
 	})

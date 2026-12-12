@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Claude Code 程序化调用（2026-12-12）
+
+Agent 增加 CLI 启动兼容性与 MCP 状态检查、纯文本输入超限分类和重试诊断。查看全机群重试历史需升级 Gateway、控制面与 Console，并启用现有指标采集。各服务可滚动升级，无需数据库迁移。Claude Code 2.1.346 与模拟上游、本机隧道和模拟指标页验收通过，未使用生产账号。详见 [Agent 说明](service/aiServeWeaveAgent/claudecode/README.md#程序化调用与重试)。
+
 ## Codex CLI 与 Antigravity CLI 单账号并发（2026-12-12）
 
 同一 Agent 进程内，两种 CLI 各自按登录目录共享 8 个并发名额。整机 CLI 准入默认仍为 8。模拟 CLI 和竞态测试通过，未连接真实账号。见 [Agent 单账号并发](service/aiServeWeaveAgent/README.md#单账号并发)。

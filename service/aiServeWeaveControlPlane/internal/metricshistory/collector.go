@@ -32,12 +32,14 @@ import (
 // seriesKeepLabels 按指标名声明哪些标签键会保留进历史；其余全部被求和抹去。
 // 这正是不论机群规模多大，历史数据基数始终有界的原因。
 var seriesKeepLabels = map[string][]string{
-	"gateway_http_requests_total":                  {"endpoint", "status"},
-	"gateway_http_request_duration_seconds_bucket": {"endpoint", "le"},
-	"gateway_http_request_duration_seconds_sum":    {"endpoint"},
-	"gateway_http_request_duration_seconds_count":  {"endpoint"},
-	"gateway_tokens_total":                         {"direction"},
-	"tunnel_server_slots_total":                    {"class", "state"},
+	"gateway_http_requests_total":                        {"endpoint", "status"},
+	"gateway_http_request_duration_seconds_bucket":       {"endpoint", "le"},
+	"gateway_http_request_duration_seconds_sum":          {"endpoint"},
+	"gateway_http_request_duration_seconds_count":        {"endpoint"},
+	"gateway_tokens_total":                               {"direction"},
+	"tunnel_server_claude_cli_api_retries_total":         {},
+	"tunnel_server_claude_cli_retry_delay_seconds_total": {},
+	"tunnel_server_slots_total":                          {"class", "state"},
 }
 
 // HTTPDoer is the subset of *http.Client the collector needs, so tests can

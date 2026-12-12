@@ -78,6 +78,30 @@ func TestCollectOnceSumsAcrossReplicasAndDropsNodeID(t *testing.T) {
 	}
 }
 
+func TestClaudeRetryRollup(t *testing.T) {
+	const count = "tunnel_server_claude_cli_api_retries_total"
+	const delay = "tunnel_server_claude_cli_retry_delay_seconds_total"
+	store := &fakeStore{}
+	c := metricshistory.New(metricshistory.Config{
+		GatewayAddrs: []string{"http://gw:9090"}, Interval: time.Minute, Store: store,
+		Client: fakeDoer{bodies: map[string]string{"http://gw:9090/metrics": count + `{node_id="private1"} 3
+` + count + `{node_id="private2"} 4
+` + delay + `{replica_id="private3"} 2.5
+`}},
+	})
+	if err := c.CollectOnce(t.Context(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.upserts) != 1 || len(store.upserts[0]) != 2 {
+		t.Fatal(store.upserts)
+	}
+	for _, p := range store.upserts[0] {
+		if strings.Contains(p.Labels, "private") || p.Value != map[string]float64{count: 7, delay: 2.5}[p.Metric] {
+			t.Errorf("invalid retry point: %+v", p)
+		}
+	}
+}
+
 func TestCollectOnceUnreachableSourceStillWritesTheRest(t *testing.T) {
 	doer := fakeDoer{bodies: map[string]string{
 		"http://gw-1:9090/metrics": "gateway_http_requests_total{endpoint=\"chat\",status=\"200\"} 4\n",

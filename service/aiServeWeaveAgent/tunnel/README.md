@@ -250,6 +250,8 @@ message DataChunk { bytes payload = 1; }
 message RequestTiming {
   int64 queue_wait_nanos = 1;
   int64 claude_cli_nanos = 2;
+  optional uint32 claude_retries = 3;
+  uint64 claude_retry_delay_ms = 4;
 }
 
 message ResponseEnd {
@@ -274,6 +276,8 @@ message TunnelError {
 `retry_after` 是时长而不是时间戳，两端不必对齐墙上时钟；缺省（或零、负值）一律解读为「未知」，绝不是「立即重试」。Agent 在本地 CLI 账户额度耗尽或 HTTP 后端返回带 `Retry-After` 的 429 时填写它，Gateway 调度器据此把该候选搁置到额度恢复，见 [Gateway STATUS「后端限流冷却」](../../aiServeWeaveGateway/STATUS.md#后端限流冷却)。转换只在 `common/tunnelwire` 里做。
 
 `RequestTiming` 随同请求 ID 上报本地准入排队时间或 Claude Code CLI 回合时间，单位为纳秒。计时帧在请求结束帧之前发送，Gateway 将耗时用于请求检索。旧版 Gateway 会忽略新增的帧。
+
+Claude Messages 的回合计时附带 CLI 重试事件数和计划等待毫秒数。`claude_retries` 缺省表示未采集，显式 0 表示本轮没有收到重试事件。Gateway 仅汇总同一请求首次带该计数的 Messages 计时帧。旧 Agent 和旧 Gateway 均可滚动升级。
 
 ### payload 编码约定
 

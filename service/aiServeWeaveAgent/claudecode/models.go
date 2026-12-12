@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -15,9 +16,27 @@ import (
 
 const modelDiscoveryID = "aisw_model_discovery"
 
-// discoverModels initializes an isolated CLI without submitting a user turn.
-// discoverModels 初始化隔离的 CLI，不提交用户回合。
-func discoverModels(ctx context.Context, program string, env []string) ([]string, error) {
+var errUnsupportedPrompts = errors.New("CLI lacks --permission-prompts")
+var errRequiredOption = errors.New("required CLI option unavailable")
+
+// Negotiate with the installed binary, including vendor builds and backports.
+// Only an explicit rejection of the optional flag can trigger a second initialize.
+// 用实际 CLI 协商能力。只有明确拒绝可选参数时才再次初始化。
+func (b *messagesBridge) discoverModels(ctx context.Context) ([]string, error) {
+	models, err := initializeModels(ctx, b.program, b.cliEnv(), true)
+	supported := !errors.Is(err, errUnsupportedPrompts)
+	if !supported {
+		models, err = initializeModels(ctx, b.program, b.cliEnv(), false)
+	}
+	if err == nil {
+		b.noPermissionPrompts.Store(supported)
+	}
+	return models, err
+}
+
+// initializeModels initializes an isolated CLI without submitting a user turn.
+// initializeModels 初始化隔离的 CLI，不提交用户回合。
+func initializeModels(ctx context.Context, program string, env []string, noPrompts bool) ([]string, error) {
 	dir, err := os.MkdirTemp("", "aisw-claude-models-")
 	if err != nil {
 		return nil, errProbeSetup
@@ -26,10 +45,14 @@ func discoverModels(ctx context.Context, program string, env []string) ([]string
 	args := []string{"--print", "--output-format", "stream-json", "--input-format", "stream-json", "--verbose",
 		"--restricted", "--tools", "", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`,
 		"--setting-sources", "", "--settings", `{"disableAllHooks":true,"autoMemoryEnabled":false}`,
-		"--disable-slash-commands", "--no-chrome", "--no-session-persistence"}
+		"--disable-slash-commands", "--no-chrome", "--no-session-persistence",
+		"--include-partial-messages", "--permission-mode", "dontAsk", "--allowedTools", "", "--disallowedTools", "*"}
+	if noPrompts {
+		args = append(args, "--permission-prompts", "none")
+	}
 	request, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": modelDiscoveryID, "request": map[string]string{"subtype": "initialize"}})
 	cmd := exec.CommandContext(ctx, program, args...)
-	output := boundedCapture{limit: maxEventBytes}
+	output := boundedCapture{limit: 1 << 20}
 	cmd.Dir, cmd.Env, cmd.Stdin = dir, env, bytes.NewReader(append(request, '\n'))
 	cmd.WaitDelay = time.Second
 	if cliprocess.Configure(cmd) != nil {
@@ -39,6 +62,15 @@ func discoverModels(ctx context.Context, program string, env []string) ([]string
 	if err := runCheck(cmd, &output); err == errAccountRestricted {
 		return nil, err
 	} else if err != nil {
+		if tail, ok := cmd.Stderr.(*cliprocess.StderrTail); ok && tail.Category() == "unknown_option" {
+			if noPrompts && tail.Matches(func(text string) bool {
+				first, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+				return strings.Contains(first, "'--permission-prompts'") || strings.Contains(first, "\"--permission-prompts\"") || strings.HasSuffix(first, " --permission-prompts")
+			}) {
+				return nil, errUnsupportedPrompts
+			}
+			return nil, errRequiredOption
+		}
 		return nil, errCLIExit
 	}
 	return parseModels(output.buffer.Bytes())

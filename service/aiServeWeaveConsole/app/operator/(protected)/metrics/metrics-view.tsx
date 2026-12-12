@@ -11,7 +11,7 @@ import ReactECharts from "echarts-for-react";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/states";
 import { useResource } from "@/components/console/use-resource";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { deltaByBucket, approxP95 } from "@/lib/console/metrics-charts";
+import { deltaByBucket, approxP95, claudeRetryHistory } from "@/lib/console/metrics-charts";
 import { parseMetricsHistory, type MetricsHistory, type MetricsHistorySeries } from "@/lib/console/metrics";
 import { CHART_COLORS } from "@/lib/console/chart-colors";
 
@@ -67,7 +67,7 @@ function lineOption(
     series: lines.map((l) => ({
       name: l.name,
       type: "line",
-      showSymbol: false,
+      showSymbol: l.points.length === 1,
       data: l.points.map((p) => [p.bucketAt, p.value]),
     })),
   };
@@ -114,6 +114,7 @@ export function MetricsView() {
   }
 
   const requests = seriesFor(history, "gateway_http_requests_total");
+  const { retries, delay } = claudeRetryHistory(history.series);
   const tokens = seriesFor(history, "gateway_tokens_total");
   const capacity = seriesFor(history, "tunnel_server_slots_total");
   const durationBuckets = seriesFor(history, "gateway_http_request_duration_seconds_bucket");
@@ -153,6 +154,18 @@ export function MetricsView() {
         <ChartPanel title={t("operator.successfulRequests")} option={lineOption(t("operator.successfulRequests"), t("operator.reqWindow") , successRate, locale)} />
         <ChartPanel title={t("operator.approximateP95Latency")} option={lineOption(t("operator.approximateP95Latency"), t("operator.seconds") , p95Lines, locale)} />
         <ChartPanel title={t("operator.tokenUsage")} option={lineOption(t("operator.tokenUsage"), t("operator.tokensWindow") , tokenLines, locale)} />
+        {retries.length > 0 && (
+          <ChartPanel
+            title={t("operator.claudeCliRetries")}
+            option={lineOption(t("operator.claudeCliRetries"), t("operator.retriesWindow"), [{ name: "Claude CLI", points: retries }], locale)}
+          />
+        )}
+        {delay.length > 0 && (
+          <ChartPanel
+            title={t("operator.claudeCliRetryDelay")}
+            option={lineOption(t("operator.claudeCliRetryDelay"), t("operator.seconds"), [{ name: "Claude CLI", points: delay }], locale)}
+          />
+        )}
         <ChartPanel title={t("operator.capacitySlots")} option={lineOption(t("operator.capacitySlots"), t("operator.slots") , capacityLines, locale)} />
         {errorSeries.length === 0 ? null : (
           <ChartPanel

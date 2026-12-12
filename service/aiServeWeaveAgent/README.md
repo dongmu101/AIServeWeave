@@ -115,6 +115,8 @@ CLI 后端都使用运行 Agent 的同一系统账户的登录状态，凭据留
 
 ### Claude Code
 
+启动时自动协商无人值守参数。兼容桥接的最终纯文本管道输入上限为 10 MiB。CLI 内部重试次数、计划延迟和初始化故障说明见[程序化调用与重试](claudecode/README.md#程序化调用与重试)。
+
 默认不需要手写声明：以运行 Agent 的账户执行 `claude auth login`（订阅登录，`claude auth status` 的 `authMethod` 为 `claude.ai`），且 `claude` 在 Agent 的 PATH 中时，`-auto-discover`（默认开）在两分钟内自动注册 `claude-local`。已有任何 `kind: claude` 运行时就不再自动注册；要显式管理、使用多个账户或调整参数时手写声明：
 
 ```yaml

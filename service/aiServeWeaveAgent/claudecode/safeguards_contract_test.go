@@ -109,6 +109,9 @@ func TestNativeCLISafeguardsContract(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
 	defer cancel()
 	t.Logf("CLI version: %s", cliprocess.Version(ctx, program, b.env))
+	if _, err := b.discoverModels(ctx); err != nil {
+		t.Fatal(err)
+	}
 	document := map[string]any{
 		"model": b.model, "max_tokens": 4096, "stream": false,
 		"system": []any{

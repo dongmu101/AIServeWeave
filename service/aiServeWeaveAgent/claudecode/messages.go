@@ -322,6 +322,7 @@ type pendingTool struct {
 }
 
 type messagesSession struct {
+	stats                headlessStats // guarded by mu, reset after each public round
 	processor            *attachments.Processor
 	cacheMu              sync.Mutex
 	attachmentCache      map[[32]byte][]messageBlock
@@ -370,6 +371,9 @@ type messagesSession struct {
 }
 
 type messagesBridge struct {
+	noPermissionPrompts atomic.Bool // negotiated by initialize, without a model turn
+	incompatible        string      // guarded by mu, cleared by successful discovery
+
 	account        *accountGuard
 	processor      *attachments.Processor
 	program, model string
@@ -814,6 +818,12 @@ func (b *messagesBridge) acquire(owner principal, req messagesRequest) (*message
 			return nil, rejectAdmission(errMessages, "unsupported_last_content")
 		}
 	}
+	// An upgrade can break CLI startup while a previously started MCP process
+	// still has tool replies pending. Only block new starts.
+	// 升级后可能无法启动新进程，允许已驻留的 MCP 会话收完工具结果。
+	if b.incompatible != "" {
+		return nil, cliUnavailable(b.incompatible)
+	}
 	if b.liveLocked() >= b.capacity && (req.count != nil || !b.evictIdleLocked()) {
 		return nil, errCapacity
 	}
@@ -981,6 +991,11 @@ func (b *messagesBridge) respond(ctx context.Context, w http.ResponseWriter, s *
 			return
 		}
 		if !started {
+			var failure *runtime.RuntimeError
+			if message := runtime.MessagesRejectionMessage(resultErr); message != "" && errors.As(resultErr, &failure) {
+				messagesError(w, failure.StatusCode, message)
+				return
+			}
 			messagesError(w, 502, "CLI bridge failed; output withheld")
 			return
 		}

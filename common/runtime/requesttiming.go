@@ -9,6 +9,9 @@ import (
 type RequestTiming struct {
 	QueueWait time.Duration
 	ClaudeCLI time.Duration
+	// CLI retry events and scheduled backoff, not Gateway attempts or elapsed time.
+	ClaudeRetries    uint32
+	ClaudeRetryDelay time.Duration
 }
 
 type requestTimingObserverKey struct{}

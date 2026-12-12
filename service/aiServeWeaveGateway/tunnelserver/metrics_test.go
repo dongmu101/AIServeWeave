@@ -34,6 +34,8 @@ var allMetrics = []string{
 	tunnelserver.MetricStreamFirstEventSeconds,
 	tunnelserver.MetricFrameBytes,
 	tunnelserver.MetricCancelsTotal,
+	tunnelserver.MetricClaudeRetries,
+	tunnelserver.MetricClaudeRetryDelay,
 }
 
 // allLabelKeys is the closed label vocabulary metrics.go documents. A key
@@ -557,6 +559,13 @@ func exerciseEveryMetric(t *testing.T) *metricstest.Collector {
 	defer close(blocked)
 	h.openSlot("mac-mini-01", tunnelv1.SlotClass_SLOT_CLASS_INFERENCE, "slot-1",
 		func(_ *tunnelv1.RequestHeaders, _ [][]byte, reply func(*tunnelv1.AgentFrame) error) error {
+			count := uint32(2)
+			timing := &tunnelv1.RequestTiming{ClaudeRetries: &count, ClaudeRetryDelayMs: 1250}
+			for range 2 {
+				if err := reply(&tunnelv1.AgentFrame{Body: &tunnelv1.AgentFrame_Timing{Timing: timing}}); err != nil {
+					return err
+				}
+			}
 			if err := reply(dataFrame([]byte("event-1"))); err != nil {
 				return err
 			}
@@ -566,13 +575,16 @@ func exerciseEveryMetric(t *testing.T) *metricstest.Collector {
 	waitFor(t, "the slot to park", func() bool { return idleCount(h, "mac-mini-01") == 1 })
 
 	resp, err := h.srv.Dispatch(context.Background(), tunnelserver.Request{
-		NodeID: "mac-mini-01", RuntimeID: "ollama-1", Operation: tunnelv1.Operation_OPERATION_CHAT_STREAM,
+		NodeID: "mac-mini-01", RuntimeID: "claude-1", Operation: tunnelv1.Operation_OPERATION_MESSAGES,
 	})
 	if err != nil {
 		t.Fatalf("Dispatch: %v", err)
 	}
 	if _, err := resp.Recv(); err != nil {
 		t.Fatalf("Recv: %v", err)
+	}
+	if mx.Sum(tunnelserver.MetricClaudeRetries, nil) != 2 || mx.Sum(tunnelserver.MetricClaudeRetryDelay, nil) != 1.25 {
+		t.Fatal("CLI retry timing missing or counted twice")
 	}
 	_ = resp.Close()
 

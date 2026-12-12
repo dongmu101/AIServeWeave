@@ -17,6 +17,12 @@
 
 各阶段独立计时，均受请求自身期限和取消信号约束。180 秒是对话排队上限，已启动的推理可以继续执行。入口队满或等待超时返回 429 `max_concurrent`，对话队列满或超时返回背压。已发送心跳的流通过流内错误事件报告后续失败。详见[部署参数](../../deploy/README.md#对话等待队列)和 [Agent 整机准入](../aiServeWeaveAgent/README.md#整机准入与负载上报)。
 
+## Claude CLI 重试指标
+
+`/metrics` 按 `replica_id` 和 `node_id` 提供 `tunnel_server_claude_cli_api_retries_total` 与 `tunnel_server_claude_cli_retry_delay_seconds_total`。每个 Messages 请求只记一次携带计数的回合计时帧，包括失败回合。旧 Agent 未上报或连接提前断开时无法计入。指标只统计 CLI 报告的重试和计划等待时长，Gateway 换节点次数单独计量。接入方式见[控制面](../aiServeWeaveControlPlane/README.md#claude-cli-重试历史)。
+
+兼容桥接的纯文本输入超过管道限制时返回 413，CLI 本地上下文超限返回 400，均不换节点重试。详见[程序化调用与重试](../aiServeWeaveAgent/claudecode/README.md#程序化调用与重试)。
+
 ## Claude Code 账号停用
 
 收到 Agent 上报的 `cli_usage.status=restricted` 后，Gateway 按节点和运行时 ID 排除对应 Claude Code 登录，覆盖新请求、计数与已绑定的工具续接。该状态不按额度窗口过期，后续完整上报可替换它。详见 [Agent 恢复步骤](../aiServeWeaveAgent/README.md#claude-账号保护与恢复)。

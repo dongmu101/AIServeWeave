@@ -1,4 +1,8 @@
 
+## Claude CLI 重试图表（2026-12-12）
+
+运维指标页新增重试次数与计划等待时间两张图，支持八种语言。生产构建和模拟历史数据的 Chromium 布局测试通过，未接生产指标。见[使用说明](README.md#claude-cli-重试图表)。
+
 ## Claude Code 受限提示（2026-12-12）
 
 CLI 额度组件支持八种语言的受限提示与固定官方复核链接。生产构建、类型检查、单元测试和模拟节点的 Chromium 机群页测试通过，未使用真实账号。[恢复说明](README.md#claude-code-账号停用)。
@@ -378,7 +382,7 @@ M1–M3、M4 的只读部分与 M5 的 C25/C26（含持久化历史与产物预�
 | --- | --- | --- |
 | [x] C25 工作流模板（只读范围） | 模板目录、输入声明、校验状态与运维副本一致性 | Gateway 文件目录经控制面聚合；版本管理、依赖编辑与发布留给根 STATUS P03 |
 | [x] C26 Job 与产物（当前范围） | 实时列表、持久化历史与详情、状态快照、取消、产物预览/下载 | 历史走 ControlPlane；取消与产物走 Console 服务端 Gateway 例外路径；尚未接入 Console SSE，重启后的下载受 Gateway 映射恢复限制 |
-| [x] C27 总览与指标 | `/operator/metrics`：请求量（按端点/状态）、成功率、延迟 p95 近似值、Token 用量与容量五组 ECharts 曲线，`dataZoom` 可交互；空态与错误态分离 | 控制面 `GET /operator/v1/metrics/history`（P08）：`internal/metricshistory` 定时抓取 Gateway/Registry 的 `/metrics` 文本、按标签白名单聚合后落地到关系库的 `metrics_history_points` 表；是平台运维视角，不按租户拆分——现有 Gateway 指标按设计不带 `tenant_id` 标签 |
+| [x] C27 总览与指标 | `/operator/metrics`：请求量（按端点/状态）、成功率、延迟 p95 近似值、Token 用量、容量、Claude CLI 重试次数与计划等待时间等 ECharts 曲线，`dataZoom` 可交互；空态与错误态分离 | 控制面 `GET /operator/v1/metrics/history`（P08）：`internal/metricshistory` 定时抓取 Gateway/Registry 的 `/metrics` 文本、按标签白名单聚合后落地到关系库的 `metrics_history_points` 表；是平台运维视角，不按租户拆分——现有 Gateway 指标按设计不带 `tenant_id` 标签 |
 | [x] C28 请求与错误检索 | `/console/audit?tab=requests`（审计页的第一个 Tab，旧 `/console/requests` 重定向至此）、`/operator/requests`：按时间、状态、request ID 查询脱敏元数据，共享 `app/console/requests/request-log-view.tsx` 列表/分页/筛选视图；运维视角还可按租户 ID 与请求模型筛选 | 控制面 `POST /internal/v1/requestlogs`（Gateway 异步批量上报）、`GET /admin/v1/requests`、`GET /operator/v1/requests`（P09）：新表 `request_logs`，保留期默认 30 天；不展示或记录完整 Prompt、鉴权头 |
 | [x] C29 告警 | `/operator/alert-rules`（规则列表 + 创建/编辑/启停表单，`app/operator/alert-rules/alert-rules-view.tsx`）、`/operator/alerts`（实例列表，展示状态/触发时间/确认时间/通知发送状态，`firing` 实例提供"确认处理"按钮，`app/operator/alerts/alerts-view.tsx`），均挂在既有 `/operator` 导航、与 `/operator/metrics`（C27）相邻 | 控制面 5 个规则 CRUD 端点（`/operator/v1/alert-rules`）与 2 个实例端点（`GET /operator/v1/alerts`、`POST /operator/v1/alerts/:id/acknowledge`），均 `requirePlatformSession`（P09）：新表 `alert_rules`/`alert_instances`，评估循环无条件运行、默认 60 秒一轮；告警判定在服务端计算，浏览器只做展示与手动确认 |
 

@@ -3139,8 +3139,11 @@ type RequestTiming struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	QueueWaitNanos int64                  `protobuf:"varint,1,opt,name=queue_wait_nanos,json=queueWaitNanos,proto3" json:"queue_wait_nanos,omitempty"`
 	ClaudeCliNanos int64                  `protobuf:"varint,2,opt,name=claude_cli_nanos,json=claudeCliNanos,proto3" json:"claude_cli_nanos,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Only CLI-reported retries. Delay is scheduled, not elapsed.
+	ClaudeRetries      *uint32 `protobuf:"varint,3,opt,name=claude_retries,json=claudeRetries,proto3,oneof" json:"claude_retries,omitempty"` // absent on older Agents and non-Claude timings
+	ClaudeRetryDelayMs uint64  `protobuf:"varint,4,opt,name=claude_retry_delay_ms,json=claudeRetryDelayMs,proto3" json:"claude_retry_delay_ms,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *RequestTiming) Reset() {
@@ -3183,6 +3186,20 @@ func (x *RequestTiming) GetQueueWaitNanos() int64 {
 func (x *RequestTiming) GetClaudeCliNanos() int64 {
 	if x != nil {
 		return x.ClaudeCliNanos
+	}
+	return 0
+}
+
+func (x *RequestTiming) GetClaudeRetries() uint32 {
+	if x != nil && x.ClaudeRetries != nil {
+		return *x.ClaudeRetries
+	}
+	return 0
+}
+
+func (x *RequestTiming) GetClaudeRetryDelayMs() uint64 {
+	if x != nil {
+		return x.ClaudeRetryDelayMs
 	}
 	return 0
 }
@@ -9730,10 +9747,13 @@ const file_api_proto_tunnel_v1_tunnel_proto_rawDesc = "" +
 	"\tDataChunk\x12\x18\n" +
 	"\apayload\x18\x01 \x01(\fR\apayload\";\n" +
 	"\vResponseEnd\x12,\n" +
-	"\x05error\x18\x01 \x01(\v2\x16.tunnel.v1.TunnelErrorR\x05error\"c\n" +
+	"\x05error\x18\x01 \x01(\v2\x16.tunnel.v1.TunnelErrorR\x05error\"\xd5\x01\n" +
 	"\rRequestTiming\x12(\n" +
 	"\x10queue_wait_nanos\x18\x01 \x01(\x03R\x0equeueWaitNanos\x12(\n" +
-	"\x10claude_cli_nanos\x18\x02 \x01(\x03R\x0eclaudeCliNanos\"\xd6\x02\n" +
+	"\x10claude_cli_nanos\x18\x02 \x01(\x03R\x0eclaudeCliNanos\x12*\n" +
+	"\x0eclaude_retries\x18\x03 \x01(\rH\x00R\rclaudeRetries\x88\x01\x01\x121\n" +
+	"\x15claude_retry_delay_ms\x18\x04 \x01(\x04R\x12claudeRetryDelayMsB\x11\n" +
+	"\x0f_claude_retries\"\xd6\x02\n" +
 	"\vTunnelError\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x1d\n" +
 	"\n" +
@@ -10755,6 +10775,7 @@ func file_api_proto_tunnel_v1_tunnel_proto_init() {
 		(*AgentFrame_Pong)(nil),
 		(*AgentFrame_Timing)(nil),
 	}
+	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[38].OneofWrappers = []any{}
 	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[40].OneofWrappers = []any{
 		(*AgentControl_Hello)(nil),
 		(*AgentControl_Heartbeat)(nil),
