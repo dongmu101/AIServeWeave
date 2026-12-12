@@ -323,8 +323,8 @@ func run() error {
 		// 测量每个节点的链路 RTT，使调度器在负载相同的节点中优先选近的；每节点每 15 秒一个小帧。
 		PingInterval: 15 * time.Second,
 		SlotHint: &tunnelv1.SlotHint{
-			MinSlots:  4,
-			MaxSlots:  32,
+			MinSlots:  2,
+			MaxSlots:  8,
 			BulkSlots: 1,
 		},
 	})
