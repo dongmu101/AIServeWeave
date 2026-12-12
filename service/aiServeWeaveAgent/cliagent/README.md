@@ -270,7 +270,7 @@ OpenCode 与 Pi 透传所有 `*_API_KEY`，这同样包括托管供应商用的�
 
 ## 生命周期与限额
 
-每个请求一个独立进程。`max_concurrent` 在本包中默认 10，Antigravity 默认 8，可设为 1～7 调低。同一 Agent 进程内，使用同一主目录的 Antigravity 运行时共享 8 个名额，推理、模型发现、健康检查和额度查询均计入，详见[单账号并发](../README.md#单账号并发)。
+每个请求一个独立进程。Go 适配器的 `runtime.Config.MaxConcurrent` 在本包中默认 10，Antigravity 默认 8，可设为 1～7 调低。同一 Agent 进程内，使用同一主目录的 Antigravity 运行时共享 8 个名额，推理、模型发现、健康检查和额度查询均计入，详见[单账号并发](../README.md#单账号并发)。
 
 请求总期限与流空闲期限都由注入的 `runtime.Clock` 控制。以下任一情况都会终止整个进程组，并等待回收：
 

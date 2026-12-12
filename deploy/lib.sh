@@ -20,11 +20,8 @@ cd "$DEPLOY_DIR"
 # 耗尽一台 4 GiB 的主机。
 BUILD_ORDER="registry-init registry controlplane gateway console studio"
 
-# SECRET_KEYS are the independent secrets .env.example asks for, generated
-# with openssl rand -base64 32; the Console session secret takes 48 bytes.
-#
-# SECRET_KEYS 是 .env.example 要求的独立密钥，用 openssl rand -base64 32 生成；Console
-# 会话密钥取 48 字节。
+# Generate separate 32-byte service keys. The two sessions and handoff use 48 bytes each.
+# 服务密钥各取 32 字节。两个站点的会话密钥与交接密钥各取 48 字节。
 SECRET_KEYS="AISW_ACCESS_SECRET AISW_INTERNAL_TOKEN AISW_BOOTSTRAP_TOKEN AISW_REGISTRY_ADMIN_TOKEN AISW_GATEWAY_ADMIN_TOKEN AISW_GATEWAY_MODEL_PULL_TOKEN AISW_GATEWAY_COMFYUI_MANAGED_TOKEN AISW_GATEWAY_REMOTE_PROVIDERS_TOKEN AISW_PROVIDER_MASTER_KEY"
 
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }

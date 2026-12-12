@@ -28,6 +28,8 @@ TanStack Table 用于三张列表，TanStack Virtual 用于审计长列表；ECh
 
 ## 本地开发
 
+按功能查看[本地环境变量](.env.example)。使用 Docker Compose 时请看[部署配置索引](../../docs/configuration.md#docker-compose-部署)。
+
 准备兼容当前 Next.js 与 pnpm 版本的 Node.js 环境，并使用项目指定的 pnpm 版本。在仓库根目录执行：
 
 ```bash

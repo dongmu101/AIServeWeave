@@ -286,12 +286,8 @@ services:
     mem_limit: ${CONTROLPLANE_MEM_LIMIT:-384m}
     environment:
       GOMEMLIMIT: ${CONTROLPLANE_GOMEMLIMIT:-300MiB}
-      # 这七个是密钥。compose 在这里提供默认值，配置文件里只有 ${VAR}
-      # ——conf.UseEnv 不支持带默认值的形式，见 controlplane.yaml 的注释。
-      #
-      # These seven are secrets. Compose supplies the defaults here and the
-      # config file carries only ${VAR}: conf.UseEnv has no default-value form,
-      # as controlplane.yaml notes.
+      # 密钥按 .env.example 第 04 节配置。控制面 YAML 仅引用容器内的变量名。
+      # Compose handles missing values before the control plane expands ${VAR}.
       AISW_ACCESS_SECRET: ${AISW_ACCESS_SECRET:?set it in deploy/.env — openssl rand -base64 32}
       AISW_INTERNAL_TOKEN: ${AISW_INTERNAL_TOKEN:?set it in deploy/.env — openssl rand -base64 32}
       AISW_BOOTSTRAP_TOKEN: ${AISW_BOOTSTRAP_TOKEN:?set it in deploy/.env — openssl rand -base64 32}

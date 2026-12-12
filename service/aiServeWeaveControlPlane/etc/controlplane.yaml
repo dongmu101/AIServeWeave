@@ -1,4 +1,5 @@
-# aiserveweave-controlplane configuration.
+# ControlPlane 本机开发 / Local development
+# 部署版的节点、运维、监控和计费选项见 ../../../deploy/controlplane.example.yaml。
 #
 # 三个密钥从环境变量注入，本文件里没有任何一个的取值。
 # 用 `openssl rand -base64 32` 各生成一个独立的值再 export。
@@ -17,6 +18,7 @@
 # error rather than running on a placeholder that is committed here for anyone
 # to read.
 
+# ── 01  服务与日志 / Service and logging ─────────────────────────────
 Name: aiserveweave-controlplane
 Host: 127.0.0.1
 Port: 8090
@@ -29,12 +31,9 @@ Log:
   Mode: console
   Level: info
 
+# ── 02  数据库与缓存 / Database and cache ─────────────────────────────
 Database:
-  # postgres 或 mysql。PostgreSQL 是首要目标（后续 JSON 列会用到 JSONB），
-  # MySQL 同样受支持——当前五张基础表只用标量列，两种引擎表达一致。
-  # postgres or mysql. PostgreSQL is the primary target (JSONB matters for the
-  # JSON columns still to come); MySQL is supported too — today's five base tables
-  # use only scalar columns, which both engines express identically.
+  # 本机示例使用 PostgreSQL，Compose 示例使用 MySQL。
   Driver: postgres
   DSN: "postgres://aisw:aisw@127.0.0.1:5432/aiserveweave?sslmode=disable"
   # MySQL 写法（注意 parseTime=True，否则每个时间列都会扫描失败）：
@@ -61,6 +60,7 @@ Redis:
   # 校验缓存的自然过期时间；事务 outbox 跨崩溃重试吊销通知，TTL 保留为纵深防御。
   TTL: 30s
 
+# ── 03  会话与服务认证 / Authentication ───────────────────────────────
 Auth:
   # 占位符，务必替换。
   # Placeholder. Replace it.
@@ -76,7 +76,8 @@ InternalToken: "${AISW_INTERNAL_TOKEN}"
 # self-service sign-up is always open.
 BootstrapToken: "${AISW_BOOTSTRAP_TOKEN}"
 
-# 可信代理：TCP 对端在此清单内（IP 或 CIDR）时才采信 X-Forwarded-For，实际上就是 Console
+# ── 04  可信代理与租户注册 / Trusted proxies and signup ───────────────
+# TCP 对端在此清单内（IP 或 CIDR）时才采信 X-Forwarded-For，实际上就是 Console
 # 的地址。默认为空，记录 TCP 对端；经 Console 注册时那就是 Console 自己，users.signup_ip
 # 因此没有意义。不要列入调用方能直接连入的网段，否则对方可以伪造地址。
 # Trusted proxies (IPs or CIDRs): X-Forwarded-For is believed only from these
@@ -94,7 +95,8 @@ BootstrapToken: "${AISW_BOOTSTRAP_TOKEN}"
 # logic.DefaultTenantLimits. Whether the Console shows the sign-up page is
 # still AISW_CONSOLE_SIGNUP_ENABLED.
 
-# Monthly exclusive Agent accounts, priced in fiat; buying needs Billing with Dodo.
+# ── 05  账号销售 / Account sales ──────────────────────────────────────
+# Monthly exclusive Agent accounts, priced in fiat. See the deployment template for billing.
 # 账号独享包月以法币标价；库存可独立开启，商户购买需要 Billing 与 Dodo。
 # AccountSales:
 #   Enabled: true

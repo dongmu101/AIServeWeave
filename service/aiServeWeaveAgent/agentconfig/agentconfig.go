@@ -120,12 +120,10 @@ type Config struct {
 	// LogLevel 在非空时覆盖 -log-level。
 	LogLevel string `yaml:"log_level,omitempty"`
 
-	// Admission configures node-wide admission (resource-pressure gate and
-	// local semaphores); each set field overrides the matching -admission-*
-	// flag. Changes require an Agent restart.
+	// Admission configures node-wide limits. Explicit -admission-* flags take
+	// precedence. Changes require an Agent restart.
 	//
-	// Admission 配置整机准入（资源紧张闸门与本地信号量）；每个已设置的字段覆盖对应的
-	// -admission-* flag。修改后需要重启 Agent。
+	// Admission 配置整机准入。显式传入的 -admission-* 参数优先，修改后需重启 Agent。
 	Admission AdmissionConfig `yaml:"admission,omitempty"`
 }
 
@@ -140,10 +138,12 @@ type AdmissionConfig struct {
 	CPUHighPercent    float64 `yaml:"cpu_high_percent,omitempty"`
 	MemoryLowPercent  float64 `yaml:"memory_low_percent,omitempty"`
 	HysteresisPercent float64 `yaml:"hysteresis_percent,omitempty"`
-	CLIMax            *int    `yaml:"cli_max,omitempty"`
-	GeneralMax        int     `yaml:"general_max,omitempty"`
-	QueueMaxWait      string  `yaml:"queue_max_wait,omitempty"`
-	QueueMaxWaiters   int     `yaml:"queue_max_waiters,omitempty"`
+
+	CLIMax     *int `yaml:"cli_max,omitempty"`
+	GeneralMax int  `yaml:"general_max,omitempty"`
+
+	QueueMaxWait    string `yaml:"queue_max_wait,omitempty"`
+	QueueMaxWaiters int    `yaml:"queue_max_waiters,omitempty"`
 }
 
 // Validate reports the first invalid admission setting.

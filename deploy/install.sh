@@ -40,7 +40,7 @@ usage() {
 
 部署选项:
   --https                    Console 部署在 HTTPS 反向代理之后，启用 Secure Cookie
-  --signup                   开启租户自助注册（控制面与 Console 同时开启）
+  --signup                   在 Console 显示租户注册入口（控制面注册接口始终开放）
   --advertise-addr HOST:PORT Agent 拨号的 Gateway 隧道地址（默认取 .env.example 的
                              agent.open7x.com:443，需配置 Nginx 443 SNI 入口；未配置时用 HOST:8443）
   --agent-public-url URL     平台对外的 HTTPS 站点地址，开启 Agent 一行命令安装（如 https://www.open7x.com）
@@ -154,20 +154,8 @@ ensure_agent_install
 ensure_remote_providers
 ensure_config_readable
 if (( SIGNUP == 1 )); then
-  if ! grep -q '^Signup:' controlplane.yaml; then
-    cat >>controlplane.yaml <<'EOF'
-
-# Self-service tenant sign-up, enabled by install.sh --signup.
-# 租户自助注册，由 install.sh --signup 开启。
-Signup:
-  Enabled: true
-  MaxPerHour: 10
-  RequestsPerMinute: 0   # 0 = 不限制
-  TokensPerMinute: 0     # 0 = 不限制
-  MaxConcurrent: 4
-EOF
-    log "已在 controlplane.yaml 中开启自助注册"
-  fi
+  # The control plane always accepts signup and applies DefaultTenantLimits.
+  # 控制面始终开放注册，新租户使用 DefaultTenantLimits。这里只配置 Console 入口。
   if [[ ! -f docker-compose.override.yaml ]]; then
     cat >docker-compose.override.yaml <<'EOF'
 # Local overrides for this host, written by install.sh.

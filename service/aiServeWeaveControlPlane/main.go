@@ -27,6 +27,7 @@ import (
 	"github.com/zeromicro/go-zero/core/conf"
 	"github.com/zeromicro/go-zero/rest"
 
+	"AIServeWeave/common/flaghelp"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/config"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/handler"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/svc"
@@ -48,11 +49,15 @@ func main() {
 }
 
 func run() error {
+	section := flaghelp.Sections(flag.CommandLine)
+	section("Service and monitoring / 服务与监控")
 	configFile := flag.String("f", "etc/controlplane.yaml", "path to the configuration file")
-	showVersion := flag.Bool("version", false, "print the version and exit")
-	migrate := flag.String("migrate", "", "database-only command: up, status, resume, backfill-usage-cost, or compact-usage-ledger")
 	metricsAddr := flag.String("metrics-addr", "127.0.0.1:9090",
 		"address the Prometheus /metrics listener binds; loopback by default, empty disables it")
+	showVersion := flag.Bool("version", false, "print the version and exit")
+
+	section("Database maintenance / 数据库维护")
+	migrate := flag.String("migrate", "", "database-only command: up, status, resume, backfill-usage-cost, or compact-usage-ledger")
 	flag.Parse()
 
 	if *showVersion {

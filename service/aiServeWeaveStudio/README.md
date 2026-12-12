@@ -32,6 +32,8 @@ Studio 是面向租户成员的 AI 工作台：与平台上的模型对话，以
 
 ## 本地运行
 
+按功能查看[本地环境变量](.env.example)。使用 Docker Compose 时请看[部署配置索引](../../docs/configuration.md#docker-compose-部署)。
+
 前置：控制面已启动；Gateway 以 `-studio -control-plane-addr <控制面地址>` 启动。
 
 ```bash

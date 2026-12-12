@@ -1,20 +1,32 @@
-服务器安装
+# 服务器安装与更新
 
-初次安装
+参见[配置索引](../docs/configuration.md)。[部署变量](.env.example)按安装、日常调整和主机资源分组，[控制面配置](controlplane.example.yaml)按服务功能分组。已有部署只补需要的字段，保留原有密钥。
+
+## 初次安装
+
+```bash
 deploy/install.sh \
-  --owner-email <控制台邮箱> \
-  --operator-email <运维邮箱> \
+  --owner-email owner@example.com \
+  --operator-email operator@example.com \
   --https \
   --advertise-addr agent.open7x.com:443 \
   --agent-public-url https://www.open7x.com
+```
 
 `--advertise-addr` 的 443 指宿主机 Nginx 的 SNI 入口，安装后按下文「公网 443 入口」配置 Nginx。
 
+需要在 Console 显示注册入口时增加 `--signup`。可用 `deploy/install.sh --help` 查看安装参数。
+
+## 发布镜像
+
+以下为独立的发布示例。使用 `PREBUILT=dist` 时，目录中的构建产物须与指定版本一致，省略该参数会在本机编译。
+
+```bash
 make release VERSION=v3.0.0
+make publish VERSION=v3.1.1 PREBUILT=dist PUBLISH_TAGS="v3.1.1 latest" FORCE=1
+```
 
-make publish VERSION=v3.1.1 PREBUILT=dist PUBLISH_TAGS="v3.1.1 latest" FORCE=1   # dist/ 须是 v3.1.1 的 build-release.sh 产物；不传 PREBUILT 则在本机编译
-
-更新
+## 更新
 
 ```bash
 deploy/upgrade.sh

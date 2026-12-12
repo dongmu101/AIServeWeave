@@ -213,7 +213,13 @@ ensure_agent_install
 ensure_remote_providers
 ensure_config_readable
 if [[ -n "$FROM" ]]; then
-  added="$(git -C "$ROOT_DIR" diff "$FROM" HEAD -- deploy/.env.example | sed -n 's/^+\([A-Z_][A-Z0-9_]*\)=.*/\1/p' || true)"
+  # Compare active names so regrouping the template does not announce existing keys.
+  # 仅比较生效的变量名，避免模板分组调整或修改默认值时误报新增配置。
+  example_env_keys() {
+    git -C "$ROOT_DIR" show "$1:deploy/.env.example" |
+      sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' | LC_ALL=C sort -u
+  }
+  added="$(LC_ALL=C comm -13 <(example_env_keys "$FROM") <(example_env_keys HEAD))"
   [[ -z "$added" ]] || warn "新版本 .env.example 新增了变量，确认 deploy/.env 是否需要设置: $(echo $added)"
   git -C "$ROOT_DIR" diff --quiet "$FROM" HEAD -- deploy/controlplane.example.yaml ||
     warn "新版本改动了 deploy/controlplane.example.yaml，对照差异确认本机 deploy/controlplane.yaml 是否需要同步: git -C $ROOT_DIR diff ${FROM:0:12} HEAD -- deploy/controlplane.example.yaml"

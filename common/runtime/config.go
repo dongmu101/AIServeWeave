@@ -11,21 +11,24 @@ import (
 )
 
 const (
-	defaultProbeTimeout      = 3 * time.Second
-	defaultRequestTimeout    = 5 * time.Minute
-	defaultStreamIdleTimeout = 60 * time.Second
-	defaultHealthInterval    = 10 * time.Second
-	defaultDiscoveryInterval = 5 * time.Minute
-	defaultMaxConcurrent     = 10
+	// Probe, health and discovery / 探测、健康检查与模型发现
+	defaultProbeTimeout         = 3 * time.Second
+	defaultLocalCLIProbeTimeout = 60 * time.Second
+	defaultHostedProbeTimeout   = 10 * time.Second
+	defaultHealthInterval       = 10 * time.Second
+	defaultDiscoveryInterval    = 5 * time.Minute
+
+	// Request deadlines / 请求期限
+	defaultRequestTimeout        = 5 * time.Minute
+	defaultAPIMartRequestTimeout = 10 * time.Minute
+	defaultStreamIdleTimeout     = 60 * time.Second
+
+	// Runtime and account concurrency / 运行时与单账号并发
+	defaultMaxConcurrent = 10
+	// MaxCLIAccountConcurrency is the per-login ceiling for Claude Code, Codex and Antigravity.
+	// MaxCLIAccountConcurrency 是 Claude Code、Codex 和 Antigravity 每个登录目录的并发上限。
+	MaxCLIAccountConcurrency = 8
 )
-
-// MaxCLIAccountConcurrency is the per-login ceiling for Claude Code, Codex and Antigravity.
-// MaxCLIAccountConcurrency 是 Claude Code、Codex 和 Antigravity 每个登录目录的并发上限。
-const MaxCLIAccountConcurrency = 8
-
-// defaultLocalCLIProbeTimeout bounds one probe of a local CLI runtime.
-// defaultLocalCLIProbeTimeout 是本地 CLI 运行时单次探测的期限。
-const defaultLocalCLIProbeTimeout = 60 * time.Second
 
 // forbiddenConfigHeaders are Config.Headers keys a caller must not set,
 // because they are connection-scoped (RFC 7230 §6.1) or would let a config
@@ -57,6 +60,11 @@ var forbiddenConfigHeaders = map[string]bool{
 func (c Config) Normalize() Config {
 	n := c
 
+	if n.BaseURL == "" {
+		n.BaseURL = DefaultBaseURL(n.Kind)
+	}
+	n.BaseURL = normalizeBaseURL(n.BaseURL)
+
 	if n.ProbeTimeout == 0 {
 		n.ProbeTimeout = defaultProbeTimeout
 		switch {
@@ -70,20 +78,8 @@ func (c Config) Normalize() Config {
 		case n.Kind.IsHosted():
 			// A hosted API is across the internet, often behind a proxy.
 			// 托管 API 位于互联网另一端，往往还经过代理。
-			n.ProbeTimeout = 10 * time.Second
+			n.ProbeTimeout = defaultHostedProbeTimeout
 		}
-	}
-	if n.BaseURL == "" {
-		n.BaseURL = DefaultBaseURL(n.Kind)
-	}
-	if n.RequestTimeout == 0 {
-		n.RequestTimeout = defaultRequestTimeout
-		if n.Kind == KindAPIMart {
-			n.RequestTimeout = 10 * time.Minute
-		}
-	}
-	if n.StreamIdleTimeout == 0 {
-		n.StreamIdleTimeout = defaultStreamIdleTimeout
 	}
 	if n.HealthInterval == 0 {
 		n.HealthInterval = defaultHealthInterval
@@ -91,6 +87,17 @@ func (c Config) Normalize() Config {
 	if n.DiscoveryInterval == 0 {
 		n.DiscoveryInterval = defaultDiscoveryInterval
 	}
+
+	if n.RequestTimeout == 0 {
+		n.RequestTimeout = defaultRequestTimeout
+		if n.Kind == KindAPIMart {
+			n.RequestTimeout = defaultAPIMartRequestTimeout
+		}
+	}
+	if n.StreamIdleTimeout == 0 {
+		n.StreamIdleTimeout = defaultStreamIdleTimeout
+	}
+
 	if n.MaxConcurrent == 0 {
 		switch n.Kind {
 		case KindClaude, KindCodex, KindAntigravity:
@@ -100,7 +107,6 @@ func (c Config) Normalize() Config {
 		}
 	}
 
-	n.BaseURL = normalizeBaseURL(n.BaseURL)
 	return n
 }
 

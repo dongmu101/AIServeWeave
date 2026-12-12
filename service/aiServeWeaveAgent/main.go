@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"AIServeWeave/common/flaghelp"
 	"AIServeWeave/common/metrics"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/common/runtime/workflow/comfyui"
@@ -101,35 +102,51 @@ const (
 )
 
 func main() {
-	environmentFile := flag.String("env-file", "", "private JSON environment file for background API/CLI settings")
-	logFile := flag.String("log-file", "", "optional private log file, rotated at 10 MiB with two backups")
-	initConfig := flag.Bool("init-config", false, "create deployment YAML once from connection flags; never overwrite")
-	checkConfig := flag.Bool("check-config", false, "validate deployment YAML and exit without networking")
-	control := flag.String("control", "", "same-user local maintenance action: status, stop or reload")
-	logLevel := flag.String("log-level", "info", "log level: debug, info, warn, error")
-	opts := registerTunnelFlags()
-	mpOpts := registerModelPullFlags()
-	cmOpts := registerComfyUIManagedFlags()
-	auOpts := registerAgentUpgradeFlags()
-	admOpts := registerAdmissionFlags()
-	ollamaURL := flag.String("ollama-url", "",
-		"base URL of a local Ollama instance to register, e.g. http://127.0.0.1:11434; empty registers no runtime")
-	ollamaID := flag.String("ollama-id", "ollama", "runtime id to register the Ollama instance under")
-	autoDiscover := flag.Bool("auto-discover", true,
-		"probe 127.0.0.1's well-known Ollama/vLLM/TensorRT-LLM/TokenSpeed/SGLang ports and register whatever answers, and register signed-in Codex, Claude Code and Antigravity CLIs found on PATH; never touches any other host")
-	autoDiscoverInterval := flag.Duration("auto-discover-interval", localdiscovery.DefaultInterval,
-		"how often auto-discovery looks for a newly appeared local instance")
-	metricsAddr := flag.String("metrics-addr", "127.0.0.1:9091",
-		"address the Prometheus /metrics listener binds; loopback by default because the agent never listens on a public port, empty disables it")
-	showVersion := flag.Bool("version", false, "print the version and exit")
+	section := flaghelp.Sections(flag.CommandLine)
+	section("Startup and local configuration / 启动与本地配置")
 	configPath := flag.String("config", "",
 		"path to a YAML config file for the gateway connection and local runtime declarations (see the agentconfig package doc); "+
 			"a flag explicitly passed on the command line always overrides the same setting from this file; "+
 			"if left empty, the agent looks for \""+defaultConfigPath+"\" in the working directory and loads it if present, otherwise runs on flags alone")
+	environmentFile := flag.String("env-file", "", "private JSON environment file for background API/CLI settings")
 	configUI := flag.Bool("config-ui", false,
 		"instead of starting the agent, serve a local setup page (see -config-ui-addr) for editing -config")
 	configUIAddr := flag.String("config-ui-addr", defaultConfigUIAddr,
 		"loopback address the local setup page listens on; the page starts alongside the agent by default, -config-ui runs only the page")
+	initConfig := flag.Bool("init-config", false, "create deployment YAML once from connection flags; never overwrite")
+	checkConfig := flag.Bool("check-config", false, "validate deployment YAML and exit without networking")
+	control := flag.String("control", "", "same-user local maintenance action: status, stop or reload")
+	showVersion := flag.Bool("version", false, "print the version and exit")
+
+	section("Gateway connection and node identity / 网关连接与节点身份")
+	opts := registerTunnelFlags()
+
+	section("Runtime discovery / 运行时发现")
+	autoDiscover := flag.Bool("auto-discover", true,
+		"probe 127.0.0.1's well-known Ollama/vLLM/TensorRT-LLM/TokenSpeed/SGLang ports and register whatever answers, and register signed-in Codex, Claude Code and Antigravity CLIs found on PATH; never touches any other host")
+	autoDiscoverInterval := flag.Duration("auto-discover-interval", localdiscovery.DefaultInterval,
+		"how often auto-discovery looks for a newly appeared local instance")
+	ollamaID := flag.String("ollama-id", "ollama", "runtime id to register the Ollama instance under")
+	ollamaURL := flag.String("ollama-url", "",
+		"base URL of a local Ollama instance to register, e.g. http://127.0.0.1:11434; empty registers no runtime")
+
+	section("Concurrency, queues and resource limits / 并发、排队与资源保护")
+	admOpts := registerAdmissionFlags()
+
+	section("Logs and metrics / 日志与指标")
+	logLevel := flag.String("log-level", "info", "log level: debug, info, warn, error")
+	logFile := flag.String("log-file", "", "optional private log file, rotated at 10 MiB with two backups")
+	metricsAddr := flag.String("metrics-addr", "127.0.0.1:9091",
+		"address the Prometheus /metrics listener binds; loopback by default because the agent never listens on a public port, empty disables it")
+
+	section("Model downloads / 模型下载")
+	mpOpts := registerModelPullFlags()
+
+	section("Managed ComfyUI / 托管 ComfyUI")
+	cmOpts := registerComfyUIManagedFlags()
+
+	section("Agent upgrades / 节点升级")
+	auOpts := registerAgentUpgradeFlags()
 	flag.Parse()
 
 	if *showVersion {

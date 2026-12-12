@@ -1,5 +1,7 @@
 # aiServeWeaveGateway
 
+参见[配置索引](../../docs/configuration.md)。`aiserveweave-gateway -h` 按用途列出全部参数，租户与对话等待、工作流排队分别列出。
+
 ## 并发与排队
 
 | 阶段 | 默认限制 | 达到上限后的处理 |

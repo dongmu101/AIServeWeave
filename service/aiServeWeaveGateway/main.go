@@ -33,6 +33,7 @@ import (
 	"google.golang.org/grpc/keepalive"
 
 	tunnelv1 "AIServeWeave/api/proto/tunnel/v1"
+	"AIServeWeave/common/flaghelp"
 	"AIServeWeave/common/localdiscovery"
 	"AIServeWeave/common/metrics"
 	"AIServeWeave/common/objectstore"
@@ -107,7 +108,8 @@ func main() {
 }
 
 func run() error {
-	logLevel := flag.String("log-level", "info", "log level: debug, info, warn, error")
+	section := flaghelp.Sections(flag.CommandLine)
+	section("HTTP API and authentication / 服务入口与认证")
 	addr := flag.String("addr", ":8080", "address the HTTP API listener binds")
 	apiKeys := flag.String("api-keys", "",
 		"comma-separated API keys the HTTP API accepts as a Bearer token, used only when -control-plane-addr is empty; empty disables authentication (local use only)")
@@ -119,6 +121,9 @@ func run() error {
 		"how long a verified API key is trusted while revocation watching is healthy; also bounds the documented commit-before-notification crash window")
 	studio := flag.Bool("studio", false,
 		"mount the Studio API (/studio/v1), authenticated by Console session tokens; requires -control-plane-addr")
+	showVersion := flag.Bool("version", false, "print the version and exit")
+
+	section("Agent tunnels and Registry / 节点隧道与注册")
 	tunnelAddr := flag.String("tunnel-addr", "", "address the tunnel listener binds, e.g. :8443; empty disables the tunnel")
 	certFile := flag.String("tls-cert", "", "PEM certificate this replica presents to Agents")
 	keyFile := flag.String("tls-key", "", "PEM private key for -tls-cert")
@@ -129,42 +134,10 @@ func run() error {
 	registryJoinTokenFile := flag.String("registry-join-token-file", "",
 		"path to the shared secret GatewayDirectory.Join presents to the Registry (STATUS.md's S03); empty omits it, which only works when the Registry has no -gateway-token-file configured")
 	advertiseAddr := flag.String("tunnel-advertise-addr", "", "address Agents should dial to reach this replica's tunnel listener; defaults to -tunnel-addr, which is wrong once NAT or a load balancer sits in front of it")
+
+	section("Tenant and chat queues / 租户入口与对话排队")
 	redisAddr := flag.String("redis-addr", "",
 		"Redis host:port shared by every replica, for fleet-wide rate limiting, Messages continuations and the chat and workflow queues; empty enforces rate limits per replica (admitting the configured allowance once per replica) and leaves both queues unavailable")
-	breakerFailureThreshold := flag.Int("breaker-failure-threshold", 0,
-		"consecutive breaker-qualifying failures (connection/timeout/upstream errors only) before a candidate node trips open; zero uses scheduler's built-in default (5), which is unvalidated against real traffic as of P10 — see docs/acceptance/p10-breaker-calibration-2026-09-13")
-	breakerBaseCooldown := flag.Duration("breaker-base-cooldown", 0,
-		"initial cooldown a tripped breaker stays open before its next probe attempt; zero uses scheduler's built-in default (5s)")
-	breakerMaxCooldown := flag.Duration("breaker-max-cooldown", 0,
-		"cap on cooldown growth after repeated trips (doubles per trip until this cap); zero uses scheduler's built-in default (2m)")
-	rateLimitCooldown := flag.Duration("rate-limit-cooldown", 0,
-		"how long a candidate that answered rate_limited without a reset time is skipped; a reported reset time (CLI subscription window, provider Retry-After) is used instead when present; zero uses scheduler's built-in default (30s)")
-	maxRateLimitCooldown := flag.Duration("max-rate-limit-cooldown", 0,
-		"cap on how long one rate_limited answer sets a candidate aside, however far away its reported reset is; zero uses scheduler's built-in default (1h); a CLI account whose Agent-reported quota still shows the window spent is extended in steps of this size up to the reset, and released early once a later quota report shows it back")
-	quotaLowPercent := flag.Float64("quota-low-percent", 0,
-		"used percentage of any applicable window at which a CLI subscription account (Claude Code, Codex) is tried after accounts with more quota left, from the quota each Agent reports; a window whose remaining share of quota still covers its remaining share of time until the reset is not counted as low; an account at 100% of a window that has not reset is always tried last; zero uses scheduler's built-in default (90), negative turns the low tier off; accounts are only reordered, never skipped")
-	quotaExpiringPercent := flag.Float64("quota-expiring-percent", 0,
-		"share of a quota window's length, counted back from its reset, within which a CLI subscription account still holding quota it would not use at an even pace is tried before the others, since that quota is lost at the reset; only while its node has an idle slot and no other applicable window is being used well ahead of its pace; zero uses scheduler's built-in default (10), negative turns the expiring tier off; accounts are only reordered, never skipped")
-	sharedCooldownInterval := flag.Duration("shared-cooldown-interval", scheduler.DefaultSharedCooldownInterval,
-		"with -redis-addr, how often this replica pulls the rate-limit cooldowns every replica shares, so an account one replica learns is spent is skipped by all; this replica's own cooldowns are written at once; zero keeps cooldowns per replica")
-	sessionPinTTL := flag.Duration("session-pin-ttl", scheduler.DefaultSessionPinTTL,
-		"with -session-affinity, how long a conversation keeps preferring the node and account that last served it after its last request; a conversation that moved (its first choice ran out of quota or cooled down) stays where it moved instead of returning when the first choice recovers; shared through -redis-addr when set, otherwise per replica")
-	sessionAffinity := flag.Bool("session-affinity", true,
-		"keep requests that name a conversation (X-Session-Id / Codex session_id / X-Claude-Code-Session-Id header, prompt_cache_key, Anthropic metadata.user_id) on the same node and runtime so its upstream prompt cache is reused; idle capacity, cooldowns and the breaker still take precedence")
-	schedulerPolicy := flag.String("scheduler-policy", string(scheduler.PolicyLeastLoad),
-		"how candidates inside one routing target are ordered for inference requests: least_load (most idle slots first, the default), power_of_two (better of two random picks, spreads load across replicas reading the same stale heartbeat), or prefix_hash (requests sharing a prompt prefix go to the same node so its prompt/prefix cache is reused); priority and weight still apply first, and workflows always use least_load")
-	schedulerPrefixBytes := flag.Int("scheduler-prefix-bytes", 0,
-		"with -scheduler-policy=prefix_hash, how many bytes of a chat request's leading messages (up to and including the first user message) are fingerprinted; zero uses scheduler's built-in default (4096)")
-	workflowQueueMaxWait := flag.Duration("workflow-queue-max-wait", 0,
-		"turns on the durable Redis workflow queue (requires -redis-addr): JSON workflow runs and ComfyUI image generations are admitted to a cluster-wide asynq queue and dispatched by any replica's workers when a node has capacity, waiting at most this long before failing with queue_timeout; zero disables queueing, which fails a submission at once when every node is busy (the default)")
-	workflowQueueRetryInterval := flag.Duration("workflow-queue-retry-interval", time.Second,
-		"how often a worker holding a queued workflow re-polls candidates; ignored when -workflow-queue-max-wait is zero")
-	workflowQueueMaxWaiters := flag.Int("workflow-queue-max-waiters", jobqueueDefaultMaxLength,
-		"maximum workflow jobs admitted to the queue across the whole cluster; one beyond this is answered 429 queue_full; ignored when -workflow-queue-max-wait is zero")
-	workflowQueueConcurrency := flag.Int("workflow-queue-concurrency", 8,
-		"how many queued workflow tasks this replica's workers hold at once; a worker re-polls a held task for up to 10s before handing it back; ignored when -workflow-queue-max-wait is zero")
-	workflowQueueName := flag.String("workflow-queue-name", "aisw-workflow",
-		"name isolating this deployment's workflow queue in a shared Redis; every replica of one fleet must use the same name")
 	tenantQueueMaxWait := flag.Duration("tenant-queue-max-wait", ratelimit.DefaultTenantWait,
 		"maximum wait for tenant concurrency at the Gateway entrance; zero rejects at once")
 	tenantQueueMaxWaiters := flag.Int("tenant-queue-max-waiters", ratelimit.DefaultTenantWaiters,
@@ -181,11 +154,53 @@ func run() error {
 		"name isolating this deployment's chat wait queue in a shared Redis; every replica of one fleet must use the same name")
 	modelUnavailableWait := flag.Duration("model-unavailable-wait", 0,
 		"how long a Messages, Chat Completions or Responses request waits for a model whose node left within the last 2 minutes (typically an Agent reconnecting) to come back, before answering a retryable 503 model_unavailable instead of 404 model_not_found; zero uses scheduler's built-in default (15s), negative answers 503 at once without waiting")
+
+	section("Circuit breakers and quota / 熔断与额度")
+	breakerFailureThreshold := flag.Int("breaker-failure-threshold", 0,
+		"consecutive breaker-qualifying failures (connection/timeout/upstream errors only) before a candidate node trips open; zero uses scheduler's built-in default (5), which is unvalidated against real traffic as of P10 — see docs/acceptance/p10-breaker-calibration-2026-09-13")
+	breakerBaseCooldown := flag.Duration("breaker-base-cooldown", 0,
+		"initial cooldown a tripped breaker stays open before its next probe attempt; zero uses scheduler's built-in default (5s)")
+	breakerMaxCooldown := flag.Duration("breaker-max-cooldown", 0,
+		"cap on cooldown growth after repeated trips (doubles per trip until this cap); zero uses scheduler's built-in default (2m)")
+	rateLimitCooldown := flag.Duration("rate-limit-cooldown", 0,
+		"how long a candidate that answered rate_limited without a reset time is skipped; a reported reset time (CLI subscription window, provider Retry-After) is used instead when present; zero uses scheduler's built-in default (30s)")
+	maxRateLimitCooldown := flag.Duration("max-rate-limit-cooldown", 0,
+		"cap on how long one rate_limited answer sets a candidate aside, however far away its reported reset is; zero uses scheduler's built-in default (1h); a CLI account whose Agent-reported quota still shows the window spent is extended in steps of this size up to the reset, and released early once a later quota report shows it back")
+	quotaLowPercent := flag.Float64("quota-low-percent", 0,
+		"used percentage of any applicable window at which a CLI subscription account (Claude Code, Codex) is tried after accounts with more quota left, from the quota each Agent reports; a window whose remaining share of quota still covers its remaining share of time until the reset is not counted as low; an account at 100% of a window that has not reset is always tried last; zero uses scheduler's built-in default (90), negative turns the low tier off; accounts are only reordered, never skipped")
+	quotaExpiringPercent := flag.Float64("quota-expiring-percent", 0,
+		"share of a quota window's length, counted back from its reset, within which a CLI subscription account still holding quota it would not use at an even pace is tried before the others, since that quota is lost at the reset; only while its node has an idle slot and no other applicable window is being used well ahead of its pace; zero uses scheduler's built-in default (10), negative turns the expiring tier off; accounts are only reordered, never skipped")
+	sharedCooldownInterval := flag.Duration("shared-cooldown-interval", scheduler.DefaultSharedCooldownInterval,
+		"with -redis-addr, how often this replica pulls the rate-limit cooldowns every replica shares, so an account one replica learns is spent is skipped by all; this replica's own cooldowns are written at once; zero keeps cooldowns per replica")
+
+	section("Scheduling and model routes / 调度与模型路由")
+	sessionPinTTL := flag.Duration("session-pin-ttl", scheduler.DefaultSessionPinTTL,
+		"with -session-affinity, how long a conversation keeps preferring the node and account that last served it after its last request; a conversation that moved (its first choice ran out of quota or cooled down) stays where it moved instead of returning when the first choice recovers; shared through -redis-addr when set, otherwise per replica")
+	sessionAffinity := flag.Bool("session-affinity", true,
+		"keep requests that name a conversation (X-Session-Id / Codex session_id / X-Claude-Code-Session-Id header, prompt_cache_key, Anthropic metadata.user_id) on the same node and runtime so its upstream prompt cache is reused; idle capacity, cooldowns and the breaker still take precedence")
+	schedulerPolicy := flag.String("scheduler-policy", string(scheduler.PolicyLeastLoad),
+		"how candidates inside one routing target are ordered for inference requests: least_load (most idle slots first, the default), power_of_two (better of two random picks, spreads load across replicas reading the same stale heartbeat), or prefix_hash (requests sharing a prompt prefix go to the same node so its prompt/prefix cache is reused); priority and weight still apply first, and workflows always use least_load")
+	schedulerPrefixBytes := flag.Int("scheduler-prefix-bytes", 0,
+		"with -scheduler-policy=prefix_hash, how many bytes of a chat request's leading messages (up to and including the first user message) are fingerprinted; zero uses scheduler's built-in default (4096)")
 	routeSource := flag.String("route-source", "file", "model route source: file or controlplane")
 	routeStateFile := flag.String("route-state-file", "", "durable last-good route snapshot; required in controlplane mode")
 	routeSyncInterval := flag.Duration("route-sync-interval", 30*time.Second, "managed route polling interval")
 	modelRoutes := flag.String("model-routes", "",
 		"comma-separated files or directories of routing tables mapping logical model names onto deployments; empty passes model ids through unchanged")
+
+	section("Workflow queue / 工作流排队")
+	workflowQueueMaxWait := flag.Duration("workflow-queue-max-wait", 0,
+		"turns on the durable Redis workflow queue (requires -redis-addr): JSON workflow runs and ComfyUI image generations are admitted to a cluster-wide asynq queue and dispatched by any replica's workers when a node has capacity, waiting at most this long before failing with queue_timeout; zero disables queueing, which fails a submission at once when every node is busy (the default)")
+	workflowQueueRetryInterval := flag.Duration("workflow-queue-retry-interval", time.Second,
+		"how often a worker holding a queued workflow re-polls candidates; ignored when -workflow-queue-max-wait is zero")
+	workflowQueueMaxWaiters := flag.Int("workflow-queue-max-waiters", jobqueueDefaultMaxLength,
+		"maximum workflow jobs admitted to the queue across the whole cluster; one beyond this is answered 429 queue_full; ignored when -workflow-queue-max-wait is zero")
+	workflowQueueConcurrency := flag.Int("workflow-queue-concurrency", 8,
+		"how many queued workflow tasks this replica's workers hold at once; a worker re-polls a held task for up to 10s before handing it back; ignored when -workflow-queue-max-wait is zero")
+	workflowQueueName := flag.String("workflow-queue-name", "aisw-workflow",
+		"name isolating this deployment's workflow queue in a shared Redis; every replica of one fleet must use the same name")
+
+	section("Workflow templates and images / 工作流模板与生图")
 	workflowSource := flag.String("workflow-source", "file", "workflow template source: file or controlplane")
 	workflowStateFile := flag.String("workflow-state-file", "", "durable last-good workflow template bundle; required in controlplane mode")
 	workflowSyncInterval := flag.Duration("workflow-sync-interval", 30*time.Second, "managed workflow template polling interval")
@@ -195,24 +210,10 @@ func run() error {
 		"registered workflow template id POST /v1/images/generations binds a caller's prompt onto (STATUS.md's P2); empty disables the endpoint (404). The template must declare a required string input named \"prompt\" and at least one output typed \"image\", checked at startup; optional \"width\"/\"height\" integer inputs let a caller's size parameter through")
 	imagesGenerationTimeout := flag.Duration("images-generation-timeout", 0,
 		"bound on POST /v1/images/generations' whole synchronous submit-to-terminal wait; zero uses httpapi.DefaultImagesGenerationTimeout (120s)")
-	metricsAddr := flag.String("metrics-addr", "127.0.0.1:9090",
-		"address the Prometheus /metrics listener binds; loopback by default because the exposition names every connected node, empty disables it")
-	adminAddr := flag.String("admin-addr", "",
-		"address the operator inventory listener binds, e.g. 127.0.0.1:8091; empty disables it. Its token comes from AISW_GATEWAY_ADMIN_TOKEN")
-	autoDiscover := flag.Bool("auto-discover", true,
-		"discover configured local Ollama/vLLM services for the operator inventory; inference still uses connected Agents")
-	autoDiscoverInterval := flag.Duration("auto-discover-interval", localdiscovery.DefaultInterval,
-		"interval between scans for local AI services")
-	localOllamaURL := flag.String("local-ollama-url", "http://127.0.0.1:11434",
-		"Ollama inventory endpoint; set a container-reachable host address when needed, empty skips Ollama")
-	localVLLMURL := flag.String("local-vllm-url", "http://127.0.0.1:8000",
-		"vLLM inventory endpoint; set a container-reachable host address when needed, empty skips vLLM")
-	modelPullAddr := flag.String("model-pull-addr", "",
-		"address the model-pull trigger/status listener binds, e.g. 127.0.0.1:8092 (STATUS.md's P2 model distribution subtask 2); empty disables it. Unlike -admin-addr this listener accepts writes, so it has its own token: AISW_GATEWAY_MODEL_PULL_TOKEN")
-	remoteProvidersAddr := flag.String("remote-providers-addr", "",
-		"address the remote providers push/status listener binds, e.g. 127.0.0.1:8094; empty disables it. The control plane relays Console-provisioned hosted providers through it as ciphertext sealed to each node's key. Its own token: AISW_GATEWAY_REMOTE_PROVIDERS_TOKEN")
-	comfyUIManagedAddr := flag.String("comfyui-managed-addr", "",
-		"address the ComfyUI Managed action/status listener binds, e.g. 127.0.0.1:8093 (STATUS.md's P2 ComfyUI Managed Docker deployment subtask 2); empty disables it. It is a separate write listener from -model-pull-addr with its own token: AISW_GATEWAY_COMFYUI_MANAGED_TOKEN")
+	allowedUploadExtensions := flag.String("workflow-upload-allowed-extensions", "",
+		"comma-separated, dot-prefixed file extensions a workflow InputFile upload may use (STATUS.md's P04); empty uses httpapi.DefaultAllowedUploadExtensions, there is no way to disable the check")
+
+	section("Artifact storage / 产物存储")
 	artifactStorageKind := flag.String("artifact-storage", "",
 		"generated artifact storage backend (STATUS.md's P04): local, s3, webdav, or empty to disable byte persistence — artifacts then remain pull-only from the node that produced them, today's pre-P04 behavior")
 	artifactStorageLocalDir := flag.String("artifact-storage-local-dir", "", "directory for -artifact-storage=local")
@@ -231,6 +232,8 @@ func run() error {
 	artifactStorageWebDAVDir := flag.String("artifact-storage-webdav-dir", "", "path prefix under -artifact-storage-webdav-url, so one WebDAV share can be split across purposes or environments")
 	artifactStorageWebDAVUsernameFile := flag.String("artifact-storage-webdav-username-file", "", "path to a file holding the WebDAV username for -artifact-storage=webdav; when empty, read from AISW_ARTIFACT_STORAGE_WEBDAV_USERNAME")
 	artifactStorageWebDAVPasswordFile := flag.String("artifact-storage-webdav-password-file", "", "path to a file holding the WebDAV password for -artifact-storage=webdav; when empty, read from AISW_ARTIFACT_STORAGE_WEBDAV_PASSWORD")
+
+	section("Copy and retention / 产物复制与保留")
 	artifactCopyTimeout := flag.Duration("artifact-copy-timeout", 0,
 		"bound on one artifact's node-to-storage byte copy; zero uses httpapi.DefaultArtifactCopyTimeout, sized for moving real file bytes rather than a JSON round trip")
 	artifactCleanupInterval := flag.Duration("artifact-cleanup-interval", 0,
@@ -241,15 +244,39 @@ func run() error {
 		"how long a persisted \"temp\" (preview/intermediate) artifact is kept, deliberately much shorter than -artifact-retention; zero uses httpapi.DefaultArtifactPreviewRetention")
 	studioArtifactRetention := flag.Duration("studio-artifact-retention", 0,
 		"how long the objects Studio writes to -artifact-storage itself (flow run inference images and uploaded run inputs) are kept before the file cleanup deletes them; zero uses httpapi.DefaultStudioArtifactRetention. Keep it well above -studio run deadlines")
-	allowedUploadExtensions := flag.String("workflow-upload-allowed-extensions", "",
-		"comma-separated, dot-prefixed file extensions a workflow InputFile upload may use (STATUS.md's P04); empty uses httpapi.DefaultAllowedUploadExtensions, there is no way to disable the check")
+
+	section("Local discovery / 本机发现")
+	autoDiscover := flag.Bool("auto-discover", true,
+		"discover configured local Ollama/vLLM services for the operator inventory; inference still uses connected Agents")
+	autoDiscoverInterval := flag.Duration("auto-discover-interval", localdiscovery.DefaultInterval,
+		"interval between scans for local AI services")
+	localOllamaURL := flag.String("local-ollama-url", "http://127.0.0.1:11434",
+		"Ollama inventory endpoint; set a container-reachable host address when needed, empty skips Ollama")
+	localVLLMURL := flag.String("local-vllm-url", "http://127.0.0.1:8000",
+		"vLLM inventory endpoint; set a container-reachable host address when needed, empty skips vLLM")
+
+	section("Administration / 运维接口")
+	adminAddr := flag.String("admin-addr", "",
+		"address the operator inventory listener binds, e.g. 127.0.0.1:8091; empty disables it. Its token comes from AISW_GATEWAY_ADMIN_TOKEN")
+	modelPullAddr := flag.String("model-pull-addr", "",
+		"address the model-pull trigger/status listener binds, e.g. 127.0.0.1:8092 (STATUS.md's P2 model distribution subtask 2); empty disables it. Unlike -admin-addr this listener accepts writes, so it has its own token: AISW_GATEWAY_MODEL_PULL_TOKEN")
+	remoteProvidersAddr := flag.String("remote-providers-addr", "",
+		"address the remote providers push/status listener binds, e.g. 127.0.0.1:8094; empty disables it. The control plane relays Console-provisioned hosted providers through it as ciphertext sealed to each node's key. Its own token: AISW_GATEWAY_REMOTE_PROVIDERS_TOKEN")
+	comfyUIManagedAddr := flag.String("comfyui-managed-addr", "",
+		"address the ComfyUI Managed action/status listener binds, e.g. 127.0.0.1:8093 (STATUS.md's P2 ComfyUI Managed Docker deployment subtask 2); empty disables it. It is a separate write listener from -model-pull-addr with its own token: AISW_GATEWAY_COMFYUI_MANAGED_TOKEN")
+
+	section("Agent installation / 节点安装")
 	agentDistDir := flag.String("agent-dist-dir", "",
 		"directory holding <version>/ subdirectories of Agent artifacts and bootstrap scripts, served at /agent/* for one-command installs; must be set together with -agent-public-url and needs -control-plane-addr")
 	agentPublicURL := flag.String("agent-public-url", "",
 		"this platform's public HTTPS origin, e.g. https://www.open7x.com, written into the served bootstrap scripts; must be set together with -agent-dist-dir")
 	agentGitHubRepo := flag.String("agent-github-repo", "",
 		"owner/name of the GitHub repository whose Releases hold the same Agent artifacts; advertised in the manifest only for vX.Y.Z versions")
-	showVersion := flag.Bool("version", false, "print the version and exit")
+
+	section("Logs and metrics / 日志与指标")
+	metricsAddr := flag.String("metrics-addr", "127.0.0.1:9090",
+		"address the Prometheus /metrics listener binds; loopback by default because the exposition names every connected node, empty disables it")
+	logLevel := flag.String("log-level", "info", "log level: debug, info, warn, error")
 	flag.Parse()
 
 	if *showVersion {

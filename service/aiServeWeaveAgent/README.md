@@ -10,6 +10,8 @@ APIMart 运行时固定官方地址与模型，支持基础图像调用和 Studi
 
 ## 配置文件
 
+按用途查找字段请看[配置索引](../../docs/configuration.md#agent)和[分组示例](config.yaml)。启动参数可用 `aiserveweave-agent -h` 分组查看。
+
 Claude Messages 文件与视频的转换工具、模型路径和限额可在 YAML 顶层 `attachments:` 配置；详见 [附件输入说明及完整配置](attachments/README.md)。这些配置仅本地使用，修改后需重启 Agent，设置页保存其他设置会保留它们；不自动安装转换程序或模型。
 
 `-config` 指向一份 YAML 文件，包含远程 Gateway 连接（`gateway:` 段，对应 `-gateway`/`-registry`/证书三件套/`-allowed-runtimes`/`-labels`/`-max-gateways`）、本地运行时声明（`runtimes:`，是 `-ollama-url` 之外的补充而非替代），以及 `auto_discover`/`metrics_addr`/`log_level`。
@@ -124,7 +126,7 @@ runtimes:
 也可以在设置页面「本地 AI」分组选择 Claude Code CLI。Gateway 必须配置控制面 API Key 校验和共享 `-redis-addr`；静态 key 没有租户归属，不能用于原生 Claude 续接。
 
 - 模型目录由 CLI 的 `initialize` 控制请求获取，不执行推理；只发布 `resolvedModel` 返回的真实 ID，不发布 `default`、`sonnet`、`opus` 等简称，请求的模型 ID 原样传给 `--model`。启用别名路由时，公共别名须指向目录中实际存在的目标。
-- 每个 Claude 运行时默认最多同时运行 8 个 CLI 会话。`max_concurrent` 设为 1～7 可调低该运行时的上限。设为 0、负值或大于 8 时，上限仍为 8。详见[账号保护与恢复](#claude-账号保护与恢复)。
+- 每个 Claude 登录目录最多同时运行 8 个 CLI 会话。详见[单账号并发](#单账号并发)和[账号保护与恢复](#claude-账号保护与恢复)。
 - 客户端需要关闭缓存和实验 beta；原版 Claude Code 客户端建议关闭 thinking。
 - 固定 CLI 版本：Agent 启动的 CLI 都带 `DISABLE_AUTOUPDATER=1`，但同一系统账户下交互使用的 Claude Code（包括 IDE 扩展）仍会自动更新 PATH 上的同一份 CLI。生产主机应以专用服务账户运行 Agent，且不在该账户下交互使用 `claude`；也可以把固定版本装到专用目录并放在 Agent PATH 的最前面。升级前先跑门控测试，见 [CLI 版本与工具隔离](claudecode/README.md#cli-版本与工具隔离)。
 - 请求参数、续接规则与联调命令见 [Claude 包说明](claudecode/README.md)。
@@ -265,7 +267,9 @@ go test ./service/aiServeWeaveAgent/cliusage ./service/aiServeWeaveAgent/codexcl
 
 ## 单账号并发
 
-同一 Agent 进程内，Claude Code、Codex CLI 和 Antigravity CLI 各自按登录目录计数，每个登录目录最多同时运行 8 个 CLI。运行时的 `max_concurrent` 默认为 8，设为 1～7 可以调低该运行时的并发数。设为 0、负值或大于 8 时仍按 8 执行。
+同一 Agent 进程内，Claude Code、Codex CLI 和 Antigravity CLI 各自按登录目录计数，每个登录目录最多同时运行 8 个 CLI。Go 适配器的 `runtime.Config.MaxConcurrent` 设为 1～7 可以调低该运行时的并发数。设为 0、负值或大于 8 时仍按 8 执行。
+
+Agent YAML 当前未读取 `runtimes[].max_concurrent`。整机 CLI 并发使用 `admission.cli_max`，`attachments.max_concurrent` 只限制附件转换。见[各层并发设置](../../docs/configuration.md#并发与排队)。
 
 | CLI | 登录目录的确定顺序 |
 | --- | --- |
@@ -339,7 +343,7 @@ Agent 每 `-admission-sample-interval`（默认 5s）采集一次本机实时 CP
 2. **本机信号量**：
    - `-admission-cli-max` 默认 8，所有本地 CLI 运行时（claude、codex、gemini-cli、cliagent 系列）共享这 8 个执行名额。设为 `0` 可关闭 CLI 准入队列。`-admission-general-max` 默认 `0`，设置正值可限制其他本地后端（ollama、vllm 等）的同时请求数。
    - 满载后每个请求最多等待 `-admission-queue-max-wait`（默认 30 秒）。每类最多 `-admission-queue-max-waiters`（默认 32）个请求等待。队列满或排队超时会返回 `backpressure`。若请求自身期限先到，则返回不可重试的 `timeout`。
-   - 本地 CLI 请求在拿到整机执行名额后检查运行时自己的 `max_concurrent`。其他本地后端先检查运行时的并发名额，等待整机名额期间会占用它。
+   - 本地 CLI 请求在拿到整机执行名额后检查运行时的并发上限。其他本地后端先检查运行时的并发名额，等待整机名额期间会占用它。
 
 资源闸门的 CPU 和内存阈值默认 `0`，可按节点配置。
 

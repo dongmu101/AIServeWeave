@@ -186,6 +186,13 @@ func registerModelPullFlags() *modelPullOptions {
 	return opts
 }
 
+// Process defaults for omitted flags. Explicit zero disables the corresponding limit.
+// 整机准入的启动默认值。显式 0 关闭相应限制，单账号上限独立生效。
+const (
+	defaultAdmissionCLIMax       = 8
+	defaultAdmissionQueueMaxWait = 30 * time.Second
+)
+
 // admissionOptions configures node-wide admission (see the admission
 // package): a resource-pressure gate and two local semaphores, one for local
 // CLI runtimes and one for other local backends. The CLI queue is enabled by
@@ -198,10 +205,12 @@ type admissionOptions struct {
 	cpuHighPercent    float64
 	memoryLowPercent  float64
 	hysteresisPercent float64
-	cliMax            int
-	generalMax        int
-	queueMaxWait      time.Duration
-	queueMaxWaiters   int
+
+	cliMax     int
+	generalMax int
+
+	queueMaxWait    time.Duration
+	queueMaxWaiters int
 }
 
 func registerAdmissionFlags() *admissionOptions {
@@ -214,11 +223,13 @@ func registerAdmissionFlags() *admissionOptions {
 		"refuse new heavy work while available memory is at or below this percent of total; 0 disables")
 	flag.Float64Var(&opts.hysteresisPercent, "admission-hysteresis", admission.DefaultHysteresisPercent,
 		"percentage points a value must move back past its threshold before pressure clears")
-	flag.IntVar(&opts.cliMax, "admission-cli-max", 8,
+
+	flag.IntVar(&opts.cliMax, "admission-cli-max", defaultAdmissionCLIMax,
 		"maximum concurrent requests across all local CLI runtimes (claude, codex, gemini-cli, ...); 0 is unlimited")
 	flag.IntVar(&opts.generalMax, "admission-general-max", 0,
 		"maximum concurrent requests across all other local backends (ollama, vllm, ...); 0 is unlimited")
-	flag.DurationVar(&opts.queueMaxWait, "admission-queue-max-wait", 30*time.Second,
+
+	flag.DurationVar(&opts.queueMaxWait, "admission-queue-max-wait", defaultAdmissionQueueMaxWait,
 		"how long a request may wait for a full -admission-*-max semaphore before it is refused with backpressure; 0 refuses at once")
 	flag.IntVar(&opts.queueMaxWaiters, "admission-queue-max-waiters", admission.DefaultQueueMaxWaiters,
 		"maximum requests waiting per semaphore; more are refused at once")

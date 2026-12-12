@@ -87,6 +87,7 @@ Unsupported parameters are rejected by name, never silently dropped. Per-endpoin
 The documents below are currently written in Chinese.
 
 - [Architecture](docs/architecture.md): protocol compatibility, ComfyUI, scheduling, data model, security, observability
+- [Configuration index (中文)](docs/configuration.md) · [Compose settings](deploy/.env.example)
 - [Deployment](deploy/README.md) · [Database upgrade and recovery](deploy/database-recovery.md)
 - [Tunnel protocol](service/aiServeWeaveAgent/tunnel/README.md)
 - [Progress and roadmap](STATUS.md) · [Changelog](CHANGELOG.md)

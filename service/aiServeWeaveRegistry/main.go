@@ -36,6 +36,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	tunnelv1 "AIServeWeave/api/proto/tunnel/v1"
+	"AIServeWeave/common/flaghelp"
 	"AIServeWeave/common/metrics"
 	"AIServeWeave/service/aiServeWeaveRegistry/internal/ca"
 	"AIServeWeave/service/aiServeWeaveRegistry/internal/identitystore"
@@ -70,29 +71,37 @@ func main() {
 }
 
 func run() error {
-	logLevel := flag.String("log-level", "info", "log level: debug, info, warn, error")
+	section := flaghelp.Sections(flag.CommandLine)
+	section("Service and monitoring / 服务与监控")
 	addr := flag.String("addr", ":9090", "address the gRPC listener binds")
+	dataDir := flag.String("data-dir", "./data/registry", "directory holding the CA key pair, the bootstrap token store, and the node identity ledger")
+	logLevel := flag.String("log-level", "info", "log level: debug, info, warn, error")
 	metricsAddr := flag.String("metrics-addr", "127.0.0.1:9091",
 		"address the Prometheus /metrics listener binds; loopback by default, empty disables it")
-	dataDir := flag.String("data-dir", "./data/registry", "directory holding the CA key pair, the bootstrap token store, and the node identity ledger")
+	showVersion := flag.Bool("version", false, "print the version and exit")
+
+	section("TLS certificates / 证书与签发")
 	tlsHosts := flag.String("tls-host", "", "comma-separated hostnames/IPs the self-issued server certificate covers; empty uses the -addr host")
 	certFile := flag.String("tls-cert", "", "PEM certificate this Registry presents; empty self-issues one from its own CA")
 	keyFile := flag.String("tls-key", "", "PEM private key for -tls-cert")
+	issueServerCert := flag.Bool("issue-server-cert", false,
+		"issue a server certificate from this Registry's CA and write it to -out-dir instead of running the server")
+	outDir := flag.String("out-dir", "", "-issue-server-cert only: directory to write server-cert.pem and server-key.pem into")
+
+	section("Service credentials / 服务凭据")
 	adminTokenFile := flag.String("admin-token-file", "",
 		"path to the shared secret guarding TokenAdmin (mint/revoke/disable/enable), at least 32 bytes; server mode: empty disables the service; -mint-token/-revoke-token/-disable-node/-enable-node: always required")
 	gatewayTokenFile := flag.String("gateway-token-file", "",
 		"path to the shared secret guarding GatewayDirectory.Join (STATUS.md's S03), at least 32 bytes; server mode: empty leaves Join open, as before S03")
+
+	section("Node enrollment and management / 节点接入与管理")
+	registryAddr := flag.String("registry-addr", "", "-mint-token/-revoke-token/-disable-node/-enable-node only: address of the running Registry to call; empty derives it from -addr")
 	mintToken := flag.Bool("mint-token", false, "call TokenAdmin.MintToken on a running Registry and print the token to stdout, instead of running the server")
 	tokenTTL := flag.Duration("ttl", 15*time.Minute, "-mint-token only: how long the minted token stays valid")
 	bindNodeID := flag.String("bind-node-id", "", "-mint-token only: bind the minted token to this node_id, authorizing a reinstall (see the Registry README)")
 	revokeToken := flag.String("revoke-token", "", "call TokenAdmin.RevokeToken on a running Registry for this token value, instead of running the server")
 	disableNode := flag.String("disable-node", "", "call TokenAdmin.DisableNode on a running Registry for this node_id, instead of running the server")
 	enableNode := flag.String("enable-node", "", "call TokenAdmin.EnableNode on a running Registry for this node_id, instead of running the server")
-	registryAddr := flag.String("registry-addr", "", "-mint-token/-revoke-token/-disable-node/-enable-node only: address of the running Registry to call; empty derives it from -addr")
-	issueServerCert := flag.Bool("issue-server-cert", false,
-		"issue a server certificate from this Registry's CA and write it to -out-dir instead of running the server")
-	outDir := flag.String("out-dir", "", "-issue-server-cert only: directory to write server-cert.pem and server-key.pem into")
-	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 
 	if *showVersion {

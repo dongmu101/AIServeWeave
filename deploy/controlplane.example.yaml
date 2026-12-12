@@ -1,282 +1,66 @@
-# aiserveweave-controlplane configuration, for the Docker Compose stack.
+# AIServeWeave · ControlPlane / Docker Compose
+# 安装时复制为 deploy/controlplane.yaml。使用 ${VAR} 引用容器环境变量，密钥保存在 deploy/.env。
+# Edit the deployed copy. Keep secrets in .env and reference them by name here.
 #
-# Container hostnames and MySQL Job persistence are configured here.
-# 此配置使用容器主机名，并选择支持 Job 持久化的 MySQL。
-#
-# 三个密钥从环境变量注入，本文件里没有任何一个的取值。
-# 用 `openssl rand -base64 32` 各生成一个独立的值再 export。
-#
-# 三个密钥写成 ${VAR}：conf.UseEnv 会展开它们，未设置时展开为空串，而 Validate
-# 要求至少 32 字符，因此忘记注入的部署会带着一条可操作的报错启动失败——而不是
-# 带着一个提交在仓库里、人人可见的占位符继续跑下去。
-#
-# The three secrets are injected from the environment; no value for any of them
-# lives in this file. Generate an independent value for each with
-# `openssl rand -base64 32` and export it.
-#
-# They are written as ${VAR}: conf.UseEnv expands them, an unset variable
-# expands to the empty string, and Validate requires at least 32 characters —
-# so a deployment that forgot to inject them fails to start with an actionable
-# error rather than running on a placeholder that is committed here for anyone
-# to read.
+# 01 服务与代理   02 数据库与缓存   03 认证   04 节点与安装   05 运维接口
+# 06 存储与视频   07 监控与保留     08 编辑器 09 计费与支付
+# 本机开发使用 service/aiServeWeaveControlPlane/etc/controlplane.yaml，完整索引见 ../docs/configuration.md。
 
+# ── 01  服务、日志与可信代理 / HTTP, logging and proxies ─────────────
 Name: aiserveweave-controlplane
 Host: 0.0.0.0
 Port: 8090
-
-# go-zero 的访问日志。控制面处理凭据，因此不记录请求体。
-# go-zero's access log. The control plane handles credentials, so bodies are
-# not logged.
 Log:
   ServiceName: aiserveweave-controlplane
   Mode: console
   Level: info
+# 关闭可能在出错时记录请求体和认证头的访问日志中间件。
+Middlewares:
+  Log: false
 
+# 只信任实际转发 X-Forwarded-For 的代理。自定义网络需核对 Console 容器网段。
+# Match the Console network and check the forwarding proxy in nginx.example.conf.
+TrustedProxies:
+  - 172.16.0.0/12
+
+# ── 02  数据库与缓存 / Database and cache ─────────────────────────────
 Database:
-  # MySQL 9.7 supports all namespaces, including jobs and job_artifacts.
-  # MySQL 9.7 支持所有迁移命名空间，包括 jobs 与 job_artifacts。
   Driver: mysql
   DSN: "${MYSQL_USER}:${MYSQL_PASSWORD}@tcp(mysql:3306)/${MYSQL_DATABASE}?charset=utf8mb4&parseTime=True&loc=UTC"
   MaxOpenConns: 20
   MaxIdleConns: 5
   ConnMaxLifetime: 30m
-  # Apply embedded versioned SQL locally; production runs -migrate up first,
-  # then starts with this disabled and checks schema compatibility only.
-  # 本地执行内嵌版本 SQL；生产先运行 -migrate up，再关闭本项，仅检查 schema 兼容性。
+  # 生产可先执行 -migrate up，再关闭启动时迁移。分区表迁移耗时请在恢复副本上实测。
+  # See database-recovery.md for migrations and partition maintenance privileges.
   AutoMigrate: true
-  # Bounds one migration run, including converting an existing table to time
-  # partitions (a full table copy). Unset keeps 5m; time the upgrade on a
-  # restored copy first. See deploy/database-recovery.md.
-  # 限制一次迁移运行的时长，包括把已有的表转换为按时间分区（整表复制）。不设时为 5m；
-  # 先在恢复出的副本上计时升级。见 deploy/database-recovery.md。
-  # MigrationTimeout: 30m
-  # Account partition DDL runs on (creating future partitions, dropping expired
-  # ones) when the runtime account above has no DDL rights. Use the migration
-  # account; on PostgreSQL it must own the tables, on MySQL it needs ALTER and
-  # DROP on them. See deploy/database-recovery.md.
-  # 上面的运行账号没有 DDL 权限时，分区 DDL（预建未来分区、删除过期分区）使用的账号。
-  # 一般用迁移账号；PostgreSQL 上必须是表的所有者，MySQL 上需要这些表的 ALTER 与 DROP
-  # 权限。见 deploy/database-recovery.md。
-  # MaintenanceDSN: "<migration-user>:<password>@tcp(mysql:3306)/${MYSQL_DATABASE}?charset=utf8mb4&parseTime=True&loc=UTC"
+  # MigrationTimeout: 30m       # 默认 5m
+  # 运行账号没有分区 DDL 权限时，单独提供有权限的维护账号 DSN。
+  # MaintenanceDSN: "${MAINTENANCE_DSN}"
 
-# Retention of the time-partitioned tables: rows are kept at least this long.
-# Only whole expired partitions are dropped, so rows may stay up to one more
-# partition period (a day for daily tables, about a month for monthly ones).
-# Unset (zero) uses the default shown; daily-partitioned tables (request_logs,
-# metrics_history_points, response_turns) cap at 87600h. Upgrading reaps
-# response turns older than 30 days and audit records older than 400 days
-# unless these are raised first.
-# 按时间分区的表的保留期：数据至少保留这么久。只整段删除过期分区，因此最多多留一个分区
-# 周期（按天的表 1 天，按月的表约 1 个月）。不设（为零）时采用下列默认值；按天分区的表
-# （request_logs、metrics_history_points、response_turns）上限 87600h。若不先调大，
-# 升级后会清理超过 30 天的对话轮次与超过 400 天的审计记录。
-# RequestLogRetention: 720h     # request_logs, 30 days
-# UsageRecordRetention: 9600h   # usage_records, 400 days
-# ResponseTurnRetention: 720h   # response_turns, 30 days
-# AuditLogRetention: 9600h      # audit_logs, 400 days
-
-# Studio data. Flow runs (with their steps) are deleted 30 days after they
-# start; conversations are kept until their owner deletes them unless
-# StudioConversationRetention is set (deletes a whole conversation once it has
-# been idle that long). The data of deleted users is always cleaned up.
-# Studio 数据。编排运行（连同步骤）自开始起 30 天后删除；对话默认一直保留，设置
-# StudioConversationRetention 后，闲置超过该时长的对话整段删除。已删除用户的数据总会被清理。
-# StudioRunRetention: 720h            # studio_flow_runs, 30 days
-# StudioConversationRetention: 4320h  # studio_conversations, off by default; 180 days here
-
-# Required for revocable sessions and API Key verification caching.
-# 必填，用于可吊销会话和 API Key 校验缓存。
+# Redis 保存可吊销会话与 API Key 校验缓存。
 Redis:
   Addr: "redis:6379"
   Password: ""
   DB: 0
-  # Natural verification-cache expiry; the transactional outbox retries
-  # revocation notifications across crashes. TTL remains defense in depth.
-  # 校验缓存的自然过期时间；事务 outbox 跨崩溃重试吊销通知，TTL 保留为纵深防御。
   TTL: 30s
 
+# ── 03  会话、内部校验与建号 / Authentication ────────────────────────
+# 三项独立设置，每项至少 32 字符。InternalToken 供 Gateway 校验，BootstrapToken 供初次建号。
 Auth:
-  # 占位符，务必替换。
-  # Placeholder. Replace it.
   AccessSecret: "${AISW_ACCESS_SECRET}"
   AccessExpire: 12h
-
-# Gateway 用它调用 /internal/v1/apikeys/verify。
-# The Gateway presents this to /internal/v1/apikeys/verify.
 InternalToken: "${AISW_INTERNAL_TOKEN}"
-
-# 授权创建租户。它是 Console 将来注册流程的临时替身。
-# Authorizes tenant creation. It stands in for the Console's eventual sign-up
-# flow.
 BootstrapToken: "${AISW_BOOTSTRAP_TOKEN}"
+# 自助注册接口始终开放。Console 是否显示入口由 AISW_CONSOLE_SIGNUP_ENABLED 决定。
 
-# Registry 的 TokenAdmin 客户端：驱动平台运维的节点操作（批准/禁用/启用/维护）与
-# GET .../nodes/states。CACertFile 复用 registry-init 签发的同一份 CA——见本目录
-# README「证书链是怎么闭合的」——AdminToken 须与 registry 服务的 -admin-token-file
-# 内容一致。
-#
-# The Registry's TokenAdmin client: drives the platform operator's node
-# operations (approve/disable/enable/maintenance) and GET .../nodes/states.
-# CACertFile reuses the same CA registry-init issues — see this directory's
-# README's "证书链是怎么闭合的" — AdminToken must match the registry service's
-# -admin-token-file content.
+# ── 04  节点审批、租户节点与安装 / Nodes and enrollment ──────────────
 Registry:
   Addr: "registry:9443"
   CACertFile: "/registry-data/ca/ca-cert.pem"
   AdminToken: "${AISW_REGISTRY_ADMIN_TOKEN}"
+  # Timeout: 5s
 
-# 机群聚合：向每个 Gateway 副本的 -admin-addr 只读清单发问，驱动平台运维的节点/模型/
-# 路由与工作流模板状态/job 页面。GatewayToken 须与 gateway 服务的 AISW_GATEWAY_ADMIN_TOKEN
-# 一致。这套编排只有一个 Gateway 副本，见本目录 README「已知限制」。
-#
-# Fleet aggregation: asks each Gateway replica's read-only -admin-addr
-# inventory, driving the platform operator's node/model/routing and
-# workflow-template status/job pages. GatewayToken must match the gateway
-# service's AISW_GATEWAY_ADMIN_TOKEN. This compose stack runs a single
-# Gateway replica — see this directory's README's "已知限制".
-Fleet:
-  Gateways: ["http://gateway:8091"]
-  GatewayToken: "${AISW_GATEWAY_ADMIN_TOKEN}"
-
-# 模型拉取转发（STATUS.md 的 P2 模型分发子任务二）：把针对单个节点的拉取触发/状态查询
-# 转发给持有该节点连接的那个 Gateway 副本。指向的是 gateway 服务另一个独立的
-# -model-pull-addr 监听器（不是 Fleet 用的 -admin-addr），GatewayToken 须与 gateway 服务的
-# AISW_GATEWAY_MODEL_PULL_TOKEN 一致——两个监听器绝不能共用 token。
-#
-# Model-pull forwarding (STATUS.md's P2 model distribution subtask two):
-# forwards a per-node pull trigger/status call to whichever Gateway replica
-# holds that node's connection. It points at the gateway service's other,
-# separate -model-pull-addr listener (not Fleet's -admin-addr); GatewayToken
-# must match the gateway service's AISW_GATEWAY_MODEL_PULL_TOKEN — the two
-# listeners must never share a token.
-ModelPull:
-  Gateways: ["http://gateway:8092"]
-  GatewayToken: "${AISW_GATEWAY_MODEL_PULL_TOKEN}"
-
-# ComfyUI Managed 转发（STATUS.md 的 P2 ComfyUI Managed Docker 部署子任务二，控制面
-# 转发层）：把针对单个节点的生命周期动作触发（start/stop/restart）/状态查询转发给
-# 持有该节点连接的那个 Gateway 副本。指向的是 gateway 服务另一个独立的
-# -comfyui-managed-addr 监听器（既不是 Fleet 的 -admin-addr，也不是 ModelPull 的
-# -model-pull-addr），GatewayToken 须与 gateway 服务的
-# AISW_GATEWAY_COMFYUI_MANAGED_TOKEN 一致——三个监听器绝不能共用 token。
-#
-# ComfyUI Managed forwarding (STATUS.md's P2 ComfyUI Managed Docker
-# deployment subtask two, the control plane forwarding layer): forwards a
-# per-node lifecycle action trigger (start/stop/restart) or status call to
-# whichever Gateway replica holds that node's connection. It points at the
-# gateway service's other, separate -comfyui-managed-addr listener (neither
-# Fleet's -admin-addr nor ModelPull's -model-pull-addr); GatewayToken must
-# match the gateway service's AISW_GATEWAY_COMFYUI_MANAGED_TOKEN — the three
-# listeners must never share a token.
-ComfyUIManaged:
-  Gateways: ["http://gateway:8093"]
-  GatewayToken: "${AISW_GATEWAY_COMFYUI_MANAGED_TOKEN}"
-
-# 托管供应商远程下发：商户与平台运维在 Console 为节点填写接口与 Key，控制面用主密钥静态
-# 加密保存，再封装给节点证书公钥，经 gateway 服务独立的 -remote-providers-addr 监听器下发。
-# 默认开启，两个密钥由 install.sh / upgrade.sh 写进 .env。主密钥丢失后已保存的 Key 全部
-# 失效，请备份 deploy/.env。需要上面的 Registry 配置来核对节点公钥指纹。
-#
-# Remote hosted providers: tenants and platform operators enter endpoints and
-# keys for a node in the Console; the control plane encrypts them at rest
-# with the master key, seals them to the node's certificate key and delivers
-# them through the gateway service's separate -remote-providers-addr
-# listener. On by default; install.sh / upgrade.sh write both secrets to
-# .env. Losing the master key loses every saved key, so back up deploy/.env.
-# Needs the Registry block above to check node key fingerprints.
-RemoteProviders:
-  Gateways: ["http://gateway:8094"]
-  GatewayToken: "${AISW_GATEWAY_REMOTE_PROVIDERS_TOKEN}"
-  MasterKey: "${AISW_PROVIDER_MASTER_KEY}"
-
-# 租户自有对象存储：租户 owner/admin 在 Console 为本租户配置 S3 或 WebDAV，job 产物与
-# Studio 文件随后写进租户自己的存储。始终开启，无需配置。主密钥静态加密租户的存储凭据：
-# AISW_TENANT_STORAGE_MASTER_KEY（openssl rand -base64 32）留空时从 Auth.AccessSecret 派生。
-# 主密钥（或留空时的 AccessSecret）丢失或更换后租户需要重新填写，请备份 deploy/.env。AllowPrivateEndpoints 放行本机、私网、链路本地
-# （含云元数据）地址与明文 http，只在每个租户都可信时打开（例如 NAS 在局域网内的单租户部署）。
-# Gateway 经 -control-plane-addr 自动读取这些设置。
-#
-# Tenants' own object storage: a tenant owner or admin sets an S3 or WebDAV
-# storage in the Console, and the tenant's job artifacts and Studio files
-# are then written there. It is always on and needs no setting. A master
-# key encrypts tenants' storage credentials at rest: with
-# AISW_TENANT_STORAGE_MASTER_KEY (openssl rand -base64 32) empty it is
-# derived from Auth.AccessSecret. Losing or changing that key (or, when
-# empty, AccessSecret) makes tenants enter theirs again, so back up deploy/.env.
-# AllowPrivateEndpoints admits loopback, private, link-local (including
-# cloud metadata) addresses and plain http; turn it on only when every
-# tenant is trusted, e.g. a single-tenant install with a NAS on the LAN.
-# Gateways read these settings through -control-plane-addr.
-TenantStorage:
-  MasterKey: "${AISW_TENANT_STORAGE_MASTER_KEY}"
-  AllowPrivateEndpoints: false
-
-# 火山方舟视频生成（Studio 编排的「视频生成」节点）：运维在运维平台填写平台 Key，租户
-# owner/admin 也可以在 Console 填写本租户自己的 Key；租户有自己的 Key 时优先使用，否则使用
-# 平台 Key（只能用运维列出的模型，按定价扣费）。始终开启，无需配置。主密钥静态加密这些 Key：
-# AISW_ARK_MASTER_KEY（openssl rand -base64 32）留空时从 Auth.AccessSecret 派生。主密钥
-# （或留空时的 AccessSecret）丢失或更换后需要重新填写，请备份 deploy/.env。Key 本身在界面里填写，不写进配置。Gateway 经
-# -control-plane-addr 自动读取。
-#
-# Volcengine Ark video generation (the Studio flow "video generation" node):
-# the operator enters a platform key in the operator console, and a tenant
-# owner or admin may enter the tenant's own key in the Console. A tenant's
-# own key is used when it has one; otherwise the platform key, limited to the
-# models the operator lists and billed at their prices. It is always on and
-# needs no setting. A master key encrypts those keys at rest: with
-# AISW_ARK_MASTER_KEY (openssl rand -base64 32) empty it is derived from
-# Auth.AccessSecret. Losing or changing that key (or, when empty,
-# AccessSecret) means entering them again, so back up deploy/.env.
-# The keys themselves are entered in the UI, never here. Gateways read them
-# through -control-plane-addr.
-Ark:
-  MasterKey: "${AISW_ARK_MASTER_KEY}"
-
-# 工作流可视化编辑器（P03 后续）：指向一份由 scripts/fetch-comfyui-frontend.sh 解压的
-# ComfyUI_frontend 发布包。默认关闭——启用后目录缺失或不完整会让控制面启动失败，
-# 因此先把目录挂进容器（例如 ./comfy-editor:/opt/aiserveweave/comfy-editor:ro）再取消注释。
-# 升级时先升级 Gateway，再升级控制面，原因见 ControlPlane STATUS「工作流可视化编辑器」。
-#
-# Visual workflow editor (P03 follow-up): points at a ComfyUI_frontend release
-# unpacked by scripts/fetch-comfyui-frontend.sh. Off by default — once enabled,
-# a missing or incomplete directory stops the control plane from starting, so
-# mount it into the container first (for example
-# ./comfy-editor:/opt/aiserveweave/comfy-editor:ro), then uncomment. Upgrade
-# Gateways before the control plane; see ControlPlane STATUS, "工作流可视化编辑器".
-# ComfyEditor:
-#   DistDir: /opt/aiserveweave/comfy-editor
-
-
-Middlewares:
-  Log: false
-
-# 可信代理：Console 容器所在网段。注册 IP（users.signup_ip）取自 Console 转发的
-# X-Forwarded-For，只在对端属于此清单时采信。172.16.0.0/12 覆盖 Docker 默认分配的大部分
-# 网段；用 `docker network inspect` 核对 Console 所在网络，自定义网段时改成实际值。
-# 前提是 Console 前面有会写 X-Forwarded-For 的反向代理（见 nginx.example.conf）。
-#
-# Trusted proxies: the Console container's network. Sign-up addresses
-# (users.signup_ip) come from the X-Forwarded-For the Console passes on, believed
-# only from these peers. 172.16.0.0/12 covers most of Docker's default pools;
-# check the Console's network with `docker network inspect`. Needs a reverse
-# proxy that sets X-Forwarded-For in front of the Console.
-TrustedProxies:
-  - 172.16.0.0/12
-
-# 商户自有节点：默认开启。商户的 owner/admin 可在 Console「我的节点」生成接入包，把自己的
-# 机器接成只供本商户使用的节点，跑在上面的请求不扣美元。两个地址写进接入包，须与 Registry、
-# Gateway 隧道证书里的域名一致；compose 从 deploy/.env 的 REGISTRY_ADVERTISE_ADDR 与
-# GATEWAY_ADVERTISE_ADDR 传入。不想开放时把 Enabled 改为 false。详见 ControlPlane STATUS
-# 「商户自有节点」。
-#
-# Tenant-owned nodes: on by default. A tenant's owner/admin generates an
-# enrollment bundle on the Console's "My nodes" page and connects a machine
-# of their own that only that tenant can use; requests it serves are not
-# charged. Both addresses are written into the bundle and must match the
-# names in the Registry and Gateway tunnel certificates; compose passes them
-# from REGISTRY_ADVERTISE_ADDR and GATEWAY_ADVERTISE_ADDR in deploy/.env. Set
-# Enabled to false to keep tenants from enrolling nodes. See ControlPlane
-# STATUS, "商户自有节点".
+# 租户自己的节点只服务本租户。对外地址来自 .env 的两个 *_ADVERTISE_ADDR，须匹配证书。
 TenantNodes:
   Enabled: true
   RegistryAddr: "${AISW_TENANT_NODE_REGISTRY_ADDR}"
@@ -284,85 +68,102 @@ TenantNodes:
   MaxPerTenant: 10
   MaxCreatesPerDay: 10
 
-# Agent 一行命令安装：Console 展示一次性兑换码，由 Gateway 对外兑换。PublicURL 是平台
-# 站点的 HTTPS 根地址（如 https://www.open7x.com）；留空时只提供兑换与 CA 两条内部接口，
-# 不提供签发。RedeemPerMinute 是兑换与 CA 读取的部署级每分钟上限。详见 ControlPlane
-# STATUS「Agent 安装兑换码」。
-#
+# install.sh / upgrade.sh 会在部署副本中补齐本段，地址来自 .env 的 AGENT_PUBLIC_URL。
+# 留空时不签发安装码。RedeemPerMinute 限制整个平台每分钟的兑换和 CA 读取。
 # AgentInstall:
-#   PublicURL: "https://www.open7x.com"
+#   PublicURL: "${AISW_AGENT_PUBLIC_URL}"
 #   RedeemPerMinute: 60
 
-# 账号独享包月：可独立开启，无需 Dodo；美元由运维调整余额或现有充值入账。
-# 开启后 Console「账号包月」可选择 Agent 上报的 Claude Code / Codex 账号。
-# Monthly exclusive accounts, priced in fiat. AccountSales enables the inventory
-# and its access policy; tenants buy a month through Dodo checkout, so buying
-# also needs Billing.Enabled with Dodo configured. See docs/billing-accounts.md.
-# 账号独享包月以法币标价。AccountSales 开启库存与授权；商户经 Dodo 结账购买，因此购买
-# 还需要开启下方 Billing.Enabled 并配置 Dodo。详见 docs/billing-accounts.md。
+# ── 05  机群清单与管理接口 / Gateway management ───────────────────────
+# 多副本时在各自的 Gateways 中列出对应端口。各接口使用独立令牌，仅限内网。
+# List every replica on the matching private listener. Give each service its own token.
+Fleet:
+  Gateways: ["http://gateway:8091"]
+  GatewayToken: "${AISW_GATEWAY_ADMIN_TOKEN}"
+  # Timeout: 3s
+
+ModelPull:
+  Gateways: ["http://gateway:8092"]
+  GatewayToken: "${AISW_GATEWAY_MODEL_PULL_TOKEN}"
+  # Timeout: 3s
+
+ComfyUIManaged:
+  Gateways: ["http://gateway:8093"]
+  GatewayToken: "${AISW_GATEWAY_COMFYUI_MANAGED_TOKEN}"
+  # Timeout: 3s
+
+# 远程下发依赖 Registry 核对节点公钥。备份 MasterKey，更换或丢失后将无法解密已保存的 Key。
+RemoteProviders:
+  Gateways: ["http://gateway:8094"]
+  GatewayToken: "${AISW_GATEWAY_REMOTE_PROVIDERS_TOKEN}"
+  MasterKey: "${AISW_PROVIDER_MASTER_KEY}"
+  # Timeout: 3s
+  # ReconcileInterval: 1m
+
+# ── 06  租户对象存储与方舟视频 / Tenant storage and Ark video ─────────
+# 两个主密钥留空时各自从 Auth.AccessSecret 派生。备份正在使用的密钥。
+# RemoteProviders、TenantStorage、Ark 如改用密钥文件，在对应块中用 MasterKeyFile 替换 MasterKey。
+# 平台产物存储在 .env 的 AISW_ARTIFACT_STORAGE 配置。租户存储凭据与方舟 API Key 在 Console 填写。
+TenantStorage:
+  MasterKey: "${AISW_TENANT_STORAGE_MASTER_KEY}"
+  # 默认拒绝私网等内部端点。仅在受控网络有意使用内网存储时考虑放行。
+  AllowPrivateEndpoints: false
+
+Ark:
+  MasterKey: "${AISW_ARK_MASTER_KEY}"
+
+# ── 07  指标、告警与数据保留 / Monitoring and retention ──────────────
+# 以下均为可选覆盖。指标抓取使用 /metrics 监听地址，独立于 Fleet 清单接口。
+# MetricsHistory:
+#   GatewayAddrs: ["http://gateway:9090"]
+#   RegistryAddr: "http://registry:9091"
+#   Interval: 5m
+#   Retention: 2160h
+# AlertEvaluationInterval: 60s
+
+# 分区表仅删除整块过期分区，最多多保留一个分区周期，按天分区的表上限为 87600h。
+# 升级前核对保留期，默认会清理超过 30 天的对话轮次与超过 400 天的审计记录。
+# Studio 对话按闲置时间整段清理，已删除用户的数据始终清理。见 database-recovery.md。
+# RequestLogRetention: 720h
+# UsageRecordRetention: 9600h
+# ResponseTurnRetention: 720h
+# AuditLogRetention: 9600h
+# StudioRunRetention: 720h
+# StudioConversationRetention: 4320h    # 默认关闭清理，示例保留 180 天
+
+# ── 08  ComfyUI 编辑器 / Workflow editor ─────────────────────────────
+# 先用 scripts/fetch-comfyui-frontend.sh 准备静态文件并挂载到容器。目录不完整会阻止启动。
+# ComfyEditor:
+#   DistDir: /opt/aiserveweave/comfy-editor
+
+# ── 09  账号销售、计费与支付 / Account sales and billing ──────────────
+# 默认关闭。账号库存及授权见 docs/billing-accounts.md，价格规则见 docs/billing-token-pricing.md。
 # AccountSales:
 #   Enabled: true
 
-# 计费与充值（Dodo Payments）：默认关闭。开启后租户可预付购买美元（1 点 = 1 美元），用量
-# 按「官方价目表 × 倍率」计价后从余额扣减，prepaid 租户余额耗尽时 Gateway 返回 402；
-# 计价规则见 docs/billing-token-pricing.md。先在 deploy/.env 填好
-# AISW_DODO_API_KEY 与 AISW_DODO_WEBHOOK_SECRET（前缀 dodo_test_ / dodo_live_ 须与
-# Environment 一致），在 Dodo 控制台把 webhook 指向 <控制面公网地址>/billing/v1/dodo/webhook，
-# 再取消注释。ReturnURL 是付款后回跳的 Console 计费页。详见 ControlPlane STATUS「计费与充值」。
-#
-# Billing and top-ups (Dodo Payments): off by default. When enabled, tenants
-# prepay for credits (1 credit = 1 USD), usage is priced at the official
-# price list times rates (docs/billing-token-pricing.md) and charged against
-# the balance, and Gateway answers 402 once a prepaid tenant's balance runs
-# out. Fill AISW_DODO_API_KEY and AISW_DODO_WEBHOOK_SECRET in deploy/.env
-# first (the dodo_test_ / dodo_live_ prefix must match Environment), point
-# the Dodo dashboard's webhook at <public control plane URL>/billing/v1/dodo/webhook,
-# then uncomment. ReturnURL is the Console billing page a payment returns to.
-# See ControlPlane STATUS, "计费与充值".
-#
-# 支付宝（一人付 opcpay）：可与 Dodo 并存，也可单独开启（此时 Dodo 整段可省略，充值包、
-# 结账、门户与退款随之关闭）。先在 https://ai6666.com/opcpay/ 创建项目、扫码完成支付宝
-# 次数或积分套餐配置并申请 API Key，填进 deploy/.env 的 opcpay_api_key（只从环境变量读取，
-# 不写进本文件）。CreditsPerUnitMicro 是每 1 次/1 积分兑换的美元（1 点 = 1000000）；
-# ReturnURL 须为 HTTPS，主机与端口要与一人付项目登记的网址一致，带 alipay_return 参数让
-# Console 回跳后短暂刷新额度。只支持次数/积分（QUANTITY）套餐，买断与时长套餐不提供兑换。
-#
-# Alipay (一人付 opcpay): runs beside Dodo or alone (then the Dodo block may be
-# left out, and packages, checkout, the portal and refunds are off). Create the
-# project at https://ai6666.com/opcpay/, configure a count or point package in
-# Alipay, request an API key and put it in deploy/.env as opcpay_api_key — it is
-# read from the environment only, never from this file. CreditsPerUnitMicro is
-# the micro-credits one count or point redeems into; ReturnURL must be HTTPS on
-# the host registered as the project's website.
+# 按需启用 Billing 和对应支付渠道。下方缩进两格的字段同属 Billing。
+# Alipay 和 Ezfp 仅在接入测试替身时需要 BaseURL，覆盖地址须使用 HTTPS。
+# Enable only the providers you use. Keep their configuration nested under Billing.
 # Billing:
 #   Enabled: true
+#   SignupGrantCredits: 0       # Console 保存的注册赠送设置优先
+#   RefundWindowDays: 30        # 与 AISW_CONSOLE_LEGAL_REFUND_WINDOW_DAYS 同步
+#   LedgerTimezone: Asia/Taipei # 用量账目日界，默认 UTC
+
+#   # Dodo。环境须匹配密钥前缀。Webhook 指向控制面对外的 /billing/v1/dodo/webhook。
+#   ReturnURL: https://console.example.com/console/billing
 #   Dodo:
 #     APIKey: "${AISW_DODO_API_KEY}"
 #     WebhookSecret: "${AISW_DODO_WEBHOOK_SECRET}"
 #     Environment: test
-#   ReturnURL: https://console.example.com/console/billing
-#   # Default signup gift credits until an operator saves one in the Console
-#   # (/operator/billing → 设置); the saved value then wins.
-#   # 注册赠送美元的默认值；运维在 Console（/operator/billing →「设置」）保存后以数据库为准。
-#   SignupGrantCredits: 0
+
+#   # 一人付。密钥仅从 .env 的 opcpay_api_key 读取。使用次数或积分套餐，回跳域名须与项目登记一致。
 #   Alipay:
 #     Enabled: true
 #     CreditsPerUnitMicro: 1000000
 #     ReturnURL: https://console.example.com/console/billing?tab=alipay&alipay_return=1
-#
-# 易支付（EZFP）：与 Dodo 并存或单独使用，为 CNY 标价的充值包、包月账号与预售收取人民币
-# （支付宝 / 微信 / USDT，USDT 须在 Types 中明确列出）。在商户后台「API 信息」生成商户 RSA 密钥对，把商户私钥与平台公钥写进
-# deploy/.env 的 AISW_EZFP_PRIVATE_KEY / AISW_EZFP_PUBLIC_KEY。NotifyURL 指向本控制面的
-# /billing/v1/ezfp/notify（反向代理须暴露这一条路径，见 nginx.example.conf），ReturnURL 为
-# Console 计费页；两者都须为 HTTPS 且不带 query。详见 docs/billing-ezfp.md。
-#
-# 易支付 (EZFP): beside Dodo or alone, takes CNY payments (Alipay / WeChat Pay /
-# USDT, which Types must list explicitly)
-# for CNY-priced packages, accounts and presales. Generate the merchant RSA key
-# pair in the merchant dashboard and put the merchant private key and platform
-# public key in deploy/.env. NotifyURL must reach this control plane's
-# /billing/v1/ezfp/notify through the reverse proxy; neither URL may carry a
-# query. See docs/billing-ezfp.md.
+
+#   # 易支付。通知和回跳地址均须 HTTPS 且不带查询参数。详见 docs/billing-ezfp.md。
 #   Ezfp:
 #     Enabled: true
 #     PID: 1001
@@ -371,20 +172,9 @@ TenantNodes:
 #     Types: [alipay, wxpay]
 #     NotifyURL: https://console.example.com/billing/v1/ezfp/notify
 #     ReturnURL: https://console.example.com/console/billing
-#
-# 价目表（LiteLLM）：首次启动导入内置快照，之后按 RefreshInterval 拉取远端；新条目自动
-# 生效，改价超过 AutoApplyMaxChangePercent、降为 0 或删除时等运维在 Console 审核。中国大陆
-# 常连不上 GitHub raw，可改用镜像或下面的 GitHub API 地址；RefreshInterval: 0 只用内置快照。
-# LedgerTimezone 是用量账目的日界时区（每个租户每天一条用量账目）。
-#
-# Price list (LiteLLM): the built-in snapshot is imported on first start, then
-# the remote list is fetched every RefreshInterval; new entries apply on their
-# own, larger changes and removals wait for review in the Console.
-# RefreshInterval: 0 keeps the built-in snapshot. LedgerTimezone ends a day of
-# usage on the balance ledger.
+
+#   # 价目表。首次启动导入内置快照，刷新周期为 0 时仅使用内置快照。
 #   PriceCatalog:
 #     URL: https://api.github.com/repos/BerriAI/litellm/contents/model_prices_and_context_window.json
 #     RefreshInterval: 24h
 #     AutoApplyMaxChangePercent: 30
-#   LedgerTimezone: Asia/Taipei
-

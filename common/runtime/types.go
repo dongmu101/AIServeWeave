@@ -174,21 +174,28 @@ type Config struct {
 	// AllowUnavailable 允许初始探测失败时保留未就绪实例，并定期重试。
 	// This is a local startup policy and is never accepted over the tunnel.
 	// 此字段仅控制本地启动策略，不通过隧道接收。
-	AllowUnavailable    bool
-	ID                  string
-	Kind                Kind
-	BaseURL             string
-	APIKey              string
-	Headers             map[string]string
-	ProbeTimeout        time.Duration
-	RequestTimeout      time.Duration
-	StreamIdleTimeout   time.Duration
-	HealthInterval      time.Duration
-	DiscoveryInterval   time.Duration
-	MaxConcurrent       int
+	AllowUnavailable bool
+
+	// Identity and endpoint / 身份与端点
+	ID      string
+	Kind    Kind
+	BaseURL string
+	APIKey  string
+	Headers map[string]string
+
+	// Deadlines, periodic checks and capacity / 期限、周期检查与容量
+	ProbeTimeout      time.Duration
+	RequestTimeout    time.Duration
+	StreamIdleTimeout time.Duration
+	HealthInterval    time.Duration
+	DiscoveryInterval time.Duration
+	MaxConcurrent     int
+
+	// Connection and model policies / 连接与模型策略
 	TLS                 TLSConfig
 	CapabilityOverrides map[Capability]SupportLevel
 	Exclusive           bool
+
 	// Models is an operator-declared model catalogue for an endpoint that
 	// cannot list its own models. When set, a hosted runtime publishes
 	// exactly these IDs instead of the endpoint's listing. Local only; it is
@@ -207,6 +214,9 @@ type Config struct {
 	// ReasoningParserThinkTags 或 ReasoningParserThinkTagsPrefilled。为空表示不启用。
 	// 它从不覆盖后端自己已经分离出的思考。仅限本地，从不通过隧道接收。
 	ReasoningParser string
+
+	// Local CLI login and Claude Code options / 本机 CLI 登录与 Claude Code 选项
+
 	// AccountDir is the CLI's own configuration directory, holding the login
 	// a codex or claude runtime runs under: it becomes CODEX_HOME or
 	// CLAUDE_CONFIG_DIR for every process the runtime starts. Empty inherits
