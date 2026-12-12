@@ -33,6 +33,10 @@
 - [Headless 流式输入输出](https://antigravity.google/docs/cli/headless/)和 [CLI 参数与设置](https://antigravity.google/docs/cli/reference/) 对应 [agy 启动与事件解析](../service/aiServeWeaveAgent/cliagent/antigravity.go)。每次请求只向 stdin 写入一条 `user` 事件并关闭管道。检查 `init.permission_mode`、`step_update.subagent_info`、各事件的 `conversation_id`、终态 `result` 和退出码。Schema 结果取自终态 `structured_output`，见 [结构化输出](../service/aiServeWeaveAgent/cliagent/antigravity_output.go)。
 - [权限规则](https://antigravity.google/docs/permissions/)和 [会话管理](https://antigravity.google/docs/cli/conversations/) 用于核对工具拒绝、子代理及会话清理。不要对共享账号使用 `--continue`。升级后单独检查 `agy models`、[额度输出](../service/aiServeWeaveAgent/cliagent/antigravity_usage.go)和本地残留文件，这些细节可能随版本变化。
 
+## 本机 PTY
+
+使用 [Agent 的独立终端入口](../service/aiServeWeaveAgent/README.md#本机交互终端)查看交互界面。终端分配与尺寸见 [xpty](https://pkg.go.dev/github.com/charmbracelet/x/xpty)，屏幕、光标和查询应答见 [Charm VT](https://github.com/charmbracelet/cvt)。[会话实现](../service/aiServeWeaveAgent/internal/cliterminal/session.go) 独立于上面的推理协议，不从屏幕猜测模型回复、用量或工具调用。
+
 ## 回归入口
 
 在仓库根目录运行以下命令。默认测试不需要真实账号，安装了 CLI 也不会自动开启付费验收。

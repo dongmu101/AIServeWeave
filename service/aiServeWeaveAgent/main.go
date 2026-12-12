@@ -28,6 +28,7 @@ import (
 	"AIServeWeave/service/aiServeWeaveAgent/comfyuimanaged"
 	"AIServeWeave/service/aiServeWeaveAgent/configui"
 	"AIServeWeave/service/aiServeWeaveAgent/internal/cliphase"
+	"AIServeWeave/service/aiServeWeaveAgent/internal/cliterminal"
 	"AIServeWeave/service/aiServeWeaveAgent/internal/localcontrol"
 	"AIServeWeave/service/aiServeWeaveAgent/internal/rotatelog"
 	"AIServeWeave/service/aiServeWeaveAgent/localdiscovery"
@@ -116,6 +117,14 @@ func main() {
 	initConfig := flag.Bool("init-config", false, "create deployment YAML once from connection flags; never overwrite")
 	checkConfig := flag.Bool("check-config", false, "validate deployment YAML and exit without networking")
 	control := flag.String("control", "", "same-user local maintenance action: status, stop or reload")
+	var ptyCLI string
+	flag.Func("pty", "standalone local interactive terminal for `cli` (claude, codex or antigravity, Ctrl-] to close, no other flags)", func(value string) error {
+		if value == "" || ptyCLI != "" {
+			return errors.New("specify one CLI name")
+		}
+		ptyCLI = value
+		return nil
+	})
 	showVersion := flag.Bool("version", false, "print the version and exit")
 
 	section("Gateway connection and node identity / 网关连接与节点身份")
@@ -148,6 +157,21 @@ func main() {
 	section("Agent upgrades / 节点升级")
 	auOpts := registerAgentUpgradeFlags()
 	flag.Parse()
+
+	if ptyCLI != "" {
+		if flag.NFlag() != 1 || flag.NArg() != 0 {
+			fmt.Fprintln(os.Stderr, "-pty is a standalone command and takes only a CLI name")
+			os.Exit(2)
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		err := cliterminal.Attach(ctx, ptyCLI, os.Stdin, os.Stdout)
+		stop()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "-pty:", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	if *showVersion {
 		os.Stdout.WriteString("aiserveweave-agent " + version + "\n")

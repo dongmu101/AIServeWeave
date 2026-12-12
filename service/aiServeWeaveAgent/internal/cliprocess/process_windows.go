@@ -70,6 +70,12 @@ func Configure(cmd *exec.Cmd) error {
 // Start assigns a suspended command to a kill-on-close Job before executing it.
 // Start 在执行命令前，将挂起的进程加入关闭即回收的 Job。
 func Start(cmd *exec.Cmd) error {
+	return StartWith(cmd, cmd.Start)
+}
+
+// StartWith applies the same suspended-start Job policy to a ConPTY launcher.
+// StartWith 让 ConPTY 的进程启动函数也使用同样的挂起启动与 Job 回收策略。
+func StartWith(cmd *exec.Cmd, launch func() error) error {
 	if cmd.SysProcAttr == nil || cmd.SysProcAttr.CreationFlags&windows.CREATE_SUSPENDED == 0 {
 		return errors.New("CLI command must be configured before start")
 	}
@@ -90,7 +96,7 @@ func Start(cmd *exec.Cmd) error {
 		return err
 	}
 	cmd.Cancel = closeJob
-	if err := cmd.Start(); err != nil {
+	if err := launch(); err != nil {
 		_ = closeJob()
 		return err
 	}

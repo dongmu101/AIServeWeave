@@ -10,6 +10,23 @@ APIMart 运行时固定官方地址与模型，支持基础图像调用和 Studi
 
 平台 Agent 接入后默认不共享给租户。是否共享由运维在「Agent 接入」、审批确认或「Agent 共享设置」中控制，本机 YAML 和自报标签不能开启共享。非共享 Agent 的 Claude Code / Codex 账号仍可按独享商品单独出售，购买权限只覆盖对应账号。见[共享设置](../../docs/agent-sharing.md)。
 
+## 本机交互终端
+
+在前台终端运行以下任一命令。每次执行会在独立 PTY 中启动一个 CLI。
+
+```bash
+aiserveweave-agent -pty claude
+aiserveweave-agent -pty codex
+aiserveweave-agent -pty antigravity
+```
+
+开发时可以从仓库根目录运行 `go run ./service/aiServeWeaveAgent -pty codex`。系统 PATH 中需要有对应的 `claude`、`codex` 或 `agy`。输入与输出都需要连接终端，不能与其他 Agent 参数、额外命令或管道一起使用。
+
+- 键盘输入和粘贴直接交给当前 CLI，窗口大小自动跟随。优先使用 CLI 自身的退出命令。`Ctrl+C` 发送给 CLI，`Ctrl+]` 强制结束本次会话，可能中断未完成的写入。
+- 以当前系统用户、工作目录和环境运行。CLI 自己的登录、交互权限、工具、历史和配置照常生效。只在可信目录启动。Agent 不记录终端内容，不为该进程提供额外的文件隔离。
+- 该命令在加载服务配置前执行，不读取 Agent 的 YAML、`-env-file` 或 `account_dir`，不启动常驻服务、设置页或隧道。不会附着到运行中的推理会话，也不参与服务进程的调度、账号并发计数和额度保护。Gateway 不能发起或接管会话。
+- 生产推理继续使用原有结构化协议。Go 会话接口与测试见 [cliterminal](internal/cliterminal/README.md)。
+
 ## 配置文件
 
 按用途查找字段请看[配置索引](../../docs/configuration.md#agent)和[分组示例](config.yaml)。启动参数可用 `aiserveweave-agent -h` 分组查看。

@@ -13,6 +13,12 @@
 
 基础依赖边界为 gRPC、protobuf 与 `github.com/coder/websocket`；WebSocket 用于共享的 ComfyUI 适配器。控制面的框架、ORM、JWT 与密码哈希库不进入 Agent/Registry。
 
+### Agent 本机交互终端
+
+仅 [internal/cliterminal](../../service/aiServeWeaveAgent/internal/cliterminal/README.md) 使用 [xpty](https://pkg.go.dev/github.com/charmbracelet/x/xpty) 分配 Unix PTY 或 Windows ConPTY，用 [Charm VT](https://pkg.go.dev/charm.land/cvt) 解析终端重绘、光标与模式切换。原 `github.com/charmbracelet/x/vt` 的模块声明已指向 `charm.land/cvt`。标准库的进程管道无法提供控制终端和虚拟屏幕。`golang.org/x/term` 用于切换与恢复终端模式，`github.com/muesli/cancelreader` 用于在 CLI 自行退出时打断本机阻塞输入。
+
+这些功能随 Agent 二进制构建，带入 creack/pty、ConPTY、Ultraviolet、ANSI、颜色、字宽、字素和 terminfo 等模块。此次根模块新增 4 个直接声明和 15 个间接声明，并提升已有的 `golang.org/x/exp` 最低版本。Windows 复用 `internal/cliprocess` 的 Job 启动与回收策略。其他服务和共享推理接口不依赖终端包。
+
 ### Agent 附件转换程序
 
 `service/aiServeWeaveAgent/attachments` 不新增 Go 模块依赖。标准库无法解码视频、识别语音或保留 Office 渲染版式，因此仅在相应附件请求中调用 Agent 本地配置的 LibreOffice、Poppler（pdfinfo/pdftoppm/pdftotext）、FFprobe/FFmpeg、whisper.cpp 与其本地模型。程序及模型路径不得从推理请求或 Gateway 下发；不自动安装、下载模型或调用云端转录。进程组/Job、取消、临时目录和输出上限复用或遵守 Agent 的既有边界，配置与验收见 [附件说明](../../service/aiServeWeaveAgent/attachments/README.md)。跨平台构建不能替代这些程序的原生验收。

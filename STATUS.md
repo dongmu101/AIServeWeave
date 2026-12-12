@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Agent 本机交互终端（2026-12-12）
+
+新增 [独立 PTY 命令](service/aiServeWeaveAgent/README.md#本机交互终端)，可在节点本地操作 Claude Code、Codex 和 Antigravity。更新 Agent 二进制即可，不改变生产推理协议、服务配置或 Gateway。macOS 已用真实终端与模拟 CLI 验证，Linux 和 Windows 已交叉构建。
+
 ## Agent CLI 官方文档与流式回复（2026-12-12）
 
 新增 [Claude Code、Codex 和 Antigravity 文档索引](docs/cli-reference.md)。Agent 可补齐 Codex 完成事件中的回复，拒绝 Claude 意外子代理消息，检查 Antigravity 权限与会话归属。仅需更新 Agent，无需调整配置或迁移数据库。本机测试范围见 [Agent 状态](service/aiServeWeaveAgent/STATUS.md)，未连接生产账号。

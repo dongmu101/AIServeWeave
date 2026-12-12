@@ -1,5 +1,9 @@
 # aiserveweave-agent
 
+## 本机交互终端（2026-12-12）
+
+新增 [`-pty` 独立命令](README.md#本机交互终端)和 [Go 会话接口](internal/cliterminal/README.md)。全仓 Go 测试和终端包竞态检查通过。macOS 使用真实 PTY 与临时 CLI 替身验证了三个入口、交互输入、重绘、尺寸同步、终端查询、退出恢复和会话隔离。Linux amd64 和 Windows amd64 交叉构建通过，尚未在这两个系统原生运行或用真实账号验收。
+
 ## CLI 协议核对与事件处理（2026-12-12）
 
 [官方文档与代码入口](../../docs/cli-reference.md)覆盖三套 CLI。全仓默认测试通过，三个适配包和 Gateway 端到端测试均通过竞态检查。未使用真实账号验收。
