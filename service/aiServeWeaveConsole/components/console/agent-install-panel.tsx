@@ -97,25 +97,25 @@ export function AgentInstallPanel({ surface, path, parse, extraBody, onIssued, c
   }
 
   const select = (id: string, value: string, onChange: (value: string) => void, options: ReadonlyArray<readonly [string, MessageKey]>) =>
-    <select id={id} className="h-9 w-fit rounded-md border bg-background px-3" value={value} onChange={(e) => { onChange(e.target.value); setCopied(false); }} disabled={pending}>
+    <select id={id} className="h-9 w-fit min-w-0 max-w-full rounded-md border bg-background px-3" value={value} onChange={(e) => { onChange(e.target.value); setCopied(false); }} disabled={pending}>
       {options.map(([optionValue, label]) => <option key={optionValue} value={optionValue}>{t(label)}</option>)}
     </select>;
 
   const disabled = error instanceof ApiError && error.kind === "not_found";
-  return <section className="grid gap-4 rounded-xl border bg-card p-4" aria-labelledby="install-title">
+  return <section className="grid min-w-0 grid-cols-1 gap-4 rounded-xl border bg-card p-4" aria-labelledby="install-title">
     <h2 id="install-title" className="font-semibold"><Message id="install.title" /></h2>
     <p className="text-sm text-muted-foreground"><Message id="install.intro" /></p>
     {children}
-    <form onSubmit={generate} className="grid gap-4">
+    <form onSubmit={generate} className="grid grid-cols-1 gap-4">
       <div className="flex flex-wrap gap-4">
-        <label className="grid gap-2 text-sm" htmlFor="install-os"><Message id="install.os" />{select("install-os", os, (v) => setOS(v as InstallOS), INSTALL_OSES.map((v) => [v, OS_LABEL[v]] as const))}</label>
-        <label className="grid gap-2 text-sm" htmlFor="install-method"><Message id="install.method" />{select("install-method", method, (v) => setMethod(v as InstallMethod), INSTALL_METHODS.map((v) => [v, METHOD_LABEL[v]] as const))}</label>
-        <label className="grid gap-2 text-sm" htmlFor="install-source"><Message id="install.source" />{select("install-source", source, (v) => setSource(v as InstallSource), INSTALL_SOURCES.map((v) => [v, SOURCE_LABEL[v]] as const))}</label>
-        <label className="grid gap-2 text-sm" htmlFor="install-ttl"><Message id="operator.enrollmentTTL" />{select("install-ttl", ttl, setTTL, [["15", "operator.enrollment15Minutes"], ["60", "operator.enrollment1Hour"], ["1440", "operator.enrollment24Hours"]])}</label>
+        <label className="grid min-w-0 grid-cols-1 gap-2 text-sm" htmlFor="install-os"><Message id="install.os" />{select("install-os", os, (v) => setOS(v as InstallOS), INSTALL_OSES.map((v) => [v, OS_LABEL[v]] as const))}</label>
+        <label className="grid min-w-0 grid-cols-1 gap-2 text-sm" htmlFor="install-method"><Message id="install.method" />{select("install-method", method, (v) => setMethod(v as InstallMethod), INSTALL_METHODS.map((v) => [v, METHOD_LABEL[v]] as const))}</label>
+        <label className="grid min-w-0 grid-cols-1 gap-2 text-sm" htmlFor="install-source"><Message id="install.source" />{select("install-source", source, (v) => setSource(v as InstallSource), INSTALL_SOURCES.map((v) => [v, SOURCE_LABEL[v]] as const))}</label>
+        <label className="grid min-w-0 grid-cols-1 gap-2 text-sm" htmlFor="install-ttl"><Message id="operator.enrollmentTTL" />{select("install-ttl", ttl, setTTL, [["15", "operator.enrollment15Minutes"], ["60", "operator.enrollment1Hour"], ["1440", "operator.enrollment24Hours"]])}</label>
       </div>
       <p className="text-sm text-muted-foreground"><Message id={OS_HINT[os]} /></p>
       {source === "github" ? <p className="text-sm text-muted-foreground"><Message id="install.githubNote" /></p> : null}
-      <Button type="submit" disabled={pending || extraBody === null} aria-busy={pending} className="w-fit"><Message id={pending ? "operator.enrollmentGenerating" : "install.generate"} /></Button>
+      <Button type="submit" disabled={pending || extraBody === null} aria-busy={pending} className="h-auto w-fit max-w-full py-1.5 whitespace-normal"><Message id={pending ? "operator.enrollmentGenerating" : "install.generate"} /></Button>
       {disabled ? <p className="text-sm text-muted-foreground"><Message id="install.notEnabled" /></p>
         : error ? <><FormError message={<ErrorMessage error={error} />} /><p className="text-sm text-muted-foreground"><Message id="operator.enrollmentUncertain" /></p></> : null}
     </form>

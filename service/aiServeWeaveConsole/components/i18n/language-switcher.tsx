@@ -8,7 +8,7 @@ import { useI18n } from "./provider";
 
 /** LanguageSwitcher uses self-names and leaves pending forms mounted; it is a themed popup rather than a native select so the highlight follows the theme palette instead of the OS accent color.
  * LanguageSwitcher 用语言自称显示选项，并保留正在编辑的表单；使用主题化弹层而非原生 select，使高亮跟随主题色而非系统强调色。 */
-export function LanguageSwitcher() {
+export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
   const { locale, t, setLocale, changing } = useI18n();
   const [failure, setFailure] = React.useState(false);
   const generation = React.useRef(0);
@@ -21,9 +21,9 @@ export function LanguageSwitcher() {
       try { await setLocale(next); }
       catch { if (current === generation.current) setFailure(true); }
     }}>
-      <SelectTrigger data-language-switcher data-value={locale} aria-label={t("common.language")} aria-busy={changing} className="max-w-40">
+      <SelectTrigger data-language-switcher data-value={locale} aria-label={t("common.language")} aria-busy={changing} className={compact ? "max-w-40 max-lg:size-8 max-lg:justify-center max-lg:px-0 max-lg:[&>svg:last-child]:hidden" : "max-w-40"}>
         <LanguagesIcon aria-hidden="true" className="text-muted-foreground" />
-        <SelectValue>{LANGUAGE_NAMES[locale]}</SelectValue>
+        <SelectValue className={compact ? "max-lg:sr-only" : undefined}>{LANGUAGE_NAMES[locale]}</SelectValue>
       </SelectTrigger>
       <SelectContent align="end" alignItemWithTrigger={false}>
         {LOCALES.map(value => <SelectItem key={value} value={value} lang={value}>{LANGUAGE_NAMES[value]}</SelectItem>)}

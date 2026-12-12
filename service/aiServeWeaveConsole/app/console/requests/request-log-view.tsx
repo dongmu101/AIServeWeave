@@ -12,8 +12,7 @@ import {
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
-import { useVirtualizer } from "@tanstack/react-virtual";
-import { cn } from "cn";
+import { VirtualTable } from "@/components/console/virtual-table";
 
 import { Pager } from "@/components/console/pager";
 import { ErrorState, LoadingState } from "@/components/console/states";
@@ -64,13 +63,6 @@ const helper = createColumnHelper<typeof features, RequestLogEntry>();
  *
  * PAGE_SIZES 是当事人可以要求单页容纳的条数。 */
 const PAGE_SIZES = ["50", "100", "200"] as const;
-
-/** ROW_HEIGHT keeps every row one line tall, so the virtualizer needs no
- * measurement pass and scrolling does not shift under the pointer.
- *
- * ROW_HEIGHT 让每一行都是一行高，这样虚拟滚动器不需要测量过程，滚动也不会在指针下
- * 发生跳动。 */
-const ROW_HEIGHT = 40;
 
 const NO_ENTRIES: RequestLogEntry[] = [];
 
@@ -277,31 +269,10 @@ export function RequestLogView({ surface = "admin" }: { surface?: "admin" | "ope
   }, [surface, t, locale]);
 
   const table = useTable({ features, columns, data: rows });
-  const modelRows = table.getRowModel().rows;
-  const grid = surface === "operator" ? GRID_OPERATOR : GRID_TENANT;
   const showResults = !requests.error && !requests.loading;
-  const fillViewport = surface === "operator" && showResults;
-
-  const scrollRef = React.useRef<HTMLDivElement>(null);
-  // The virtualizer holds a live scroll subscription, so the React Compiler
-  // lint refuses to memoize around it. That is a property of the library, not
-  // a mistake here: this is the composition TanStack documents for virtualized
-  // rows, and the alternative is rendering every row into the DOM.
-  //
-  // 虚拟滚动器持有一个实时的滚动订阅，因此 React Compiler 的 lint 拒绝围绕它做记忆化。
-  // 这是该库的性质而不是这里的错误：这正是 TanStack 为虚拟化行所记载的组合方式，而
-  // 另一种选择是把每一行都渲染进 DOM。
-  // eslint-disable-next-line react-hooks/incompatible-library
-  const virtualizer = useVirtualizer({
-    count: modelRows.length,
-    getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW_HEIGHT,
-    getItemKey: (index) => modelRows[index]?.id ?? index,
-    overscan: 12,
-  });
 
   return (
-    <div className={cn("grid grid-cols-1 gap-4", fillViewport && "h-full grid-rows-[auto_auto_minmax(12rem,1fr)_auto_auto]")}>
+    <div className="flex h-full flex-col gap-4">
       <div>
         <h1 className="font-heading text-xl font-semibold tracking-tight"><Message id="tenant.requestSearch" /></h1>
         <p className="text-sm text-muted-foreground">
@@ -451,81 +422,16 @@ export function RequestLogView({ surface = "admin" }: { surface?: "admin" | "ope
       ) : requests.loading ? (
         <LoadingState label={t("tenant.loadingRequestRecords")} rows={6} />
       ) : (
-        <div className="min-h-0 rounded-xl border bg-card" role="table" aria-label={t("tenant.requestSearchResults")}>
-          <div className={cn("overflow-x-auto", fillViewport && "@container h-full")}>
-            <div className={fillViewport ? "grid h-full min-w-[100rem] grid-rows-[auto_minmax(0,1fr)]" : "min-w-[80rem]"}>
-              {table.getHeaderGroups().map((group) => (
-                <div
-                  key={group.id}
-                  role="row"
-                  className={cn(
-                    "grid gap-2 border-b bg-muted/40 px-3 py-2 text-sm font-medium",
-                    fillViewport && modelRows.length > 0 && "overflow-hidden [scrollbar-gutter:stable]",
-                  )}
-                  style={{ gridTemplateColumns: grid }}
-                >
-                  {group.headers.map((header) => (
-                    <div key={header.id} role="columnheader">
-                      {header.isPlaceholder ? null : (
-                        <table.FlexRender header={header} />
-                      )}
-                    </div>
-                  ))}
-                </div>
-              ))}
-
-              {modelRows.length === 0 ? (
-                <p className={cn("px-3 py-8 text-center text-sm text-muted-foreground", fillViewport && "max-w-[100cqw]")}>
-                  {hasFilters(filters, surface)
-                    ? t("tenant.noRecordsMatchTheFilters")
-                    : surface === "operator" ? t("tenant.noPlatformRequestRecordsYet") : t("tenant.noRequestRecordsForThisTenantYet")}
-                </p>
-              ) : (
-                <div
-                  ref={scrollRef}
-                  className={cn("overflow-y-auto", fillViewport ? "min-h-0 [scrollbar-gutter:stable]" : "max-h-[32rem]")}
-                  tabIndex={0}
-                  aria-label={t("tenant.scrollableRequestRecordList")}
-                >
-                  <div
-                    className="relative"
-                    style={{ height: virtualizer.getTotalSize() }}
-                  >
-                    {virtualizer.getVirtualItems().map((item) => {
-                      const row = modelRows[item.index];
-                      if (!row) {
-                        return null;
-                      }
-                      return (
-                        <div
-                          key={row.id}
-                          role="row"
-                          data-index={item.index}
-                          className="absolute inset-x-0 grid items-center gap-2 border-b px-3 text-sm"
-                          style={{
-                            height: ROW_HEIGHT,
-                            transform: `translateY(${item.start}px)`,
-                            gridTemplateColumns: grid,
-                          }}
-                        >
-                          {row.getAllCells().map((cell) => (
-                            <div
-                              key={cell.id}
-                              role="cell"
-                              className="min-w-0 truncate"
-                            >
-                              <table.FlexRender cell={cell} />
-                            </div>
-                          ))}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+        <VirtualTable
+          table={table}
+          grid={surface === "operator" ? GRID_OPERATOR : GRID_TENANT}
+          minWidth={surface === "operator" ? "100rem" : "80rem"}
+          label={t("tenant.requestSearchResults")}
+          listLabel={t("tenant.scrollableRequestRecordList")}
+          emptyMessage={hasFilters(filters, surface)
+            ? t("tenant.noRecordsMatchTheFilters")
+            : surface === "operator" ? t("tenant.noPlatformRequestRecordsYet") : t("tenant.noRequestRecordsForThisTenantYet")}
+        />
       )}
 
       {showResults ? (

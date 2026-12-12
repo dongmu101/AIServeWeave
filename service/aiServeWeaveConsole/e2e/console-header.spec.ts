@@ -6,6 +6,8 @@ for (const width of [320, 1024]) {
     await page.goto("/console/keys");
     const trigger = page.getByRole("button", { name: "打开控制台导航", exact: true });
     await expect(trigger).toContainText("API Key");
+    const label = trigger.locator("span").first();
+    expect(await label.evaluate(el => el.clientWidth >= el.scrollWidth)).toBe(true);
     await trigger.focus();
     await page.keyboard.press("ArrowDown");
     const menu = page.getByRole("menu", { name: "打开控制台导航", exact: true });
@@ -15,9 +17,9 @@ for (const width of [320, 1024]) {
     await expect(menu).toHaveCount(0);
     await expect(trigger).toBeFocused();
     await trigger.click();
-    await page.getByRole("menuitem", { name: "账户安全", exact: true }).click();
-    await expect(page).toHaveURL(/\/console\/account$/);
-    await expect(trigger).toContainText("账户安全");
+    await menu.getByRole("menuitem", { name: "用户", exact: true }).click();
+    await expect(page).toHaveURL(/\/console\/users$/);
+    await expect(trigger).toContainText("用户");
     await expect(page.getByRole("menu")).toHaveCount(0);
     expect((await page.getByRole("banner").boundingBox())?.height).toBe(56);
   });
@@ -33,6 +35,7 @@ test("account details stay in the menu with keyboard dismissal and platform acce
   const menu = page.getByRole("menu", { name: "账户菜单", exact: true });
   await expect(menu.getByText(LONG_TEXT, { exact: true })).toBeVisible();
   await expect(menu.getByText("tnt_p10", { exact: true })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "账户安全", exact: true })).toHaveAttribute("href", "/console/account");
   await expect(menu.getByRole("menuitem", { name: "平台运维", exact: true })).toHaveAttribute("href", "/operator");
   const bounds = await menu.boundingBox();
   expect(bounds?.x).toBeGreaterThanOrEqual(0);

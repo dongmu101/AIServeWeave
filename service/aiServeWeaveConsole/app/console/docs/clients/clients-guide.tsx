@@ -356,7 +356,7 @@ export function ClientsGuide() {
   const title = (value: string) => (isMessageKey(value) ? t(value) : value);
 
   return (
-    <div className="flex max-w-5xl flex-col gap-10">
+    <div className="flex min-w-0 flex-col gap-10">
       <header className="flex flex-col gap-2">
         <h1 className="font-heading text-2xl font-semibold tracking-tight"><Message id="tenant.docsClientsTitle" /></h1>
         <p className="max-w-3xl leading-relaxed text-muted-foreground"><Message id="tenant.docsClientsIntro" /></p>

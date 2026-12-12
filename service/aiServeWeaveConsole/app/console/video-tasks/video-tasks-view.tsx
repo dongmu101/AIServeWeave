@@ -19,7 +19,7 @@ import { canManageStorage } from "@/lib/console/permissions";
  * 平台 Key 下的任务属于所有租户，因此控制面只把它们列给运维。
  */
 export function VideoTasksView({ role }: { role: string }) {
-  return <div className="grid max-w-5xl gap-6">
+  return <div className="grid grid-cols-1 gap-6">
     <div>
       <h1 className="font-heading text-xl font-semibold tracking-tight"><Message id="tenant.videoTasks" /></h1>
       <p className="mt-2 text-sm text-muted-foreground"><Message id="tenant.videoTasksIntro" /></p>

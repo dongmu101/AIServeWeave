@@ -110,7 +110,7 @@ export function NodesView({ role }: { role: string }) {
     offline: visibleNodes.filter((node) => matchesNodeFilter(node, "offline")).length,
   };
 
-  return <div className="grid max-w-5xl gap-6">
+  return <div className="grid grid-cols-1 gap-6">
     <div>
       <h1 className="font-heading text-xl font-semibold tracking-tight"><Message id="tenant.myNodes" /></h1>
       <p className="mt-2 text-sm text-muted-foreground"><Message id="tenant.myNodesIntro" /></p>

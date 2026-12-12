@@ -87,7 +87,7 @@ function AccessEditor({ scope, title, aliases }: { scope: string; title: string;
         <textarea className="min-h-40 w-full rounded-md border bg-transparent p-2 font-mono text-sm" spellCheck={false} value={text} disabled={pending} onChange={(e) => setDraft(e.target.value)} />
       </label>
       <div className="grid gap-1 text-sm"><span className="text-muted-foreground">{aliases.length > 0 ? t("operator.knownAliases") : t("operator.noPublishedAliases")}</span>
-        <div className="flex flex-wrap gap-1">{aliases.map((alias) => <Button key={alias} size="sm" variant={lines.has(alias) ? "secondary" : "outline"} disabled={pending || lines.has(alias)} onClick={() => setDraft(text.trim() === "" ? alias : `${text.replace(/\s+$/, "")}\n${alias}`)}>{alias}</Button>)}</div>
+        <div className="flex flex-wrap gap-1">{aliases.map((alias) => <Button key={alias} size="sm" className="h-auto max-w-full py-1 break-all whitespace-normal" variant={lines.has(alias) ? "secondary" : "outline"} disabled={pending || lines.has(alias)} onClick={() => setDraft(text.trim() === "" ? alias : `${text.replace(/\s+$/, "")}\n${alias}`)}>{alias}</Button>)}</div>
       </div>
       <div className="flex flex-wrap gap-2"><Button disabled={pending || draft === null} onClick={save}><Message id="operator.saveModelAccess" /></Button><Button variant="outline" disabled={pending || draft === null} onClick={() => { setDraft(null); setError(null); }}><Message id="operator.discardModelAccessChanges" /></Button></div>
       <FormError message={error} />

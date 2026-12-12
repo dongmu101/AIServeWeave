@@ -39,7 +39,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { BrandMark } from "@/components/console/brand-mark";
+import { WorkspaceFrame } from "@/components/console/workspace-frame";
 import { TopNav, type NavEntry } from "@/components/console/top-nav";
 import { ContactMenu } from "@/components/site/contact-menu";
 import { contactMenuLabels } from "@/components/site/contact-menu-labels";
@@ -147,15 +147,11 @@ export function ConsoleShell({
   }
 
   return (
-    <div className="flex h-dvh shrink-0 flex-col overflow-hidden">
-      <header className="h-14 shrink-0 border-b bg-muted/40">
-        <div className="mx-auto flex h-full w-full max-w-[96rem] items-center gap-3 px-4">
-          <Link href="/console" className="flex shrink-0 items-center gap-2 whitespace-nowrap font-heading text-sm font-semibold">
-            <BrandMark />
-            <span className="sr-only sm:not-sr-only">
-              AIServeWeave <span className="font-normal text-muted-foreground"><Message id="tenant.console" /></span>
-            </span>
-          </Link>
+    <WorkspaceFrame
+      home="/console"
+      title={<Message id="tenant.console" />}
+      header={(
+        <>
           <TopNav
             entries={NAV_ITEMS}
             pathname={pathname}
@@ -176,7 +172,7 @@ export function ConsoleShell({
             <span className="hidden sm:inline">{t("tenant.studio")}</span>
           </a>
           <ContactMenu labels={contactMenuLabels(t)} />
-          <LanguageSwitcher />
+          <LanguageSwitcher compact />
           <DropdownMenu>
             <DropdownMenuTrigger
               aria-label={t("tenant.accountMenu")}
@@ -203,20 +199,11 @@ export function ConsoleShell({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-        </div>
-      </header>
-      {/* Only the content scrolls beneath the compact fixed-height menu. / 仅正文在紧凑的固定高度菜单下方滚动。 */}
-      <main className="relative min-h-0 min-w-0 flex-1 overflow-y-auto bg-muted/40">
-        {/* The API reference is a three-column page and gets a wider frame. / API 参考文档是三栏页面，使用更宽的框架。 */}
-        <div
-          className={`mx-auto w-full min-w-0 wrap-anywhere px-4 py-6 ${
-            pathname === "/console/docs" || pathname.startsWith("/console/docs/") ? "max-w-[96rem]" : "max-w-6xl"
-          }`}
-        >
-          {children}
-        </div>
-      </main>
-    </div>
+        </>
+      )}
+    >
+      {children}
+    </WorkspaceFrame>
   );
 }
 

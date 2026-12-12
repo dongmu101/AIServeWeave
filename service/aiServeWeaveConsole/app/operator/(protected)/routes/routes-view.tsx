@@ -111,8 +111,8 @@ export function RoutesView() {
     </section>
     <section className="space-y-4 rounded-lg border p-4">
       <h2 className="font-semibold"><Message id="operator.localDraftAliases" values={{ count: draft.length }} /></h2>
-      <fieldset disabled={busy || !current} className="space-y-4">
-        <label className="grid gap-1 text-sm"><Message id="operator.importExistingJsonFilesUpTo1Mib_a1ba92" values={{ content: <input type="file" accept=".json,application/json" multiple onChange={(event) => {
+      <fieldset disabled={busy || !current} className="min-w-0 space-y-4">
+        <label className="grid grid-cols-1 gap-1 text-sm"><Message id="operator.importExistingJsonFilesUpTo1Mib_a1ba92" values={{ content: <input className="min-w-0 max-w-full" type="file" accept=".json,application/json" multiple onChange={(event) => {
           const files = Array.from(event.target.files ?? []); event.target.value = "";
           if (files.length) void action(async () => {
             const imported: ModelRoute[] = []; let bytes = 0;
@@ -137,7 +137,7 @@ export function RoutesView() {
               </div>
               <p className="text-sm"><Message id="operator.nodeSelectorAllLabelsMustMatchAnEmpty" /></p>
               {Object.entries(target.node_selector ?? {}).map(([key, value], selectorIndex) => <div className="flex gap-2" key={selectorIndex}><Input aria-label={t("operator.labelName")} value={key} onChange={(e) => { if (e.target.value !== key && Object.hasOwn(target.node_selector ?? {}, e.target.value)) { setError(<Message id={"operator.labelNamesMustBeUniqueTheOriginalLabel"} />); return; } update({ ...target, node_selector: Object.fromEntries(Object.entries(target.node_selector ?? {}).map((entry, i) => i === selectorIndex ? [e.target.value, value] : entry)) }); }} /><Input aria-label={t("operator.labelValue")} value={value} onChange={(e) => update({ ...target, node_selector: { ...target.node_selector, [key]: e.target.value } })} /><Button variant="outline" onClick={() => update({ ...target, node_selector: Object.fromEntries(Object.entries(target.node_selector ?? {}).filter(([name]) => name !== key)) })}><Message id="operator.deleteLabel" /></Button></div>)}
-              <div className="flex gap-2"><Button variant="outline" onClick={() => { let key = "label"; while (Object.hasOwn(target.node_selector ?? {}, key)) key += "_"; update({ ...target, node_selector: { ...target.node_selector, [key]: "" } }); }}><Message id="operator.addLabel" /></Button><Button variant="outline" onClick={() => routeChange(index, { ...route, targets: route.targets.filter((_, i) => i !== targetIndex) })}><Message id="operator.deleteTarget" /></Button></div>
+              <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => { let key = "label"; while (Object.hasOwn(target.node_selector ?? {}, key)) key += "_"; update({ ...target, node_selector: { ...target.node_selector, [key]: "" } }); }}><Message id="operator.addLabel" /></Button><Button variant="outline" onClick={() => routeChange(index, { ...route, targets: route.targets.filter((_, i) => i !== targetIndex) })}><Message id="operator.deleteTarget" /></Button></div>
             </div>;
           })}
           <Button variant="outline" disabled={route.targets.length >= 100} onClick={() => routeChange(index, { ...route, targets: [...route.targets, { runtime_model: "", priority: 0, weight: 0 }] })}><Message id="operator.addTarget" /></Button>

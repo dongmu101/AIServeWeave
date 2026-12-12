@@ -11,7 +11,7 @@ import {
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { VirtualTable } from "@/components/console/virtual-table";
 import { toast } from "sonner";
 
 import { Pager } from "@/components/console/pager";
@@ -124,13 +124,6 @@ function statusBadgeVariant(status: string): "destructive" | "secondary" | "outl
 
 const features = tableFeatures({});
 const helper = createColumnHelper<typeof features, AlertInstance>();
-
-/** ROW_HEIGHT keeps every row one line tall, so the virtualizer needs no
- * measurement pass — the same reasoning `RequestLogView`'s ROW_HEIGHT gives.
- *
- * ROW_HEIGHT 让每一行都是一行高，这样虚拟滚动器不需要测量过程——与
- * `RequestLogView` 的 ROW_HEIGHT 同样的理由。 */
-const ROW_HEIGHT = 40;
 
 const NO_INSTANCES: AlertInstance[] = [];
 
@@ -294,19 +287,9 @@ export function AlertsView() {
   );
 
   const table = useTable({ features, columns, data: rows });
-  const modelRows = table.getRowModel().rows;
-
-  const scrollRef = React.useRef<HTMLDivElement>(null);
-  const virtualizer = useVirtualizer({
-    count: modelRows.length,
-    getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW_HEIGHT,
-    getItemKey: (index) => modelRows[index]?.id ?? index,
-    overscan: 12,
-  });
 
   return (
-    <div className="grid grid-cols-1 gap-4">
+    <div className="flex h-full flex-col gap-4">
       <div>
         <h1 className="font-heading text-xl font-semibold tracking-tight"><Message id="operator.alerts" /></h1>
         <p className="text-sm text-muted-foreground">
@@ -389,67 +372,14 @@ export function AlertsView() {
       ) : alerts.loading ? (
         <LoadingState label={t("operator.loadingAlerts")} rows={6} />
       ) : (
-        <div className="rounded-xl border bg-card" role="table" aria-label={t("operator.alertList")}>
-          <div className="overflow-x-auto">
-            <div className="min-w-[64rem]">
-              {table.getHeaderGroups().map((group) => (
-                <div
-                  key={group.id}
-                  role="row"
-                  className="grid gap-2 border-b bg-muted/40 px-3 py-2 text-sm font-medium"
-                  style={{ gridTemplateColumns: GRID }}
-                >
-                  {group.headers.map((header) => (
-                    <div key={header.id} role="columnheader">
-                      {header.isPlaceholder ? null : <table.FlexRender header={header} />}
-                    </div>
-                  ))}
-                </div>
-              ))}
-
-              {modelRows.length === 0 ? (
-                <p className="px-3 py-8 text-center text-sm text-muted-foreground">
-                  {hasFilters(filters) ? t("operator.noAlertsMatchTheFilters") : t("operator.noPlatformAlertInstancesYet")}
-                </p>
-              ) : (
-                <div
-                  ref={scrollRef}
-                  className="max-h-[32rem] overflow-y-auto"
-                  tabIndex={0}
-                  aria-label={t("operator.scrollableAlertList")}
-                >
-                  <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
-                    {virtualizer.getVirtualItems().map((item) => {
-                      const row = modelRows[item.index];
-                      if (!row) {
-                        return null;
-                      }
-                      return (
-                        <div
-                          key={row.id}
-                          role="row"
-                          data-index={item.index}
-                          className="absolute inset-x-0 grid items-center gap-2 border-b px-3 text-sm"
-                          style={{
-                            minHeight: ROW_HEIGHT,
-                            transform: `translateY(${item.start}px)`,
-                            gridTemplateColumns: GRID,
-                          }}
-                        >
-                          {row.getAllCells().map((cell) => (
-                            <div key={cell.id} role="cell" className="min-w-0 truncate">
-                              <table.FlexRender cell={cell} />
-                            </div>
-                          ))}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+        <VirtualTable
+          table={table}
+          grid={GRID}
+          minWidth="70rem"
+          label={t("operator.alertList")}
+          listLabel={t("operator.scrollableAlertList")}
+          emptyMessage={hasFilters(filters) ? t("operator.noAlertsMatchTheFilters") : t("operator.noPlatformAlertInstancesYet")}
+        />
       )}
 
       {alerts.error || alerts.loading ? null : <Pager resource={alerts} loadedCount={rows.length} />}

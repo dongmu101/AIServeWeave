@@ -30,13 +30,12 @@ import {
   UsersIcon,
 } from "lucide-react";
 import { toast } from "sonner";
-import { cn } from "cn";
 
 import { ErrorMessage } from "@/components/i18n/error-message";
 import { LanguageSwitcher } from "@/components/i18n/language-switcher";
 import { Message } from "@/components/i18n/message";
 import { useI18n } from "@/components/i18n/provider";
-import { BrandMark } from "@/components/console/brand-mark";
+import { WorkspaceFrame } from "@/components/console/workspace-frame";
 import { TopNav, type NavEntry } from "@/components/console/top-nav";
 import { Button } from "@/components/ui/button";
 import {
@@ -112,8 +111,6 @@ export function OperatorShell({ operator, children }: { operator: OperatorIdenti
   const { t } = useI18n();
   const router = useRouter();
   const pathname = usePathname();
-  const isRequestSearch = pathname === "/operator/requests";
-  const fullWidth = pathname === "/operator/fleet" || isRequestSearch;
   const [leaving, setLeaving] = React.useState(false);
   const displayName = operator.name || operator.email;
   const initial = Array.from(displayName.trim())[0]?.toUpperCase() || "O";
@@ -132,15 +129,11 @@ export function OperatorShell({ operator, children }: { operator: OperatorIdenti
   }
 
   return (
-    <div className="flex h-dvh shrink-0 flex-col overflow-hidden">
-      <header className="h-14 shrink-0 border-b bg-muted/40">
-        <div className={cn("mx-auto flex h-full w-full items-center gap-3 px-4", !fullWidth && "max-w-[96rem]")}>
-          <Link href="/operator/fleet" className="flex shrink-0 items-center gap-2 whitespace-nowrap font-heading text-sm font-semibold">
-            <BrandMark />
-            <span className="sr-only sm:not-sr-only">
-              AIServeWeave <span className="font-normal text-muted-foreground"><Message id="tenant.platformOperations" /></span>
-            </span>
-          </Link>
+    <WorkspaceFrame
+      home="/operator/fleet"
+      title={<Message id="tenant.platformOperations" />}
+      header={(
+        <>
           <TopNav
             entries={navigationItems(t)}
             pathname={pathname}
@@ -148,7 +141,7 @@ export function OperatorShell({ operator, children }: { operator: OperatorIdenti
             menuLabel={t("operator.openNavigation")}
             fallbackLabel={t("tenant.navigation")}
           />
-          <LanguageSwitcher />
+          <LanguageSwitcher compact />
           <DropdownMenu>
             <DropdownMenuTrigger
               aria-label={t("tenant.accountMenu")}
@@ -172,12 +165,10 @@ export function OperatorShell({ operator, children }: { operator: OperatorIdenti
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-        </div>
-      </header>
-      {/* Only the content scrolls beneath the fixed-height header. / 仅正文在固定高度的页首下方滚动。 */}
-      <main className="relative min-h-0 min-w-0 flex-1 overflow-y-auto bg-muted/40">
-        <div className={cn("mx-auto w-full min-w-0 wrap-anywhere px-4 py-6", !fullWidth && "max-w-6xl", isRequestSearch && "h-full")}>{children}</div>
-      </main>
-    </div>
+        </>
+      )}
+    >
+      {children}
+    </WorkspaceFrame>
   );
 }

@@ -14,7 +14,7 @@ import { Message } from "@/components/i18n/message";
  * 保存 Key 后还有其下的视频任务。方舟不区分租户，因此列表涵盖所有租户。
  */
 export function ArkView() {
-  return <div className="grid max-w-5xl gap-6">
+  return <div className="grid grid-cols-1 gap-6">
     <div>
       <h1 className="font-heading text-xl font-semibold tracking-tight"><Message id="operator.arkNav" /></h1>
       <p className="mt-2 text-sm text-muted-foreground"><Message id="operator.arkIntro" /></p>

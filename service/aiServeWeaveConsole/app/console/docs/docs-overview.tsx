@@ -147,14 +147,14 @@ export function DocsOverview() {
   const tabs = QUICK_START.map((tab) => ({ ...tab, code: fillPlaceholders(tab.code, values) }));
 
   return (
-    <div className="flex max-w-5xl flex-col gap-8">
+    <div className="flex min-w-0 flex-col gap-8">
       <header className="flex flex-col gap-2">
         <h1 className="font-heading text-2xl font-semibold tracking-tight"><Message id="tenant.apiDocumentation" /></h1>
         <p className="text-muted-foreground">
           <Message id="tenant.theGatewaySupportsOpenaiAnthropicAndOllamaApi" /></p>
       </header>
 
-      <section className="grid gap-4 md:grid-cols-2">
+      <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div className="flex flex-col gap-2 rounded-xl border bg-card p-4">
           <h2 className="font-heading font-semibold"><Message id="tenant.baseUrl" /></h2>
           <div className="flex items-center gap-2 rounded-lg bg-muted/40 px-3 py-2">
@@ -270,7 +270,7 @@ export function DocsOverview() {
       <section className="flex flex-col gap-4">
         <h2 className="font-heading text-lg font-semibold"><Message id="tenant.allApis" /></h2>
         {list.data && groups.length === 0 ? <EmptyState title={t("tenant.noDocumentationHasBeenPublishedYet")} /> : null}
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {groups.map((group) => (
             <div key={group.category} className="flex flex-col gap-1 rounded-xl border bg-card p-4">
               <h3 className="pb-1 text-sm font-semibold">{group.category}</h3>
@@ -278,11 +278,11 @@ export function DocsOverview() {
                 <Link
                   key={doc.slug}
                   href={`/console/docs/${doc.slug}`}
-                  className="flex min-w-0 items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-muted"
+                  className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 rounded-md px-1 py-1 text-sm hover:bg-muted xl:flex"
                 >
                   <MethodBadge method={doc.method} className="w-12 justify-center" />
-                  <span className="shrink-0">{doc.title}</span>
-                  <code className="min-w-0 truncate font-mono text-xs text-muted-foreground">{doc.path}</code>
+                  <span className="min-w-0">{doc.title}</span>
+                  <code className="col-start-2 min-w-0 truncate font-mono text-xs text-muted-foreground">{doc.path}</code>
                 </Link>
               ))}
             </div>

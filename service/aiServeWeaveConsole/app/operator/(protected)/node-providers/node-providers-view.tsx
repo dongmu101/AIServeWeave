@@ -59,20 +59,20 @@ export function NodeProvidersView() {
     choose(input);
   }
 
-  return <div className="grid max-w-4xl gap-6">
+  return <div className="grid grid-cols-1 gap-6">
     <div>
       <h1 className="font-heading text-xl font-semibold tracking-tight"><Message id="operator.nodeProviders" /></h1>
       <p className="mt-2 text-sm text-muted-foreground"><Message id="operator.nodeProvidersIntro" /></p>
     </div>
-    {platformNodes.length > 0 ? <label className="grid gap-1 text-sm" htmlFor="node-providers-pick"><Message id="operator.nodeProvidersPick" />
-      <select id="node-providers-pick" className="h-9 w-full max-w-xl rounded-md border bg-background px-3 font-mono" value={nodeId && platformNodes.includes(nodeId) ? nodeId : ""} onChange={(e) => { if (e.target.value) choose(e.target.value); }}>
+    {platformNodes.length > 0 ? <label className="grid min-w-0 grid-cols-1 gap-1 text-sm" htmlFor="node-providers-pick"><Message id="operator.nodeProvidersPick" />
+      <select id="node-providers-pick" className="h-9 w-full max-w-xl min-w-0 rounded-md border bg-background px-3 font-mono" value={nodeId && platformNodes.includes(nodeId) ? nodeId : ""} onChange={(e) => { if (e.target.value) choose(e.target.value); }}>
         <option value="">{t("operator.nodeProvidersPickPlaceholder")}</option>
         {platformNodes.map((id) => <option key={id} value={id}>{id}</option>)}
       </select>
     </label> : null}
     <form onSubmit={lookup} className="flex flex-wrap items-end gap-2">
-      <label className="grid gap-1 text-sm" htmlFor="node-providers-id"><Message id={platformNodes.length > 0 ? "operator.nodeProvidersManual" : "operator.nodeProvidersNodeId"} />
-        <Input id="node-providers-id" className="w-80" value={input} onChange={(e) => setInput(e.target.value)} />
+      <label className="grid min-w-0 grid-cols-1 gap-1 text-sm" htmlFor="node-providers-id"><Message id={platformNodes.length > 0 ? "operator.nodeProvidersManual" : "operator.nodeProvidersNodeId"} />
+        <Input id="node-providers-id" className="w-80 max-w-full" value={input} onChange={(e) => setInput(e.target.value)} />
       </label>
       <Button type="submit" variant={platformNodes.length > 0 ? "outline" : "default"}><Message id="operator.nodeProvidersLookup" /></Button>
     </form>

@@ -160,11 +160,11 @@ export function TopNav({
       <DropdownMenu>
         <DropdownMenuTrigger
           aria-label={menuLabel}
-          render={<Button variant="ghost" className={cn("min-w-0 shrink", !overflowing && "xl:hidden")} />}
+          render={<Button variant="ghost" className={cn("min-w-0 shrink max-sm:gap-1 max-sm:px-1", !overflowing && "xl:hidden")} />}
         >
           <MenuIcon />
           <span className="truncate">{active?.label ?? fallbackLabel}</span>
-          <ChevronDownIcon className="size-3 text-muted-foreground" />
+          <ChevronDownIcon className="hidden size-3 text-muted-foreground sm:block" />
         </DropdownMenuTrigger>
         <DropdownMenuContent className="w-60 max-w-[calc(100vw-2rem)]" aria-label={label}>
           {entries.map((entry) => {

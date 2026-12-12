@@ -125,34 +125,45 @@ test("1920px /operator/fleet: node cards use the full available width", async ({
   expect(cardWidth).toBeCloseTo(contentWidth - 32, 0);
 });
 
-test("/operator/requests: the list fills the viewport and scrolls locally on narrow screens", async ({ page }) => {
-  await page.setViewportSize({ width: 1920, height: 1080 });
-  await page.goto("/operator/requests");
+for (const path of ["/console/audit", "/console/audit?tab=requests", "/operator/audit", "/operator/requests", "/operator/alerts"]) {
+  test(`${path}: the list fills the viewport and scrolls locally on narrow screens`, async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    if (path === "/operator/alerts") {
+      const at = "2026-12-13T00:00:00Z";
+      await page.route("**/api/operator/operator/v1/alerts*", route => route.fulfill({ json: {
+        items: [{
+          id: "alert1", rule_id: "rule1", status: "firing", value_at_fire: 5,
+          created_at: at, last_evaluated_at: at, notify_status: "sent", notify_attempts: 1,
+        }],
+      } }));
+    }
+    await page.goto(path);
 
-  const main = page.getByRole("main");
-  const table = main.getByRole("table");
-  const list = table.getByLabel("请求记录列表，可滚动");
-  const nextPage = main.getByRole("button", { name: "下一页", exact: true });
-  await expect(list).toBeVisible();
-  await expect(nextPage).toBeInViewport();
-  const contentWidth = await main.evaluate(element => element.clientWidth);
-  const tableWidth = await table.evaluate(element => element.getBoundingClientRect().width);
-  expect(tableWidth).toBeCloseTo(contentWidth - 32, 0);
-  const tallListHeight = await list.evaluate(element => element.clientHeight);
-  expect(tallListHeight).toBeGreaterThan(512);
+    const main = page.getByRole("main");
+    const table = main.getByRole("table");
+    const list = table.getByLabel(/列表，可滚动$/);
+    const nextPage = main.getByRole("button", { name: "下一页", exact: true });
+    await expect(list).toBeVisible();
+    await expect(nextPage).toBeInViewport();
+    const contentWidth = await main.evaluate(element => element.clientWidth);
+    const tableWidth = await table.evaluate(element => element.getBoundingClientRect().width);
+    expect(tableWidth).toBeCloseTo(contentWidth - 32, 0);
+    const tallListHeight = await list.evaluate(element => element.clientHeight);
+    expect(tallListHeight).toBeGreaterThan(512);
 
-  await page.setViewportSize({ width: 1920, height: 768 });
-  await expect.poll(() => list.evaluate(element => element.clientHeight)).toBe(tallListHeight - 312);
-  await expect(nextPage).toBeInViewport();
+    await page.setViewportSize({ width: 1920, height: 768 });
+    await expect.poll(() => list.evaluate(element => element.clientHeight)).toBe(tallListHeight - 312);
+    await expect(nextPage).toBeInViewport();
 
-  await page.setViewportSize({ width: 320, height: 480 });
-  expect(await main.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(320);
-  const lastColumn = table.getByRole("columnheader").last();
-  await lastColumn.scrollIntoViewIfNeeded();
-  await expect(lastColumn).toBeInViewport();
-  await nextPage.scrollIntoViewIfNeeded();
-  await expect(nextPage).toBeInViewport();
-});
+    await page.setViewportSize({ width: 320, height: 480 });
+    expect(await main.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(320);
+    const lastColumn = table.getByRole("columnheader").last();
+    await lastColumn.scrollIntoViewIfNeeded();
+    await expect(lastColumn).toBeInViewport();
+    await nextPage.scrollIntoViewIfNeeded();
+    await expect(nextPage).toBeInViewport();
+  });
+}
 
 for (const path of ["/login", "/operator/login"]) {
   test(`${path}: narrow login form supports keyboard and readable authentication failure`, async ({ page }) => {

@@ -48,7 +48,7 @@ export function AgentEnrollmentView() {
     finally { inFlight.current = false; setPending(false); }
   }
 
-  return <div className="grid max-w-3xl gap-6">
+  return <div className="grid grid-cols-1 gap-6">
     <div><h1 className="font-heading text-xl font-semibold tracking-tight"><Message id="operator.agentEnrollment" /></h1><p className="mt-2 text-sm text-muted-foreground"><Message id="operator.enrollmentIntro" /></p></div>
     <section className="grid gap-3 rounded-xl border bg-card p-4" aria-labelledby="ca-title">
       <h2 id="ca-title" className="font-semibold"><Message id="operator.enrollmentCA" /></h2>
