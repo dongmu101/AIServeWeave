@@ -16,8 +16,8 @@ const (
 	defaultStreamIdleTimeout = 60 * time.Second
 	defaultHealthInterval    = 10 * time.Second
 	defaultDiscoveryInterval = 5 * time.Minute
-	defaultMaxConcurrent     = 32
-	defaultClaudeConcurrent  = 10
+	defaultMaxConcurrent     = 10
+	defaultClaudeConcurrent  = 8
 )
 
 // defaultLocalCLIProbeTimeout bounds one probe of a local CLI runtime.

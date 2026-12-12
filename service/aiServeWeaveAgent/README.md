@@ -120,7 +120,7 @@ runtimes:
 也可以在设置页面「本地 AI」分组选择 Claude Code CLI。Gateway 必须配置控制面 API Key 校验和共享 `-redis-addr`；静态 key 没有租户归属，不能用于原生 Claude 续接。
 
 - 模型目录由 CLI 的 `initialize` 控制请求获取，不执行推理；只发布 `resolvedModel` 返回的真实 ID，不发布 `default`、`sonnet`、`opus` 等简称，请求的模型 ID 原样传给 `--model`。启用别名路由时，公共别名须指向目录中实际存在的目标。
-- 每个运行时默认 10 个 CLI 会话，`max_concurrent` 最多 32。名额满时淘汰等待工具结果最久的空闲会话。CLI 生成阶段沉默 10 分钟才回收，持续输出的长回合不受限。
+- 每个运行时默认 8 个 CLI 会话，`max_concurrent` 最多 32。名额满时淘汰等待工具结果最久的空闲会话。CLI 生成阶段沉默 10 分钟才回收，持续输出的长回合不受限。
 - 客户端需要关闭缓存和实验 beta；原版 Claude Code 客户端建议关闭 thinking。
 - 固定 CLI 版本：Agent 启动的 CLI 都带 `DISABLE_AUTOUPDATER=1`，但同一系统账户下交互使用的 Claude Code（包括 IDE 扩展）仍会自动更新 PATH 上的同一份 CLI。生产主机应以专用服务账户运行 Agent，且不在该账户下交互使用 `claude`；也可以把固定版本装到专用目录并放在 Agent PATH 的最前面。升级前先跑门控测试，见 [CLI 版本与工具隔离](claudecode/README.md#cli-版本与工具隔离)。
 - 请求参数、续接规则与联调命令见 [Claude 包说明](claudecode/README.md)。
@@ -305,7 +305,7 @@ Agent 每 `-admission-sample-interval`（默认 5s）采集一次本机实时 CP
    - 配置校验要求 CPU 阈值大于迟滞、内存阈值加迟滞小于 100，保证退出线可达；
    - 采样连续失败 3 次，或某项指标连续 3 次缺失，会解除对应的资源紧张状态，避免坏掉的探测让节点永远拒绝工作；此后心跳改报「未上报」，不再发送陈旧数值。
 2. **本机信号量**：
-   - `-admission-cli-max` 默认 10，所有本地 CLI 运行时（claude、codex、gemini-cli、cliagent 系列）共享这 10 个执行名额。设为 `0` 可关闭 CLI 准入队列。`-admission-general-max` 默认 `0`，设置正值可限制其他本地后端（ollama、vllm 等）的同时请求数。
+   - `-admission-cli-max` 默认 8，所有本地 CLI 运行时（claude、codex、gemini-cli、cliagent 系列）共享这 8 个执行名额。设为 `0` 可关闭 CLI 准入队列。`-admission-general-max` 默认 `0`，设置正值可限制其他本地后端（ollama、vllm 等）的同时请求数。
    - 满载后每个请求最多等待 `-admission-queue-max-wait`（默认 1 分钟）。每类最多 `-admission-queue-max-waiters`（默认 32）个请求等待。队列满或排队超时会返回 `backpressure`。若请求自身期限先到，则返回不可重试的 `timeout`。
    - 本地 CLI 请求在拿到整机执行名额后检查运行时自己的 `max_concurrent`。其他本地后端先检查运行时的并发名额，等待整机名额期间会占用它。
 

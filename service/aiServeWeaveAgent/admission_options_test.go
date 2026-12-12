@@ -14,7 +14,7 @@ func TestAdmissionFlagsEnableCLIQueueByDefault(t *testing.T) {
 	t.Cleanup(func() { flag.CommandLine = previous })
 
 	opts := registerAdmissionFlags()
-	if opts.cliMax != 10 || opts.queueMaxWait != time.Minute || opts.queueMaxWaiters != 32 {
+	if opts.cliMax != 8 || opts.queueMaxWait != time.Minute || opts.queueMaxWaiters != 32 {
 		t.Fatalf("CLI queue defaults = %d active, %s wait, %d waiting, want 10 active, 1m wait, 32 waiting",
 			opts.cliMax, opts.queueMaxWait, opts.queueMaxWaiters)
 	}
