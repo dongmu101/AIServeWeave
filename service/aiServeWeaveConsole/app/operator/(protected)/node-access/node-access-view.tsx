@@ -5,11 +5,10 @@ import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 
 import { ConfirmDialog } from "@/components/console/confirm-dialog";
-import { Pager } from "@/components/console/pager";
+import { TenantPicker } from "@/components/console/node-tenant-picker";
 import { EmptyState, ErrorState, FormError, LoadingState } from "@/components/console/states";
 import { SubmitButton } from "@/components/console/submit-button";
 import { useConsoleRequest } from "@/components/console/use-console-request";
-import { usePagedResource } from "@/components/console/use-paged-resource";
 import { useResource } from "@/components/console/use-resource";
 import { ErrorMessage } from "@/components/i18n/error-message";
 import { Message } from "@/components/i18n/message";
@@ -18,12 +17,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { parseTenants, type Tenant } from "@/lib/console/contract";
 import { parseFleetSnapshot } from "@/lib/console/fleet";
 import { formatDateTime, matchesQuery } from "@/lib/console/format";
-import { MAX_TENANTS_PER_NODE, mergeNodeRows, modeHasTenants, normalizeTenants, parseNodeAccess, parseNodeAccessList, tenantNodeOwner, validId, type NodeAccess, type NodeAccessMode, type NodeRow } from "@/lib/console/node-access";
-
-const PAGE_SIZE = 25;
+import { mergeNodeRows, modeHasTenants, normalizeTenants, parseNodeAccess, parseNodeAccessList, tenantNodeOwner, validId, type NodeAccess, type NodeAccessMode, type NodeRow } from "@/lib/console/node-access";
 
 /** NODE_QUERY_PARAM preselects a node, e.g. from the fleet page's per-node link.
  * NODE_QUERY_PARAM 用于预选节点，例如来自节点管理页每台节点上的链接。 */
@@ -164,7 +160,6 @@ export function NodeAccessView() {
                   draft={draft ?? selectedRow}
                   dirty={dirty}
                   pending={pending}
-                  names={names}
                   onNames={rememberNames}
                   onDraft={setDraft}
                   onPending={setPending}
@@ -210,13 +205,12 @@ function TenantOwnedNode({ row }: { row: NodeRow }) {
   );
 }
 
-function BindingEditor({ row, policy, draft, dirty, pending, names, onNames, onDraft, onPending, onSaved }: {
+function BindingEditor({ row, policy, draft, dirty, pending, onNames, onDraft, onPending, onSaved }: {
   row: NodeRow;
   policy?: NodeAccess;
   draft: AccessDraft;
   dirty: boolean;
   pending: boolean;
-  names: Record<string, string>;
   onNames: (found: Record<string, string>) => void;
   onDraft: (draft: AccessDraft | null) => void;
   onPending: (pending: boolean) => void;
@@ -299,7 +293,7 @@ function BindingEditor({ row, policy, draft, dirty, pending, names, onNames, onD
           </fieldset>
 
           {modeHasTenants(mode) ? (
-            <TenantPicker excluded={mode === "shared_except"} tenants={tenants} names={names} pending={pending} onNames={onNames} onChange={(next) => edit({ mode, tenants: next })} />
+            <TenantPicker excluded={mode === "shared_except"} key={mode} tenants={tenants} pending={pending} onNames={onNames} onChange={(next) => edit({ mode, tenants: next })} />
           ) : null}
 
           <div className="grid gap-2 border-t pt-3">
@@ -327,73 +321,5 @@ function BindingEditor({ row, policy, draft, dirty, pending, names, onNames, onD
         onConfirm={save}
       />
     </Card>
-  );
-}
-
-function TenantPicker({ excluded, tenants, names, pending, onNames, onChange }: {
-  /** excluded labels the list as the tenants closed off rather than the tenants allowed. / excluded 表示该列表是被排除而非被允许的租户。 */
-  excluded: boolean;
-  tenants: string[];
-  names: Record<string, string>;
-  pending: boolean;
-  onNames: (found: Record<string, string>) => void;
-  onChange: (tenants: string[]) => void;
-}) {
-  const { t } = useI18n();
-  const [query, setQuery] = React.useState("");
-  const results = usePagedResource<Tenant>({ path: "/operator/v1/tenants", surface: "operator", filters: { q: query.trim() }, pageSize: PAGE_SIZE, parse: parseTenants });
-  const items = results.items;
-  React.useEffect(() => {
-    if (items?.length) onNames(Object.fromEntries(items.map((tenant) => [tenant.id, tenant.name])));
-  }, [items, onNames]);
-  const full = tenants.length >= MAX_TENANTS_PER_NODE;
-
-  function toggle(id: string) {
-    onChange(tenants.includes(id) ? tenants.filter((tenant) => tenant !== id) : [...tenants, id]);
-  }
-
-  return (
-    <div className="grid gap-3">
-      <div className="grid gap-2">
-        <p className="text-sm font-medium"><Message id={excluded ? "operator.excludedTenants" : "operator.boundTenants"} /></p>
-        {tenants.length === 0 ? <p className="text-sm text-muted-foreground"><Message id="operator.noBoundTenants" /></p> : (
-          <ul className="flex flex-wrap gap-2">
-            {tenants.map((id) => (
-              <li key={id} className="min-w-0 max-w-full">
-                <Button type="button" size="sm" variant="secondary" className="h-auto max-w-full whitespace-normal text-left" disabled={pending} aria-label={t("operator.removeTenantFromNode", { name: names[id] || id })} onClick={() => toggle(id)}>
-                  <span className="min-w-0 break-all">{names[id] || id}</span><span aria-hidden="true">×</span>
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      <Input aria-label={t("operator.searchTenants")} placeholder={t("operator.searchTenants")} value={query} disabled={pending} onChange={(event) => setQuery(event.target.value)} />
-      {results.error ? <ErrorState message={results.error} onRetry={results.reload} /> : results.loading ? <LoadingState label={t("operator.loadingTenants")} rows={2} /> : (
-        <>
-          {items?.length ? (
-            <ul className="grid max-h-64 gap-1 overflow-y-auto overscroll-contain rounded-md border p-1">
-              {items.map((tenant) => {
-                const checked = tenants.includes(tenant.id);
-                return (
-                  <li key={tenant.id}>
-                    <label className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 hover:bg-accent has-checked:bg-accent has-disabled:cursor-default">
-                      <input type="checkbox" checked={checked} disabled={pending || (full && !checked)} onChange={() => toggle(tenant.id)} className="shrink-0 accent-primary" />
-                      <span className="grid min-w-0 flex-1 gap-0.5">
-                        <span className="break-all text-sm">{tenant.name || tenant.id}</span>
-                        {tenant.name ? <code className="break-all text-xs text-muted-foreground">{tenant.id}</code> : null}
-                      </span>
-                      {tenant.status !== "active" ? <Badge variant="destructive">{tenant.status}</Badge> : null}
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : <p className="text-sm text-muted-foreground"><Message id="operator.noTenants" /></p>}
-          <Pager resource={results} loadedCount={items?.length ?? 0} />
-        </>
-      )}
-      {full ? <p className="text-xs text-muted-foreground"><Message id="operator.tenantsPerNodeLimit" values={{ count: MAX_TENANTS_PER_NODE }} /></p> : null}
-    </div>
   );
 }

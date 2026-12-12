@@ -80,13 +80,13 @@ Next.js 服务端负责会话 Cookie 与受限的接口转发，控制面负责�
 | 配额 | `GET /admin/v1/tenants/current`、`PUT /admin/v1/tenants/limits` | `/console/quota` | 任何登录角色可读租户资料与配额；仅 owner/admin 可整组写入。零表示不限制 |
 | Claude 提示词缓存 | `GET /admin/v1/tenants/current`、`PUT /admin/v1/tenants/claude-prompt-cache` | `/console/quota` | 所有登录角色可查看。owner/admin 可单独保存 5 分钟（默认）或 1 小时，适用于不带 `safeguards` 的原生 Claude Messages。1 小时缓存写入按普通输入单价的 2 倍计费 |
 | 模型授权 | `GET /operator/v1/tenants`、`GET/PUT /operator/v1/model-access/:scope` | `/operator/model-access` | **平台运维接口**：编辑全平台与按商户的模型别名白名单。平台列表是上限、商户列表只能收窄，空列表不限制；写请求体上限与路由发布相同（1 MiB + 64 KiB），不自动重试 |
-| Agent 共享设置 | `GET /operator/v1/nodes`、`GET /operator/v1/tenants`、`GET /operator/v1/node-access`、`PUT /operator/v1/node-access/:node_id` | `/operator/node-access` | **平台运维接口**：查看当前访问方式，按节点配置不共享、共享、共享（排除指定商户）或指定租户；机群页每个节点的「访问设置」以 `?node=` 预选节点。写入显式发送模式及完整商户列表，失败时可保留草稿，不自动重试。商户自有节点（`tnode.` 开头）只读显示。操作见 [Agent 共享设置](../../docs/agent-sharing.md) |
+| Agent 共享设置 | `GET /operator/v1/nodes`、`GET /operator/v1/tenants`、`GET /operator/v1/node-access`、`PUT /operator/v1/node-access/:node_id` | `/operator/node-access` | **平台运维接口**：查看当前访问方式，按节点配置不共享、共享、共享（排除指定商户）或指定租户；机群页「合租设置」按用户名、邮箱或租户 ID 选择多个租户，授权其全部有效 API Key。每个节点的「访问设置」以 `?node=` 预选节点。写入显式发送模式及完整商户列表，失败时可保留草稿，不自动重试。商户自有节点（`tnode.` 开头）只读显示。操作见 [Agent 共享设置](../../docs/agent-sharing.md) |
 | 我的节点 | `GET/POST /admin/v1/nodes`、`DELETE /admin/v1/nodes/:node_id` | `/console/nodes` | 商户自带机器，只供本商户使用。控制面 `TenantNodes` 默认开启，配齐对外地址与 Registry 后生效，每商户最多同时 10 台；未生效时 `404`，页面显示「未开启」。任何角色可看列表与在线状态（全部/在线/离线页签；有副本报告时显示硬件、实时负载、运行时与模型、CLI 订阅额度）；owner/admin 可生成接入包（ZIP 只返回一次，不自动重试）和删除节点（Registry 停用并断开连接）。跑在自有节点上的请求不扣美元 |
 | 用量 | `GET /admin/v1/usage/summary`、`GET /admin/v1/usage/records` | `/console/usage` | 按模型 / 用户 / Key 汇总 token、缓存读写与消耗美元（计费开启时），以及逐笔明细（各计量项的数量、单价与费用）。明细的时间参数是 `since` / `until`，与汇总一致 |
 | 预充值计费 | `GET /admin/v1/billing`、`POST /admin/v1/billing/{checkout,portal}`、`GET /admin/v1/billing/{ledger,orders,prices}` | `/console/billing` | 仅在控制面 `Billing.Enabled` 时存在，否则全部 `404`，页面显示「计费未开启」。任何角色可看余额、账目与订单；仅 owner/admin 可购买与打开客户门户。结账与门户链接由控制面向 Dodo Payments 申请，Console 只校验其为 https 后跳转 |
 | 计费管理 | `/operator/v1/billing/{packages,pricing,plans,catalog,effective-prices,tenants,orders,ledger,settings}` | `/operator/billing` | **平台运维接口**：充值包新建/编辑（无删除，下架即 `active:false`）、模型定价（参照模型、覆盖价、模型倍率、默认价）、价目表审核、价格方案、租户计费模式、方案与余额调整（可选购买或赠送美元，默认赠送）、跨租户订单与账目、「设置」中的注册赠送美元。规则见[按 token 计价](../../docs/billing-token-pricing.md) |
 | 审计 | `GET /admin/v1/audit` | `/console/audit` | 支持 `action`、`actor_id`、`since`、`until` 筛选与游标分页 |
-| 机群清单 | `GET /operator/v1/nodes`、`GET /operator/v1/models` | `/operator/fleet`、`/operator/models` | **不是租户接口**：节点是所有租户共用的基础设施，由平台会话守卫；清单依赖控制面 Fleet 配置，节点写操作依赖 Registry 配置 |
+| 机群清单 | `GET /operator/v1/nodes`、`GET /operator/v1/models` | `/operator/fleet`、`/operator/models` | **不是租户接口**：节点由平台运维管理，调用权限按节点访问策略判定，由平台会话守卫；清单依赖控制面 Fleet 配置，节点写操作依赖 Registry 配置 |
 | 工作流菜单 | `GET /admin/v1/workflows` | `/console/workflows` | 租户接口，返回模板与输入声明；**不含工作流的图**。控制面在返回前清空副本 id 与内部 endpoint |
 | 当前运行 | `GET /admin/v1/jobs` | `/console/jobs` | 租户接口，**实时视图不是历史**：网关的 Job 表在内存、有上限、每副本各自持有。不含运行位置，产物只给 id |
 | Job 历史 | `GET /admin/v1/jobs/history`、`GET /admin/v1/jobs/history/:id` | `/console/jobs/history` | MySQL 持久化快照；不依赖 Fleet；数据面下载仍受 Gateway 内存映射与原节点可达性限制 |
@@ -255,7 +255,7 @@ Playwright 结果、失败截图与 trace 位于 `test-results/`，指定窄屏�
 
 平台 Cookie `aisw_operator_session` 与租户 `aisw_console_session` 可同时存在，均为 HttpOnly、SameSite=Lax，并使用不同加密用途。退出运维先撤销上游 Redis 会话，只清理平台 Cookie，不退出租户会话。
 
-`/operator/fleet` 按节点合并展示 Registry 账本（含待审批、离线节点）、Gateway 合并观测与共享策略：每台节点一张卡片，期望与观测各占自己的字段，任一来源读取失败时单独提示而不当作空。页面顶部的状态卡片（全部/待审批/在线/离线/维护中/已禁用）兼作筛选，搜索覆盖节点 ID、版本、标签与运行时。支持审批、禁用/启用、进入/退出维护、开启/停止共享与删除，禁用与删除收在卡片的「节点操作」菜单；写操作确认后执行一次，成功会刷新三份状态，失败不自动重试。`/operator/operators` 管理平台运维账户，`/operator/account` 管理自己的密码与会话。退出运维先撤销服务端 JWT，只清理平台 Cookie，不影响租户会话。
+`/operator/fleet` 按节点合并展示 Registry 账本（含待审批、离线节点）、Gateway 合并观测与共享策略：每台节点一张卡片，期望与观测各占自己的字段，任一来源读取失败时单独提示而不当作空。页面顶部的状态卡片（全部/待审批/在线/离线/维护中/已禁用）兼作筛选，搜索覆盖节点 ID、版本、标签与运行时。支持审批、禁用/启用、进入/退出维护、合租设置、开启/停止共享与删除，禁用与删除收在卡片的「节点操作」菜单；写操作确认后执行一次，成功会刷新三份状态，失败不自动重试。`/operator/operators` 管理平台运维账户，`/operator/account` 管理自己的密码与会话。退出运维先撤销服务端 JWT，只清理平台 Cookie，不影响租户会话。
 
 机群默认打开「全部」。设为共享的平台节点显示在「在线AI」，商户自有节点和指定租户的平台节点显示在「独享AI」，未共享且未指定租户的平台节点仅显示在「全部」。状态计数和搜索范围随当前标签切换。
 

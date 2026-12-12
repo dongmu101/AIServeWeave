@@ -512,11 +512,19 @@ export function parsePlatformOperators(value: unknown): Page<PlatformOperator> {
   return parsePage(value, parsePlatformOperator);
 }
 
+export interface OperatorTenant extends Tenant {
+  userName: string;
+  email: string;
+}
+
 /** parseTenants validates one operator page of tenants. / parseTenants 校验运维视角的一页租户。 */
-export function parseTenants(value: unknown): Page<Tenant> {
+export function parseTenants(value: unknown): Page<OperatorTenant> {
   return parsePage(value, (item) => {
     const source = record(item);
-    return { id: text(source, "id"), name: text(source, "name"), status: text(source, "status"), createdAt: timestamp(source, "created_at") };
+    return {
+      id: text(source, "id"), name: text(source, "name"), status: text(source, "status"), createdAt: timestamp(source, "created_at"),
+      userName: optionalText(source, "user_name"), email: optionalText(source, "email"),
+    };
   });
 }
 

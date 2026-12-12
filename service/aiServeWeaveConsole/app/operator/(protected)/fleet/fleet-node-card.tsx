@@ -43,6 +43,7 @@ export function FleetNodeCard({
   free,
   onAction,
   onSharing,
+  onDedicated,
   onBilling,
 }: {
   node: FleetBoardNode;
@@ -54,6 +55,7 @@ export function FleetNodeCard({
   free: boolean | null;
   onAction: (action: NodeAction) => void;
   onSharing: () => void;
+  onDedicated: () => void;
   onBilling: () => void;
 }) {
   const { locale, t } = useI18n();
@@ -90,6 +92,11 @@ export function FleetNodeCard({
             {owner === null ? (
               <Button size="sm" variant="outline" disabled={busy || !sharingReady || !addressable} onClick={onSharing}>
                 <Message id={isSharedMode(node.access) ? "operator.disableNodeSharing" : "operator.enableNodeSharing"} />
+              </Button>
+            ) : null}
+            {owner === null && addressable ? (
+              <Button size="sm" variant="outline" disabled={busy || !sharingReady} onClick={onDedicated}>
+                <Message id="operator.nodeCoRental" />
               </Button>
             ) : null}
             {owner === null && addressable ? (
@@ -210,7 +217,9 @@ function StatusBadges({ node, owner, free }: { node: FleetBoardNode; owner: stri
         <Badge variant="outline" className="text-muted-foreground" title={owner}>{t("operator.tenantOwnedNode")}</Badge>
       ) : node.access !== null ? (
         <Badge variant="outline" className={node.access === "private" ? "text-muted-foreground" : undefined}>
-          {t(node.access === "shared" ? "operator.sharedNode" : node.access === "shared_except" ? "operator.sharedExceptNode" : node.access === "dedicated" ? "operator.dedicatedNode" : "operator.privateNode")}
+          {node.access === "dedicated"
+            ? t("operator.dedicatedToCount", { count: node.dedicatedTenants.length })
+            : t(node.access === "shared" ? "operator.sharedNode" : node.access === "shared_except" ? "operator.sharedExceptNode" : "operator.privateNode")}
         </Badge>
       ) : null}
       {free && owner === null ? <Badge variant="outline" className={STATUS_TONES.online.badge}>{t("operator.freeNode")}</Badge> : null}

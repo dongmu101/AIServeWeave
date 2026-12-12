@@ -210,6 +210,10 @@ Gateway 按剩余额度与重置时间调度 Claude Code 和 Codex 账户，Agen
 
 账号包月已支持法币在线购买和续费。默认测试、MySQL 迁移及交易用例、Console 浏览器专项通过，PostgreSQL live 用例、真实付款和生产部署尚未验收。迁移会下架现有商品并清零价格，已售期限保留。详见 [账号包月说明](docs/billing-accounts.md)。
 
+## Agent 按租户合租（2026-12-13）
+
+机群页可为单台平台 Agent 选择多个租户，按用户名、邮箱和租户 ID 核对。沿用专属节点策略，审批保留名单。控制面授权测试和 Console 本机模拟接口浏览器测试通过，尚未做生产验收。详见 [Agent 共享设置](docs/agent-sharing.md)。
+
 ## Agent 默认不共享与运维控制（2026-11-09）
 
 平台注册节点默认关闭共享，运维可在机群页控制。默认测试、MySQL 迁移与本地真实登录验证通过。PostgreSQL live 用例、生产升级和真实 CLI 联调尚未验收。独享包月的授权已通过逻辑测试和真实隧道加模拟后端验证，两种真实 CLI 账号的售卖联调仍待验收。详见 [Agent 共享设置](docs/agent-sharing.md) 和 [账号包月说明](docs/billing-accounts.md)。

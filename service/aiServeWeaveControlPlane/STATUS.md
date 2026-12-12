@@ -388,7 +388,7 @@ go run ./service/aiServeWeaveGateway \
 
 | 接口 | 说明 |
 | --- | --- |
-| `GET /operator/v1/tenants` | 全部租户（`limit`、`cursor`、`status`、`q` 不区分大小写地按租户 id/名称或该租户任一用户的邮箱/用户名子串匹配），供运维挑选；游标分页信封同其他列表 |
+| `GET /operator/v1/tenants` | 全部租户（`limit`、`cursor`、`status`、`q` 不区分大小写地按租户 id/名称或该租户任一用户的邮箱/用户名子串匹配），供运维挑选。可选 `contact=1` 返回匹配用户或所有者的 `user_name`、`email`，`ids` 按逗号分隔的租户 ID 精确过滤，最多 64 个不同 ID。游标分页信封同其他列表 |
 | `GET /operator/v1/model-access/:scope` | 读一份列表。`scope` 为 `platform` 或租户 id；未知租户 `404`；从未设置时返回 `models: []` 且不带 `updated_*` |
 | `PUT /operator/v1/model-access/:scope` | 整体替换，请求体 `{"models": [...]}`（`null` 或缺字段为 `400`）；空数组解除这一级限制。单独路由组，请求体上限 `modelaccess.MaxDocumentBytes`（同路由文档 1 MiB + 64 KiB） |
 
@@ -403,7 +403,8 @@ go run ./service/aiServeWeaveGateway \
 
 平台运维决定 Agent 的访问方式：`private` 不共享、`shared` 共享、`dedicated` 绑定指定租户、`shared_except` 共享但排除指定租户（2026-12-05 新增；被排除租户进入 Key 校验的 `excluded` 硬排除，账号购买权益也不能绕过，Gateway 无需改动）。**没有配置的平台 Agent 默认不共享**；添加及审批页面的共享选项默认关闭。商户自有节点继续只服务其所有者。非共享 Agent 上的有效账号购买权益只开放对应运行时，不能开放同机其他账号，也不能绕过其他租户的专属绑定。
 
-- **接口**：`GET /operator/v1/node-access` 返回全部显式配置（含 `mode`）；`PUT /operator/v1/node-access/:node_id` 整体设置 `{mode, tenants}`。私有/共享要求空列表，专属与 `shared_except` 要求非空列表；审批或接入时选择共享不会覆盖已有的 `shared_except` 排除名单；模式省略时保留旧客户端「非空专属、空数组显式共享」语义。新增安装凭据、ZIP 接入包和审批请求支持可选 `shared`，缺省为 false。
+- **接口**：`GET /operator/v1/node-access` 返回全部显式配置（含 `mode`）；`PUT /operator/v1/node-access/:node_id` 整体设置 `{mode, tenants}`。私有/共享要求空列表，专属与 `shared_except` 要求非空列表；审批和接入保留已有的 `dedicated` 合租名单，选择共享也不会覆盖已有的 `shared_except` 排除名单；模式省略时保留旧客户端「非空专属、空数组显式共享」语义。新增安装凭据、ZIP 接入包和审批请求支持可选 `shared`，缺省为 false。
+- **合租**（2026-12-13）：按租户授权整台 Agent，覆盖每个入选租户的全部有效 Key。审批和接入写入在存储层检查当前模式，防止与合租设置同时提交时覆盖名单。使用原有存储和 Gateway 协议。
 - **存储与迁移**：`node_access` 增加基础迁移 `0015_node_sharing.sql`（PostgreSQL/MySQL），现有专属绑定默认 `dedicated`；私有和共享均保存行，没有行时默认不共享。配置上限 1000 条、每节点最多 64 个租户。损坏模式和不合法列表拒绝读取。
 - **授权**：Key 校验携带 `nodes: {default_deny: true, allowed?, excluded?}`，写入后推进 generation；不复用缺少新规则的旧 Redis 校验缓存。租户模型目录同步过滤。
 - **审计**：`node_access.update` 记录 `mode` 和租户数量；不含凭据。添加、审批与独立修改均只允许平台运维。

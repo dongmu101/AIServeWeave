@@ -6,6 +6,7 @@ import { ChevronRightIcon, CircleCheckIcon, InfoIcon, PlusIcon, RefreshCwIcon, S
 import { cn } from "cn";
 
 import { STATUS_TONES, FleetNodeCard } from "./fleet-node-card";
+import { TenantPicker } from "@/components/console/node-tenant-picker";
 import { ConfirmDialog } from "@/components/console/confirm-dialog";
 import { FleetFreshness } from "@/components/console/fleet-freshness";
 import { EmptyState, LoadingState } from "@/components/console/states";
@@ -25,7 +26,7 @@ import {
   mergeFleetBoard,
   type FleetStatusFilter,
 } from "@/lib/console/fleet-board";
-import { isSharedMode, parseNodeAccess, parseNodeAccessList, tenantNodeOwner } from "@/lib/console/node-access";
+import { isSharedMode, normalizeTenants, parseNodeAccess, parseNodeAccessList, tenantNodeOwner } from "@/lib/console/node-access";
 import { parseNodeBilling, parseNodeBillingList } from "@/lib/console/node-billing";
 import { nodeActionLabels, nodeActionRequest, parseNodeStates, type NodeAction } from "@/lib/console/node-ops";
 import { MessageError } from "@/lib/i18n/problem";
@@ -90,9 +91,15 @@ export function NodeOperationsView() {
   const [approving, setApproving] = React.useState(false);
   const [selected, setSelected] = React.useState<{ nodeId: string; action: NodeAction } | null>(null);
   const [sharingTarget, setSharingTarget] = React.useState<{ nodeId: string; mode: "private" | "shared"; replacesDedicated: boolean } | null>(null);
+  const [dedicated, setDedicated] = React.useState<{ nodeId: string; original: string[]; tenants: string[] } | null>(null);
+  const [savingDedicated, setSavingDedicated] = React.useState(false);
+  const dedicatedChanged = dedicated !== null && dedicated.tenants.length > 0 && (
+    dedicated.original.length !== dedicated.tenants.length || dedicated.tenants.some((id) => !dedicated.original.includes(id))
+  );
   const [billingTarget, setBillingTarget] = React.useState<{ nodeId: string; free: boolean } | null>(null);
   const [notice, setNotice] = React.useState<React.ReactNode>(null);
-  const selectionOpen = selected !== null || sharingTarget !== null || billingTarget !== null;
+  const selectionOpen = selected !== null || sharingTarget !== null || billingTarget !== null || dedicated !== null;
+  const keepsDedicated = selected?.action === "approve" && access?.some((entry) => entry.nodeId === selected.nodeId && entry.mode === "dedicated");
 
   const board = React.useMemo(() => mergeFleetBoard(desired, snapshot?.nodes ?? null, access), [desired, snapshot, access]);
   const scopedNodes = React.useMemo(() => {
@@ -240,6 +247,7 @@ export function NodeOperationsView() {
                     free={freeNodes === null || billing.loading ? null : freeNodes.has(node.nodeId)}
                     onAction={(action) => requestAction(node.nodeId, action)}
                     onSharing={() => requestSharing(node.nodeId)}
+                    onDedicated={() => setDedicated({ nodeId: node.nodeId, original: node.dedicatedTenants, tenants: node.dedicatedTenants })}
                     onBilling={() => setBillingTarget({ nodeId: node.nodeId, free: !(freeNodes?.has(node.nodeId) ?? false) })}
                   />
                 </li>
@@ -257,6 +265,39 @@ export function NodeOperationsView() {
         </TabsContent>
       )}
 
+      <ConfirmDialog
+        open={dedicated !== null}
+        onOpenChange={(open) => { if (!open) setDedicated(null); }}
+        title={t("operator.nodeCoRental")}
+        description={<>
+          <code className="mb-2 block break-all">{dedicated?.nodeId}</code>
+          <Message id="operator.nodeAccessDedicatedHint" />
+        </>}
+        confirmLabel={t("operator.saveNodeAccess")}
+        confirmDisabled={!dedicatedChanged || sharing.loading || access === null}
+        onConfirm={async () => {
+          if (!dedicated || !dedicatedChanged || savingDedicated || sharing.loading || !access) return;
+          setNotice(null);
+          setSavingDedicated(true);
+          try {
+            await run({
+              method: "PUT", surface: "operator", path: `/operator/v1/node-access/${encodeURIComponent(dedicated.nodeId)}`,
+              body: { mode: "dedicated", tenants: normalizeTenants(dedicated.tenants) }, parse: parseNodeAccess,
+            });
+            setNotice(<Message id="operator.nodeSharingSaved" />);
+          } catch (failure) {
+            throw new MessageError("operator.theWriteResultForIsUnconfirmedRefreshStatus", {}, failure);
+          } finally {
+            setSavingDedicated(false);
+            sharing.reload();
+          }
+        }}
+      >
+        {dedicated ? (
+          <TenantPicker excluded={false} tenants={dedicated.tenants} pending={savingDedicated}
+            onChange={(tenants) => setDedicated({ ...dedicated, tenants })} />
+        ) : null}
+      </ConfirmDialog>
       <ConfirmDialog
         open={sharingTarget !== null}
         onOpenChange={(open) => { if (!open) setSharingTarget(null); }}
@@ -313,7 +354,9 @@ export function NodeOperationsView() {
         destructive={selected?.action === "disable" || selected?.action === "delete"}
         description={selected ? <>
           <span className="font-mono break-all">{selected.nodeId}</span>：{EFFECTS(t)[selected.action]} <Message id="operator.statePropagationTakesTime" />
-          {selected.action === "approve" && tenantNodeOwner(selected.nodeId) === null ? (
+          {keepsDedicated ? (
+            <span className="mt-3 block"><Message id="operator.keepNodeCoRental" /></span>
+          ) : selected.action === "approve" && tenantNodeOwner(selected.nodeId) === null ? (
             <span className="mt-3 grid gap-2">
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={shareOnApprove} disabled={approving} onChange={(event) => setShareOnApprove(event.target.checked)} />

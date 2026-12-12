@@ -24,8 +24,14 @@ func TestLiveNodeSharingMigrationAndModeChanges(t *testing.T) {
 				tenants = `["tenant"]`
 			}
 			row := model.NodeAccess{NodeID: "agent", Mode: mode, TenantsJSON: tenants, UpdatedBy: "operator"}
-			if err := st.PutNodeAccess(ctx, &row); err != nil {
+			if _, err := st.PutNodeAccess(ctx, &row, nil); err != nil {
 				t.Fatal(err)
+			}
+			if mode == nodeaccess.ModeDedicated {
+				approval := model.NodeAccess{NodeID: "agent", Mode: nodeaccess.ModeShared, TenantsJSON: "[]", UpdatedBy: "operator"}
+				if _, err := st.PutNodeAccess(ctx, &approval, []string{nodeaccess.ModePrivate, nodeaccess.ModeShared}); err != nil {
+					t.Fatal(err)
+				}
 			}
 			rows, err := st.ListNodeAccess(ctx)
 			if err != nil || len(rows) != 1 || rows[0].Mode != mode || rows[0].TenantsJSON != tenants {

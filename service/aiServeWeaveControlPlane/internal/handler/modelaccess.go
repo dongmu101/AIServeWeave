@@ -5,10 +5,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/zeromicro/go-zero/rest/pathvar"
 
 	"AIServeWeave/common/modelaccess"
+	"AIServeWeave/common/nodeaccess"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/logic"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/store"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/svc"
@@ -27,16 +29,35 @@ func listTenants(ctx *svc.ServiceContext) http.HandlerFunc {
 			return
 		}
 		query := r.URL.Query()
-		page, err := ctx.Logic.ListTenants(r.Context(), actor, listQuery(query), store.TenantFilter{
-			Status: query.Get("status"), Query: query.Get("q"),
-		})
+		filter := store.TenantFilter{Status: query.Get("status"), Query: query.Get("q")}
+		if query.Has("ids") {
+			ids, err := nodeaccess.NormalizeTenants(strings.Split(query.Get("ids"), ","))
+			if err != nil {
+				respondErr(w, logic.ErrInvalidInput)
+				return
+			}
+			filter.IDs = ids
+		}
+		page, err := ctx.Logic.ListTenants(r.Context(), actor, listQuery(query), filter)
 		if err != nil {
 			respondErr(w, err)
 			return
 		}
-		items := make([]types.Tenant, len(page.Items))
+		var contacts map[string]store.TenantContact
+		if query.Get("contact") == "1" {
+			contacts, err = ctx.Logic.TenantContacts(r.Context(), actor, page.Items, filter.Query)
+			if err != nil {
+				respondErr(w, err)
+				return
+			}
+		}
+		items := make([]types.OperatorTenant, len(page.Items))
 		for i, tenant := range page.Items {
-			items[i] = types.Tenant{ID: tenant.ID, Name: tenant.Name, Status: tenant.Status, CreatedAt: tenant.CreatedAt}
+			contact := contacts[tenant.ID]
+			items[i] = types.OperatorTenant{
+				Tenant:   types.Tenant{ID: tenant.ID, Name: tenant.Name, Status: tenant.Status, CreatedAt: tenant.CreatedAt},
+				UserName: contact.Name, Email: contact.Email,
+			}
 		}
 		writeJSON(w, http.StatusOK, types.TenantListResponse{Items: items, NextCursor: page.NextCursor})
 	}

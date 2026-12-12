@@ -712,3 +712,9 @@ Agent 接入页面新增默认不勾选的「共享给所有租户」，安装�
 ### 商户端隐藏账号现货（2026-12-07）
 
 前端开关 `TENANT_ACCOUNT_SALES_VISIBLE`（`lib/console/billing.ts`，当前为 `false`）：商户计费页不再提供「账号现货」分区（`?tab=accounts` 回退到默认分区，`account_monthly` 商户也不再默认打开它），公开价格页 `/pricing` 不再显示账号板块。控制面端点、Console 白名单与运维计费页的账号管理不变；恢复时把开关改回 `true`。`e2e/billing.spec.ts` 中 4 项商户账号现货用例随开关跳过。验证：ESLint、TS7 类型检查、491 项 Node 测试与生产构建通过；计费 e2e 25 通过、4 跳过、2 失败（「operator billing edits send micro-credit…」与「Alipay shows credits only…」在改动前同样失败，与本次无关）。
+
+### 机群按租户合租 Agent（2026-12-13）
+
+`/operator/fleet` 的「合租设置」与 `/operator/node-access` 共用租户选择器，按用户名、邮箱、租户名称和 ID 搜索，显示用户名、邮箱及租户 ID。已有名单跨页回显，排除名单不会自动转成合租名单。提交 `dedicated` 和完整租户 ID 列表，名单适用于各租户全部有效 Key。审批保留合租名单。操作和升级见 [Agent 共享设置](../../docs/agent-sharing.md)。
+
+Console 的 503 项默认测试、ESLint、类型检查、生产构建和 13 项节点共享 Chrome 测试通过。浏览器测试使用隔离会话和模拟接口，尚未在生产环境验收。

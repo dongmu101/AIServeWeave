@@ -15,6 +15,7 @@ import {
   parseRequestLogEntries,
   parseTenantLimits,
   parseTenantProfile,
+  parseTenants,
   parseUsers,
 } from "./contract.ts";
 import { ApiError } from "./errors.ts";
@@ -536,4 +537,14 @@ test("a tenant profile carries the tenant and its quota, and refuses half of one
   for (const item of invalid) {
     assert.throws(() => parseTenantProfile(item.value), ApiError, item.name);
   }
+});
+
+test("operator tenant picker accepts legacy rows and validates contact fields", () => {
+  const row = { id: "tnt_a", name: "Team", status: "active", created_at: "2026-12-01T00:00:00Z" };
+  const [contact, legacy] = parseTenants({ items: [{ ...row, user_name: "Alice", email: "a@example.com" }, row] }).items;
+  assert.equal(contact.userName, "Alice");
+  assert.equal(contact.email, "a@example.com");
+  assert.equal(legacy.userName, "");
+  assert.equal(legacy.email, "");
+  assert.throws(() => parseTenants({ items: [{ ...row, email: 1 }] }), ApiError);
 });

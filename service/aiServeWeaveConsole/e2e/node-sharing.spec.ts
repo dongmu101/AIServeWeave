@@ -10,7 +10,7 @@ test("operator enrollment explicitly opts into sharing", async ({ page }) => {
   });
   await page.route("**/api/operator/operator/v1/agent-enrollment", route => route.fulfill({ json: { ca_pem: "-----BEGIN CERTIFICATE-----\nY2VydA==\n-----END CERTIFICATE-----\n", ca_sha256: "a".repeat(64) } }));
   await page.goto("/operator/agent-enrollment");
-  const shared = page.getByRole("checkbox", { name: "共享给所有租户", exact: true });
+  const shared = page.getByRole("checkbox", { name: "共享给所有用户", exact: true });
   await expect(shared).not.toBeChecked();
   await page.getByLabel("Registry 注册地址").fill("registry.example.com:9443");
   await page.getByLabel("Gateway 隧道地址").fill("agent.example.com:8443");
@@ -33,7 +33,7 @@ test(`operator approval records explicit sharing choice: ${sharedChoice}`, async
   await page.goto("/operator/fleet");
   await page.getByRole("button", { name: "审批通过", exact: true }).click();
   const dialog = page.getByRole("dialog");
-  const shared = dialog.getByRole("checkbox", { name: "共享给所有租户", exact: true });
+  const shared = dialog.getByRole("checkbox", { name: "共享给所有用户", exact: true });
   await expect(shared).not.toBeChecked();
   if (sharedChoice) await shared.check();
   await dialog.getByRole("button", { name: "确认执行", exact: true }).click();
@@ -148,7 +148,7 @@ test("node access preserves tenant selections and confirms before discarding the
   await expect(save).toBeDisabled();
   await alpha.check();
   await expect(save).toBeDisabled();
-  await page.getByRole("textbox", { name: "按商户 ID 或名称搜索" }).fill("Beta");
+  await page.getByRole("textbox", { name: "按租户 ID、名称、用户名或邮箱搜索" }).fill("Beta");
   await beta.check();
   await expect(page.getByRole("button", { name: "移除 Alpha" })).toBeVisible();
 
@@ -299,4 +299,60 @@ test("fleet shows a restricted Claude login and links to the official review pag
   await expect(review).toBeVisible();
   await expect(review).toHaveAttribute("href", "https://claude.ai/restricted");
   await expect(review).toHaveAttribute("rel", "noopener noreferrer");
+});
+
+test("fleet co-rental searches users, saves tenant IDs and restores off-page selections", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const node_id = "agent-pool";
+  const writes: unknown[] = [];
+  let policy = { node_id, mode: "shared_except", tenants: ["tnt_beta"] };
+  const alpha = { id: "tnt_alpha", name: "A", user_name: "Alice", email: "alice@example.com", status: "active", created_at: at };
+  const beta = { id: "tnt_beta", name: "B", user_name: "Bob", email: "bob@example.com", status: "active", created_at: at };
+  await page.route("**/api/operator/operator/v1/nodes/states", route => route.fulfill({ json: { items: [
+    { node_id, pending_approval: true, disabled: false, maintenance: false, first_seen_at: at, last_seen_at: at },
+  ] } }));
+  await page.route("**/api/operator/operator/v1/node-access", route => route.fulfill({ json: { items: [policy] } }));
+  await page.route("**/api/operator/operator/v1/node-access/agent-pool", async route => {
+    const body = route.request().postDataJSON();
+    writes.push(body);
+    policy = { node_id, ...body };
+    await route.fulfill({ json: policy });
+  });
+  await page.route("**/api/operator/operator/v1/tenants?*", route => {
+    const params = new URL(route.request().url()).searchParams;
+    const ids = params.get("ids")?.split(",");
+    const items = ids ? [alpha, beta].filter(row => ids.includes(row.id)) : params.get("q") === beta.email ? [beta] : [alpha];
+    return route.fulfill({ json: { items: params.get("contact") === "1" ? items : [] } });
+  });
+  await page.goto("/operator/fleet");
+  const open = page.getByRole("button", { name: "合租设置", exact: true });
+  const dialog = page.getByRole("dialog");
+  const save = dialog.getByRole("button", { name: "保存", exact: true });
+  await open.click();
+  await expect(save).toBeDisabled();
+  await dialog.getByRole("checkbox", { name: /Alice.*alice@example.com.*tnt_alpha/ }).check();
+  await dialog.getByRole("textbox").fill(beta.email);
+  const bob = dialog.getByRole("checkbox", { name: /Bob.*bob@example.com.*tnt_beta/ });
+  await expect(bob).not.toBeChecked();
+  await bob.check();
+  await expect(dialog.getByRole("button", { name: /移除 Alice/ })).toContainText(alpha.email);
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await save.click();
+  await expect(page.getByText("合租 2 个租户")).toBeVisible();
+  expect(writes).toEqual([{ mode: "dedicated", tenants: [alpha.id, beta.id] }]);
+
+  await open.click();
+  await expect(save).toBeDisabled();
+  const removeBob = dialog.getByRole("button", { name: /移除 Bob/ });
+  await expect(removeBob).toContainText(beta.email);
+  await removeBob.click();
+  await dialog.getByRole("button", { name: /移除 Alice/ }).click();
+  await expect(save).toBeDisabled();
+  await dialog.getByRole("checkbox", { name: /Alice/ }).check();
+  await save.click();
+  await expect(page.getByText("合租 1 个租户")).toBeVisible();
+  expect(writes[1]).toEqual({ mode: "dedicated", tenants: [alpha.id] });
+  await page.getByRole("button", { name: "审批通过", exact: true }).click();
+  await expect(dialog).toContainText("保留当前合租名单");
+  await expect(dialog.getByRole("checkbox")).toHaveCount(0);
 });

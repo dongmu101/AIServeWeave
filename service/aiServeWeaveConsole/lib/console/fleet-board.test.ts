@@ -52,3 +52,11 @@ test("search covers node IDs and what the Agent reported about itself", () => {
   assert.ok(!matchesFleetQuery(gone, "ollama"));
   assert.ok(matchesFleetQuery(gone, "  "));
 });
+
+test("co-rental preselects only dedicated tenants, never exclusions", () => {
+  const board = mergeFleetBoard(desired, null, parseNodeAccessList({ items: [
+    { node_id: "a-pending", mode: "dedicated", tenants: ["t1", "t2"] },
+    { node_id: "b-online", mode: "shared_except", tenants: ["t3"] },
+  ] }));
+  assert.deepEqual(board.map((node) => node.dedicatedTenants), [["t1", "t2"], [], []]);
+});

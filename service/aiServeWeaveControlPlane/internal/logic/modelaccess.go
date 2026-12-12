@@ -41,6 +41,19 @@ func (s *Service) ListTenants(ctx context.Context, actor Actor, query store.List
 	return page, translate(err)
 }
 
+// TenantContacts resolves only the current page for the platform tenant picker.
+func (s *Service) TenantContacts(ctx context.Context, actor Actor, tenants []model.Tenant, query string) (map[string]store.TenantContact, error) {
+	if err := s.requirePlatformActor(actor); err != nil {
+		return nil, err
+	}
+	ids := make([]string, len(tenants))
+	for i, tenant := range tenants {
+		ids[i] = tenant.ID
+	}
+	contacts, err := s.store.TenantContacts(ctx, ids, query)
+	return contacts, translate(err)
+}
+
 // GetModelAccess returns the list stored under scope, which is either
 // model.PlatformScope or a tenant id. A tenant id that does not exist is
 // ErrNotFound rather than an empty list, so a typo in the Console is not

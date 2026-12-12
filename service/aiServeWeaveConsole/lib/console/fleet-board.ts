@@ -34,6 +34,8 @@ export interface FleetBoardNode {
   liveness: Liveness;
   /** Saved sharing mode; null when the policy was not read. / 已保存的共享方式；策略未读取时为 null。 */
   access: NodeAccessMode | null;
+  /** Only the allowlist. Never preselect shared_except exclusions for co-renting. */
+  dedicatedTenants: string[];
 }
 
 /** FleetStatusFilter names the status tiles, in display order.
@@ -61,18 +63,20 @@ export function mergeFleetBoard(
 ): FleetBoardNode[] {
   const states = new Map(desired?.map((state) => [state.nodeId, state]));
   const nodes = new Map(observed?.map((node) => [node.nodeId, node]));
-  const modes = new Map(access?.map((entry) => [entry.nodeId, entry.mode]));
+  const policies = new Map(access?.map((entry) => [entry.nodeId, entry]));
   const ids = [...new Set([...states.keys(), ...nodes.keys()])];
   return ids
     .map((nodeId): FleetBoardNode => {
       const node = nodes.get(nodeId) ?? null;
+      const policy = policies.get(nodeId);
       return {
         nodeId,
         desired: states.get(nodeId) ?? null,
         inRegistry: desired === null ? null : states.has(nodeId),
         observed: node,
         liveness: observed === null ? "unknown" : node === null ? "unobserved" : node.live ? "online" : "offline",
-        access: access === null ? null : modes.get(nodeId) ?? "private",
+        access: access === null ? null : policy?.mode ?? "private",
+        dedicatedTenants: policy?.mode === "dedicated" ? policy.tenants : [],
       };
     })
     .sort((a, b) => rank(a) - rank(b) || (a.nodeId < b.nodeId ? -1 : a.nodeId > b.nodeId ? 1 : 0));

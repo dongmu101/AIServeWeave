@@ -151,6 +151,9 @@ func (s *Store) UpdateClaudePromptCacheTTL(ctx context.Context, tenantID, ttl st
 // ListTenants 读取全部租户，最新的在前。
 func (s *Store) ListTenants(ctx context.Context, query store.ListQuery, filter store.TenantFilter) (store.Page[model.Tenant], error) {
 	db := s.db.WithContext(ctx).Model(&model.Tenant{})
+	if len(filter.IDs) > 0 {
+		db = db.Where("tenants.id IN ?", filter.IDs)
+	}
 	if filter.Status != "" {
 		db = db.Where("status = ?", filter.Status)
 	}
@@ -200,23 +203,23 @@ func (s *Store) ListUsers(ctx context.Context, tenantID string, query store.List
 	return readPage(db, query, func(u model.User) (time.Time, string) { return u.CreatedAt, u.ID })
 }
 
-// TenantOwnerEmails implements store.Users.
-//
-// TenantOwnerEmails 实现 store.Users。
-func (s *Store) TenantOwnerEmails(ctx context.Context, tenantIDs []string) (map[string]string, error) {
+func (s *Store) TenantContacts(ctx context.Context, tenantIDs []string, query string) (map[string]store.TenantContact, error) {
 	if len(tenantIDs) == 0 {
-		return map[string]string{}, nil
+		return map[string]store.TenantContact{}, nil
 	}
-	var owners []model.User
-	err := s.db.WithContext(ctx).
-		Select("id", "tenant_id", "email", "status", "created_at").
-		Where("tenant_id IN ? AND role = ?", tenantIDs, model.RoleOwner).
-		Order("created_at").Order("id").
-		Find(&owners).Error
-	if err != nil {
+	db := s.db.WithContext(ctx).Select("id", "tenant_id", "name", "email", "role", "status", "created_at").
+		Where("tenant_id IN ?", tenantIDs)
+	if query == "" {
+		db = db.Where("role = ?", model.RoleOwner)
+	} else {
+		like := likePattern(query)
+		db = db.Where("(role = ? OR LOWER(email) LIKE ? OR LOWER(name) LIKE ?)", model.RoleOwner, like, like)
+	}
+	var users []model.User
+	if err := db.Order("created_at").Order("id").Find(&users).Error; err != nil {
 		return nil, translate(err)
 	}
-	return store.OwnerEmails(owners), nil
+	return store.PickTenantContacts(users, query), nil
 }
 
 // MarkUserLogin records a successful sign-in.

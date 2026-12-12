@@ -147,10 +147,10 @@ type TenantBillingView struct {
 	//
 	// PricePlanID 是租户当前所属的价格方案，只在开启计费时填写。
 	PricePlanID string
-	// OwnerEmail is the email store.OwnerEmails picks for the tenant, empty
+	// OwnerEmail is the email store.PickTenantContacts picks for the tenant, empty
 	// when it has no owner.
 	//
-	// OwnerEmail 是 store.OwnerEmails 为该租户挑出的邮箱；没有 owner 时为空。
+	// OwnerEmail 是 store.PickTenantContacts 为该租户挑出的邮箱；没有 owner 时为空。
 	OwnerEmail string
 }
 
@@ -709,7 +709,7 @@ func (s *Service) ListBillingTenants(ctx context.Context, actor Actor, query sto
 	if err != nil {
 		return store.Page[TenantBillingView]{}, err
 	}
-	owners, err := s.store.TenantOwnerEmails(ctx, ids)
+	owners, err := s.store.TenantContacts(ctx, ids, "")
 	if err != nil {
 		return store.Page[TenantBillingView]{}, err
 	}
@@ -725,7 +725,7 @@ func (s *Service) ListBillingTenants(ctx context.Context, actor Actor, query sto
 		if !ok {
 			row = model.TenantBilling{TenantID: t.ID, Mode: model.BillingModeExempt}
 		}
-		out.Items[i] = TenantBillingView{Tenant: t, Billing: row, PricePlanID: plans[t.ID], OwnerEmail: owners[t.ID]}
+		out.Items[i] = TenantBillingView{Tenant: t, Billing: row, PricePlanID: plans[t.ID], OwnerEmail: owners[t.ID].Email}
 	}
 	return out, nil
 }

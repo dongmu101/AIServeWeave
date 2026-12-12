@@ -51,6 +51,12 @@ func (s *Service) SetNodeAccess(ctx context.Context, actor Actor, nodeID string,
 }
 
 func (s *Service) SetNodeAccessMode(ctx context.Context, actor Actor, nodeID string, tenants []string, mode string) (NodeAccessEntry, error) {
+	return s.setNodeAccessMode(ctx, actor, nodeID, tenants, mode, nil)
+}
+
+// Only an explicit edit may replace a dedicated allowlist. Guard the write in
+// storage so approval cannot overwrite a list saved concurrently.
+func (s *Service) setNodeAccessMode(ctx context.Context, actor Actor, nodeID string, tenants []string, mode string, replaceModes []string) (NodeAccessEntry, error) {
 	if err := s.requirePlatformActor(actor); err != nil {
 		return NodeAccessEntry{}, err
 	}
@@ -84,7 +90,8 @@ func (s *Service) SetNodeAccessMode(ctx context.Context, actor Actor, nodeID str
 		return NodeAccessEntry{}, err
 	}
 	row := model.NodeAccess{NodeID: nodeID, Mode: mode, TenantsJSON: string(body), UpdatedBy: actor.UserID, UpdatedAt: now}
-	if err := s.store.PutNodeAccess(ctx, &row); err != nil {
+	written, err := s.store.PutNodeAccess(ctx, &row, replaceModes)
+	if err != nil || !written {
 		return NodeAccessEntry{}, translate(err)
 	}
 	if s.invalidator != nil {
@@ -95,30 +102,17 @@ func (s *Service) SetNodeAccessMode(ctx context.Context, actor Actor, nodeID str
 	return NodeAccessEntry{NodeID: nodeID, Mode: mode, Tenants: normalized, UpdatedBy: actor.UserID, UpdatedAt: now}, nil
 }
 
-// setEnrollmentSharing persists policy before exposing an enrollment credential.
-// Asking to share a node that is already shared_except keeps its exclusions:
-// "share with all tenants" must not silently reopen it to excluded tenants.
-//
-// setEnrollmentSharing 在暴露接入凭据前保存访问方式。对已是 shared_except 的节点要求
-// 共享时保留其排除名单：「共享给所有租户」不能悄悄向被排除的租户重新开放节点。
+// Enrollment and approval preserve dedicated bindings. Opting into sharing
+// also preserves shared_except exclusions.
 func (s *Service) setEnrollmentSharing(ctx context.Context, actor Actor, nodeID string, shared bool) error {
 	mode := nodeaccess.ModePrivate
+	replaceModes := []string{nodeaccess.ModePrivate, nodeaccess.ModeShared}
 	if shared {
 		mode = nodeaccess.ModeShared
-		if err := s.requirePlatformActor(actor); err != nil {
-			return err
-		}
-		rows, err := s.store.ListNodeAccess(ctx)
-		if err != nil {
-			return translate(err)
-		}
-		for _, row := range rows {
-			if row.NodeID == nodeID && nodeAccessMode(row) == nodeaccess.ModeSharedExcept {
-				return nil
-			}
-		}
+	} else {
+		replaceModes = append(replaceModes, nodeaccess.ModeSharedExcept)
 	}
-	_, err := s.SetNodeAccessMode(ctx, actor, nodeID, []string{}, mode)
+	_, err := s.setNodeAccessMode(ctx, actor, nodeID, nil, mode, replaceModes)
 	return err
 }
 

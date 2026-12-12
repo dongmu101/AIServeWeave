@@ -290,7 +290,7 @@ const OPERATOR_ROUTES: readonly UpstreamRoute[] = [
   { method: "POST", segments: [literal("operator"), literal("v1"), literal("operators"), param(), literal("disable")], query: [] },
   { method: "POST", segments: [literal("operator"), literal("v1"), literal("operators"), param(), literal("enable")], query: [] },
   { method: "POST", segments: [literal("operator"), literal("v1"), literal("operators"), param(), literal("sessions"), literal("revoke")], query: [] },
-  { method: "GET", segments: [literal("operator"), literal("v1"), literal("tenants")], query: ["limit", "cursor", "status", "q"] },
+  { method: "GET", segments: [literal("operator"), literal("v1"), literal("tenants")], query: ["limit", "cursor", "status", "q", "contact", "ids"] },
   { method: "GET", segments: [literal("operator"), literal("v1"), literal("model-access"), param()], query: [] },
   { method: "PUT", segments: [literal("operator"), literal("v1"), literal("model-access"), param()], query: [] },
   { method: "GET", segments: [literal("operator"), literal("v1"), literal("node-access")], query: [] },

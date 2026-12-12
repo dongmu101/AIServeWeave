@@ -624,3 +624,10 @@ test("Ark keys and video tasks are allowlisted per surface", () => {
     assert.equal(at("DELETE", `${base}/tasks/a%2Fb`), null);
   }
 });
+
+test("tenant picker contacts and exact IDs are operator-only", () => {
+  const path = ["operator", "v1", "tenants"];
+  const query = new URLSearchParams("contact=1&ids=tnt_a,tnt_b&unrelated=1");
+  assert.equal(resolveOperatorUpstream("GET", path, query)?.search, "?contact=1&ids=tnt_a%2Ctnt_b");
+  assert.equal(resolveUpstream("GET", path, query), null);
+});

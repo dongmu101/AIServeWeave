@@ -25,6 +25,7 @@ package memstore
 import (
 	ip "AIServeWeave/common/imageproject"
 	"context"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -178,6 +179,9 @@ func (s *Store) ListTenants(_ context.Context, query store.ListQuery, filter sto
 	}
 	var out []model.Tenant
 	for _, tenant := range s.tenants {
+		if len(filter.IDs) > 0 && !slices.Contains(filter.IDs, tenant.ID) {
+			continue
+		}
 		if filter.Status != "" && tenant.Status != filter.Status {
 			continue
 		}
@@ -242,11 +246,14 @@ func (s *Store) ListNodeAccess(_ context.Context) ([]model.NodeAccess, error) {
 // PutNodeAccess inserts or replaces one node's row.
 //
 // PutNodeAccess 插入或替换某台节点的行。
-func (s *Store) PutNodeAccess(_ context.Context, row *model.NodeAccess) error {
+func (s *Store) PutNodeAccess(_ context.Context, row *model.NodeAccess, replaceModes []string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if current, ok := s.nodeAccess[row.NodeID]; ok && replaceModes != nil && !slices.Contains(replaceModes, current.Mode) {
+		return false, nil
+	}
 	s.nodeAccess[row.NodeID] = *row
-	return nil
+	return true, nil
 }
 
 // DeleteNodeAccess removes one node's row, if there is one.
@@ -393,29 +400,26 @@ func (s *Store) ListUsers(_ context.Context, tenantID string, query store.ListQu
 	return paginate(out, query, func(u model.User) (time.Time, string) { return u.CreatedAt, u.ID })
 }
 
-// TenantOwnerEmails implements store.Users.
-//
-// TenantOwnerEmails 实现 store.Users。
-func (s *Store) TenantOwnerEmails(_ context.Context, tenantIDs []string) (map[string]string, error) {
+func (s *Store) TenantContacts(_ context.Context, tenantIDs []string, query string) (map[string]store.TenantContact, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	wanted := make(map[string]bool, len(tenantIDs))
 	for _, id := range tenantIDs {
 		wanted[id] = true
 	}
-	var owners []model.User
+	var users []model.User
 	for _, user := range s.users {
-		if wanted[user.TenantID] && user.Role == model.RoleOwner {
-			owners = append(owners, user)
+		if wanted[user.TenantID] && (user.Role == model.RoleOwner || query != "" && matches(query, user.Email, user.Name)) {
+			users = append(users, user)
 		}
 	}
-	sort.Slice(owners, func(i, j int) bool {
-		if !owners[i].CreatedAt.Equal(owners[j].CreatedAt) {
-			return owners[i].CreatedAt.Before(owners[j].CreatedAt)
+	sort.Slice(users, func(i, j int) bool {
+		if !users[i].CreatedAt.Equal(users[j].CreatedAt) {
+			return users[i].CreatedAt.Before(users[j].CreatedAt)
 		}
-		return owners[i].ID < owners[j].ID
+		return users[i].ID < users[j].ID
 	})
-	return store.OwnerEmails(owners), nil
+	return store.PickTenantContacts(users, query), nil
 }
 
 // MarkUserLogin records a successful sign-in.

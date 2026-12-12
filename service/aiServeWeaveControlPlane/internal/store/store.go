@@ -283,6 +283,7 @@ type Tenants interface {
 //
 // TenantFilter 收窄租户列表。
 type TenantFilter struct {
+	IDs    []string // Optional exact selection for the operator picker.
 	Status string
 	// Query matches, case-insensitively, as a substring, a tenant id or name,
 	// or the email or name of any user in the tenant, so an operator can find
@@ -330,15 +331,10 @@ type NodeAccess interface {
 	// ListNodeAccess 按节点 id 顺序读取全部行。logic 层把行数限制在
 	// nodeaccess.MaxDedicatedNodes 以内，因此这次读取是有界的。
 	ListNodeAccess(ctx context.Context) ([]model.NodeAccess, error)
-	// PutNodeAccess inserts or replaces the row for row.NodeID.
-	//
-	// PutNodeAccess 插入或替换 row.NodeID 对应的行。
-	PutNodeAccess(ctx context.Context, row *model.NodeAccess) error
-	// DeleteNodeAccess removes the row for nodeID. Deleting a node with no row
-	// is not an error: the result, "shared", is what was asked for.
-	//
-	// DeleteNodeAccess 删除 nodeID 对应的行。删除一个本来就没有行的节点不算错误：
-	// 结果「共享」正是调用方想要的。
+	// PutNodeAccess inserts a missing row. A non-nil replaceModes restricts
+	// updates to the listed current modes. A protected row returns false, nil.
+	PutNodeAccess(ctx context.Context, row *model.NodeAccess, replaceModes []string) (bool, error)
+	// Deleting the explicit policy restores the default private mode.
 	DeleteNodeAccess(ctx context.Context, nodeID string) error
 }
 
@@ -592,15 +588,8 @@ type Users interface {
 	// 还没有人说明自己属于哪个租户，而这正是这次调用要确定的事。
 	GetUserByEmail(ctx context.Context, email string) (model.User, error)
 	ListUsers(ctx context.Context, tenantID string, query ListQuery, filter UserFilter) (Page[model.User], error)
-	// TenantOwnerEmails reads one owner email per given tenant, keyed by
-	// tenant id, chosen by OwnerEmails; a tenant with no owner is absent.
-	// Like ListTenants, it crosses tenants because its only caller is a
-	// platform operator's tenant list.
-	//
-	// TenantOwnerEmails 为给定的每个租户读取一个 owner 邮箱，以租户 id 为键，按
-	// OwnerEmails 的规则挑选；没有 owner 的租户不出现。与 ListTenants 一样它跨租户
-	// 读取，因为它唯一的调用方是平台运维的租户列表。
-	TenantOwnerEmails(ctx context.Context, tenantIDs []string) (map[string]string, error)
+	// TenantContacts batches operator-only lookups. An empty query picks owners only.
+	TenantContacts(ctx context.Context, tenantIDs []string, query string) (map[string]TenantContact, error)
 	MarkUserLogin(ctx context.Context, id string, at time.Time) error
 	UpdateUserPassword(ctx context.Context, tenantID, id, passwordHash string, audit model.AuditLog) (model.User, error)
 	UpdateUserRole(ctx context.Context, tenantID, id, role string, at time.Time, audit model.AuditLog) (UserLifecycleResult, error)
@@ -613,22 +602,31 @@ type Users interface {
 	DeleteUser(ctx context.Context, tenantID, id string, at time.Time, audit model.AuditLog) error
 }
 
-// OwnerEmails picks one email per tenant from owners, which must be owner
-// rows sorted oldest first by (CreatedAt, ID): the oldest active owner, or
-// the oldest owner when none is active. Both stores share it so the choice
-// is made in one place.
-//
-// OwnerEmails 从 owners 中为每个租户挑出一个邮箱；owners 必须是 owner 行，并按
-// (CreatedAt, ID) 从旧到新排好：取最早的有效 owner，没有有效 owner 时取最早的
-// owner。两个 store 共用它，好让这条规则只有一处。
-func OwnerEmails(owners []model.User) map[string]string {
-	out := make(map[string]string)
-	active := make(map[string]bool)
-	for _, user := range owners {
-		isActive := user.Status == model.StatusActive
-		if _, seen := out[user.TenantID]; !seen || (isActive && !active[user.TenantID]) {
-			out[user.TenantID] = user.Email
-			active[user.TenantID] = isActive
+// TenantContact exposes only the two user fields needed by the operator.
+type TenantContact struct {
+	Name, Email string
+}
+
+// PickTenantContacts takes owners and matching members ordered oldest first.
+// Prefer a user matching the search, then an active user. With no search this
+// preserves billing's oldest active owner (oldest owner if none is active).
+func PickTenantContacts(users []model.User, query string) map[string]TenantContact {
+	out := make(map[string]TenantContact)
+	ranks := make(map[string]int)
+	query = strings.ToLower(query)
+	for _, user := range users {
+		rank := 1
+		if query != "" && (strings.Contains(strings.ToLower(user.Email), query) || strings.Contains(strings.ToLower(user.Name), query)) {
+			rank += 2
+		} else if user.Role != model.RoleOwner {
+			continue
+		}
+		if user.Status == model.StatusActive {
+			rank++
+		}
+		if rank > ranks[user.TenantID] {
+			out[user.TenantID] = TenantContact{Name: user.Name, Email: user.Email}
+			ranks[user.TenantID] = rank
 		}
 	}
 	return out

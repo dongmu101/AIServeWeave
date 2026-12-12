@@ -515,12 +515,19 @@ type SessionVerifyResponse struct {
 	Role   string `json:"role"`
 }
 
+// OperatorTenant keeps contact details off tenant-facing responses.
+type OperatorTenant struct {
+	Tenant
+	UserName string `json:"user_name,omitempty"`
+	Email    string `json:"email,omitempty"`
+}
+
 // TenantListResponse is one page of tenants for a platform operator.
 //
 // TenantListResponse 是给平台运维的一页租户。
 type TenantListResponse struct {
-	Items      []Tenant `json:"items"`
-	NextCursor string   `json:"next_cursor,omitempty"`
+	Items      []OperatorTenant `json:"items"`
+	NextCursor string           `json:"next_cursor,omitempty"`
 }
 
 // ModelAccessResponse is one common/modelaccess list. Scope is "platform" or
