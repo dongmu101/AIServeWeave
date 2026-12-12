@@ -155,7 +155,7 @@ export default async function PricingPage() {
               <p className="text-sm text-muted-foreground">{t("pricing.pricesHint")}</p>
               <Link href="/console/docs/clients" className="text-sm font-medium underline underline-offset-4">{t("tenant.docsClientsTitle")}</Link>
             </div>
-            <ModelPriceTable prices={catalog.prices} locale={locale} t={t} />
+            <ModelPriceTable prices={catalog.prices} />
           </section>
         </>
       )}

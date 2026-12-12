@@ -85,7 +85,7 @@ export default async function Home() {
           {typeof catalog === "string" ? (
             <p className="rounded-lg border p-6 text-sm text-muted-foreground">{t(catalog === "disabled" ? "pricing.unavailable" : "pricing.catalogLoadFailed")}</p>
           ) : (
-            <ModelPriceTable prices={catalog.prices} locale={locale} t={t} />
+            <ModelPriceTable prices={catalog.prices} />
           )}
         </section>
       </main>

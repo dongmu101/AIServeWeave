@@ -9,6 +9,10 @@ test("modelFamily", () => {
     ["Claude-Opus-5-5", "claude"],
     ["openrouter/claude-x", "claude"],
     ["anthropic/custom-alias", "claude"],
+    ["codex-mini-latest", "codex"],
+    ["openai/GPT-5.3-Codex-Max", "codex"],
+    ["gpt-5-codex", "codex"],
+    ["codex/custom-alias", "codex"],
     ["gpt-5.6-luna", "openai"],
     ["o3", "openai"],
     ["o4-mini", "openai"],
@@ -48,4 +52,12 @@ test("groupByFamily", () => {
   assert.deepEqual(groupByFamily([], (m: string) => m), []);
   const objects = [{ model: "deepseek-r1" }, { model: "deepseek-chat" }];
   assert.deepEqual(groupByFamily(objects, (o) => o.model)[0].items.map((o) => o.model), ["deepseek-chat", "deepseek-r1"]);
+});
+
+test("Codex and GPT prices remain separate, including provider-prefixed aliases", () => {
+  const models = ["gpt-5", "custom", "openai/gpt-5-codex", "codex-mini", "claude-x", "gemini-3", "qwen3", "deepseek-v3"];
+  const groups = groupByFamily(models, model => model);
+  assert.deepEqual(groups.map(group => group.id), ["claude", "codex", "openai", "gemini", "deepseek", "qwen", OTHER_FAMILY]);
+  assert.deepEqual(groups[1].items, ["codex-mini", "openai/gpt-5-codex"]);
+  assert.deepEqual(groups[2].items, ["gpt-5"]);
 });

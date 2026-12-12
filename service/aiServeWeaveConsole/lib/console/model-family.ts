@@ -31,7 +31,8 @@ export const OTHER_FAMILY = "other";
  * MODEL_FAMILIES 是已知系列，按展示顺序排列。 */
 export const MODEL_FAMILIES: readonly ModelFamily[] = [
   { id: "claude", name: "Claude", vendor: "Anthropic", mark: "A", color: "#D97757", model: /^claude/, provider: /^anthropic$/ },
-  { id: "openai", name: "GPT", vendor: "OpenAI", mark: "O", color: "#10A37F", model: /^(chatgpt|gpt|o\d+(-|$)|codex|dall-e|whisper|tts-|text-embedding|omni-moderation|sora)/, provider: /^(openai|azure)$/ },
+  { id: "codex", name: "Codex", vendor: "OpenAI", mark: "C", color: "#1668DC", model: /^(codex|gpt.*[-_.]codex(?:[-_.:]|$))/, provider: /^codex$/ },
+  { id: "openai", name: "GPT", vendor: "OpenAI", mark: "O", color: "#10A37F", model: /^(chatgpt|gpt|o\d+(-|$)|dall-e|whisper|tts-|text-embedding|omni-moderation|sora)/, provider: /^(openai|azure)$/ },
   { id: "gemini", name: "Gemini", vendor: "Google", mark: "G", color: "#4285F4", model: /^(gemini|gemma|imagen|veo)/, provider: /^(google|gemini|vertex(_ai)?)$/ },
   { id: "deepseek", name: "DeepSeek", vendor: "DeepSeek", mark: "D", color: "#4D6BFE", model: /^deepseek/, provider: /^deepseek$/ },
   { id: "qwen", name: "Qwen", vendor: "Alibaba", mark: "Q", color: "#615CED", model: /^(qwen|qwq|qvq|wan\d)/, provider: /^(qwen|alibaba|dashscope)$/ },
