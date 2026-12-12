@@ -12,6 +12,7 @@ import (
 
 	"AIServeWeave/common/flowdef"
 	"AIServeWeave/common/idgen"
+	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveGateway/flow"
 )
 
@@ -82,10 +83,11 @@ type studioGenerationRequest struct {
 // of images, 1 when unset.
 // studioImageParams 是图像生成的参数。Count 是图片数量，未设置时为 1。
 type studioImageParams struct {
-	Model  string `json:"model"`
-	Prompt string `json:"prompt"`
-	Size   string `json:"size"`
-	Count  int    `json:"count"`
+	Studio *runtime.StudioImageOptions `json:"studio,omitempty"`
+	Model  string                      `json:"model"`
+	Prompt string                      `json:"prompt"`
+	Size   string                      `json:"size"`
+	Count  int                         `json:"count"`
 }
 
 // studioVideoParams are a video generation's parameters; uploaded or reused
@@ -198,8 +200,18 @@ func buildGeneration(req studioGenerationRequest, form *studioRunForm) (flowdef.
 		// Every image node takes the same reference images.
 		// 每个图像节点都使用同一组参考图。
 		_, _, refs := generationImages(req, form)
+		if o := p.Studio; o != nil {
+			mask := form.file("mask") != nil || req.Inputs["mask"] != nil && strings.TrimSpace(string(req.Inputs["mask"])) != "null"
+			if image.Model == "" || image.Size != "" || p.Count != 1 || !o.Valid(prompt, len(refs), mask) {
+				return def, "", []flowdef.Issue{genIssue("studio", string(flowdef.CodeInvalidValue), "invalid image editing options")}
+			}
+			if mask {
+				refs = append(refs, "mask")
+			}
+			def.Inputs[0].Required = o.Mode != "upscale" && o.Mode != "svg"
+		}
 		for _, name := range refs {
-			def.Inputs = append(def.Inputs, flowdef.Input{Name: name, Type: flowdef.TypeImage})
+			def.Inputs = append(def.Inputs, flowdef.Input{Name: name, Type: flowdef.TypeImage, Required: p.Studio != nil})
 			image.ReferenceImages = append(image.ReferenceImages, ref(flowdef.InputsScope, name))
 		}
 		cfg, _ := json.Marshal(image)
@@ -243,7 +255,7 @@ func buildGeneration(req studioGenerationRequest, form *studioRunForm) (flowdef.
 	default:
 		return def, "", []flowdef.Issue{{Field: "kind", Code: flowdef.CodeInvalidValue, Message: `kind must be "image" or "video"`}}
 	}
-	if strings.TrimSpace(prompt) == "" {
+	if def.Inputs[0].Required && strings.TrimSpace(prompt) == "" {
 		return def, "", []flowdef.Issue{genIssue("prompt", string(flowdef.CodeRequired), "a prompt is required")}
 	}
 	def.Nodes = append(def.Nodes, flowdef.Node{ID: genOutputNode, Type: flowdef.NodeOutput, Position: flowdef.Position{X: 600, Y: 0}})
@@ -362,7 +374,16 @@ func (s *studioFlows) startGeneration(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	spec := studioRunSpec{id: runID, kind: req.Kind, def: def, draft: draft, inputs: staged.values, files: staged.files}
+	var image studioImageParams
+	if req.Kind == studioGenerationImage {
+		_ = decodeParams(req.Params, &image)
+		if image.Studio != nil && len(s.h.sched.StudioImageCandidates(r.Context(), strings.TrimSpace(image.Model))) == 0 {
+			s.discard(r.Context(), staged)
+			writeStudioError(w, 400, codeModelUnavailable, "advanced image editing unavailable")
+			return
+		}
+	}
+	spec := studioRunSpec{studio: image.Studio, id: runID, kind: req.Kind, def: def, draft: draft, inputs: staged.values, files: staged.files}
 	run, err := s.runner.start(r.Context(), owner, spec)
 	if err != nil {
 		s.discard(r.Context(), staged)

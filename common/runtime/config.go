@@ -75,6 +75,9 @@ func (c Config) Normalize() Config {
 	}
 	if n.RequestTimeout == 0 {
 		n.RequestTimeout = defaultRequestTimeout
+		if n.Kind == KindAPIMart {
+			n.RequestTimeout = 10 * time.Minute
+		}
 	}
 	if n.StreamIdleTimeout == 0 {
 		n.StreamIdleTimeout = defaultStreamIdleTimeout

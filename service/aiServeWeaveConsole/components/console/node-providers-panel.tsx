@@ -166,13 +166,13 @@ export function NodeProvidersPanel({ surface, nodeId, canManage }: { surface: No
       </li>)}
     </ul>}
     {canManage && !draft ? <Button size="sm" className="w-fit" disabled={pending} onClick={() => edit(null)}><Message id="tenant.providerNew" /></Button> : null}
-    {canManage && draft ? <ProviderForm draft={draft} saved={saved} pending={pending} onChange={setDraft} onSubmit={save} onCancel={() => { setDraft(null); setError(null); }} nodeId={nodeId} /> : null}
+    {canManage && draft ? <ProviderForm surface={surface} draft={draft} saved={saved} pending={pending} onChange={setDraft} onSubmit={save} onCancel={() => { setDraft(null); setError(null); }} nodeId={nodeId} /> : null}
     {error ? <FormError message={error} /> : null}
   </section>;
 }
 
-function ProviderForm({ draft, saved, pending, nodeId, onChange, onSubmit, onCancel }: {
-  draft: ProviderDraft; saved: NodeProvider | null; pending: boolean; nodeId: string;
+function ProviderForm({ surface, draft, saved, pending, nodeId, onChange, onSubmit, onCancel }: {
+  surface: NodeSurface; draft: ProviderDraft; saved: NodeProvider | null; pending: boolean; nodeId: string;
   onChange: (draft: ProviderDraft) => void; onSubmit: (event: React.FormEvent) => void; onCancel: () => void;
 }) {
   const { t } = useI18n();
@@ -185,9 +185,16 @@ function ProviderForm({ draft, saved, pending, nodeId, onChange, onSubmit, onCan
       <span className="text-muted-foreground"><Message id="tenant.providerIdHint" /></span>
     </label>
     <label className="grid gap-1" htmlFor={field("kind")}><Message id="tenant.providerKind" />
-      <select id={field("kind")} className="h-9 w-fit rounded-md border bg-background px-3" value={draft.kind} disabled={pending} onChange={(e) => set({ kind: e.target.value })}>
+      <select id={field("kind")} className="h-9 w-fit rounded-md border bg-background px-3" value={draft.kind} disabled={pending} onChange={(e) => {
+        const kind = e.target.value;
+        const apimart = kind === "apimart";
+        set({ kind, apiKey: "", ...(apimart || draft.kind === "apimart" ? {
+          baseUrl: apimart ? "https://api.apimart.ai" : "",
+          models: apimart ? "gemini-nano-banana-3" : "",
+        } : {}) });
+      }}>
         {KIND_GROUPS.map((group) => <optgroup key={group.label} label={t(group.label)}>
-          {group.kinds.map((kind) => <option key={kind} value={kind}>{kind}</option>)}
+          {group.kinds.filter((kind) => kind !== "apimart" || surface === "operator").map((kind) => <option key={kind} value={kind}>{kind === "apimart" ? "APIMart · Gemini Nano Banana 3" : kind}</option>)}
         </optgroup>)}
       </select>
     </label>
@@ -197,7 +204,7 @@ function ProviderForm({ draft, saved, pending, nodeId, onChange, onSubmit, onCan
     </label> : null}
     {cls === "cli" ? <p className="text-muted-foreground"><Message id="tenant.providerCliHint" /></p> : null}
     {cls !== "cli" ? <label className="grid gap-1" htmlFor={field("base")}><Message id="tenant.providerBaseUrl" />
-      <Input id={field("base")} value={draft.baseUrl} placeholder={cls === "server" ? "http://127.0.0.1:11434" : "https://"} disabled={pending} onChange={(e) => set({ baseUrl: e.target.value })} />
+      <Input id={field("base")} readOnly={draft.kind === "apimart"} value={draft.baseUrl} placeholder={cls === "server" ? "http://127.0.0.1:11434" : "https://"} disabled={pending} onChange={(e) => set({ baseUrl: e.target.value })} />
       <span className="text-muted-foreground"><Message id={cls === "server" ? "tenant.providerServerBaseUrlHint" : "tenant.providerBaseUrlHint"} /></span>
     </label> : null}
     {cls !== "cli" ? <label className="grid gap-1" htmlFor={field("key")}><Message id={cls === "server" ? "tenant.providerServerApiKey" : "tenant.providerApiKey"} />
@@ -206,7 +213,7 @@ function ProviderForm({ draft, saved, pending, nodeId, onChange, onSubmit, onCan
       <span className="text-muted-foreground"><Message id="tenant.providerApiKeyHint" /></span>
     </label> : null}
     {cls === "hosted" ? <label className="grid gap-1" htmlFor={field("models")}><Message id="tenant.providerModels" />
-      <textarea id={field("models")} className="min-h-16 rounded-md border bg-background px-3 py-2" value={draft.models} disabled={pending} onChange={(e) => set({ models: e.target.value })} />
+      <textarea id={field("models")} className="min-h-16 rounded-md border bg-background px-3 py-2" readOnly={draft.kind === "apimart"} value={draft.models} disabled={pending} onChange={(e) => set({ models: e.target.value })} />
       <span className="text-muted-foreground"><Message id="tenant.providerModelsHint" /></span>
     </label> : null}
     <div className="flex gap-2">

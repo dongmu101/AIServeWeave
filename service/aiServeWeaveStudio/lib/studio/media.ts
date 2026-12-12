@@ -498,6 +498,16 @@ export function producedOf(run: Run): Produced[] {
     const artifactId = (value ?? "").trim();
     if (ARTIFACT_ID_PATTERN.test(artifactId)) out.push({ name, kind, artifactId });
   };
+  for (const step of run.steps) {
+    if (step.nodeType !== "image_generation" || !step.outputs.artifacts) continue;
+    try {
+      const files: unknown = JSON.parse(step.outputs.artifacts);
+      if (Array.isArray(files)) for (const f of files) {
+        if (f?.kind === "image" && typeof f.artifact_id === "string") add(f.filename || step.nodeId, "image", f.artifact_id);
+      }
+    } catch { /* Use the primary image if an older run has no artifact list. */ }
+  }
+  if (out.length) return out;
   for (const name of Object.keys(run.outputs).sort()) add(name, name === "video" ? "video" : "image", run.outputs[name]);
   if (out.length > 0) return out.sort((a, b) => Number(b.kind === "video") - Number(a.kind === "video"));
   for (const step of [...run.steps].sort((a, b) => a.nodeId.localeCompare(b.nodeId))) {

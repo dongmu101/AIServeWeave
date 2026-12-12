@@ -74,6 +74,8 @@ type ImageRequest struct {
 	// Images 是按顺序排列的参考图。只有带 CapabilityImageEdit 发布的模型接受它们；
 	// 上限见 ValidImageInputs。
 	Images []ImageInput
+	Studio *StudioImageOptions
+	Mask   []byte
 }
 
 // ImageInput is one reference image. ContentType is detected from Data.

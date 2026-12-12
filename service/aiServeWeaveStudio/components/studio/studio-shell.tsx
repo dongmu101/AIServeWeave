@@ -173,7 +173,7 @@ function SidebarContent({
         <NavItem href="/flows" icon={<WorkflowIcon />} label="编排" collapsed={collapsed} onNavigate={onNavigate} />
         <NavItem href="/media/image" icon={<ImageIcon />} label="图像" collapsed={collapsed} onNavigate={onNavigate} nested />
         <NavItem href="/media/video" icon={<VideoIcon />} label="视频" collapsed={collapsed} onNavigate={onNavigate} nested />
-        <NavItem href="/media/edit" icon={<ImagePlusIcon />} label="图片编辑" collapsed={collapsed} onNavigate={onNavigate} nested />
+        <NavItem href="/media/design" icon={<ImagePlusIcon />} label="图片编辑" collapsed={collapsed} onNavigate={onNavigate} nested />
         <NavItem href="/media/audio" icon={<AudioLinesIcon />} label="音频" collapsed={collapsed} onNavigate={onNavigate} nested soon />
       </nav>
 

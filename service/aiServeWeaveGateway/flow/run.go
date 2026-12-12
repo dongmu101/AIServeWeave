@@ -510,7 +510,16 @@ func (r *run) callOutputs(n *planNode, c callResult) (map[string]string, string)
 		if image == "" {
 			return nil, CodeNoImage
 		}
-		return map[string]string{flowdef.FieldImage: image}, ""
+		out := map[string]string{flowdef.FieldImage: image}
+		if c.media.ImageOptions != "" {
+			data, err := json.Marshal(c.media.Artifacts)
+			if err != nil || len(data) > r.p.cfg.MaxValueBytes {
+				return nil, CodeValueTooLarge
+			}
+			out[flowdef.FieldArtifacts] = string(data)
+			out["studio"] = c.media.ImageOptions
+		}
+		return out, ""
 	case flowdef.NodeVideo:
 		var video, lastFrame string
 		for _, a := range c.media.Artifacts {

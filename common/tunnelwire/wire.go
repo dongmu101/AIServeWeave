@@ -43,6 +43,7 @@ const (
 	PayloadMessagesEvent PayloadKind = "messages_event"
 	// PayloadImageGenerateRequest carries a marshalled runtime.ImageRequest.
 	// PayloadImageGenerateRequest 携带编码后的 runtime.ImageRequest。
+	PayloadImageStudioRequest   PayloadKind = "image_studio_request"
 	PayloadImageGenerateRequest PayloadKind = "image_generate_request"
 	// PayloadImageGenerateEvent carries exactly one runtime.ImageEvent.
 	// PayloadImageGenerateEvent 携带恰好一个 runtime.ImageEvent。
@@ -177,6 +178,10 @@ var operationSpecs = map[tunnelv1.Operation]OperationSpec{
 	//
 	// 图像生成是一个元数据事件加若干有界字节分块组成的流，跑在推理槽上：单张图像
 	// 受 runtime.MaxImageBytes 限制，不同于走批量槽、大小由调用方决定的文件。
+	tunnelv1.Operation_OPERATION_IMAGE_STUDIO: {
+		Operation: tunnelv1.Operation_OPERATION_IMAGE_STUDIO, Request: PayloadImageStudioRequest,
+		Response: PayloadImageGenerateEvent, Shape: ShapeStream, RequestBody: true,
+	},
 	tunnelv1.Operation_OPERATION_IMAGE_GENERATE: {
 		Operation: tunnelv1.Operation_OPERATION_IMAGE_GENERATE,
 		Request:   PayloadImageGenerateRequest,

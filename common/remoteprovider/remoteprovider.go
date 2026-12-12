@@ -154,6 +154,9 @@ func ValidateProvider(p Provider) error {
 		return fmt.Errorf("remoteprovider: id must be %q followed by 1-%d letters, digits, '.', '_' or '-'", IDPrefix, MaxIDBytes-len(IDPrefix))
 	}
 	kind := runtime.Kind(p.Kind)
+	if kind == runtime.KindAPIMart && ((p.BaseURL != "" && p.BaseURL != runtime.DefaultBaseURL(kind)) || len(p.Models) > 1 || len(p.Models) == 1 && p.Models[0] != runtime.APIMartModel) {
+		return fmt.Errorf("remoteprovider: invalid APIMart endpoint or model")
+	}
 	if p.AccountDir != "" {
 		if !TakesAccountDir(kind) {
 			return fmt.Errorf("remoteprovider: account_dir does not apply to kind %q", p.Kind)

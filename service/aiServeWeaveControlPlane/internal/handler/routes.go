@@ -647,6 +647,7 @@ func RegisterHandlers(server *rest.Server, ctx *svc.ServiceContext) {
 		{Method: http.MethodGet, Path: "/internal/v1/files", Handler: instrumented(ctx.MetricsRegistry, "/internal/v1/files", requireSharedSecret(ctx.Config.InternalToken, listFiles(ctx)))},
 		// Studio flows and their runs, written by the Gateway the same way.
 		// Studio 编排及其运行，同样由 Gateway 写入。
+		studioRoute(ctx, http.MethodPost, "/internal/v1/studio/image-projects", imageProject),
 		studioRoute(ctx, http.MethodPost, "/internal/v1/studio/flows", createStudioFlow),
 		studioRoute(ctx, http.MethodGet, "/internal/v1/studio/flows", listStudioFlows),
 		studioRoute(ctx, http.MethodGet, "/internal/v1/studio/flows/:id", getStudioFlow),

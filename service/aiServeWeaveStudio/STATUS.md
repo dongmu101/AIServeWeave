@@ -1,3 +1,8 @@
+
+## Gemini Nano Banana 3（2026-12-12，代码已交付，未连接真实付费上游）
+
+侧栏图片编辑进入 /media/design，支持 Konva 图层、AI 编辑、版本和个人工程。PhotoCraft 保留在 /media/edit。图像生成和历史结果提供 AI 编辑入口。 [配置与验收说明](../../docs/studio-nano-banana-3.md)。
+
 ## 温度与最大输出长度（2026-12-10，代码已交付，未在浏览器与真实环境验收）
 
 规格用户故事 27。Gateway 与控制面见 [Gateway STATUS](../aiServeWeaveGateway/STATUS.md#studio-对话的温度与最大输出长度2026-12-10代码已交付未经真实环境验收)。
@@ -45,7 +50,7 @@
 - **编辑器**：[storytold/photocraft](https://github.com/storytold/photocraft) v0.24.1 的源码快照放在 `third_party/photocraft/`，加了宿主桥（`apps/photocraft-web/src/host_bridge.rs`，同源 postMessage：hello、open、dispatch、commands、state、export、markSaved），并修复了上游网页版启动即 panic 的缺陷（上游 #21023）。改动处以 `AIServeWeave fork` 注释标出。
 - **升级上游**：改动以补丁保存在 `third_party/photocraft-patches/`；`scripts/update-photocraft.sh <tag>` 下载新版、打补丁（`-F0`，冲突时不改仓库）、构建并运行端到端测试（`scripts/test-photocraft.sh`：无头 Chrome 走通全部桥方法并核对像素，比对命令 id 基准）。见 [补丁目录 README](../../third_party/photocraft-patches/README.md)。
 - **部署**：`scripts/build-photocraft.sh` 构建（Rust 1.100.0 + wasm32、trunk 0.21.14）并复制到 `public/photocraft/`（不入库），Studio 同源提供，需登录。wasm 约 70 MB，gzip 后约 28.5 MB，反向代理需对其启用压缩（`deploy/nginx.example.conf` 尚未调整）。
-- **页面** `/media/edit`（侧边栏「图片编辑」，路由在 `app/(fullscreen)/`，不带侧边栏）：编辑器铺满浏览器窗口，上方一条 40px 暗色细栏（返回、打开图片、导出 JPEG/PNG、浏览器全屏）；返回时有未导出的修改先确认（站内跳转不触发 iframe 的离开提示）。`?run=&artifact=&name=` 打开运行产物；未部署、启动超时（需 WebGPU 或 WebGL2）有提示；窄屏时细栏只显示图标。宿主侧协议客户端 `lib/studio/photocraft-bridge.ts`。
+- **页面** `/media/edit`（现从 Konva 工程库或画布进入，路由在 `app/(fullscreen)/`，不带侧边栏）：编辑器铺满浏览器窗口，上方一条 40px 暗色细栏（返回、打开图片、导出 JPEG/PNG、浏览器全屏）；返回时有未导出的修改先确认（站内跳转不触发 iframe 的离开提示）。`?run=&artifact=&name=` 打开运行产物；未部署、启动超时（需 WebGPU 或 WebGL2）有提示；窄屏时细栏只显示图标。宿主侧协议客户端 `lib/studio/photocraft-bridge.ts`。
 - **未做**：结果页与历史的「在编辑器中打开」入口；存回 Studio（没有独立的文件上传接口，需 Gateway 新接口）；AI 操作编辑器与 AI 生成回填（规格 issue 05、06）。
 
 验证：`pnpm lint`、`typecheck`、`test`（171 项，含新增 8 项）；`scripts/test-photocraft.sh` 15 项检查通过（无头 Chrome + SwiftShader WebGL2，同源测试宿主页走通全部桥方法，反相命令的像素结果已核对）；升级脚本用同版本 v0.24.1、兼容的旧 nightly、人为制造的冲突与 `--from` 续接各走过一遍，Studio 开发服务加测试会话走通就绪、打开本地 PNG、导出下载。从产物打开未经真实 Gateway 验证；生产构建与真实部署未验收。

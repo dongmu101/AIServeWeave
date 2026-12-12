@@ -1,3 +1,8 @@
+
+## Gemini Nano Banana 3（2026-12-12，代码已交付，未连接真实付费上游）
+
+仅平台运维可为平台节点写入 APIMart 配置。个人工程使用 studio/0013 迁移，素材按工程登记，删除工程后进入待清理状态。 [配置与验收说明](../../docs/studio-nano-banana-3.md)。
+
 ## Claude 提示词缓存设置（2026-12-10）
 
 `GET /admin/v1/tenants/current` 返回 `claude_prompt_cache_ttl`。租户 owner/admin 可用 `PUT /admin/v1/tenants/claude-prompt-cache` 提交 `{"ttl":"5m"}` 或 `{"ttl":"1h"}`，成功返回保存值并记审计。迁移 `base/0027` 为 MySQL 和 PostgreSQL 的租户表加列，默认 `5m`。API Key 与 Studio 会话校验一并下发此值，保存时推动现有校验缓存失效机制。按用量计费规则见 [计费说明](../../docs/billing-token-pricing.md#计量项)。

@@ -63,6 +63,9 @@ func (s *Store) ListFiles(_ context.Context, filter store.FileFilter) ([]model.F
 	defer s.mu.Unlock()
 	out := []model.File{}
 	for _, f := range s.files {
+		if f.BizType == model.FileBizImageProject && filter.Storage == model.FileStorageTenant && filter.BizType == "" && filter.Status != model.FileStatusPending {
+			continue
+		}
 		if f.CreatedAt.Before(filter.Before) && match(filter.Storage, f.Storage) && match(filter.TenantID, f.TenantID) &&
 			match(filter.BizType, f.BizType) && match(filter.Kind, f.Kind) && match(filter.Status, f.Status) {
 			out = append(out, f)

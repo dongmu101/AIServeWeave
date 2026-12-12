@@ -22,6 +22,7 @@
 package store
 
 import (
+	ip "AIServeWeave/common/imageproject"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -1299,6 +1300,7 @@ type Store interface {
 	ResponseTurns
 	StudioConversations
 	StudioFlows
+	ImageProject(context.Context, StudioOwner, ip.Command, time.Time) (ip.Result, error)
 	StudioRetention
 	MetricsHistory
 	RequestLogs

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	ip "AIServeWeave/common/imageproject"
 	"AIServeWeave/service/aiServeWeaveGateway/httpapi"
 )
 
@@ -300,4 +301,9 @@ func (c *StudioClient) FinishRun(ctx context.Context, owner httpapi.StudioOwner,
 		CompletionTokens int64             `json:"completion_tokens"`
 	}{replica, finish.Status, finish.ErrorCode, finish.FailedNode, finish.Outputs, finish.PromptTokens, finish.CompletionTokens}
 	return c.call(ctx, http.MethodPost, internalStudioPath(owner, "/runs/"+url.PathEscape(id)+"/finish", nil), body, nil)
+}
+
+func (c *StudioClient) ImageProject(ctx context.Context, owner httpapi.StudioOwner, cmd ip.Command) (out ip.Result, err error) {
+	err = c.call(ctx, http.MethodPost, internalStudioPath(owner, "/image-projects", nil), cmd, &out)
+	return
 }

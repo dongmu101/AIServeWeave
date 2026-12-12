@@ -286,6 +286,9 @@ func (s *Service) ListNodeProviders(ctx context.Context, actor Actor, nodeID str
 // PutNodeProvider 在 nodeID 上新建或替换一个供应商，然后把封装后的整份列表发给节点。
 func (s *Service) PutNodeProvider(ctx context.Context, actor Actor, nodeID, runtimeID string, in NodeProviderInput) (NodeProviderWrite, error) {
 	scope, err := s.authorizeNodeProviders(ctx, actor, nodeID, true)
+	if err == nil && in.Kind == string(runtime.KindAPIMart) && scope != model.PlatformScope {
+		return NodeProviderWrite{}, ErrForbidden
+	}
 	if err != nil {
 		return NodeProviderWrite{}, err
 	}

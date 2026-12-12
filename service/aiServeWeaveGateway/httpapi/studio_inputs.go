@@ -317,6 +317,16 @@ func (s *studioFlows) stageReuse(ctx context.Context, owner StudioOwner, runID s
 		return flowdef.FileValue{}, "storage", ""
 	}
 	prior, ok := runInputFiles(earlier)[ref.ArtifactID]
+	if !ok && t == flowdef.TypeImage && strings.HasPrefix(ref.ArtifactID, studioArtifactPrefix) {
+		if filename, source, found := runArtifact(earlier, ref.ArtifactID); found {
+			prior.Filename = filename
+			if filename == "" {
+				prior.Filename = "image.png"
+			}
+			ref.RunID = source
+			ok = true
+		}
+	}
 	if !ok {
 		return flowdef.FileValue{}, codeStudioArtifactMissing, gone
 	}

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"AIServeWeave/common/runtime"
@@ -100,7 +101,21 @@ func (h *handlers) inferenceImages(w http.ResponseWriter, r *http.Request, req i
 // answerInferenceImage 在图像模型上生成一张图片并以 b64_json 作答。图像经有界缓冲读取；
 // 提示词从不写入日志。
 func (h *handlers) answerInferenceImage(w http.ResponseWriter, r *http.Request, model, prompt, size string, images []runtime.ImageInput) {
-	ctx, cancel := context.WithTimeout(r.Context(), h.imagesGenerationTimeout)
+	if model == runtime.APIMartModel {
+		invalid := len(images) > 14
+		for _, im := range images {
+			invalid = invalid || len(im.Data) > runtime.StudioFileLimit
+		}
+		if invalid {
+			writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", "this image model accepts at most 14 references of up to 20 MiB each")
+			return
+		}
+	}
+	timeout := h.imagesGenerationTimeout
+	if len(h.sched.StudioImageCandidates(r.Context(), model)) > 0 && timeout == 120*time.Second {
+		timeout = 10 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 	identity, _ := IdentityFrom(r.Context())
 	meta, stream, candidate, err := h.sched.GenerateImage(ctx, runtime.ImageRequest{

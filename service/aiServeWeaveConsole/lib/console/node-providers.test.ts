@@ -118,6 +118,7 @@ test("parseNodeProviders reads local runtime fields and defaults them for older 
 
 test("kindClass groups every provisionable kind", () => {
   assert.equal(kindClass("openai"), "hosted");
+  assert.equal(kindClass("apimart"), "hosted");
   assert.equal(kindClass("claude"), "cli");
   assert.equal(kindClass("gemini-cli"), "cli");
   assert.equal(kindClass("ollama"), "server");

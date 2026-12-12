@@ -1,5 +1,9 @@
 # aiserveweave-gateway
 
+## Gemini Nano Banana 3（2026-12-12，代码已交付，未连接真实付费上游）
+
+图像 API 与编排支持基础生成和参考图。Studio 专用生成请求支持蒙版及多文件输出，并提供个人图片工程、版本与素材接口。详见 [OpenAPI](openapi.yaml)。 [配置与验收说明](../../docs/studio-nano-banana-3.md)。
+
 ## Claude 提示词缓存设置（2026-12-10）
 
 不带 `safeguards` 的 Claude 原生 `POST /v1/messages` 根据租户鉴权结果统一已有 `ephemeral` 缓存断点的时长。选择 `1h` 时，无断点的请求采用顶层自动缓存。默认 `5m` 时，无断点的请求照常转发。带 `safeguards` 的请求与其他候选保留各自的请求和计费行为。旧控制面未下发此字段时沿用客户端配置。应用该设置后的请求仍受 32 MiB 的 Claude 派发上限；能使用原始请求的其他候选仍可服务。Claude 实际上报的 1 小时写入进入 2 倍计价，缓存命中仍按读取收费。真实上游待验收。

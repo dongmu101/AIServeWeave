@@ -227,6 +227,15 @@ func (d studioFlowDispatcher) GenerateImage(ctx context.Context, call flow.Image
 	if err != nil || target.backend == nil {
 		return flow.MediaReply{}, &flow.Error{Code: codeArtifactStorage}
 	}
+	if d.studio != nil {
+		var result flow.MediaReply
+		if qerr := d.h.withQuota(ctx, func(ctx context.Context) {
+			result, err = d.editImage(ctx, call, identity.TenantID, identity.KeyID, target)
+		}); qerr != nil {
+			return result, &flow.Error{Code: codeRateLimited}
+		}
+		return result, err
+	}
 	images, err := d.referenceImages(ctx, identity.TenantID, call.ReferenceImages)
 	if err != nil {
 		return flow.MediaReply{}, err
@@ -687,9 +696,10 @@ type studioImageModelsJSON struct {
 // studioImageModelJSON 是一个图像模型。ReferenceImages 说明它是否接受参考图（有节点以
 // image_edit 发布了它）。
 type studioImageModelJSON struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	ReferenceImages bool   `json:"reference_images"`
+	Studio          *studioImageProfile `json:"studio,omitempty"`
+	ID              string              `json:"id"`
+	Name            string              `json:"name"`
+	ReferenceImages bool                `json:"reference_images"`
 }
 
 // imageModels implements GET /studio/v1/image-models: the image models this
@@ -709,7 +719,14 @@ func (s *studioFlows) imageModels(w http.ResponseWriter, r *http.Request) {
 		if name == "" {
 			name = m.ID
 		}
-		out.Data = append(out.Data, studioImageModelJSON{ID: m.ID, Name: name, ReferenceImages: len(h.sched.ImageEditCandidates(r.Context(), m.ID)) > 0})
+		var profile *studioImageProfile
+		if len(h.sched.StudioImageCandidates(r.Context(), m.ID)) > 0 {
+			profile = &studioImageProfile{Modes: []string{"generate", "mask", "layers", "svg", "upscale"}, Ratios: runtime.StudioRatios, Resolutions: []string{"1K", "2K", "4K", "8K"}, MaxReferences: 14, MaxBytes: runtime.StudioReferenceLimit, MaxFile: runtime.StudioFileLimit}
+			if m.ID == runtime.APIMartModel {
+				name = "Gemini Nano Banana 3"
+			}
+		}
+		out.Data = append(out.Data, studioImageModelJSON{Studio: profile, ID: m.ID, Name: name, ReferenceImages: len(h.sched.ImageEditCandidates(r.Context(), m.ID)) > 0})
 	}
 	out.DefaultAvailable = h.defaultImagesAvailable()
 	writeStudioJSON(w, http.StatusOK, out)
@@ -935,7 +952,7 @@ func runArtifact(run StudioRun, artifactID string) (filename, runID string, foun
 // nodeArtifacts 列出 t 类型的节点在其输出中所指的文件。
 func nodeArtifacts(t flowdef.NodeType, outputs map[string]string) []flow.Artifact {
 	var list []flow.Artifact
-	if flowdef.IsArtifactField(t, flowdef.FieldArtifacts) {
+	if t == flowdef.NodeImage || flowdef.IsArtifactField(t, flowdef.FieldArtifacts) {
 		_ = json.Unmarshal([]byte(outputs[flowdef.FieldArtifacts]), &list)
 	}
 	for _, field := range []string{flowdef.FieldImage, flowdef.FieldVideo, flowdef.FieldLastFrame} {

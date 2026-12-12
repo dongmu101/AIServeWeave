@@ -54,7 +54,7 @@ func (s *Service) RegisterFile(ctx context.Context, p RegisterFileParams) (model
 		p.Storage == model.FileStorageTenant && p.TenantID == "",
 		!fitsColumn(p.TenantID, model.IDSize),
 		p.ObjectKey == "" || !fitsColumn(p.ObjectKey, 1024),
-		p.BizType != model.FileBizJob && p.BizType != model.FileBizStudioRun && p.BizType != model.FileBizStudioConversation,
+		p.BizType != model.FileBizImageProject && p.BizType != model.FileBizJob && p.BizType != model.FileBizStudioRun && p.BizType != model.FileBizStudioConversation,
 		p.BizID == "" || !fitsColumn(p.BizID, 64),
 		p.Kind == "" || !fitsColumn(p.Kind, 32),
 		!fitsColumn(p.Filename, 512),
@@ -118,7 +118,7 @@ func (s *Service) ListFiles(ctx context.Context, p FileListParams) ([]model.File
 	}
 	if p.Before.IsZero() || p.Limit < 0 ||
 		!oneOf(p.Storage, model.FileStorageDeployment, model.FileStorageTenant) ||
-		!oneOf(p.BizType, model.FileBizJob, model.FileBizStudioRun, model.FileBizStudioConversation) ||
+		!oneOf(p.BizType, model.FileBizImageProject, model.FileBizJob, model.FileBizStudioRun, model.FileBizStudioConversation) ||
 		!oneOf(p.Status, model.FileStatusPending, model.FileStatusReady) {
 		return nil, ErrInvalidInput
 	}

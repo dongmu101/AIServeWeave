@@ -1325,6 +1325,248 @@ paths:
         "503":
           $ref: "#/components/responses/StudioUnavailable"
 
+  /studio/v1/image-projects:
+    get:
+      tags: [studio]
+      summary: 列出本人的图片工程
+      operationId: studioListImageProjects
+      security: [{ studioSession: [] }]
+      responses:
+        "200":
+          description: 单个工程返回 project，列表返回 items（可省略空数组），删除返回空对象
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project: { $ref: "#/components/schemas/StudioImageProject" }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/StudioImageProject" }
+        "401": { $ref: "#/components/responses/StudioUnauthorized" }
+        "503": { $ref: "#/components/responses/StudioUnavailable" }
+    post:
+      tags: [studio]
+      summary: 创建个人图片工程
+      operationId: studioCreateImageProject
+      security: [{ studioSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, document]
+              properties:
+                name: { type: string }
+                document: { $ref: "#/components/schemas/StudioImageDocument" }
+      responses:
+        "200":
+          description: 单个工程返回 project，列表返回 items（可省略空数组），删除返回空对象
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project: { $ref: "#/components/schemas/StudioImageProject" }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/StudioImageProject" }
+        "401": { $ref: "#/components/responses/StudioUnauthorized" }
+        "400": { $ref: "#/components/responses/StudioInvalidRequest" }
+        "409": { $ref: "#/components/responses/StudioConflict" }
+        "503": { $ref: "#/components/responses/StudioUnavailable" }
+  /studio/v1/image-projects/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [studio]
+      summary: 读取工程及图层文档
+      operationId: studioGetImageProject
+      security: [{ studioSession: [] }]
+      responses:
+        "200":
+          description: 单个工程返回 project，列表返回 items（可省略空数组），删除返回空对象
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project: { $ref: "#/components/schemas/StudioImageProject" }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/StudioImageProject" }
+        "401": { $ref: "#/components/responses/StudioUnauthorized" }
+        "404": { $ref: "#/components/responses/StudioNotFound" }
+        "503": { $ref: "#/components/responses/StudioUnavailable" }
+    patch:
+      tags: [studio]
+      summary: 保存一个新版本
+      operationId: studioSaveImageProject
+      security: [{ studioSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, document, base_version]
+              properties:
+                name: { type: string }
+                document: { $ref: "#/components/schemas/StudioImageDocument" }
+                base_version: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: 单个工程返回 project，列表返回 items（可省略空数组），删除返回空对象
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project: { $ref: "#/components/schemas/StudioImageProject" }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/StudioImageProject" }
+        "401": { $ref: "#/components/responses/StudioUnauthorized" }
+        "404": { $ref: "#/components/responses/StudioNotFound" }
+        "400": { $ref: "#/components/responses/StudioInvalidRequest" }
+        "409": { $ref: "#/components/responses/StudioConflict" }
+        "503": { $ref: "#/components/responses/StudioUnavailable" }
+    delete:
+      tags: [studio]
+      summary: 删除工程及所有版本并标记素材待清理
+      operationId: studioDeleteImageProject
+      security: [{ studioSession: [] }]
+      responses:
+        "200":
+          description: 单个工程返回 project，列表返回 items（可省略空数组），删除返回空对象
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project: { $ref: "#/components/schemas/StudioImageProject" }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/StudioImageProject" }
+        "401": { $ref: "#/components/responses/StudioUnauthorized" }
+        "404": { $ref: "#/components/responses/StudioNotFound" }
+        "503": { $ref: "#/components/responses/StudioUnavailable" }
+  /studio/v1/image-projects/{id}/versions:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [studio]
+      summary: 列出最近 100 个版本
+      operationId: studioListImageProjectVersions
+      security: [{ studioSession: [] }]
+      responses:
+        "200":
+          description: 单个工程返回 project，列表返回 items（可省略空数组），删除返回空对象
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project: { $ref: "#/components/schemas/StudioImageProject" }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/StudioImageProject" }
+        "401": { $ref: "#/components/responses/StudioUnauthorized" }
+        "404": { $ref: "#/components/responses/StudioNotFound" }
+        "503": { $ref: "#/components/responses/StudioUnavailable" }
+  /studio/v1/image-projects/{id}/versions/{version}/restore:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: version, in: path, required: true, schema: { type: integer } }
+    post:
+      tags: [studio]
+      summary: 将旧版本恢复为新版本
+      operationId: studioRestoreImageProject
+      security: [{ studioSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [base_version]
+              properties:
+                base_version: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: 单个工程返回 project，列表返回 items（可省略空数组），删除返回空对象
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project: { $ref: "#/components/schemas/StudioImageProject" }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/StudioImageProject" }
+        "401": { $ref: "#/components/responses/StudioUnauthorized" }
+        "404": { $ref: "#/components/responses/StudioNotFound" }
+        "400": { $ref: "#/components/responses/StudioInvalidRequest" }
+        "409": { $ref: "#/components/responses/StudioConflict" }
+        "503": { $ref: "#/components/responses/StudioUnavailable" }
+  /studio/v1/image-projects/{id}/assets:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [studio]
+      summary: 上传素材或复制本人运行的产物
+      operationId: studioUploadImageProjectAsset
+      security: [{ studioSession: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary, description: 最大 128 MiB }
+          application/json:
+            schema:
+              type: object
+              required: [run_id, artifact_id]
+              properties:
+                run_id: { type: string }
+                artifact_id: { type: string }
+      responses:
+        "201":
+          description: 素材标识
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+        "401": { $ref: "#/components/responses/StudioUnauthorized" }
+        "404": { $ref: "#/components/responses/StudioNotFound" }
+        "400": { $ref: "#/components/responses/StudioInvalidRequest" }
+        "409": { $ref: "#/components/responses/StudioConflict" }
+        "503": { $ref: "#/components/responses/StudioUnavailable" }
+  /studio/v1/image-projects/{id}/assets/{asset}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: asset, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [studio]
+      summary: 下载当前工程的素材
+      operationId: studioGetImageProjectAsset
+      security: [{ studioSession: [] }]
+      responses:
+        "200":
+          description: 素材内容
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/StudioUnauthorized" }
+        "404": { $ref: "#/components/responses/StudioNotFound" }
+        "503": { $ref: "#/components/responses/StudioUnavailable" }
+
   /studio/v1/generations:
     get:
       tags: [studio]
@@ -1363,6 +1605,11 @@ paths:
         没有 `flow_id`）。应答 202；之后的读取、事件流、取消与产物下载沿用 `/studio/v1/runs/{id}`
         下的接口，计费、限流与进行中运行数上限也与编排运行相同。提示词按原文使用，其中的花括号
         不会被当作引用。
+
+        高级图片编辑仅限有 studio 能力的模型。传 params.studio 时省略 size，外层 count 为 1。
+        ref_1 至 ref_14 合计不超过 64 MiB，每张不超过 20 MiB。mask 模式另传同尺寸 PNG
+        分片 mask。运行详情的图片步骤 outputs.artifacts 为 JSON 数组字符串，包含全部产物，
+        outputs.image 为主图或 SVG 的 PNG 预览，outputs.studio 为编辑参数 JSON 字符串。
 
         视频的首帧、尾帧与参考图是名为 `first_frame`、`last_frame`、`ref_1`、`ref_2`… 的图片；
         图像的参考图是 `ref_1`…`ref_16`（只有接受参考图的图像模型可用，见 `GET /studio/v1/image-models`
@@ -2230,7 +2477,7 @@ components:
           description: 部署自己的生图工作流是否已配置并注册；为 false 时不指定 model 的 image_generation 节点无法运行
         billed:
           type: boolean
-          description: Studio 生图是否扣费；当前恒为 false
+          description: Studio 平台是否向成员扣费。当前恒为 false，APIMart 的上游费用单独结算。
 
     StudioImageModel:
       type: object
@@ -2241,6 +2488,17 @@ components:
         reference_images:
           type: boolean
           description: 是否接受参考图（有实例以 image_edit 能力发布该模型）
+
+        studio:
+          type: object
+          description: 仅高级图片模型发布此字段
+          properties:
+            modes: { type: array, items: { type: string } }
+            resolutions: { type: array, items: { type: string } }
+            ratios: { type: array, items: { type: string } }
+            max_references: { type: integer }
+            max_bytes: { type: integer }
+            max_file_bytes: { type: integer }
 
     StudioVideoModelList:
       type: object
@@ -2294,9 +2552,40 @@ components:
               run_id: { type: string }
               artifact_id: { type: string }
 
+    StudioImageDocument:
+      type: object
+      description: 最大 1 MiB。画布及各层最多 67108864 像素，素材用工程内 ipa_ 标识引用。
+      required: [width, height, layers, history]
+      properties:
+        width: { type: integer, minimum: 1, maximum: 16384 }
+        height: { type: integer, minimum: 1, maximum: 16384 }
+        cover: { type: string }
+        history: { type: array, items: { type: object } }
+        layers:
+          type: array
+          items:
+            type: object
+            required: [id, w, h]
+            properties:
+              id: { type: string }
+              w: { type: integer }
+              h: { type: integer }
+              asset: { type: string }
+              mask: { type: string }
+
+    StudioImageProject:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        version: { type: integer }
+        cover: { type: string }
+        updated_at: { type: string, format: date-time }
+        document: { $ref: "#/components/schemas/StudioImageDocument" }
+
     StudioImageParams:
       type: object
-      required: [prompt]
+      description: 除超分和有输入图的 SVG 模式外，必须填写 prompt。
       additionalProperties: false
       properties:
         model: { type: string, description: 图像模型；为空时使用部署自己的生图 }
@@ -2306,6 +2595,21 @@ components:
           example: 1024x576
           description: 部署默认时是输出尺寸；指定图像模型时只作为提示交给模型，实际尺寸可能不同
         count: { type: integer, minimum: 1, maximum: 4, default: 1 }
+        studio:
+          type: object
+          required: [mode]
+          additionalProperties: false
+          description: |
+            generate 支持比例、透明 PNG 和批量生成，8K 限 1 张。其他模式不传比例或背景。
+            mask 不传分辨率。layers 与 svg 仅 1K 或 2K，svg 不传格式。
+            upscale 不传提示词，分辨率必填且至少 2K。
+          properties:
+            mode: { type: string, enum: [generate, mask, layers, svg, upscale] }
+            resolution: { type: string, enum: [1K, 2K, 4K, 8K] }
+            ratio: { type: string, example: "16:9" }
+            format: { type: string, enum: [png, jpeg] }
+            background: { type: string, enum: [auto, transparent, opaque] }
+            count: { type: integer, minimum: 1, maximum: 4 }
 
     StudioVideoParams:
       type: object

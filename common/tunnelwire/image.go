@@ -59,11 +59,11 @@ func UnmarshalImageRequest(b []byte) (runtime.ImageRequest, error) {
 
 // validImageEvent accepts exactly one of a bounded meta or a non-empty bounded chunk.
 // validImageEvent 只接受有界元数据或非空有界分块二者之一。
-func validImageEvent(ev runtime.ImageEvent) bool {
+func validImageEvent(ev runtime.ImageEvent, limit int64) bool {
 	if ev.Meta != nil {
 		m := ev.Meta
 		return len(ev.Data) == 0 && m.ContentType != "" && len(m.ContentType) <= maxImageMetaField &&
-			m.Size > 0 && m.Size <= runtime.MaxImageBytes && len(m.RevisedPrompt) <= runtime.MaxImagePromptBytes
+			m.Size > 0 && m.Size <= limit && len(m.RevisedPrompt) <= runtime.MaxImagePromptBytes
 	}
 	return len(ev.Data) > 0 && len(ev.Data) <= runtime.MaxImageChunkBytes
 }
@@ -71,7 +71,13 @@ func validImageEvent(ev runtime.ImageEvent) bool {
 // MarshalImageEvent encodes one image generation stream event.
 // MarshalImageEvent 编码一个图像生成流事件。
 func MarshalImageEvent(ev runtime.ImageEvent) ([]byte, error) {
-	if !validImageEvent(ev) {
+	return marshalImageEvent(ev, runtime.MaxImageBytes)
+}
+func MarshalStudioImageEvent(ev runtime.ImageEvent) ([]byte, error) {
+	return marshalImageEvent(ev, runtime.StudioOutputLimit)
+}
+func marshalImageEvent(ev runtime.ImageEvent, limit int64) ([]byte, error) {
+	if !validImageEvent(ev, limit) {
 		return nil, protocolError("image generation event", nil)
 	}
 	pb := &tunnelv1.ImageGenerateEvent{}
@@ -88,6 +94,12 @@ func MarshalImageEvent(ev runtime.ImageEvent) ([]byte, error) {
 // UnmarshalImageEvent decodes one image generation stream event.
 // UnmarshalImageEvent 解码一个图像生成流事件。
 func UnmarshalImageEvent(b []byte) (runtime.ImageEvent, error) {
+	return unmarshalImageEvent(b, runtime.MaxImageBytes)
+}
+func UnmarshalStudioImageEvent(b []byte) (runtime.ImageEvent, error) {
+	return unmarshalImageEvent(b, runtime.StudioOutputLimit)
+}
+func unmarshalImageEvent(b []byte, limit int64) (runtime.ImageEvent, error) {
 	var pb tunnelv1.ImageGenerateEvent
 	if err := unmarshalPayload(b, &pb, "image generation event"); err != nil {
 		return runtime.ImageEvent{}, err
@@ -103,7 +115,7 @@ func UnmarshalImageEvent(b []byte) (runtime.ImageEvent, error) {
 	case *tunnelv1.ImageGenerateEvent_Data:
 		ev.Data = body.Data
 	}
-	if !validImageEvent(ev) {
+	if !validImageEvent(ev, limit) {
 		return runtime.ImageEvent{}, protocolError("image generation event", nil)
 	}
 	return ev, nil

@@ -46,7 +46,8 @@ function ProducedItem({ runId, item }: { runId: string; item: Produced }) {
   return (
     <div className="grid content-start gap-2">
       {caption ? <p className="text-xs text-muted-foreground">{caption}</p> : null}
-      {item.kind === "image" ? <Picture href={href} name={item.name} /> : (
+      {item.kind === "image" ? <><Picture href={href} name={item.name} />
+        <a className="inline-flex items-center rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground" href={`/media/design?run=${encodeURIComponent(runId)}&artifact=${encodeURIComponent(item.artifactId)}`}>AI 编辑</a></> : (
         <>
           <Player src={href} label="生成的视频" />
           <Button variant="outline" className="justify-self-start" onClick={() => void download(href, "video.mp4")}>

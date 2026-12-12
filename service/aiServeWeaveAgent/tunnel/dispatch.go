@@ -333,6 +333,21 @@ func (d *Dispatcher) run(ctx context.Context, rt runtime.Runtime, spec tunnelwir
 		}
 		return d.sendChunk(sink, payload)
 
+	case tunnelv1.Operation_OPERATION_IMAGE_STUDIO:
+		ir, ok := rt.(runtime.ImageRuntime)
+		if !ok || rt.Descriptor().Kind != runtime.KindAPIMart {
+			return &runtime.RuntimeError{Code: runtime.ErrorCapability, RuntimeID: id, Message: "advanced image operation unavailable"}
+		}
+		body := &chanReader{ctx: ctx, body: req.Body, limit: runtime.StudioReferenceLimit + runtime.StudioFileLimit, id: id}
+		imageReq, err := tunnelwire.ReadStudioImage(reqPayload, body)
+		if err != nil {
+			return err
+		}
+		stream, err := ir.GenerateImage(ctx, imageReq)
+		if err != nil {
+			return err
+		}
+		return forwardStream(sink, stream, tunnelwire.MarshalStudioImageEvent, d.cfg.MaxFrameBytes)
 	case tunnelv1.Operation_OPERATION_IMAGE_GENERATE:
 		ir, ok := rt.(runtime.ImageRuntime)
 		if !ok {

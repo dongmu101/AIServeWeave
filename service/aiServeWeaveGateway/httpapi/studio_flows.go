@@ -32,6 +32,7 @@ const (
 // mountStudioFlows 注册编排与运行端点。
 func (h *handlers) mountStudioFlows(mux *http.ServeMux, st StudioFlowStore, runner *studioRunner, logger *slog.Logger) {
 	s := &studioFlows{h: h, store: st, runner: runner, logger: logger}
+	s.mountProjects(mux)
 	mux.HandleFunc("GET /studio/v1/flows", s.list)
 	mux.HandleFunc("POST /studio/v1/flows", s.create)
 	mux.HandleFunc("GET /studio/v1/flows/{id}", s.get)

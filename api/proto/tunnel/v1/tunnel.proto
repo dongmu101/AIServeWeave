@@ -377,6 +377,7 @@ enum Operation {
   OPERATION_MESSAGES = 14;             // native Anthropic Messages events, not HTTP proxying
   OPERATION_IMAGE_GENERATE = 15;       // one generated image: ImageGenerateEvent meta first, then bounded byte chunks
   OPERATION_MESSAGES_COUNT_TOKENS = 16;
+  OPERATION_IMAGE_STUDIO = 17; // ImageStudioRequest + raw body; ordered ImageGenerateEvent sequences
 }
 
 // MessagesRequest preserves the native inference document, validated by the
@@ -1481,6 +1482,22 @@ message ImageGenerateRequest {
   string key_id = 4;
   string size = 5;
   repeated ImageGenerateInput images = 6;
+}
+
+// The request body concatenates source files in order, followed by the optional PNG mask.
+message ImageStudioRequest {
+  string model = 1;
+  string prompt = 2;
+  string tenant_id = 3;
+  string key_id = 4;
+  string mode = 5;
+  string ratio = 6;
+  string resolution = 7;
+  string background = 8;
+  string format = 9;
+  repeated int64 lengths = 10;
+  int64 mask_length = 11;
+  int32 count = 12;
 }
 
 // ImageGenerateInput is one reference image. content_type is detected from

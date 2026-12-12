@@ -23,6 +23,7 @@
 package memstore
 
 import (
+	ip "AIServeWeave/common/imageproject"
 	"context"
 	"sort"
 	"strings"
@@ -63,6 +64,7 @@ type Store struct {
 	responseTurns        map[string]model.ResponseTurn
 	studioConversations  map[string]model.StudioConversation
 	studioMessages       map[string][]model.StudioMessage
+	projects             map[string][]ip.Project
 	studioFlows          map[string]model.StudioFlow
 	studioFlowVersions   map[string][]model.StudioFlowVersion // by flow id, oldest first
 	studioRuns           map[string]model.StudioFlowRun

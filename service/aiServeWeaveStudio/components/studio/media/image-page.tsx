@@ -29,8 +29,10 @@ export function ImagePage({ catalog, error, history }: { catalog: ImageModelCata
   const setRefs = (refs: Slot[]) => setSlots((current) => ({ ...current, refs }));
   const upload = (file: File): Slot => ({ kind: "upload", file });
 
+  const apimart = form.model === "gemini-nano-banana-3";
+  const maxRefs = apimart ? 14 : MAX_IMAGE_REFERENCE_IMAGES;
   const charge = catalog && !catalog.billed ? "不扣费" : "";
-  const models: PickerModel[] = (catalog?.models ?? []).map((m) => ({ id: m.id, name: m.name, detail: [m.id, m.referenceImages ? "支持参考图" : "", charge].filter(Boolean).join(" · ") }));
+  const models: PickerModel[] = (catalog?.models ?? []).map((m) => ({ id: m.id, name: m.name, detail: [m.id, m.referenceImages ? "支持参考图" : "", m.id === "gemini-nano-banana-3" ? "APIMart 按用量计费" : charge].filter(Boolean).join(" · ") }));
   if (catalog?.defaultAvailable) models.unshift({ id: "", name: "部署默认", detail: ["部署自己的图像生成，按设置的尺寸输出", charge].filter(Boolean).join(" · ") });
 
   const takesRefs = form.model !== "" && (catalog?.models.find((m) => m.id === form.model)?.referenceImages ?? false);
@@ -40,6 +42,8 @@ export function ImagePage({ catalog, error, history }: { catalog: ImageModelCata
     : models.length === 0 ? "没有可用的图像模型，请联系管理员。"
     : !models.some((m) => m.id === form.model) ? "请选择一个图像模型。"
     : form.prompt.trim() === "" ? "请填写提示词。"
+    : refs.length > maxRefs ? `当前模型最多接受 ${maxRefs} 张参考图。`
+    : apimart && refs.some((r) => r.kind === "upload" && r.file.size > 20 * 1024 * 1024) ? "APIMart 单张参考图不能超过 20 MiB。"
     : imageReferencesTooLarge(refs) ? "参考图合计超过 24 MiB，请换小一点的图片或减少张数。" : "";
   return (
     <MediaWorkspace
@@ -53,7 +57,7 @@ export function ImagePage({ catalog, error, history }: { catalog: ImageModelCata
         setForm(parsed.form);
         return "";
       }}
-      cost={charge}
+      cost={apimart ? "APIMart 按用量计费" : charge}
       blocked={blocked}
       body={() => buildGenerationBody("image", imageParams(form), { ...emptySlots(), refs })}
       examples={IMAGE_EXAMPLES}
@@ -75,6 +79,7 @@ export function ImagePage({ catalog, error, history }: { catalog: ImageModelCata
       form={
         <>
           <div className="grid gap-1.5">
+            <a className="text-sm font-medium text-primary underline underline-offset-4" href="/media/design?new=1">打开 AI 图片编辑器 ↗</a>
             <ModelPicker value={form.model} models={models} icon={<ImageIcon />} onChange={(model) => set({ model })} />
             {errors["params.model"] ? <p role="alert" className="text-xs text-destructive">{errors["params.model"]}</p> : null}
           </div>
@@ -85,17 +90,17 @@ export function ImagePage({ catalog, error, history }: { catalog: ImageModelCata
             <div className="grid gap-2">
               <div className="flex items-baseline justify-between gap-3">
                 <p className="text-sm font-medium">参考图像</p>
-                <p className="text-xs text-muted-foreground">{slots.refs.length}/{MAX_IMAGE_REFERENCE_IMAGES}</p>
+                <p className="text-xs text-muted-foreground">{slots.refs.length}/{maxRefs}</p>
               </div>
               {slots.refs.map((slot, i) => (
                 <SlotRow key={i} label={`参考图 ${i + 1}`} slot={slot} error={errors[`inputs.ref_${i + 1}`]}
                   onPick={([file]) => setRefs(slots.refs.map((ref, j) => (j === i ? upload(file) : ref)))}
                   onRemove={() => setRefs(slots.refs.filter((_, j) => j !== i))} />
               ))}
-              {slots.refs.length < MAX_IMAGE_REFERENCE_IMAGES ? (
-                <SlotRow label="参考图" slot={null} multiple onPick={(files) => setRefs([...slots.refs, ...files.map(upload)].slice(0, MAX_IMAGE_REFERENCE_IMAGES))} />
+              {slots.refs.length < maxRefs ? (
+                <SlotRow label="参考图" slot={null} multiple onPick={(files) => setRefs([...slots.refs, ...files.map(upload)].slice(0, maxRefs))} />
               ) : null}
-              <p className="text-xs text-muted-foreground">最多 {MAX_IMAGE_REFERENCE_IMAGES} 张，PNG/JPEG/WebP/GIF，合计不超过 24 MiB。</p>
+              <p className="text-xs text-muted-foreground">最多 {maxRefs} 张，PNG/JPEG/WebP/GIF，{apimart ? "单张不超过 20 MiB，" : ""}合计不超过 24 MiB。</p>
             </div>
           ) : slots.refs.length > 0 ? (
             <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">

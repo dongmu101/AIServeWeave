@@ -100,6 +100,9 @@ func (s *Store) ListFiles(ctx context.Context, filter store.FileFilter) ([]model
 		limit = store.MaxFilePage
 	}
 	q := s.db.WithContext(ctx).Where("created_at < ?", filter.Before)
+	if filter.Storage == model.FileStorageTenant && filter.BizType == "" && filter.Status != model.FileStatusPending {
+		q = q.Where("biz_type <> ?", model.FileBizImageProject)
+	}
 	for column, value := range map[string]string{
 		"storage": filter.Storage, "tenant_id": filter.TenantID, "biz_type": filter.BizType,
 		"kind": filter.Kind, "status": filter.Status,

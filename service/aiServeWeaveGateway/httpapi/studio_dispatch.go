@@ -12,6 +12,7 @@ import (
 
 	"AIServeWeave/common/flowdef"
 	"AIServeWeave/common/reqid"
+	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveGateway/flow"
 )
 
@@ -35,7 +36,8 @@ import (
 // 会记录每一次调用；它也单独经过租户的限流，使用自己的 token 计数，而不是在启动运行的
 // 请求的配额租约早已释放之后，把 token 记到那个请求头上。
 type studioFlowDispatcher struct {
-	h *handlers
+	studio *runtime.StudioImageOptions
+	h      *handlers
 	// session is the X-Session-Id of every call, so the calls of one run
 	// prefer the node that has their prompts cached.
 	// session 是每次调用的 X-Session-Id，使同一运行的调用优先落到缓存了其提示的节点。

@@ -78,7 +78,9 @@ export function EditPage({ runId, artifactId, filename }: { runId: string; artif
       setBridge(instance);
       // Open the artifact named in the URL once the editor is ready.
       // 编辑器就绪后打开 URL 指定的产物。
-      const url = runId && artifactId ? artifactURL(runId, artifactId) : "";
+      const url = /^ip_[\w-]+$/.test(runId) && /^ipa_[\w-]+$/.test(artifactId)
+        ? `/api/studio/image-projects/${runId}/assets/${artifactId}`
+        : runId && artifactId ? artifactURL(runId, artifactId) : "";
       if (url) {
         void run("打开产物", async () => {
           const response = await fetch(url);

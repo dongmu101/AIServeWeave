@@ -1,5 +1,9 @@
 # aiserveweave-agent
 
+## Gemini Nano Banana 3（2026-12-12，代码已交付，未连接真实付费上游）
+
+APIMart 运行时固定官方地址与模型，支持基础图像调用和 Studio 高级编辑。节点配置沿用已有密钥下发机制。默认任务超时 10 分钟，健康检查不发起付费生成。 [配置与验收说明](../../docs/studio-nano-banana-3.md)。
+
 节点侧 Agent 主动出站连接 Gateway，经 mTLS 隧道执行运行时语义请求，不监听公网推理入口。本文只记录**当前交付范围、调用边界、验收状态与未做事项**；配置与后端接入步骤见 [README](README.md)，隧道协议与状态机见 [隧道 README](tunnel/README.md)，部署见 [Agent 部署指南](../../deploy/agent/README.md)。
 
 > **状态口径**

@@ -32,6 +32,13 @@ interface Route {
 export const FLOW_BODY_BYTES = (1 << 20) + 64 * 1024;
 
 const ROUTES: Route[] = [
+  { method: "GET", pattern: ["image-projects"], query: [] },
+  { method: "POST", pattern: ["image-projects"], query: [], maxBody: FLOW_BODY_BYTES },
+  { method: "GET", pattern: ["image-projects", ":id"], query: [] },
+  { method: "PATCH", pattern: ["image-projects", ":id"], query: [], maxBody: FLOW_BODY_BYTES },
+  { method: "DELETE", pattern: ["image-projects", ":id"], query: [] },
+  { method: "GET", pattern: ["image-projects", ":id", "versions"], query: [] },
+  { method: "POST", pattern: ["image-projects", ":id", "versions", ":id", "restore"], query: [], maxBody: FLOW_BODY_BYTES },
   { method: "GET", pattern: ["me"], query: [] },
   { method: "GET", pattern: ["models"], query: [] },
   { method: "GET", pattern: ["conversations"], query: ["q", "cursor", "limit"] },

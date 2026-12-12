@@ -44,6 +44,9 @@ func (s *Scheduler) ImageEditCandidates(ctx context.Context, model string) []Can
 // carries reference images, image_generation otherwise.
 // imageCapability 是请求需要的能力：带参考图时为 image_edit，否则为 image_generation。
 func imageCapability(req runtime.ImageRequest) runtime.Capability {
+	if req.Studio != nil {
+		return runtime.CapabilityImageStudio
+	}
 	if len(req.Images) > 0 {
 		return runtime.CapabilityImageEdit
 	}
@@ -104,10 +107,18 @@ func (s *Scheduler) GenerateImage(ctx context.Context, req runtime.ImageRequest)
 		s.metrics.Dispatch(c, err)
 		s.logDispatchDecision(ctx, "image_generate", c, err)
 		lastErr = err
-		if !retryable(err) {
+		if c.Model == runtime.APIMartModel || req.Studio != nil || !retryable(err) {
 			return runtime.ImageMeta{}, nil, c, err
 		}
 		s.metrics.Retry(capability)
 	}
 	return runtime.ImageMeta{}, nil, Candidate{}, cooled.or(lastErr)
+}
+
+func (s *Scheduler) StudioImageCandidates(ctx context.Context, model string) []Candidate {
+	ctx, ok := admitModel(ctx, model)
+	if !ok {
+		return nil
+	}
+	return s.candidates(ctx, model, runtime.CapabilityImageStudio)
 }

@@ -1,3 +1,8 @@
+
+## Gemini Nano Banana 3（2026-12-12，代码已交付，未连接真实付费上游）
+
+平台运维可在 /operator/node-providers 配置 APIMart 密钥，模型和地址固定，租户表单不显示此选项。 [配置与验收说明](../../docs/studio-nano-banana-3.md)。
+
 ## 运维请求模型筛选（2026-12-11）
 
 `/operator/requests` 可按完整的模型名或路由别名筛选，区分大小写。筛选条件随地址保留，提交新值后从第一页查询。上线需更新 Console 与 ControlPlane，无需数据库迁移。

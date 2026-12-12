@@ -12,6 +12,7 @@ import (
 
 	"AIServeWeave/common/flowdef"
 	"AIServeWeave/common/idgen"
+	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveGateway/flow"
 )
 
@@ -222,6 +223,7 @@ func (rn *studioRunner) lookup(owner StudioOwner, id string) (*studioActiveRun, 
 // 时设置 part，并以 origins 指明它沿用的每个产物存放在哪次运行之下；def 不是已保存的版本时，
 // draft 是所给的 def。
 type studioRunSpec struct {
+	studio  *runtime.StudioImageOptions
 	id      string
 	kind    string
 	flowID  string
@@ -248,8 +250,12 @@ func (rn *studioRunner) start(ctx context.Context, owner StudioOwner, spec studi
 	if closed {
 		return StudioRun{}, errStudioShutdown
 	}
-	engine, err := flow.New(flow.Config{
-		Dispatcher: studioFlowDispatcher{h: rn.h, session: id, files: spec.files, origins: spec.origins},
+	var imageTimeout time.Duration
+	if spec.studio != nil {
+		imageTimeout = 10 * time.Minute
+	}
+	engine, err := flow.New(flow.Config{NodeTimeout: imageTimeout,
+		Dispatcher: studioFlowDispatcher{studio: spec.studio, h: rn.h, session: id, files: spec.files, origins: spec.origins},
 		Clock:      rn.h.clock,
 		OnPanic: func(node string, stack []byte) {
 			rn.logger.Error("a studio flow run panicked", slog.String("run_id", id), slog.String("node_id", node), slog.String("stack", string(stack)))

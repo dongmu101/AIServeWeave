@@ -1,5 +1,9 @@
 # Agent
 
+## Gemini Nano Banana 3
+
+APIMart 运行时固定官方地址与模型，支持基础图像调用和 Studio 高级编辑。节点配置沿用已有密钥下发机制。默认任务超时 10 分钟，健康检查不发起付费生成。 [配置与验收说明](../../docs/studio-nano-banana-3.md)。
+
 节点侧 Agent 的配置与使用说明。交付范围与验收状态见 [STATUS](STATUS.md)，隧道协议见 [隧道 README](tunnel/README.md)，部署见 [Agent 部署指南](../../deploy/agent/README.md)。
 
 平台 Agent 接入后默认不共享给租户。是否共享由运维在「Agent 接入」、审批确认或「Agent 共享设置」中控制，本机 YAML 和自报标签不能开启共享。非共享 Agent 的 Claude Code / Codex 账号仍可按独享商品单独出售，购买权限只覆盖对应账号。见[共享设置](../../docs/agent-sharing.md)。

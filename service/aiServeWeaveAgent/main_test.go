@@ -498,3 +498,26 @@ func TestGeminiImageFactoryRequiresLocalDeclaration(t *testing.T) {
 		})
 	}
 }
+
+func TestAPIMartRegistryDiscovery(t *testing.T) {
+	cfg := runtime.Config{ID: "remote-apimart", Kind: runtime.KindAPIMart, APIKey: "test-only", Models: []string{runtime.APIMartModel}}
+	if err := cfg.Normalize().Validate(); err != nil {
+		t.Fatal(err)
+	}
+	registry, err := newRegistry([]runtime.Config{cfg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt, err := registry.Create(cfg, newDependencies(slog.New(slog.DiscardHandler), metrics.New()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	d, err := rt.Discover(t.Context())
+	if err != nil || len(d.Models) != 1 || d.Models[0].ID != runtime.APIMartModel || d.Models[0].Capabilities[runtime.CapabilityImageStudio].Level != runtime.SupportSupported {
+		t.Fatalf("APIMart discovery = %+v, %v", d, err)
+	}
+	if _, ok := rt.(runtime.ImageRuntime); !ok {
+		t.Fatal("not an image adapter")
+	}
+}

@@ -63,7 +63,9 @@ const (
 	KindOpenAI Kind = "openai"
 	// KindGemini names the Gemini API through Google's OpenAI-compatible endpoint.
 	// KindGemini 表示经 Google OpenAI 兼容端点访问的 Gemini API。
-	KindGemini Kind = "gemini"
+	KindGemini   Kind = "gemini"
+	KindAPIMart  Kind = "apimart"
+	APIMartModel      = "gemini-nano-banana-3"
 	// KindDeepSeek names the DeepSeek API.
 	// KindDeepSeek 表示 DeepSeek API。
 	KindDeepSeek Kind = "deepseek"
@@ -134,7 +136,7 @@ func (k Kind) IsLocalServer() bool {
 // 这类运行时必须在本地声明，因为它们的凭据绝不能被指向 Gateway 选定的地址。
 func (k Kind) IsHosted() bool {
 	switch k {
-	case KindOpenAI, KindGemini, KindDeepSeek, KindKimi, KindQwen, KindZhipu, KindMiniMax, KindOpenAICompatible,
+	case KindOpenAI, KindAPIMart, KindGemini, KindDeepSeek, KindKimi, KindQwen, KindZhipu, KindMiniMax, KindOpenAICompatible,
 		KindAnthropic, KindAnthropicCompatible:
 		return true
 	}
@@ -153,6 +155,7 @@ func (k Kind) IsHosted() bool {
 // 默认值。
 var defaultBaseURLs = map[Kind]string{
 	KindOpenAI:    "https://api.openai.com/v1",
+	KindAPIMart:   "https://api.apimart.ai",
 	KindGemini:    "https://generativelanguage.googleapis.com/v1beta/openai",
 	KindDeepSeek:  "https://api.deepseek.com/v1",
 	KindKimi:      "https://api.moonshot.cn/v1",

@@ -34,7 +34,7 @@ const MAX_MODEL_BYTES = 256;
 const MAX_ACCOUNT_DIR_BYTES = 1024;
 
 /** HOSTED_KINDS mirrors runtime.Kind.IsHosted. / HOSTED_KINDS 镜像 runtime.Kind.IsHosted。 */
-export const HOSTED_KINDS = ["openai", "anthropic", "gemini", "deepseek", "kimi", "qwen", "zhipu", "minimax", "openai_compatible", "anthropic_compatible"] as const;
+export const HOSTED_KINDS = ["apimart", "openai", "anthropic", "gemini", "deepseek", "kimi", "qwen", "zhipu", "minimax", "openai_compatible", "anthropic_compatible"] as const;
 /** HostedKind is one hosted provider kind. / HostedKind 是一种托管供应商种类。 */
 export type HostedKind = (typeof HOSTED_KINDS)[number];
 

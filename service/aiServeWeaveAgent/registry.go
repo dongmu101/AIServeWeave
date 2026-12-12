@@ -18,6 +18,7 @@ import (
 	"AIServeWeave/common/runtime/trtllm"
 	"AIServeWeave/common/runtime/vllm"
 	"AIServeWeave/common/runtime/workflow/comfyui"
+	"AIServeWeave/service/aiServeWeaveAgent/apimart"
 	"AIServeWeave/service/aiServeWeaveAgent/attachments"
 	"AIServeWeave/service/aiServeWeaveAgent/claudecode"
 	"AIServeWeave/service/aiServeWeaveAgent/cliagent"
@@ -189,6 +190,7 @@ func newReloadableRegistry(local *localDeclarations) (runtime.Registry, error) {
 		})
 	}
 	factories := map[runtime.Kind]runtime.Factory{
+		runtime.KindAPIMart:    hostedLocal(apimart.New),
 		runtime.KindOllama:     ollama.New,
 		runtime.KindVLLM:       vllm.New,
 		runtime.KindSGLang:     sglang.New,

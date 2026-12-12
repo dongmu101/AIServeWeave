@@ -101,7 +101,8 @@ const (
 	// CapabilityImageEdit 标记接受参考图（ImageRequest.Images）的图像模型。它总是与
 	// CapabilityImageGeneration 一起发布，从不单独出现；带参考图的请求只路由到带有它的
 	// 模型，因此会忽略参考图的运行时永远不会被选中。
-	CapabilityImageEdit Capability = "image_edit"
+	CapabilityImageEdit   Capability = "image_edit"
+	CapabilityImageStudio Capability = "image_studio_v1"
 )
 
 // CapabilitySource records how a piece of capability evidence was obtained,

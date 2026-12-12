@@ -1,5 +1,9 @@
 # aiserveweave-studio
 
+## Gemini Nano Banana 3
+
+侧栏图片编辑进入 /media/design，支持 Konva 图层、AI 编辑、版本和个人工程。PhotoCraft 保留在 /media/edit。图像生成和历史结果提供 AI 编辑入口。 [配置与验收说明](../../docs/studio-nano-banana-3.md)。
+
 Studio 是面向租户成员的 AI 工作台：与平台上的模型对话，以及在画布上编排、运行 LLM 流程（编排）。规格见 [.scratch/studio-chat-flows/spec.md](../../.scratch/studio-chat-flows/spec.md)，进度见 [STATUS.md](STATUS.md)。
 
 ## 调用链路

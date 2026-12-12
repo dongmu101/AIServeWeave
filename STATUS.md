@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Studio 图片编辑与 APIMart（2026-12-12）
+
+[配置与验收说明](docs/studio-nano-banana-3.md)。平台运维可向节点下发 APIMart 配置。Studio 新增基于 Konva 的图层编辑、AI 蒙版、拆层、分层 SVG、超分与个人云端工程，保留 PhotoCraft。部署需先执行控制面迁移。已验证本机模拟上游、浏览器蒙版与保存重载、MySQL 8.0.43 和 PostgreSQL 18 工程迁移与读写。Agent 默认测试中原有的 CLI 并发默认值断言失败。线上配置、实际费用及真实上游画质待验收。
+
 ## Gateway 流终态与有效首内容（2026-12-11）
 
 推理请求检索能识别 HTTP 200 开流后的失败，并保留实际 HTTP 状态。Gateway 新增按配置路由别名统计的有效首内容耗时与流终态指标，覆盖 Chat Completions、Responses、Anthropic Messages、Ollama Chat/Generate 和 Gemini 流式生成。全仓 Go 默认测试及新增流式用例的竞态检查通过。仅需更新 Gateway，生产基线待采集。指标与查询见 [Gateway](service/aiServeWeaveGateway/STATUS.md#有效首内容与流终态)。

@@ -258,8 +258,9 @@ type Artifact struct {
 // MediaReply 是一次已完成的生图、工作流模板运行或视频生成。Usage 是供应商为此计费的
 // token 数（供应商报告时才有，视频生成会报告）。
 type MediaReply struct {
-	Artifacts []Artifact
-	Usage     Usage
+	ImageOptions string
+	Artifacts    []Artifact
+	Usage        Usage
 }
 
 // Dispatcher makes model calls on the engine's behalf.
