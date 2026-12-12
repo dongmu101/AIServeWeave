@@ -94,10 +94,11 @@ func (stats headlessStats) report(sink runtime.Metrics, id string, attrs []any) 
 // 缓存工具列表的服务可延迟连接，旧版可缺少服务元数据。禁止额外本机服务。
 func (s *messagesSession) checkInit(line []byte, tools []string, lineNumber int) error {
 	var init struct {
-		Servers      []struct{ Name, Status string } `json:"mcp_servers"`
-		ServerErrors []struct{ Name string }         `json:"mcp_server_errors"`
-		PluginErrors []json.RawMessage               `json:"plugin_errors"`
-		Model        string                          `json:"model"`
+		Servers        []struct{ Name, Status string } `json:"mcp_servers"`
+		ServerErrors   []struct{ Name string }         `json:"mcp_server_errors"`
+		PluginErrors   []json.RawMessage               `json:"plugin_errors"`
+		Model          string                          `json:"model"`
+		PermissionMode string                          `json:"permissionMode"`
 	}
 	fail := func(reason string) error { return &cliEventError{line: lineNumber, reason: reason} }
 	if json.Unmarshal(line, &init) != nil {
@@ -107,6 +108,11 @@ func (s *messagesSession) checkInit(line []byte, tools []string, lineNumber int)
 	s.stats.pluginErrors = len(init.PluginErrors)
 	s.stats.modelMismatch = init.Model != "" && s.request.cliModel != "" && init.Model != s.request.cliModel
 	s.mu.Unlock()
+	// Neither mode is ever requested by this adapter. Older CLIs can omit the field.
+	// 本适配器不会请求放行权限或自动编辑。旧版 CLI 可以省略该字段。
+	if init.PermissionMode == "bypassPermissions" || init.PermissionMode == "acceptEdits" {
+		return &cliEventError{line: lineNumber, reason: "unexpected_permission_mode", cause: errUnsafeTools}
+	}
 	native := s.request.isNative()
 	required := !native && len(s.request.Tools) > 0
 	for _, problem := range init.ServerErrors {

@@ -23,7 +23,7 @@ import (
 // antigravitySettings 仅对本次运行（--settings 从不落盘）覆盖用户的权限设置：
 // strict 模式，并对 CLI 文档列出的每个动作命名空间（包括 MCP）设置拒绝规则。
 // agy 仍会把它的工具提供给模型，因此解析器一看到工具步骤就中止回合。
-const antigravitySettings = `{"toolPermission":"strict","allowNonWorkspaceAccess":false,` +
+const antigravitySettings = `{"agentMode":"","toolPermission":"strict","allowNonWorkspaceAccess":false,` +
 	`"permissions":{"allow":[],"ask":[],"deny":["command(*)","unsandboxed(*)","read_file(*)","write_file(*)","read_url(*)","execute_url(*)","mcp(*)"]}}`
 
 // antigravityCleanupTimeout bounds forgetting one turn's conversation.
@@ -43,7 +43,7 @@ func init() {
 		Executables: []string{"agy"},
 		HomeBin:     ".local/bin",
 		PassEnv:     []string{"GEMINI_API_KEY"},
-		SignIn:      []string{"please sign in", "not signed in", "sign-in failed", "sign in required"},
+		SignIn:      []string{"please sign in", "not signed in", "sign-in failed", "sign in required", "authentication required"},
 		// agy updates itself in place; concurrent turns must not see the
 		// binary swapped under them. The name is read from agy 1.5.25.
 		// agy 会就地自我更新；并发回合不应遇到二进制被中途替换。变量名取自 agy 1.5.25。
@@ -137,35 +137,65 @@ type antigravityParser struct {
 	structured   bool
 	output       json.RawMessage
 	failed       bool
+	initialized  bool
 	conversation string
+	cleanupID    string
 	emitted      bool
 	usage        *runtime.Usage
 	done         bool
 }
 
-func (p *antigravityParser) remember(id string) {
-	if p.conversation == "" && conversationID.MatchString(id) {
-		p.conversation = id
+// A turn writes one user event. Only its init can nominate a conversation
+// for cleanup. Never let a step, result or child session change that target.
+// 每次调用只写一条 user 事件。只允许 init 指定清理目标，步骤、结果和子会话都不能改写它。
+func (p *antigravityParser) checkConversation(id string) error {
+	if id == "" {
+		return nil
 	}
+	if !conversationID.MatchString(id) || (p.conversation != "" && id != p.conversation) {
+		return ErrProtocol
+	}
+	p.conversation = id
+	return nil
 }
 
 func (p *antigravityParser) line(event []byte, out sink) (bool, error) {
 	if p.failed {
 		return false, nil
 	}
+	if p.done {
+		return false, ErrProtocol
+	}
 	obj := object(event)
 	switch str(obj, "event") {
 	case "init":
-		p.remember(str(obj, "conversation_id"))
-		p.remember(str(object(obj["init"]), "conversation_id"))
+		if p.initialized || p.conversation != "" {
+			return false, ErrProtocol
+		}
+		p.initialized = true
+		init := object(obj["init"])
+		id, nested := str(obj, "conversation_id"), str(init, "conversation_id")
+		if id == "" {
+			id = nested
+		}
+		if (nested != "" && nested != id) || p.checkConversation(id) != nil {
+			return false, ErrProtocol
+		}
+		p.cleanupID = id
+		if lookup(init, "permission_mode") != nil && str(init, "permission_mode") != "strict" {
+			return false, ErrProtocol
+		}
 		return false, nil
 	case "step_update":
 		step := object(obj["step_update"])
-		p.remember(str(step, "conversation_id"))
-		if str(step, "step_type") == "tool" || lookup(step, "tool_name", "tool_info") != nil {
+		if err := p.checkConversation(str(step, "conversation_id")); err != nil {
+			return false, err
+		}
+		kind := str(step, "step_type")
+		if kind == "tool" || kind == "subagent" || lookup(step, "tool_name", "tool_info", "subagent_info") != nil {
 			return false, ErrUnexpectedTool
 		}
-		if str(step, "step_type") != "agent_response" {
+		if kind != "agent_response" {
 			return false, nil // user_input echo and future step types / user_input 回显及未来新增步骤类型
 		}
 		if str(step, "state") == "ERROR" {
@@ -180,13 +210,12 @@ func (p *antigravityParser) line(event []byte, out sink) (bool, error) {
 		return false, out.text(s)
 	case "result":
 		result := object(obj["result"])
-		p.remember(str(result, "conversation_id"))
+		if err := p.checkConversation(str(result, "conversation_id")); err != nil {
+			return false, err
+		}
 		if str(result, "status") != "SUCCESS" {
 			p.failed = true
 			return false, nil
-		}
-		if p.done {
-			return false, ErrProtocol
 		}
 		if p.structured {
 			p.output = result["structured_output"]
@@ -257,15 +286,15 @@ func antigravityRateLimited(stderr []byte) bool {
 // 提示词不会堆积在运维账户的 HOME 下。尽力而为：失败时文件保留在 agy 写入的位置。
 func antigravityForget(c *call, p parser) {
 	ap, ok := p.(*antigravityParser)
-	if !ok || ap.conversation == "" {
+	if !ok || ap.cleanupID == "" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), antigravityCleanupTimeout)
 	defer cancel()
 	cleanup := *c
 	cleanup.ctx, cleanup.touch = ctx, nil
-	_, _ = cleanup.run([]string{"conversations", "clean", "--yes", ap.conversation}, nil, func([]byte) (bool, error) { return false, nil })
+	_, _ = cleanup.run([]string{"conversations", "clean", "--yes", ap.cleanupID}, nil, func([]byte) (bool, error) { return false, nil })
 	if home := envValue(c.env, "HOME"); home != "" {
-		_ = os.RemoveAll(filepath.Join(home, ".gemini", "antigravity-cli", "brain", ap.conversation))
+		_ = os.RemoveAll(filepath.Join(home, ".gemini", "antigravity-cli", "brain", ap.cleanupID))
 	}
 }

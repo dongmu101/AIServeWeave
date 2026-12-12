@@ -108,7 +108,11 @@ func codexServerFixture() {
 			if output == "" {
 				output = "Hello world"
 			}
-			send(map[string]any{"method": "item/agentMessage/delta", "params": map[string]any{"threadId": "thread1", "turnId": "turn1", "itemId": "message1", "delta": output}})
+			// A final agentMessage may carry text absent from the streamed prefix.
+			// 完成事件中的正文可能比增量多出一段。
+			prefix, _, _ := strings.Cut(output, "-")
+			send(map[string]any{"method": "item/agentMessage/delta", "params": map[string]any{"threadId": "thread1", "turnId": "turn1", "itemId": "message1", "delta": prefix}})
+			send(map[string]any{"method": "item/completed", "params": map[string]any{"threadId": "thread1", "turnId": "turn1", "item": map[string]string{"type": "agentMessage", "id": "message1", "text": output}}})
 			send(map[string]any{"method": "turn/completed", "params": map[string]any{"threadId": "thread1", "turn": map[string]string{"id": "turn1", "status": "completed"}}})
 		default:
 			send(map[string]any{"id": msg.ID, "result": map[string]any{}})

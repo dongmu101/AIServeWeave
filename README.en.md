@@ -84,6 +84,7 @@ Unsupported parameters are rejected by name, never silently dropped. Per-endpoin
 
 ## Documentation
 
+- [Claude Code, Codex and Antigravity references and adapters (中文)](docs/cli-reference.md)
 The documents below are currently written in Chinese.
 
 - [Architecture](docs/architecture.md): protocol compatibility, ComfyUI, scheduling, data model, security, observability

@@ -12,6 +12,42 @@ import (
 	"AIServeWeave/service/aiServeWeaveAgent/internal/cliphase"
 )
 
+// Each agentMessage completes with its full text. Only send a missing suffix.
+// A nil entry marks a completed item. Bound entry count as well as reply bytes
+// because even an empty item has an ID.
+// agentMessage 完成事件携带完整正文，只转发尚未发送的后缀。nil 标记已完成的条目。
+// 空条目也有 ID，因此除正文上限外还限制条目数。
+type replyItems map[string]*strings.Builder
+
+func (items replyItems) next(id, text string, complete bool) (string, error) {
+	const maxItemIDBytes = 256
+	if id == "" || len(id) > maxItemIDBytes {
+		return "", ErrProtocol
+	}
+	sent, exists := items[id]
+	if !exists {
+		if len(items) >= maxFrameBytes/maxItemIDBytes {
+			return "", ErrProtocol
+		}
+		sent = new(strings.Builder)
+		items[id] = sent
+	} else if sent == nil {
+		return "", ErrProtocol
+	}
+	if !complete {
+		sent.WriteString(text)
+		return text, nil
+	}
+	// A stream cannot retract text already delivered to the client.
+	// 流式客户端已收到的文本无法撤回。
+	suffix, ok := strings.CutPrefix(text, sent.String())
+	if !ok {
+		return "", ErrProtocol
+	}
+	items[id] = nil
+	return suffix, nil
+}
+
 // runChat turns canonical history into isolated app-server events. Reply
 // deltas become Content; reasoning summary deltas
 // (item/reasoning/summaryTextDelta) become ReasoningContent, with a blank
@@ -124,6 +160,7 @@ func runChat(p *protocol, dir string, req runtime.ChatRequest, input chatInput, 
 	p.phases.Mark(cliphase.TurnStarted)
 	event := runtime.ChatEvent{ID: turnID, Model: thread.Model}
 	var usage *runtime.Usage
+	replies := make(replyItems)
 	textBytes := 0    // reply and reasoning summary together / 回复与思考摘要合计
 	summaryPart := "" // item and part of the last summary delta / 上一段摘要增量所属的条目与段
 	for {
@@ -149,9 +186,9 @@ func runChat(p *protocol, dir string, req runtime.ChatRequest, input chatInput, 
 			Delta        string          `json:"delta"`
 			ItemID       string          `json:"itemId"`
 			Item         struct {
-				Type string `json:"type"`
-				ID   string `json:"id"`
-				Text string `json:"text"`
+				Type string  `json:"type"`
+				ID   string  `json:"id"`
+				Text *string `json:"text"`
 			} `json:"item"`
 			Turn struct {
 				ID     string          `json:"id"`
@@ -206,15 +243,32 @@ func runChat(p *protocol, dir string, req runtime.ChatRequest, input chatInput, 
 			return emit(event)
 		}
 		switch msg.Method {
-		case "item/agentMessage/delta":
-			if n.ThreadID != thread.Thread.ID || n.TurnID != turnID || n.ItemID == "" {
+		case "item/agentMessage/delta", "item/completed":
+			if n.ThreadID != thread.Thread.ID || n.TurnID != turnID {
 				return ErrProtocol
 			}
-			textBytes += len(n.Delta)
+			complete := msg.Method == "item/completed"
+			if complete {
+				if n.Item.Type != "agentMessage" {
+					continue
+				}
+				if n.Item.Text == nil {
+					return ErrProtocol
+				}
+				n.ItemID, n.Delta = n.Item.ID, *n.Item.Text
+			}
+			delta, err := replies.next(n.ItemID, n.Delta, complete)
+			if err != nil {
+				return err
+			}
+			if delta == "" {
+				continue
+			}
+			textBytes += len(delta)
 			if textBytes > maxFrameBytes {
 				return ErrProtocol
 			}
-			event.Delta = runtime.ChatMessageDelta{Role: "assistant", Content: n.Delta}
+			event.Delta = runtime.ChatMessageDelta{Role: "assistant", Content: delta}
 			if err := emit(event); err != nil {
 				return err
 			}
@@ -262,7 +316,7 @@ func runChat(p *protocol, dir string, req runtime.ChatRequest, input chatInput, 
 			event.FinishReason = "stop"
 			event.Usage = usage
 			return emit(event)
-		case "item/started", "item/completed":
+		case "item/started":
 			if n.ThreadID != thread.Thread.ID || n.TurnID != turnID {
 				return ErrProtocol
 			}

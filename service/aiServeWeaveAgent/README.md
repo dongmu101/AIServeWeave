@@ -1,5 +1,7 @@
 # Agent
 
+[Claude Code、Codex、Antigravity 官方文档与适配代码](../../docs/cli-reference.md)
+
 ## Gemini Nano Banana 3
 
 APIMart 运行时固定官方地址与模型，支持基础图像调用和 Studio 高级编辑。节点配置沿用已有密钥下发机制。默认任务超时 10 分钟，健康检查不发起付费生成。 [配置与验收说明](../../docs/studio-nano-banana-3.md)。

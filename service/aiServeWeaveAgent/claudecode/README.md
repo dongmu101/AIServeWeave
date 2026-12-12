@@ -1,5 +1,7 @@
 # Claude Code CLI 运行时
 
+[Claude Code 官方文档与适配代码](../../../docs/cli-reference.md#claude-code)
+
 同一 Agent 对同一登录目录最多同时运行 8 个 CLI，多个运行时共用这些名额。确认账号受限后会持久停用，停止推理、计数与后台探测。停用范围、告警与手工恢复见 [Agent 账号保护与恢复](../README.md#claude-账号保护与恢复)。
 
 账户订阅用量与余量可在 Agent 本地配置页面查看；查询使用 CLI 实验性的 `get_usage` 控制请求，不执行推理，未提供额度时明确显示暂不可用，详见 [Agent 账户额度说明](../README.md#本地-cli-账户额度)。
@@ -15,6 +17,7 @@ Agent 本地 `kind: claude`，标准库实现，无新增第三方依赖。使�
 Agent 使用 [Claude Code 程序化模式](https://code.claude.com/docs/en/headless)。首次启动和目录刷新都通过 `initialize` 实测流式协议、隔离选项和 `--permission-prompts none`，不发送用户回合。只有 CLI 明确报告不认识该可选参数才去掉它并重新初始化一次。成功后才对新推理进程使用协商结果。保留现有 `dontAsk`、带 `safeguards` 时的 `auto` 与工具隔离规则。订阅登录路径不加 `--bare`。
 
 - 启动探测失败时不发布新目录。若升级后不再接受必需参数（`cli_required_option_unavailable`）或初始化响应不合规（`cli_invalid_initialize_response`），即便保留旧目录也会停止启动新推理和计数进程，健康检查报错。修复 CLI 后等下一次成功发现即可恢复。其他初始化失败记作 `cli_initialize_failed`。可在 Debug 日志查看版本和 `permission_prompts_none`。
+- 如果 `system/init` 明确报告 `bypassPermissions` 或 `acceptEdits`，Agent 以 `unexpected_permission_mode` 中止回合。`assistant`、`user` 或 `stream_event` 带非空 `parent_tool_use_id` 表示子代理消息，按 `unexpected_subagent` 中止，避免混入主会话。
 - 兼容桥接有工具时检查 `system/init` 中的 `aisw_bridge`，接受已连接的 `connected` 和可延迟连接的 `pending`。旧版不报告服务列表时检查桥接工具注册。配置错误、服务缺失或连接异常分别记为 `mcp_bridge_invalid`、`mcp_bridge_missing`、`mcp_bridge_unavailable`。发现意外的本机 MCP 服务或工具时停止回合。插件错误只记数量，初始化模型与请求不一致只记标记，不记录名称、路径或错误原文。
 - 兼容桥接新进程的**最终纯文本 stdin** 最多 10 MiB，按附件转换、拼接历史与指令之后的字节数计算。超过返回 HTTP 413。模型上下文还可能更早用尽，CLI 明确给出本地上下文超限时返回 HTTP 400。两者均返回 `capability_rejected: prompt_too_long`，不触发换节点重试。应缩短输入或压缩历史。此管道限制不套用于原生 Messages 文档、结构化图文输入或存活会话的 MCP 工具结果。原有请求上限 32 MiB 不变。
 - 有 `system/api_retry` 时，回合结束日志给出 `cli_api_retries`、`cli_retry_delay_ms`、`cli_retry_reasons`。每条事件计一次，静默重试无法计入。等待时间取 CLI 声明的计划延迟，单轮累计以 24 小时为限，取消可能导致实际等待更短。重试通知不进入模型输出，也不触发额外调度或账号停用。保留原有最终额度拒绝、首事件前换节点和已提交后不重试规则。

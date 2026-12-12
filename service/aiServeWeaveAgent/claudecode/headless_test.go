@@ -87,9 +87,26 @@ func TestBridgePromptTooLong(t *testing.T) {
 	}
 }
 
+func TestHeadlessRejectsSubagentEvents(t *testing.T) {
+	for _, kind := range []string{"user", "assistant", "stream_event"} {
+		t.Run(kind, func(t *testing.T) {
+			var input bytes.Buffer
+			fmt.Fprintf(&input, `{"type":%q,"parent_tool_use_id":"PRIVATE"}`+"\n", kind)
+			fixtureRound(&input, "", "answer")
+			fmt.Fprintln(&input, `{"type":"result","subtype":"success"}`)
+			s := &messagesSession{ctx: t.Context(), request: testMessagesRequest(), events: make(chan bridgeEvent, 16)}
+			_, err := bridgeEvents(&input, s)
+			if !errors.Is(err, errUnsafeTools) || strings.Contains(err.Error(), "PRIVATE") || len(s.events) != 0 {
+				t.Fatalf("err=%v, events=%d", err, len(s.events))
+			}
+		})
+	}
+}
+
 func TestHeadlessInit(t *testing.T) {
 	for _, tc := range []struct{ name, fields, reason string }{
-		{"connected", `"mcp_servers":[{"name":"aisw_bridge","status":"connected"}]`, ""},
+		{"bypass", `"permissionMode":"bypassPermissions","mcp_servers":[{"name":"aisw_bridge","status":"connected"}]`, "unexpected_permission_mode"},
+		{"connected", `"permissionMode":"dontAsk","mcp_servers":[{"name":"aisw_bridge","status":"connected"}]`, ""},
 		{"pending", `"mcp_servers":[{"name":"aisw_bridge","status":"pending"}]`, ""},
 		{"missing", `"mcp_servers":[]`, "mcp_bridge_missing"},
 		{"no registrations", `"tools":[]`, "mcp_bridge_missing"},

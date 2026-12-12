@@ -1,5 +1,7 @@
 # Codex CLI 后端接入
 
+[Codex CLI 官方文档与适配代码](../../../docs/cli-reference.md#codex-cli)
+
 账户订阅用量与余量可在 Agent 本地配置页面查看；查询使用 app-server 的 `account/rateLimits/read`，不执行推理，详见 [Agent 账户额度说明](../README.md#本地-cli-账户额度)。
 
 `codexcli.New` 已实现 `runtime.InferenceRuntime`；Agent 通过本机已登录的 `codex app-server` 和 stdio JSON-RPC 提供共享推理。`main.go` 注册 `kind: codex`，仅接受本地 YAML 明确声明的运行时 ID。可执行文件由 Agent 的 PATH 提供，模型请求不能携带路径、命令、URL 或凭据。
@@ -34,6 +36,12 @@ Warning: 299 AIServeWeave "Codex compatibility mode: output token limit is not e
 被忽略参数名称使用调用方的实际字段：Chat 的 `max_tokens` / `max_completion_tokens`（同时提供则都列出）、Responses 的 `max_output_tokens`、Anthropic Messages 的 `max_tokens`、Ollama 的 `options.num_predict`。未发送上限时不添加提示。提示取决于实际派发成功的后端，不通过模型名前缀猜测；其他后端继续收到原有上限，不添加 Codex 提示。Agent 同时记录不含请求内容的固定警告；生成的结束原因与用量保持真实后端结果，不伪造 `length` 或截断工具参数。
 
 需要严格输出 token 上限的客户端应选择能够执行该限制的后端。本兼容不放开 `temperature`、`top_p`、`seed`、`stop` 等参数。更新此行为需要同时部署新版 Gateway（HTTP 提示）和 Agent（参数接收）；仅重启旧二进制不会生效。上游限制见 [OpenAI 官方说明](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)。
+
+## 流式回复
+
+同一回合按消息 ID 关联 `item/agentMessage/delta` 与 `item/completed`。完成事件中的 `agentMessage.text` 是该条消息的完整正文。若只收到完成事件则发送全文，收到过增量则只补发缺失的后缀。已发送的前缀不一致、重复完成或完成后又收到该条目的增量时，回合以协议错误结束。只有增量的旧版流仍可正常结束。普通文本回合以 `turn/completed` 确认最终状态。
+
+每回合最多跟踪 4096 个回复条目，单个条目 ID 最长 256 字节，防止大量空消息占用内存。该限制按条目计，同一条目的增量帧数不限。回复与摘要仍共享 1 MiB 上限。
 
 ## 思考内容
 
@@ -130,7 +138,7 @@ report, err := codexcli.Probe(ctx, codexcli.Config{
 
 ## 协议与隔离边界
 
-- 使用 `initialize` → `account/read` → `thread/start` → `turn/start`；开启 `experimentalApi` 后接收 `item/tool/call` 并按请求 ID 返回结果。
+- 使用 `initialize` → `initialized` → `account/read` → `thread/start` → `turn/start`；开启 `experimentalApi` 后接收 `item/tool/call` 并按请求 ID 返回结果。
 - 只接受 ChatGPT 登录，不读取、复制或转发 `auth.json`/token；保留原有认证目录环境变量，过滤 API Key 与网关地址覆盖。
 - 每次独立进程、0700 临时工作目录、ephemeral thread、只读 sandbox；关闭 shell、MCP/插件/Hook 自动加载等非实验能力。收到未允许的 item 或审批请求即失败，不自动批准。
 - 功能开关一律用 `-c features.<名称>=false/true` 设置，不用 `--disable`/`--enable`。codex-cli 0.169.0 实测：`--disable` 遇到 CLI 不认识的名称会在启动时退出（`Unknown feature flag`），而未知的 `-c` 键会被忽略。新版本删掉某个功能时（`multi_agent` 已标为 deprecated），用 `--disable` 会让所有请求与健康检查失败。两种写法的效果相同，`config/read` 报告的功能一致。
@@ -154,4 +162,4 @@ report, err := codexcli.Probe(ctx, codexcli.Config{
 - [Codex app-server](https://learn.chatgpt.com/docs/app-server)
 - [Codex 配置说明](https://learn.chatgpt.com/docs/config-file/config-reference)
 
-实现核对了本机 `codex-cli 0.159.2` 通过 `generate-json-schema --experimental` 生成的协议。没有采用标记为内部用途的 `thread/resume.history` 拼接历史。
+初版核对了 `codex-cli 0.159.2` 生成的协议。本次用 `codex-cli 0.177.3` 的 `generate-json-schema --experimental` 复核了回复增量与条目完成通知。没有采用标记为内部用途的 `thread/resume.history` 拼接历史。

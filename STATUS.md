@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Agent CLI 官方文档与流式回复（2026-12-12）
+
+新增 [Claude Code、Codex 和 Antigravity 文档索引](docs/cli-reference.md)。Agent 可补齐 Codex 完成事件中的回复，拒绝 Claude 意外子代理消息，检查 Antigravity 权限与会话归属。仅需更新 Agent，无需调整配置或迁移数据库。本机测试范围见 [Agent 状态](service/aiServeWeaveAgent/STATUS.md)，未连接生产账号。
+
 ## Claude Code 程序化调用（2026-12-12）
 
 Agent 增加 CLI 启动兼容性与 MCP 状态检查、纯文本输入超限分类和重试诊断。查看全机群重试历史需升级 Gateway、控制面与 Console，并启用现有指标采集。各服务可滚动升级，无需数据库迁移。Claude Code 2.1.346 与模拟上游、本机隧道和模拟指标页验收通过，未使用生产账号。详见 [Agent 说明](service/aiServeWeaveAgent/claudecode/README.md#程序化调用与重试)。

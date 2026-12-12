@@ -1,5 +1,7 @@
 # 编程智能体 CLI 运行时
 
+[Antigravity CLI 官方文档与适配代码](../../../docs/cli-reference.md#antigravity-cli)
+
 Agent 本地 `kind: grok` / `opencode` / `cursor` / `codebuddy` / `qoder` / `pi` / `antigravity`。标准库实现，没有新增第三方依赖。
 
 这些后端复用本机对应 CLI 自己的登录，认证由 CLI 管理；Agent 不读取、导出或转发 token。它们发布 `chat` / `chat_stream` 能力，通过 Gateway 现有的 `/v1/chat/completions`（以及转换到 Chat 的 `/v1/responses`）对外服务。Antigravity 额外支持结构化输出和由调用方执行的函数调用。
@@ -125,7 +127,8 @@ OpenCode 与 Pi 透传所有 `*_API_KEY`，这同样包括托管供应商用的�
 
 - 参数为 `--input-format stream-json --output-format stream-json --disable-slash-commands --settings <JSON> --model <id>`。
 - 每个 agy 进程（包括模型发现与清理）都设置 `AGY_CLI_DISABLE_AUTO_UPDATE=1`，避免 agy 在并发回合期间就地替换自己的二进制。变量名取自 agy 1.5.25 的程序，官方文档没有列出；生产主机应固定 CLI 版本，手动执行 `agy update`。
-- `--settings` 只对本次运行生效，不会写回 `settings.json`。它把 `toolPermission` 设为 `strict`，`allowNonWorkspaceAccess` 设为 `false`，并在 `permissions.deny` 中拒绝官方文档列出的全部动作命名空间：`command(*)`、`unsandboxed(*)`、`read_file(*)`、`write_file(*)`、`read_url(*)`、`execute_url(*)`、`mcp(*)`。
+- `--settings` 只对本次运行生效，不会写回 `settings.json`。它将 `agentMode` 设为空字符串以选择默认执行模式，把 `toolPermission` 设为 `strict`，`allowNonWorkspaceAccess` 设为 `false`，并在 `permissions.deny` 中拒绝官方文档列出的全部动作命名空间：`command(*)`、`unsandboxed(*)`、`read_file(*)`、`write_file(*)`、`read_url(*)`、`execute_url(*)`、`mcp(*)`。
+- 如果 `init.permission_mode` 出现，必须为 `strict`。每进程只处理一个回合。拒绝重复初始化、会话 UUID 不一致及成功结果后的额外事件。只有 `init` 声明的 UUID 可以作为清理目标。未登录时 stderr 中的 `authentication required` 归为认证失败。
 - agy 没有关闭工具的参数。上述设置下它仍会把内建工具（浏览器、子代理、生图等）提供给模型，只是调用会被权限拒绝。所以真正的保障是下一节的「出现工具事件即中止」。实测中，被拒的 `read_file` 先以 `step_type: tool`、`state: ACTIVE` 出现，本包看到这个事件就中止回合。
 - 用户级的插件、技能和 `~/.gemini/GEMINI.md` 仍可能被加载，建议使用专用系统账户。
 - agy 把每个回合都保存到 `~/.gemini/antigravity-cli/` 下，没有关闭持久化的参数。进程退出后（无论回合成功与否；成功时在终止事件发出之后），Agent 按 `init` 事件中的 `conversation_id` 依次执行 `agy conversations clean --yes <id>`，并删除 `brain/<id>/`；前者不会删除 `brain/<id>/` 下的转录。会话 ID 只接受 UUID 格式。清理是尽力而为的，限时 10 秒，失败时文件留在原处。未见于本包实测的其他落盘位置（例如 `conversation_summaries.db`）不在清理范围内。
@@ -138,7 +141,7 @@ OpenCode 与 Pi 透传所有 `*_API_KEY`，这同样包括托管供应商用的�
 - `tool_call` / `tool_use` / `tool_result`；
 - 流式 `tool_use` 块；
 - Pi 的 `tool_execution_*` 与 `toolcall_*`；
-- Antigravity 中 `step_type: tool` 或带 `tool_name` / `tool_info` 的 `step_update`。
+- Antigravity 中 `step_type` 为 `tool` 或 `subagent` 的步骤，以及带 `tool_name`、`tool_info` 或 `subagent_info` 的 `step_update`。
 
 ### 提示词的传递
 

@@ -83,6 +83,7 @@ curl http://127.0.0.1:8080/v1/chat/completions \
 
 ## 文档
 
+- [Claude Code、Codex、Antigravity 官方文档与适配代码](docs/cli-reference.md)
 - [配置索引](docs/configuration.md) · [并发与排队](docs/configuration.md#并发与排队)
 - [架构设计](docs/architecture.md)：协议兼容、ComfyUI、调度、数据模型、安全、可观测性
 - [部署](deploy/README.md) · [数据库升级与恢复](deploy/database-recovery.md)

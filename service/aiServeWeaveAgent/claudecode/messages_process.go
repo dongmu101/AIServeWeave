@@ -493,12 +493,13 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 			return nil, protocolError("oversized_event")
 		}
 		var envelope struct {
-			Type    string          `json:"type"`
-			Subtype string          `json:"subtype"`
-			IsError bool            `json:"is_error"`
-			Error   string          `json:"error"`
-			Tools   []string        `json:"tools"`
-			Event   json.RawMessage `json:"event"`
+			Type            string          `json:"type"`
+			Subtype         string          `json:"subtype"`
+			IsError         bool            `json:"is_error"`
+			ParentToolUseID string          `json:"parent_tool_use_id"`
+			Error           string          `json:"error"`
+			Tools           []string        `json:"tools"`
+			Event           json.RawMessage `json:"event"`
 			// StartupFailureReason names why the CLI refused to start.
 			// StartupFailureReason 说明 CLI 拒绝启动的原因。
 			StartupFailureReason string `json:"startup_failure_reason"`
@@ -516,6 +517,12 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 				return nil, errAccountRestricted
 			}
 			return nil, protocolError("invalid_json")
+		}
+		// Only main-session messages belong to this request. Reject a nested
+		// transcript before its text or errors can affect the parent turn.
+		// 只允许主会话消息，避免子代理的正文或错误影响当前回合。
+		if envelope.ParentToolUseID != "" && (envelope.Type == "assistant" || envelope.Type == "user" || envelope.Type == "stream_event") {
+			return nil, unsafeToolError("unexpected_subagent")
 		}
 		if (envelope.IsError || envelope.Error != "") && restrictedEvent(line) {
 			return nil, errAccountRestricted

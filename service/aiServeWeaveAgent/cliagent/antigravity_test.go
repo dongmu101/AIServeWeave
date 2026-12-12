@@ -44,6 +44,7 @@ while [ "$#" -gt 0 ]; do
 done
 cat > "$HOME/stdin.json"
 cat "$HOME/turn.jsonl"
+if [ -f "$HOME/turn.err" ]; then cat "$HOME/turn.err" >&2; exit 1; fi
 `
 
 // Event lines captured from agy 1.5.25, conversation IDs aside.
@@ -200,7 +201,7 @@ func TestAntigravityChatStreamsReplyAndForgetsConversation(t *testing.T) {
 	if strings.Contains(string(envLog), "AGY_CLI_DISABLE_AUTO_UPDATE=\n") || !strings.Contains(string(envLog), "AGY_CLI_DISABLE_AUTO_UPDATE=1") {
 		t.Fatalf("every agy process must run with auto-update disabled; env log:\n%s", envLog)
 	}
-	for _, want := range []string{"--input-format stream-json", "--output-format stream-json", "--disable-slash-commands", "--model gem-low", `"toolPermission":"strict"`} {
+	for _, want := range []string{"--input-format stream-json", "--output-format stream-json", "--disable-slash-commands", "--model gem-low", `"toolPermission":"strict"`, `"agentMode":""`} {
 		if !strings.Contains(string(args), want) {
 			t.Errorf("argv lacks %q:\n%s", want, args)
 		}
@@ -339,6 +340,57 @@ func TestAntigravityToolStepAbortsAndStillForgets(t *testing.T) {
 	assertForgotten(t, home)
 }
 
+func TestAntigravityAuthenticationRequired(t *testing.T) {
+	// agy 1.5.25, empty login directory. The diagnostic belongs to stderr.
+	// agy 1.5.25 在空登录目录下通过 stderr 报告未登录。
+	const failed = `{"event":"result","result":{"conversation_id":"","status":"ERROR","response":"","error":"authentication failed or timed out"}}`
+	r, home := newFakeAntigravity(t, failed)
+	if _, err := r.ListModels(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "turn.err"), []byte("Error: authentication required. Run 'agy' to log in, then retry.\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := r.Chat(t.Context(), chatRequest("gem-low", "hi"))
+	var re *runtime.RuntimeError
+	if !errors.As(err, &re) || re.Code != runtime.ErrorUnauthorized {
+		t.Fatalf("expected authentication failure, got %v", err)
+	}
+}
+
+func TestAntigravityRunBoundaries(t *testing.T) {
+	other := "c3b66b04-872b-4fbe-a3a4-058a026ef20a"
+	const child = `{"event":"step_update","step_update":{"state":"ACTIVE","step_type":"agent_response","text_delta":"private","subagent_info":{"subagents":[{"role":"worker"}]}}}`
+	for _, tc := range []struct {
+		name  string
+		lines []string
+		want  error
+	}{
+		{"subagent", []string{agyInit, child, agyResult}, ErrUnexpectedTool},
+		{"wrong permission", []string{strings.Replace(agyInit, "strict", "always-proceed", 1), agyDelta, agyResult}, ErrProtocol},
+		{"duplicate init", []string{agyInit, agyInit, agyResult}, ErrProtocol},
+		{"cross step", []string{agyInit, strings.Replace(agyDelta, fakeConversation, other, 1), agyResult}, ErrProtocol},
+		{"cross result", []string{agyInit, strings.Replace(agyResult, fakeConversation, other, 1)}, ErrProtocol},
+		{"after result", []string{agyInit, agyResult, agyDelta}, ErrProtocol},
+		{"duplicate result", []string{agyInit, agyResult, agyResult}, ErrProtocol},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &antigravityParser{}
+			var reply strings.Builder
+			out := sink{text: func(s string) error { reply.WriteString(s); return nil }}
+			var err error
+			for _, line := range tc.lines {
+				if _, err = p.line([]byte(line), out); err != nil {
+					break
+				}
+			}
+			if !errors.Is(err, tc.want) || p.conversation != fakeConversation || p.cleanupID != fakeConversation || (reply.String() != "" && reply.String() != "pong\n") {
+				t.Fatalf("err=%v, conversation=%q, reply=%q", err, p.conversation, reply.String())
+			}
+		})
+	}
+}
+
 func TestAntigravityFailedResultIsTurnError(t *testing.T) {
 	failed := `{"event":"result","result":{"conversation_id":"` + fakeConversation + `","status":"ERROR","response":"","error":"boom"}}`
 	r, home := newFakeAntigravity(t, agyInit, failed)
@@ -353,16 +405,30 @@ func TestAntigravityFailedResultIsTurnError(t *testing.T) {
 	assertForgotten(t, home)
 }
 
+func TestAntigravityResultAloneCannotSelectCleanupTarget(t *testing.T) {
+	r, home := newFakeAntigravity(t, agyResult)
+	if _, err := r.ListModels(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Chat(t.Context(), chatRequest("gem-low", "hi")); err != nil {
+		t.Fatal(err)
+	}
+	args, err := os.ReadFile(filepath.Join(home, "args.log"))
+	if err != nil || strings.Contains(string(args), "conversations clean") {
+		t.Fatalf("unexpected cleanup, args=%q, err=%v", args, err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".gemini", "antigravity-cli", "brain", fakeConversation, "transcript.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAntigravityParserRejectsUnsafeConversationID(t *testing.T) {
-	p := &antigravityParser{}
 	out := sink{text: func(string) error { return nil }, reasoning: func(string) error { return nil }}
 	for _, id := range []string{"--yes", "../../etc", "6aab0f1c-90af-42e4-a0d4-3b0139b54445/x"} {
-		if _, err := p.line([]byte(`{"event":"init","conversation_id":"`+id+`","init":{}}`), out); err != nil {
-			t.Fatal(err)
+		p := &antigravityParser{}
+		if _, err := p.line([]byte(`{"event":"init","conversation_id":"`+id+`","init":{}}`), out); !errors.Is(err, ErrProtocol) || p.conversation != "" {
+			t.Fatalf("conversation = %q, err = %v", p.conversation, err)
 		}
-	}
-	if p.conversation != "" {
-		t.Fatalf("conversation = %q, want none remembered", p.conversation)
 	}
 }
 

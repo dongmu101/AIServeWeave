@@ -234,6 +234,55 @@ func protocolFixture(mode string) []byte {
 	return b.Bytes()
 }
 
+func TestCompletedAgentMessage(t *testing.T) {
+	delta := func(id, text string) string {
+		return fmt.Sprintf(`{"method":"item/agentMessage/delta","params":{"threadId":"thread1","turnId":"turn1","itemId":%q,"delta":%q}}`, id, text)
+	}
+	completed := func(id, text string) string {
+		return fmt.Sprintf(`{"method":"item/completed","params":{"threadId":"thread1","turnId":"turn1","item":{"type":"agentMessage","id":%q,"text":%q}}}`, id, text)
+	}
+	const end = `{"method":"turn/completed","params":{"threadId":"thread1","turn":{"id":"turn1","status":"completed"}}}`
+	for _, tc := range []struct {
+		name    string
+		lines   []string
+		want    string
+		failure error
+	}{
+		{"complete only", []string{completed("a", "你好")}, "你好", nil},
+		{"prefix", []string{delta("a", "你"), delta("a", "好"), completed("a", "你好！")}, "你好！", nil},
+		{"identical", []string{delta("a", "ok"), completed("a", "ok")}, "ok", nil},
+		{"multiple", []string{delta("a", "ok"), completed("a", "ok"), completed("b", "ok")}, "okok", nil},
+		{"conflict", []string{delta("a", "x"), completed("a", "private")}, "x", ErrProtocol},
+		{"late delta", []string{completed("a", "ok"), delta("a", "private")}, "ok", ErrProtocol},
+		{"duplicate", []string{completed("a", "ok"), completed("a", "ok")}, "ok", ErrProtocol},
+		{"missing id", []string{completed("", "private")}, "", ErrProtocol},
+		{"wrong thread", []string{strings.Replace(completed("a", "private"), "thread1", "thread2", 1)}, "", ErrProtocol},
+		{"missing text", []string{strings.Replace(completed("a", "ok"), `,"text":"ok"`, "", 1)}, "", ErrProtocol},
+		{"shared limit", []string{delta("a", strings.Repeat("x", maxFrameBytes-512)), completed("b", strings.Repeat("y", 513))}, strings.Repeat("x", maxFrameBytes-512), ErrProtocol},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := append(protocolFixture("eof"), strings.Join(append(tc.lines, end), "\n")...)
+			p := &protocol{scanner: bufio.NewScanner(bytes.NewReader(data)), output: io.Discard}
+			p.scanner.Buffer(nil, maxFrameBytes+1)
+			req := chatRequest()
+			input, err := prepareChat(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got strings.Builder
+			var stop bool
+			err = runChat(p, "/tmp/isolated", req, input, nil, func(e runtime.ChatEvent) error {
+				got.WriteString(e.Delta.Content)
+				stop = e.FinishReason == "stop"
+				return nil
+			})
+			if !errors.Is(err, tc.failure) || got.String() != tc.want || stop != (tc.failure == nil) {
+				t.Fatalf("got %d bytes, stop=%v, err=%v, want %d bytes, err=%v", got.Len(), stop, err, len(tc.want), tc.failure)
+			}
+		})
+	}
+}
+
 // TestRuntimeProtocol covers callback isolation, early deltas, and terminal failures.
 // TestRuntimeProtocol 覆盖回调隔离、提前到达的增量及终态失败。
 func TestRuntimeProtocol(t *testing.T) {
