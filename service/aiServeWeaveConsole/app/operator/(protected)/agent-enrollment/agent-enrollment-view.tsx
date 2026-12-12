@@ -28,8 +28,8 @@ export function AgentEnrollmentView() {
   const host = React.useSyncExternalStore(subscribeNothing, siteHost, () => "");
   const [registryInput, setRegistry] = React.useState<string | null>(null);
   const [gatewayInput, setGateway] = React.useState<string | null>(null);
-  const registry = registryInput ?? ca.data?.registryAddr ?? (host ? `registry.${host}:9443` : "");
-  const gateway = gatewayInput ?? ca.data?.gatewayAddr ?? (host ? `agent.${host}:8443` : "");
+  const registry = registryInput ?? ca.data?.registryAddr ?? (host ? `registry.${host}:443` : "");
+  const gateway = gatewayInput ?? ca.data?.gatewayAddr ?? (host ? `agent.${host}:443` : "");
   const [shared, setShared] = React.useState(false);
   const [ttl, setTTL] = React.useState("60");
   const [pending, setPending] = React.useState(false);
@@ -61,8 +61,8 @@ export function AgentEnrollmentView() {
     <section className="grid gap-4 rounded-xl border bg-card p-4" aria-labelledby="addresses-title">
       <h2 id="addresses-title" className="font-semibold"><Message id="operator.enrollmentAddresses" /></h2>
       <p className="text-sm text-muted-foreground"><Message id="operator.enrollmentAddressesNote" /></p>
-      <label className="grid gap-2 text-sm" htmlFor="enrollment-registry"><Message id="operator.enrollmentRegistry" /><Input id="enrollment-registry" required maxLength={253} value={registry} onChange={e => setRegistry(e.target.value)} placeholder="registry.open7x.com:9443" disabled={pending} /></label>
-      <label className="grid gap-2 text-sm" htmlFor="enrollment-gateway"><Message id="operator.enrollmentGateway" /><Input id="enrollment-gateway" required maxLength={253} value={gateway} onChange={e => setGateway(e.target.value)} placeholder="agent.open7x.com:8443" disabled={pending} /></label>
+      <label className="grid gap-2 text-sm" htmlFor="enrollment-registry"><Message id="operator.enrollmentRegistry" /><Input id="enrollment-registry" required maxLength={253} value={registry} onChange={e => setRegistry(e.target.value)} placeholder="registry.open7x.com:443" disabled={pending} /></label>
+      <label className="grid gap-2 text-sm" htmlFor="enrollment-gateway"><Message id="operator.enrollmentGateway" /><Input id="enrollment-gateway" required maxLength={253} value={gateway} onChange={e => setGateway(e.target.value)} placeholder="agent.open7x.com:443" disabled={pending} /></label>
     </section>
     <section className="grid gap-2 rounded-xl border bg-card p-4">
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={shared} disabled={pending} onChange={event => setShared(event.target.checked)} /><Message id="operator.shareWithTenants" /></label>

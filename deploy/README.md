@@ -5,8 +5,10 @@ deploy/install.sh \
   --owner-email <控制台邮箱> \
   --operator-email <运维邮箱> \
   --https \
-  --advertise-addr agent.open7x.com:8443 \
+  --advertise-addr agent.open7x.com:443 \
   --agent-public-url https://www.open7x.com
+
+`--advertise-addr` 的 443 指宿主机 Nginx 的 SNI 入口，安装后按下文「公网 443 入口」配置 Nginx。
 
 make release VERSION=v3.0.0
 
@@ -22,9 +24,56 @@ deploy/upgrade.sh
 
 升级会重建 Gateway。Compose 给 Gateway 的 `stop_grace_period` 为 75 秒：Gateway 收到 SIGTERM 后先等进行中的请求结束，再关闭 Agent 隧道，每段最多 30 秒，空闲时立即退出。新容器开始监听并等 Agent 重新连上之前，单副本部署的新请求会短暂收到 502 或 503，客户端重试即可。
 
+## 公网 443 入口
+
+网站、Agent 隧道和 Registry 共用宿主机的 443。Nginx 的 stream 层读取 TLS ClientHello 里的 SNI 后分流，不解密：
+
+| SNI | 去向 | TLS 由谁终结 |
+| --- | --- | --- |
+| `agent.open7x.com` | Gateway 隧道 `127.0.0.1:8443` | Gateway（mTLS） |
+| `registry.open7x.com` | Registry `127.0.0.1:9443` | Registry（mTLS） |
+| 其他（www、api、studio） | Nginx http 层 `127.0.0.1:4443` | Nginx |
+
+隧道和 Registry 用 Registry 签发的证书做双向认证，Gateway 从 Agent 的客户端证书读出节点身份，Agent 只信任 Registry 的 CA。所以这两个域名不能像 `api` 那样在 Nginx 终结 TLS，只能透传；DNS 必须是仅 DNS（Cloudflare 灰色云）。只开放 443 还能避开部分线路或防火墙对非常用端口的拦截。
+
+配置步骤：
+
+1. 确认 Nginx 带 stream 模块：`nginx -V 2>&1 | grep -oE 'with-stream(_ssl_preread_module)?' | sort -u` 应输出两行。Debian/Ubuntu 发行版的包需要 `apt install libnginx-mod-stream`。
+2. 备份 `/etc/nginx`。把 [nginx.stream.example.conf](nginx.stream.example.conf) 放到 `/etc/nginx/aisw-stream.conf`，在 `/etc/nginx/nginx.conf` 的最外层（`http {}` 之外）加 `include /etc/nginx/aisw-stream.conf;`。
+3. 按 [nginx.example.conf](nginx.example.conf) 更新 `/etc/nginx/conf.d/aiserveweave.conf`：HTTPS 站点改为 `listen 127.0.0.1:4443 ssl proxy_protocol`，真实 IP 改由 PROXY 协议头还原，转发头和日志使用 `$client_ip`。
+4. `nginx -t && systemctl restart nginx`。443 从 http 层移到 stream 层，必须 restart，网站中断约 1 秒。之后只改 http 层内容时用 reload 即可。
+5. 自检：
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://api.open7x.com/v1/models          # 401 或 200
+openssl s_client -connect 127.0.0.1:443 -servername agent.open7x.com </dev/null 2>/dev/null | grep -m1 subject
+openssl s_client -connect 127.0.0.1:443 -servername registry.open7x.com </dev/null 2>/dev/null | grep -m1 subject
+tail -n 3 /var/log/nginx/access.log      # 第一列是客户端 IP，不是 127.0.0.1
+tail -f /var/log/nginx/stream.log        # sni=... upstream=...（连接关闭时才写入）
+ss -Htn state established '( sport = :443 )' | awk '{print $4}' | sort | uniq -c   # 当前连在 443 上的对端
+```
+
+Registry 签发的服务端证书 CN 都是 `aiserveweave-registry`，Gateway 隧道证书也一样，校验看 SAN 里的域名。
+
+### 从 8443 / 9443 迁移
+
+已有部署的 `deploy/.env` 保留旧端口，升级不会自动切换。按以下顺序迁移，每一步都可单独回退：
+
+1. 按上面的步骤配置 Nginx。此时 8443 与 9443 仍对外开放，现有节点不受影响。
+2. 在 `deploy/.env` 设置 `GATEWAY_ADVERTISE_ADDR=agent.open7x.com:443`、`REGISTRY_ADVERTISE_ADDR=registry.open7x.com:443`，然后执行 `docker compose up -d gateway controlplane`。Gateway 经名册把新地址推给所有已连接的 Agent，新签发的接入包与安装命令也使用 443。Agent 收到名册后会关闭 8443 上的种子连接、改拨 443，因此切换前先确认每个节点都能访问 `agent.open7x.com:443`，否则该节点会离线。
+3. 在 Gateway 主机用 `ss -Htn state established '( sport = :443 )'` 确认各节点的公网 IP 已连在 443 上，节点日志出现 `tunnel connected`。`stream.log` 只在连接关闭时写入，长连的隧道不会立刻出现在里面。
+4. Agent 重启时先拨本地 `agent.yaml` 的 `gateway.endpoints`，再由名册接管。把各节点的 `endpoints` 与 `registry` 改为 `:443`；未改的节点在 8443 关闭后重启会连不上。
+5. 所有节点都已改完后，在 `deploy/.env` 设置 `GATEWAY_TUNNEL_BIND=127.0.0.1`、`REGISTRY_BIND=127.0.0.1`，执行 `docker compose up -d gateway registry` 关闭公网直连端口，并在安全组中关掉 8443 与 9443。也可以保留它们作为备用入口。
+
+运维注意：
+
+- restart Nginx 会断开所有隧道，Agent 会在几秒内重连。只改站点内容时用 reload。
+- Gateway 看到的隧道对端都是 `127.0.0.1`，节点的公网 IP 只记录在 `stream.log`（连接关闭时写入），在线连接用 `ss` 查看。
+- stream 层的 `proxy_timeout` 是两次读写之间的最长间隔，不能短于 api 站点的 `proxy_read_timeout`（3600 秒），否则长时间没有输出的 SSE 会被切断。
+
 ## 对话等待队列
 
-Compose 默认使用 Redis 为候选全部繁忙的新对话请求排队，最长等待 20 秒。可在 `deploy/.env` 设置 `GATEWAY_CHAT_QUEUE_MAX_WAIT` 并重建 Gateway。设为 `0` 可关闭排队。多副本部署需让所有副本支持 Redis 对话队列，并使用相同的 `-chat-queue-name`。详见 [Gateway 对话等待队列](../service/aiServeWeaveGateway/STATUS.md#对话请求的全集群等待队列redis2026-11-14)。
+Compose 默认使用 Redis 为候选全部繁忙的新对话请求排队，最长等待 600 秒（`.env` 未设置时；Gateway 自身在配置 Redis 时的默认值为 20 秒）。可在 `deploy/.env` 设置 `GATEWAY_CHAT_QUEUE_MAX_WAIT` 并重建 Gateway。设为 `0` 可关闭排队。多副本部署需让所有副本支持 Redis 对话队列，并使用相同的 `-chat-queue-name`。详见 [Gateway 对话等待队列](../service/aiServeWeaveGateway/STATUS.md#对话请求的全集群等待队列redis2026-11-14)。
 
 ## 跨地域隧道网络调优
 
@@ -72,7 +121,7 @@ sudo tc filter add dev "$IFACE" parent 1: protocol ip u32 match ip sport 8443 0x
 sudo tc qdisc del dev "$IFACE" root
 ```
 
-过滤器只作用于隧道端口（默认 8443）发出的包；单向 100ms 加上回程即约 200ms RTT。切勿在承载线上流量的网卡上执行。
+过滤器只作用于隧道端口（默认 8443）发出的包，测试时让 Agent 直连该端口，不要经 Nginx 443 入口。单向 100ms 加上回程即约 200ms RTT。切勿在承载线上流量的网卡上执行。
 
 ## 服务日志文件
 
@@ -105,6 +154,8 @@ grep -F '"edge_request_id":"<入口请求 ID>"' logs/gateway/gateway.log*
 入口日志另含 `request_length`、收到的 `Content-Length`、`Content-Encoding`、`Transfer-Encoding`、`request_completion` 和 `upstream_status`。`request_length` 包含请求行和请求头。排查上传时，使用入口记录的 `content_length` 对照 Gateway 的 `body_bytes`，结合完成状态和上游状态判断故障阶段。
 
 已有部署需升级 Gateway，并同步 [Nginx 示例](nginx.example.conf) 中的 `aisw_api` 日志格式、API 的 `access_log` 和 `X-Edge-Request-Id` 转发配置。运行 `nginx -t` 校验配置后重载 Nginx。
+
+经「公网 443 入口」接入后，访问日志第一列是 `$client_ip`：直连时为 PROXY 协议头里的真实对端，经 Cloudflare 时为 `CF-Connecting-IP`。
 
 ## 对象存储
 

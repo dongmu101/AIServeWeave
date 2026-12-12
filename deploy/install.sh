@@ -41,7 +41,8 @@ usage() {
 部署选项:
   --https                    Console 部署在 HTTPS 反向代理之后，启用 Secure Cookie
   --signup                   开启租户自助注册（控制面与 Console 同时开启）
-  --advertise-addr HOST:PORT Agent 拨号的 Gateway 隧道地址（默认 127.0.0.1:8443）
+  --advertise-addr HOST:PORT Agent 拨号的 Gateway 隧道地址（默认取 .env.example 的
+                             agent.open7x.com:443，需配置 Nginx 443 SNI 入口；未配置时用 HOST:8443）
   --agent-public-url URL     平台对外的 HTTPS 站点地址，开启 Agent 一行命令安装（如 https://www.open7x.com）
   --local-discovery          保留 Gateway 对 host.docker.internal 上 Ollama/vLLM 的发现
                              （Linux 原生 Docker 默认关闭，因为该主机名无法解析）

@@ -259,9 +259,12 @@ services:
       - ./logs/registry:/var/log/aisw
       - registry-data:/data
     ports:
-      # Remote Agents register and renew over TLS; restrict ingress to their source IPs.
-      # 远程 Agent 通过 TLS 注册与续期；入站访问应限制为节点的出口 IP。
-      - "0.0.0.0:${REGISTRY_PORT:-9443}:9443"
+      # Remote Agents normally reach this through the host's Nginx 443 SNI
+      # entry (deploy/nginx.stream.example.conf). REGISTRY_BIND=127.0.0.1
+      # closes the direct public port once every node dials 443.
+      # 远程 Agent 通常经宿主机 Nginx 443 的 SNI 入口到达这里（deploy/nginx.stream.example.conf）。
+      # 所有节点改走 443 后，设 REGISTRY_BIND=127.0.0.1 关闭公网直连端口。
+      - "${REGISTRY_BIND:-0.0.0.0}:${REGISTRY_PORT:-9443}:9443"
       - "127.0.0.1:${REGISTRY_METRICS_PORT:-9091}:9091"
     depends_on:
       logs-init:
@@ -330,8 +333,8 @@ services:
       # Public Registry and Gateway tunnel addresses written into tenant node
       # enrollment bundles (controlplane.yaml's TenantNodes).
       # 写进商户自有节点接入包的 Registry 与 Gateway 隧道对外地址（controlplane.yaml 的 TenantNodes）。
-      AISW_TENANT_NODE_REGISTRY_ADDR: ${REGISTRY_ADVERTISE_ADDR:-registry.open7x.com:9443}
-      AISW_TENANT_NODE_GATEWAY_ADDR: ${GATEWAY_ADVERTISE_ADDR:-agent.open7x.com:8443}
+      AISW_TENANT_NODE_REGISTRY_ADDR: ${REGISTRY_ADVERTISE_ADDR:-registry.open7x.com:443}
+      AISW_TENANT_NODE_GATEWAY_ADDR: ${GATEWAY_ADVERTISE_ADDR:-agent.open7x.com:443}
       # Platform origin written into Agent install commands (controlplane.yaml's
       # AgentInstall.PublicURL); empty keeps code issuing off.
       # 写进 Agent 安装命令的平台站点地址（controlplane.yaml 的 AgentInstall.PublicURL）；
@@ -646,9 +649,11 @@ services:
       - --aisw-capture-logs
       - -addr=:8080
       - -tunnel-addr=:8443
-      # Advertise the DNS-only endpoint reachable by remote Agents. Existing .env values override it.
-      # 通告远程 Agent 可达的仅 DNS 入口；已有 .env 值会覆盖这里的默认值。
-      - -tunnel-advertise-addr=${GATEWAY_ADVERTISE_ADDR:-agent.open7x.com:8443}
+      # Advertise the DNS-only endpoint reachable by remote Agents: the Nginx
+      # 443 SNI entry that passes the TLS stream through to :8443 untouched.
+      # Existing .env values override it.
+      # 通告远程 Agent 可达的仅 DNS 入口：Nginx 443 按 SNI 原样透传到 :8443；已有 .env 值会覆盖这里的默认值。
+      - -tunnel-advertise-addr=${GATEWAY_ADVERTISE_ADDR:-agent.open7x.com:443}
       # 全部三份材料都来自 Registry 的 data volume：registry-init 签出的那张证书，
       # 以及 Registry 自己生成的 CA bundle。
       #
@@ -683,8 +688,8 @@ services:
       - -artifact-storage-webdav-url=${AISW_ARTIFACT_STORAGE_WEBDAV_URL:-}
       - -artifact-storage-webdav-dir=${AISW_ARTIFACT_STORAGE_WEBDAV_DIR:-}
       - -redis-addr=redis:6379
-      # 对话等待队列默认开启，最长等待 20s。工作流队列按需开启。两个队列共用上面的 Redis。
-      # Chat queueing defaults to a 20s wait. The workflow queue is opt-in. Both use the Redis above.
+      # 对话等待队列默认开启，最长等待 600s。工作流队列按需开启。两个队列共用上面的 Redis。
+      # Chat queueing defaults to a 600s wait. The workflow queue is opt-in. Both use the Redis above.
       - -chat-queue-max-wait=${GATEWAY_CHAT_QUEUE_MAX_WAIT:-600s}
       # - -workflow-queue-max-wait=5m
       # - -workflow-queue-max-waiters=256
@@ -780,9 +785,12 @@ services:
       - ./logs/gateway:/var/log/aisw
     ports:
       - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
-      # The Agent tunnel terminates mTLS directly; the HTTP API stays behind Nginx.
-      # Agent 隧道直接终结 mTLS；HTTP API 继续通过 Nginx 接入。
-      - "0.0.0.0:${GATEWAY_TUNNEL_PORT:-8443}:8443"
+      # The Gateway terminates the tunnel's mTLS itself; Nginx's 443 SNI entry
+      # only passes the TCP stream through. GATEWAY_TUNNEL_BIND=127.0.0.1
+      # closes the direct public port once every node dials 443.
+      # 隧道的 mTLS 由 Gateway 自己终结，Nginx 443 的 SNI 入口只透传 TCP。
+      # 所有节点改走 443 后，设 GATEWAY_TUNNEL_BIND=127.0.0.1 关闭公网直连端口。
+      - "${GATEWAY_TUNNEL_BIND:-0.0.0.0}:${GATEWAY_TUNNEL_PORT:-8443}:8443"
       - "127.0.0.1:${GATEWAY_METRICS_PORT:-9090}:9090"
     depends_on:
       logs-init:
