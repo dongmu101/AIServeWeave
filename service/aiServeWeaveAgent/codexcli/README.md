@@ -4,7 +4,7 @@
 
 账户订阅用量与余量可在 Agent 本地配置页面查看；查询使用 app-server 的 `account/rateLimits/read`，不执行推理，详见 [Agent 账户额度说明](../README.md#本地-cli-账户额度)。
 
-`codexcli.New` 已实现 `runtime.InferenceRuntime`；Agent 通过本机已登录的 `codex app-server` 和 stdio JSON-RPC 提供共享推理。`main.go` 注册 `kind: codex`，仅接受本地 YAML 明确声明的运行时 ID。可执行文件由 Agent 的 PATH 提供，模型请求不能携带路径、命令、URL 或凭据。
+`codexcli.New` 已实现 `runtime.InferenceRuntime`；Agent 通过本机已登录的 `codex app-server` 和 stdio JSON-RPC 提供共享推理。`main.go` 注册 `kind: codex`，运行时可[自动发现或通过本地 YAML 声明](../README.md#codex)。可执行文件由 Agent 的 PATH 提供，模型请求不能携带路径、命令、URL 或凭据。
 
 登录凭据留在 Agent，客户端工具在各用户自己的电脑执行。Gateway 复用已有鉴权、模型路由、配额和 Chat/ChatStream 隧道，Responses 工具与历史在前门转换成共享 runtime 类型。
 
@@ -72,9 +72,28 @@ app-server 发来的单帧最多 1 MiB，一个回合的生成文本（回复加
 
 回合之外的本机失败：协议流损坏（`ErrProtocol`）、出现未放行的条目或审批请求（`ErrUnexpectedTool`）、加载了未获准的指令文件（`ErrIsolation`），2026-11-18 起都按 `upstream_error` 报告，与 Claude 运行时对同类失败的处理一致。此前它们以 400 `protocol_error` 应答，客户端会误以为是自己的请求有问题。请求本身不合法（`ErrConfig`）仍是 400。
 
-app-server 失败时，Agent 只保留其标准错误的最后 8 KiB，并归入固定分类附在错误信息末尾，例如 `Codex operation failed: upstream_error (cli_stderr: login_required)`。这条信息会出现在健康状态与 Gateway 日志中，原文从不离开 Agent。分类有：`login_required`、`unknown_option`、`config_invalid`、`database_locked`、`disk_full`、`out_of_memory`、`too_many_open_files`、`permission_denied`、`network`、`crashed`，无法识别时为 `other`。
+app-server 失败时，Agent 只保留其标准错误的最后 8 KiB，并归入固定分类，例如 `Codex operation failed: upstream_error (cli_stderr: login_required)`。这条信息会出现在健康状态与 Gateway 日志中，原文从不离开 Agent。分类有 `login_required`、`node_missing`、`unknown_option`、`config_invalid`、`database_locked`、`disk_full`、`out_of_memory`、`too_many_open_files`、`permission_denied`、`network`、`crashed`，无法识别时为 `other`。
 
 2026-11-18 之前，额度以外的失败一律是 `upstream_error`。上下文过长这类调用方造成的错误也会以 502 应答并计入熔断，同一用户反复重试可能让整个节点被熔断。
+
+### 健康检查失败排查
+
+健康检查和目录探测在等待应答时失败，会附上调用阶段和原因。例如 `(initialize: stream_closed, exit 127)` 表示初始化还没收到应答，CLI 输出流就已关闭，进程退出码为 127。只有拿到正退出码时才显示该值。其他分类包括写入失败 `write_failed`、应答无效 `invalid_reply`、收到 RPC 错误 `rpc_error` 和意外工具或审批请求 `unexpected_tool`。原始应答和错误正文均不显示。
+
+- `node_missing` 表示 npm 启动脚本找不到 Node.js。macOS 正式安装的 Agent 使用安装时保存的 PATH。以安装用户在故障机运行下列命令，核对后台能否启动 CLI。若终端正常、后台找不到 Node.js，按[部署指南](../../../deploy/agent/README.md)用包含 `node` 与 `codex` 所在目录的 `--path` 更新服务定义。
+
+  ```bash
+  (
+    agent_path=$(/usr/bin/plutil -extract EnvironmentVariables.PATH raw -o - "$HOME/Library/LaunchAgents/com.aiserveweave.agent.plist") || exit 1
+    export PATH="$agent_path"
+    command -v node
+    command -v codex
+    codex --version
+  )
+  ```
+
+- `account/read: rpc_error` 表示 CLI 初始化已成功，但读取账户时收到了错误。以服务用户运行 `codex login status`，配置了 `account_dir` 时将 `CODEX_HOME` 指向同一目录。页面可能保留上次查询成功的额度，应核对查询时间。
+- `cli_stderr: other` 只表示标准错误未命中已知分类。结合失败阶段排查，避免仅凭此提示重置登录或清除缓存。
 
 ## 图像生成
 

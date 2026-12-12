@@ -49,6 +49,7 @@ var stderrCategories = []struct {
 	{"out_of_memory", []string{"out of memory", "cannot allocate memory", "enomem"}},
 	{"disk_full", []string{"no space left on device", "enospc"}},
 	{"too_many_open_files", []string{"too many open files", "emfile"}},
+	{"node_missing", []string{"env: node: no such file or directory", "env: ‘node’: no such file or directory", "env: 'node': no such file or directory"}},
 	{"login_required", []string{"not logged in", "please run /login", "claude auth login", "codex login", "invalid api key", "login expired", "refresh token"}},
 	{"unknown_option", []string{"unknown option", "unknown feature flag", "unexpected argument", "unrecognized option"}},
 	{"config_invalid", []string{"invalid settings", "config_file_invalid", "error loading config", "failed to parse config", "invalid configuration"}},

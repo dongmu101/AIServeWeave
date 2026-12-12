@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Agent 健康检查诊断（2026-12-12）
+
+Codex 健康检查可报告失败阶段和 CLI 提前退出的状态码，运行时管理器保留失败检查的耗时。仅需更新 Agent。已通过本机登录检查和模拟故障测试，报障节点待验证。见 [Agent 状态](service/aiServeWeaveAgent/STATUS.md#codex-健康检查诊断2026-12-12)。
+
 ## Agent 本机交互终端（2026-12-12）
 
 新增 [独立 PTY 命令](service/aiServeWeaveAgent/README.md#本机交互终端)，可在节点本地操作 Claude Code、Codex 和 Antigravity。更新 Agent 二进制即可，不改变生产推理协议、服务配置或 Gateway。macOS 已用真实终端与模拟 CLI 验证，Linux 和 Windows 已交叉构建。

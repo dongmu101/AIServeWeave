@@ -18,6 +18,9 @@ func TestStderrTailCategory(t *testing.T) {
 		{"unknown feature", "Error: Unknown feature flag: multi_agent", "unknown_option"},
 		{"disk", "ENOSPC: no space left on device, write", "disk_full"},
 		{"locked", "error: database is locked", "database_locked"},
+		{"mac node", "env: node: No such file or directory", "node_missing"},
+		{"linux node", "/usr/bin/env: ‘node’: No such file or directory", "node_missing"},
+		{"missing file", "open PRIVATE_MARKER: No such file or directory", "other"},
 		{"unrecognized", "something PRIVATE_MARKER happened", "other"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

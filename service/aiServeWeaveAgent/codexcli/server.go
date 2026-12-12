@@ -126,6 +126,9 @@ func startServer(ctx context.Context, executable string, env []string, image, pr
 		// Wait has drained standard error once stop returns.
 		// stop 返回时 Wait 已读完标准错误。
 		stop()
+		if err == errStreamClosed && cmd.ProcessState != nil {
+			p.exitCode = cmd.ProcessState.ExitCode()
+		}
 		err = withStderr(err, stderr)
 	}
 	return err
@@ -163,6 +166,7 @@ func initializeServer(p *protocol) error {
 	if err := p.request(1, "initialize", map[string]any{"clientInfo": map[string]string{"name": "aisw-codex-runtime", "version": "0.1.0"}, "capabilities": map[string]bool{"experimentalApi": true}}, new(map[string]any)); err != nil {
 		return err
 	}
+	p.pending = "initialized"
 	if err := p.write(map[string]string{"method": "initialized"}); err != nil {
 		return err
 	}

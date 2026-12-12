@@ -625,7 +625,7 @@ func (m *manager) doHealthCheck(inst *managedInstance) (recovered bool) {
 		if err != nil {
 			summary = err.Error()
 		}
-		inst.health = HealthReport{State: inst.state, CheckedAt: m.clock.Now(), ErrorSummary: summary}
+		inst.health = HealthReport{State: inst.state, CheckedAt: m.clock.Now(), Latency: report.Latency, ErrorSummary: summary}
 	}
 	inst.updatedAt = m.clock.Now()
 	if inst.state != prevState || !healthMaterialEqual(prevHealth, inst.health) {

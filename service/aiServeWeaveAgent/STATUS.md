@@ -1,5 +1,9 @@
 # aiserveweave-agent
 
+## Codex 健康检查诊断（2026-12-12）
+
+[健康检查失败排查](codexcli/README.md#健康检查失败排查)说明如何区分 CLI 提前退出、协议应答无效和账户读取错误。失败时保留适配器报告的耗时。macOS arm64 本机已用 Codex CLI 0.177.3 验证正常登录检查，并在 PATH 缺少 Node.js 时复现并识别 `node_missing`。模拟 CLI 覆盖错误分类与脱敏。相关包测试和针对性竞态测试通过，未在报障节点验收，未执行真实推理。
+
 ## 本机交互终端（2026-12-12）
 
 新增 [`-pty` 独立命令](README.md#本机交互终端)和 [Go 会话接口](internal/cliterminal/README.md)。全仓 Go 测试和终端包竞态检查通过。macOS 使用真实 PTY 与临时 CLI 替身验证了三个入口、交互输入、重绘、尺寸同步、终端查询、退出恢复和会话隔离。Linux amd64 和 Windows amd64 交叉构建通过，尚未在这两个系统原生运行或用真实账号验收。

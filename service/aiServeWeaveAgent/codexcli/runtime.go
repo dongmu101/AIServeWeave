@@ -360,23 +360,40 @@ func (r *Runtime) inspect(ctx context.Context) ([]runtime.Model, error) {
 		r.catalog, r.catalogAt = nil, time.Time{}
 	}
 	r.mu.Unlock()
-	return models, r.stalled(r.wrap("discover", err), err, server, started)
+	return models, r.readError("discover", err, server, started)
 }
 
-// stalled names, in the error of a read that ran out of probe_timeout, the
-// step that never answered: a slow initialize points at the CLI's own
-// start-up, a slow account/read at the network.
-// stalled 在耗尽 probe_timeout 的读取的错误中指明没有应答的步骤：initialize 慢说明 CLI 自身
-// 启动慢，account/read 慢说明网络慢。
-func (r *Runtime) stalled(wrapped, err error, server *protocol, started time.Time) error {
+// readError reports only Agent-selected methods and fixed failure categories.
+// readError 只报告 Agent 指定的方法名与固定失败分类，不回显 CLI 输出。
+func (r *Runtime) readError(operation string, err error, server *protocol, started time.Time) error {
+	wrapped := r.wrap(operation, err)
 	var rtErr *runtime.RuntimeError
-	if errors.Is(err, context.DeadlineExceeded) && errors.As(wrapped, &rtErr) {
-		step := "app-server start"
-		if server != nil && server.pending != "" {
-			step = server.pending
-		}
+	if !errors.As(wrapped, &rtErr) {
+		return wrapped
+	}
+	step := "app-server start"
+	if server != nil && server.pending != "" {
+		step = server.pending
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
 		rtErr.Message += fmt.Sprintf(" (no reply to %s after %s; probe_timeout is %s)",
 			step, r.deps.Clock.Now().Sub(started).Round(time.Second), r.cfg.ProbeTimeout)
+	} else if rtErr.Code == runtime.ErrorUpstream && server != nil && server.pending != "" {
+		reason := "invalid_reply"
+		switch {
+		case errors.Is(err, errStreamClosed):
+			reason = "stream_closed"
+			if server.exitCode > 0 {
+				reason += fmt.Sprintf(", exit %d", server.exitCode)
+			}
+		case errors.Is(err, errWriteFailed):
+			reason = "write_failed"
+		case errors.Is(err, ErrRPC):
+			reason = "rpc_error"
+		case errors.Is(err, ErrUnexpectedTool):
+			reason = "unexpected_tool"
+		}
+		rtErr.Message += fmt.Sprintf(" (%s: %s)", step, reason)
 	}
 	return wrapped
 }
@@ -404,7 +421,7 @@ func (r *Runtime) checkLogin(ctx context.Context) error {
 	if cause := context.Cause(ctx); cause != nil {
 		err = cause
 	}
-	return r.stalled(r.wrap("health", err), err, server, started)
+	return r.readError("health", err, server, started)
 }
 
 // recentCatalog hands out the last successful inspect once, if it finished

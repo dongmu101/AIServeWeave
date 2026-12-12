@@ -176,7 +176,7 @@ runtimes:
     kind: codex
 ```
 
-先确认 `codex login status` 为 ChatGPT 登录、Agent 的 PATH 能找到 `codex`。改完 YAML 后发送 `SIGHUP` 或在设置页面保存即重新加载（白名单改动仍需重启）：
+先确认 `codex login status` 为 ChatGPT 登录、Agent 的 PATH 能找到 `codex`。使用依赖 Node.js 的 npm 启动脚本时，后台 PATH 也要能找到 `node`。若终端可用但节点显示 `unhealthy`，见[健康检查失败排查](codexcli/README.md#健康检查失败排查)。改完 YAML 后发送 `SIGHUP` 或在设置页面保存即重新加载（白名单改动仍需重启）：
 
 ```bash
 go run ./service/aiServeWeaveAgent -config service/aiServeWeaveAgent/config.yaml

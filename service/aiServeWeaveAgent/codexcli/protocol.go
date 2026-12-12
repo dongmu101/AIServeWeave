@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"path/filepath"
 	"strings"
@@ -58,6 +59,9 @@ type protocol struct {
 	// can say which step stalled.
 	// pending 是正在等待应答的请求方法，超时时据此说明卡在哪一步。
 	pending string
+	// exitCode is recorded after Wait for a stream that ended before a reply.
+	// 应答前输出流关闭时，Wait 后记录进程退出码。
+	exitCode int
 	// phases, when not nil, records when each start-up reply arrived (see replyPhase).
 	// phases 不为 nil 时记录各启动应答到达的时刻（见 replyPhase）。
 	phases *cliphase.Timeline
@@ -72,6 +76,11 @@ var replyPhase = map[string]string{
 	"thread/inject_items": cliphase.HistoryInjected,
 }
 
+var (
+	errStreamClosed = fmt.Errorf("%w: output closed", ErrProtocol)
+	errWriteFailed  = fmt.Errorf("%w: write failed", ErrProtocol)
+)
+
 func (p *protocol) write(v any) error {
 	data, err := json.Marshal(v)
 	if err != nil || len(data) > maxWriteFrameBytes {
@@ -80,7 +89,7 @@ func (p *protocol) write(v any) error {
 	data = append(data, '\n')
 	n, err := p.output.Write(data)
 	if err != nil || n != len(data) {
-		return ErrProtocol
+		return errWriteFailed
 	}
 	return nil
 }
@@ -96,6 +105,9 @@ func (p *protocol) write(v any) error {
 // 外的每一帧都计入空闲期限的活动（见 retryNotice）。
 func (p *protocol) read() (frame, error) {
 	if !p.scanner.Scan() {
+		if p.scanner.Err() == nil {
+			return frame{}, errStreamClosed
+		}
 		return frame{}, ErrProtocol
 	}
 	p.report.Events++

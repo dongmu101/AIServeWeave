@@ -194,6 +194,26 @@ func TestFailedServerReportsStderrCategory(t *testing.T) {
 	}
 }
 
+func TestHealthDistinguishesUnclassifiedFailures(t *testing.T) {
+	for _, tc := range []struct{ failure, detail string }{
+		{"exit", "initialize: stream_closed, exit 7"},
+		{"malformed", "initialize: invalid_reply"},
+		{"rpc", "account/read: rpc_error"},
+	} {
+		t.Run(tc.failure, func(t *testing.T) {
+			r := fixtureRuntime(t)
+			r.env = append(r.env, "AISW_CODEX_READ_FAILURE="+tc.failure)
+			report, err := r.Health(t.Context())
+			var rtErr *runtime.RuntimeError
+			if report.State != runtime.StateUnhealthy || !errors.As(err, &rtErr) || rtErr.Code != runtime.ErrorUpstream ||
+				!strings.Contains(err.Error(), tc.detail) || !strings.Contains(err.Error(), "(cli_stderr: other)") ||
+				strings.Contains(err.Error(), "PRIVATE_MARKER") {
+				t.Fatalf("health = %+v, error = %v, want redacted %q", report, err, tc.detail)
+			}
+		})
+	}
+}
+
 // TestFunctionCallOutputItemIsAdmitted admits the item that records a tool
 // result, which runs nothing on this machine.
 // TestFunctionCallOutputItemIsAdmitted 放行记录工具结果的条目，它不在本机执行任何操作。

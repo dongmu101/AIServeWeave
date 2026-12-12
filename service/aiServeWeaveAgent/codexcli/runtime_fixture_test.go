@@ -8,6 +8,10 @@ import (
 )
 
 func runtimeFixture() {
+	failure := os.Getenv("AISW_CODEX_READ_FAILURE")
+	if failure != "" {
+		_, _ = os.Stderr.WriteString("PRIVATE_MARKER\n")
+	}
 	if os.Getenv("AISW_CODEX_STDERR_FIXTURE") == "1" {
 		_, _ = os.Stderr.WriteString("Error: Not logged in. Run codex login PRIVATE_MARKER\n")
 		os.Exit(1)
@@ -33,9 +37,22 @@ func runtimeFixture() {
 			return
 		}
 		switch msg.Method {
+		case "initialize":
+			switch failure {
+			case "exit":
+				os.Exit(7)
+			case "malformed":
+				_, _ = os.Stdout.WriteString("PRIVATE_MARKER\n")
+				return
+			}
+			send(map[string]any{"id": msg.ID, "result": map[string]any{}})
 		case "initialized":
 			continue
 		case "account/read":
+			if failure == "rpc" {
+				send(map[string]any{"id": msg.ID, "error": map[string]any{"code": -32603, "message": "PRIVATE_MARKER"}})
+				continue
+			}
 			send(map[string]any{"id": msg.ID, "result": map[string]any{"account": map[string]string{"type": "chatgpt"}}})
 		case "model/list":
 			if os.Getenv("AISW_CODEX_CATALOG_FAILS") == "1" {

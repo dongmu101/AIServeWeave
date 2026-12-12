@@ -112,7 +112,7 @@ func TestManagerRevisionMovesWhenStateFlipsUnhealthy(t *testing.T) {
 		HealthFunc: func(context.Context) (runtime.HealthReport, error) {
 			atomic.AddInt32(&calls, 1)
 			if down.Load() {
-				return runtime.HealthReport{State: runtime.StateUnhealthy}, nil
+				return runtime.HealthReport{State: runtime.StateUnhealthy, Latency: 37 * time.Millisecond}, context.DeadlineExceeded
 			}
 			return runtime.HealthReport{State: runtime.StateHealthy}, nil
 		},
@@ -131,6 +131,9 @@ func TestManagerRevisionMovesWhenStateFlipsUnhealthy(t *testing.T) {
 	advanceUntil(t, &calls, clock, cfg.HealthInterval, n+6)
 	if m.Snapshot()[0].State != runtime.StateUnhealthy {
 		t.Fatal("the instance did not turn unhealthy")
+	}
+	if got := m.Snapshot()[0].Health.Latency; got != 37*time.Millisecond {
+		t.Fatalf("failed health check latency = %s, want 37ms", got)
 	}
 	if after := revisionsOf(t, m, "r1"); after == before {
 		t.Fatal("revision did not move although the instance turned unhealthy")
