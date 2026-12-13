@@ -57,6 +57,14 @@ Console 类型检查、单元测试、Webpack 生产构建与 5 项请求列表�
 
 验证：lint、TS7 类型检查、494 项单元测试与生产构建通过。本机 Chrome 对生产构建（控制面不可达）检查 `/trust` 与 `/` 在 1440、1024、390、320 px 下无横向滚动；日语界面显示英文正文与提示、`main` 的 `lang` 为 `en-US`。尚未在线上环境验收。
 
+## 节点运行时配置页交互与布局（2026-12-13）
+
+- `/operator/node-providers` 改为主从布局：左侧是 Registry 平台节点列表（多于 5 台时显示筛选框，带待审批/已禁用/维护中标记，可刷新），列表下方保留手动输入节点 ID；右侧是所选节点的运行时面板，未选择时显示引导。所选节点同步到 `?node=`，刷新或分享链接会打开同一台节点；窄屏选中后自动滚动到面板。
+- 共用面板 `components/console/node-providers-panel.tsx`（同时用于 `/operator/fleet` 节点卡片与商户 `/console/nodes`）：顶部显示节点在线状态、`已用/32` 计数、刷新与「新增运行时」；刷新时保留上次结果、不闪骨架屏。运行时改为卡片（容器足够宽时两列），分项列出地址或账户目录、模型标签、Key 末四位、更新时间与更新人。新增与编辑改在对话框中进行，新建时按种类自动建议不重复的 `remote-<kind>` ID（手动改过后不再跟随）；本地预检问题显示在对应字段下方并标记 `aria-invalid`，控制面拒绝显示在按钮上方。删除从 `window.confirm` 改为点名运行时的 `ConfirmDialog`，失败时对话框保持打开。写入仍只发送一次、Key 每次尝试后清空。
+- 新增 8 语言文案 `tenant.provider{Count,EditTitle,DeleteTitle,FormNode,Field*,ModelsAuto,KeyNone,KeyMasked}` 与 `operator.nodeProviders{Nodes,Filter,NoMatch,NoNodes,SelectHint}`。不涉及接口、白名单或控制面。
+
+验证：lint、TS7 类型检查、504 项单元测试与生产构建通过；用 `next dev` + 模拟接口在 1440/375/320 px 下截图检查了列表、卡片、新增对话框（字段级错误）与删除确认，`main` 无横向溢出。未跑 e2e，未与真实控制面联调，非中文译文未经审校。
+
 ## 余额显示可抵美元用量（2026-12-09）
 
 - 概览页余额卡片在美元旁、计费页余额摘要在总余额下，显示「可抵 US$N 模型用量」（1 点 = 1 美元；措辞是用量而非现金，与支付宝套餐卡片一致）。余额为零或透支时不显示这一行。
