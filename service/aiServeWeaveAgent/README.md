@@ -10,6 +10,8 @@
 
 节点证书和私钥保存在主配置同级的 `identity/` 目录。环境变量、日志和旧版迁移步骤见 [Agent 部署指南](../../deploy/agent/README.md)。
 
+Agent 默认在 `http://127.0.0.1:9092/metrics` 提供 Prometheus 指标，避开同机 Registry 使用的 9091 端口。`install.sh --upgrade` 会保留原配置。未指定 `metrics_addr` 或 `-metrics-addr` 的节点升级后会使用 9092，原来抓取默认端口的监控任务也需改为 9092。显式指定的地址或空字符串（关闭指标）继续生效。
+
 ## 本地 CLI 账户额度
 
 配置 Gateway 且有受支持的 CLI 账户时，Agent 启动监视器后立即查询一次。Claude Code、Codex 和 Antigravity 共用同一批查询。

@@ -105,6 +105,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Changed
 
+- Agent 默认指标地址从 `127.0.0.1:9091` 改为 `127.0.0.1:9092`，避免与同机 Registry 冲突。使用默认地址的节点升级后需同步调整 Prometheus 抓取目标。显式配置的地址和关闭设置保持不变。
+
 - 计费单位的中文名称由「点数」改为「美元」（计费本来就按美元计，数值与接口字段不变，英文 credits 不变）。Console 文案、文档与注释同步更新；新增迁移 `billing/0018_usd_comments.sql` 与 `usage_records/0008_usd_comments.sql`（MySQL 与 PostgreSQL），把数据库表和字段注释中的「点数」「微点」「扣点」改为「美元」「微美元」「扣费」，只改注释、不改列定义，`sql/init.sql` 已重新生成。
 
 - 隧道 keepalive 超时由 10 秒改为 30 秒（Gateway 与 Agent 共用 `tunnelwire.KeepaliveTimeout`，Linux 上的 `TCP_USER_TIMEOUT` 随之改变）：链路停顿 30 秒以内不再断开，在途请求不再因此失败；代价是真正断掉的链路晚约 20 秒被发现，换节点与 `direct_fallback` 切换路径也相应变晚。两端取较短者，须 Gateway 与 Agent 都升级才生效。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#隧道断开换节点与断线原因2026-12-01)。

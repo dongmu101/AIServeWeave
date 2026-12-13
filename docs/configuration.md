@@ -76,7 +76,7 @@
 | 账号与凭据 | `account_dir` 仅用于 Claude 和 Codex。托管 API 优先读取 `api_key_file`，其次为 `api_key_env` |
 | 资源与排队 | `admission` 的并发、等待、CPU 与内存阈值 |
 | 附件转换 | `attachments` 的工具路径、模型和限额，见[完整字段](../service/aiServeWeaveAgent/attachments/README.md#agent-本地配置) |
-| 观测 | `log_level`、`metrics_addr`，后者设为空字符串可关闭指标端口 |
+| 观测 | `log_level`、`metrics_addr`，后者默认监听 `127.0.0.1:9092`，设为空字符串可关闭指标端口，修改后需重启 Agent |
 
 模型下载、托管 ComfyUI 和节点升级使用单独的启动参数或清单。开发示例使用相对路径，独立部署的 `-check-config` 还要求身份文件使用绝对路径，详见 [Agent 独立部署](../deploy/agent/README.md)。
 
