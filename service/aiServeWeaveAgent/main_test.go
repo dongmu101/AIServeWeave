@@ -188,7 +188,7 @@ func TestApplyConfigFillsGapsWithoutOverridingExplicitFlags(t *testing.T) {
 	}
 	autoDiscover := true
 	autoDiscoverInterval := 30 * time.Second
-	metricsAddr := "127.0.0.1:9091"
+	metricsAddr := agentconfig.DefaultMetricsAddr
 	logLevel := "info"
 	opts := &tunnelOptions{nodeID: "node-from-flag"}
 	explicit := map[string]bool{"node-id": true}
@@ -218,7 +218,7 @@ func TestApplyConfigFillsGapsWithoutOverridingExplicitFlags(t *testing.T) {
 	if logLevel != "debug" {
 		t.Errorf("logLevel = %q, want %q", logLevel, "debug")
 	}
-	if metricsAddr != "127.0.0.1:9091" {
+	if metricsAddr != "127.0.0.1:9092" {
 		t.Errorf("metricsAddr = %q, want it left untouched at its default", metricsAddr)
 	}
 }

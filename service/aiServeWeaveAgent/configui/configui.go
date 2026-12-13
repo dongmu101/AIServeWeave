@@ -319,7 +319,7 @@ func newIndexHandler(logger *slog.Logger, configPath string, sources Sources) ht
 func formValuesFromFile(configPath string) formValues {
 	cfg, err := agentconfig.Load(configPath)
 	if err != nil {
-		return formValues{LogLevel: "info", AutoDiscover: true}
+		return formValuesFromConfig(&agentconfig.Config{})
 	}
 	return formValuesFromConfig(cfg)
 }
@@ -338,6 +338,7 @@ func formValuesFromConfig(cfg *agentconfig.Config) formValues {
 		AllowedRuntimes:      strings.Join(cfg.Gateway.AllowedRuntimes, ", "),
 		AutoDiscover:         true,
 		AutoDiscoverInterval: cfg.AutoDiscoverInterval,
+		MetricsAddr:          agentconfig.DefaultMetricsAddr,
 		LogLevel:             cfg.LogLevel,
 	}
 	if cfg.Gateway.MaxGateways > 0 {

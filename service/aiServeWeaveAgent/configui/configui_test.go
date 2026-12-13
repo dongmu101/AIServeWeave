@@ -24,6 +24,23 @@ func discardLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
 
+func TestMetricsAddressFormDefaultsAndOverrides(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agent.yaml")
+	if got := formValuesFromFile(path).MetricsAddr; got != "127.0.0.1:9092" {
+		t.Fatalf("new configuration metrics address = %q", got)
+	}
+	disabled, custom := "", "127.0.0.1:9091"
+	for _, tc := range []struct {
+		addr *string
+		want string
+	}{{nil, "127.0.0.1:9092"}, {&disabled, ""}, {&custom, custom}} {
+		form := formValuesFromConfig(&agentconfig.Config{MetricsAddr: tc.addr})
+		if got := form.toConfig().MetricsAddr; got == nil || *got != tc.want {
+			t.Fatalf("metrics address displayed as %q, want %q after save", form.MetricsAddr, tc.want)
+		}
+	}
+}
+
 func TestValidateLoopback(t *testing.T) {
 	tests := []struct {
 		name    string

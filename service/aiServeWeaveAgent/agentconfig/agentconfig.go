@@ -65,6 +65,10 @@ import (
 // "mapstructure" 标签。
 const structTagName = "yaml"
 
+// DefaultMetricsAddr keeps the Agent off the Registry's default metrics port (9091).
+// DefaultMetricsAddr 避开同机 Registry 默认使用的指标端口 9091。
+const DefaultMetricsAddr = "127.0.0.1:9092"
+
 // Config is the top-level shape of a -config file.
 //
 // Config 是 -config 文件的顶层结构。

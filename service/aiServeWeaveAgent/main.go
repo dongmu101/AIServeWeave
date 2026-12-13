@@ -83,7 +83,7 @@ func main() {
 	section("Logs and metrics / 日志与指标")
 	logLevel := flag.String("log-level", "info", "log level: debug, info, warn, error")
 	logFile := flag.String("log-file", "", "optional private log file, rotated at 10 MiB with two backups")
-	metricsAddr := flag.String("metrics-addr", "127.0.0.1:9091",
+	metricsAddr := flag.String("metrics-addr", agentconfig.DefaultMetricsAddr,
 		"address the Prometheus /metrics listener binds; loopback by default because the agent never listens on a public port, empty disables it")
 
 	section("Model downloads / 模型下载")
