@@ -58,18 +58,45 @@ for (const width of [1440, 390, 320]) {
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText("chat · 支持", { exact: true })).toHaveCount(4);
     await expect(dialog.getByText("同名 API 模型在当前方案下的基础档售价（点 / 百万 token）。")).toBeVisible();
-    const items = dialog.getByRole("listitem");
-    const priced = items.filter({ has: page.getByText("tenant-agent-model", { exact: true }) });
-    await expect(priced.locator("dt")).toHaveText(["输入", "输出", "缓存读取", "缓存写入（5 分钟）", "缓存写入（1 小时）"]);
-    await expect(priced.locator("dd")).toHaveText(["2.4", "12", "0.24", "3", "4.8"]);
-    await expect(items.filter({ has: page.getByText("second-model", { exact: true }) }).locator("dd")).toHaveCount(0);
-    await expect(items.filter({ has: page.getByText("third-model", { exact: true }) }).locator("dd")).toHaveText(["0", "0", "—", "—", "—"]);
+    const table = dialog.getByRole("table", { name: "模型单价" });
+    await expect(dialog.getByRole("button", { name: /全部模型\s*4/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(table.getByRole("columnheader")).toHaveText(["模型", "输入 / 百万 token", "输出 / 百万 token", "缓存读取", "缓存写入（5 分钟）", "缓存写入（1 小时）"]);
+    const cells = (id: string) => table.getByRole("row").filter({ has: page.getByText(id, { exact: true }) }).locator("td:not(:first-child)");
+    await expect(cells("tenant-agent-model")).toHaveText(["2.4", "12", "0.24", "3", "4.8"]);
+    await expect(cells("second-model")).toHaveText(["—", "—", "—", "—", "—"]);
+    await expect(cells("third-model")).toHaveText(["0", "0", "—", "—", "—"]);
     expect(await dialog.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
     await page.keyboard.press("Escape");
     await page.getByRole("textbox", { name: "搜索 AI 服务或模型" }).fill("missing-model");
     await expect(page.getByText("没有符合搜索条件的服务或模型", { exact: true })).toBeVisible();
   });
 }
+
+test("service model prices filter across pages and reset pagination when the family changes", async ({ page }) => {
+  const models = [...Array.from({ length: 26 }, (_, i) => ({ id: `claude-${i}`, capabilities: {} })), { id: "gpt-5", capabilities: {} }];
+  await page.route("**/api/admin/admin/v1/models", route => route.fulfill({ json: {
+    ...catalog, services: [{ ...catalog.services[0], models }],
+  } }));
+  await page.route("**/api/admin/admin/v1/billing/prices", route => route.fulfill({ json: { items: [
+    { model: "gpt-5", source: "catalog", rate_ppm: 1_000_000, items: [{ meter: "input", sale_micro_per_m: 500_000 }] },
+  ] } }));
+  await page.goto("/console/models");
+  await page.getByRole("button", { name: "查看模型", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const table = dialog.getByRole("table", { name: "模型单价" });
+  await expect(table.locator("tbody tr")).toHaveCount(25);
+  await expect(table.getByText("gpt-5")).toHaveCount(0);
+  await dialog.getByRole("button", { name: /GPT\s*1/ }).click();
+  await expect(table.getByRole("cell", { name: "0.5", exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: /Claude\s*26/ }).click();
+  await dialog.getByRole("button", { name: "下一页" }).click();
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(table.getByText("claude-25")).toBeVisible();
+  await dialog.getByRole("button", { name: /全部模型\s*27/ }).click();
+  await expect(table.locator("tbody tr")).toHaveCount(25);
+  await dialog.getByRole("textbox", { name: "搜索服务内模型" }).fill("gpt-5");
+  await expect(table.getByText("gpt-5")).toBeVisible();
+});
 
 test("tenant model refresh reports failure and retry restores models", async ({ page }) => {
   let partial = false;

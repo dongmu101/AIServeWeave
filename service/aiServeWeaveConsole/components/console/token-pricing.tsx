@@ -1,5 +1,6 @@
 "use client";
 
+import { Pencil } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 
@@ -16,7 +17,8 @@ import { useResource } from "@/components/console/use-resource";
 import { ErrorMessage } from "@/components/i18n/error-message";
 import { Message } from "@/components/i18n/message";
 import { useI18n } from "@/components/i18n/provider";
-import { ModelPriceCells, ModelPriceHeaders, ModelPriceNote } from "@/components/pricing/model-price";
+import { ModelPriceGrid } from "@/components/pricing/model-price";
+import { ModelPriceSection, ModelPriceTable } from "@/components/pricing/model-price-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -27,7 +29,7 @@ import { formatCredits } from "@/lib/console/billing";
 import { CATALOG_HISTORY_ACTIONS, parseCatalogHistoryDetail, type CatalogHistoryAction } from "@/lib/console/catalog-history";
 import { parseAuditEntries, parsePlatformOperators, type AuditEntry } from "@/lib/console/contract";
 import { formatDateTime } from "@/lib/console/format";
-import { baseTierPrices, findPriceItem, MODEL_CACHE_PRICE_METERS } from "@/lib/console/model-prices";
+import { baseTierPrices } from "@/lib/console/model-prices";
 import {
   CATALOG_APPROVE_ALL_PATH,
   catalogItems,
@@ -176,12 +178,11 @@ export function PendingBadge({ pending }: { pending: ReturnType<typeof usePendin
  * 价目表同步状态，以及按别名的编辑。写操作携带读取时的配置版本，只发送一次。
  */
 export function PricingSection() {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const config = useResource<PricingConfig>({ method: "GET", surface: "operator", path: "/operator/v1/billing/pricing", parse: parsePricingConfig });
   const prices = useResource<EffectivePrices>({ method: "GET", surface: "operator", path: "/operator/v1/billing/effective-prices", parse: parseEffectivePrices });
   const [editing, setEditing] = React.useState<{ alias: string | null; nonce: number } | null>(null);
   const [editingDefault, setEditingDefault] = React.useState(false);
-  const [expanded, setExpanded] = React.useState<string | null>(null);
 
   const reload = React.useCallback(() => {
     config.reload();
@@ -200,63 +201,66 @@ export function PricingSection() {
   const { cfg, view } = shown;
   const settings = new Map(cfg.models.map((m) => [m.model, m]));
 
-  return <div className="grid gap-4">
+  const defaults = cfg.defaultPrices.map(item => ({
+    ...item, baseMicroPerM: item.priceMicroPerM, saleMicroPerM: item.priceMicroPerM,
+  }));
+
+  return <div className="grid min-w-0 grid-cols-1 gap-4">
     <UnpricedBanner prices={view} />
     <CatalogStatus onSynced={reload} />
-    <Card>
-      <CardHeader><CardTitle><Message id="operator.billingDefaultPrice" /></CardTitle></CardHeader>
-      <CardContent className="grid gap-3">
-        <p className="text-sm text-muted-foreground"><Message id="operator.pricingDefaultPriceHint" /></p>
-        {cfg.defaultPrices.length === 0
-          ? <p className="text-sm"><Message id="operator.pricingNoDefault" /></p>
-          : <PriceSummary items={cfg.defaultPrices.map((p) => ({ ...p, baseMicroPerM: p.priceMicroPerM, saleMicroPerM: p.priceMicroPerM }))} sale={false} />}
-        <div><Button size="sm" variant="outline" onClick={() => setEditingDefault(true)}><Message id="operator.pricingEditDefault" /></Button></div>
-      </CardContent>
-    </Card>
-    <Card>
-      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-        <CardTitle><Message id="operator.billingPrices" /></CardTitle>
-        <Button size="sm" onClick={() => setEditing({ alias: null, nonce: Date.now() })}><Message id="operator.pricingAddModel" /></Button>
-      </CardHeader>
-      <CardContent className="grid gap-3">
-        <p className="text-sm text-muted-foreground"><Message id="operator.pricingUnitHint" /></p>
-        {view.items.length === 0 ? <EmptyState title={t("operator.pricingNoAliases")} /> : <Table>
-          <TableHeader><TableRow>
-            <TableHead><Message id="operator.billingModel" /></TableHead>
-            <TableHead><Message id="operator.pricingSource" /></TableHead>
-            <TableHead className="text-right"><Message id="operator.pricingBaseInputOutput" /></TableHead>
-            <TableHead className="text-right"><Message id="operator.pricingModelRate" /></TableHead>
-            <TableHead className="text-right"><Message id="operator.pricingSaleInputOutput" /></TableHead>
-            <ModelPriceHeaders t={t} cacheOnly />
-            <TableHead><span className="sr-only"><Message id="tenant.action" /></span></TableHead>
-          </TableRow></TableHeader>
-          <TableBody>{view.items.map((item) => {
-            const input = findPriceItem(item.items, "input");
-            const output = findPriceItem(item.items, "output");
-            const open = expanded === item.model;
-            return <React.Fragment key={item.model}>
-              <TableRow>
-                <TableCell className="max-w-64"><span className="flex flex-wrap items-center gap-2"><code className="text-xs break-all">{item.model}</code>{!item.routed ? <Badge variant="outline"><Message id="operator.pricingNotRouted" /></Badge> : null}</span></TableCell>
-                <TableCell className="max-w-56"><span className="grid gap-0.5">
-                  <Badge variant={item.source === "none" ? "destructive" : "secondary"} className="w-fit">{t(SOURCE_LABELS[item.source])}</Badge>
-                  {item.ref ? <code className="text-xs text-muted-foreground break-all">{item.ref}</code> : null}
-                </span></TableCell>
-                <TableCell className="text-right font-mono whitespace-nowrap">{input ? formatCredits(input.baseMicroPerM, locale) : "—"} / {output ? formatCredits(output.baseMicroPerM, locale) : "—"}</TableCell>
-                <TableCell className="text-right font-mono">{formatRate(item.modelRatePPM ?? RATE_ONE)}</TableCell>
-                <TableCell className="text-right font-mono whitespace-nowrap">{input ? formatCredits(input.saleMicroPerM, locale) : "—"} / {output ? formatCredits(output.saleMicroPerM, locale) : "—"}</TableCell>
-                <ModelPriceCells prices={baseTierPrices(item.items)} locale={locale} cacheOnly />
-                <TableCell><span className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setExpanded(open ? null : item.model)}>{open ? t("operator.pricingHideDetails") : t("operator.pricingDetails")}</Button>
-                  <Button size="sm" variant="outline" aria-label={t("operator.pricingEditModel", { model: item.model })} onClick={() => setEditing({ alias: item.model, nonce: Date.now() })}><Message id="common.edit" /></Button>
-                </span></TableCell>
-              </TableRow>
-              {open ? <TableRow><TableCell colSpan={6 + MODEL_CACHE_PRICE_METERS.length} className="bg-muted/30"><PriceSummary items={item.items} sale /></TableCell></TableRow> : null}
-            </React.Fragment>;
-          })}</TableBody>
-        </Table>}
-        {view.items.length > 0 ? <ModelPriceNote t={t} /> : null}
-      </CardContent>
-    </Card>
+    <ModelPriceSection actions={
+      <Button size="sm" onClick={() => setEditing({ alias: null, nonce: Date.now() })}><Message id="operator.pricingAddModel" /></Button>
+    }>
+      {view.items.length === 0 ? <EmptyState title={t("operator.pricingNoAliases")} /> : (
+        <ModelPriceTable prices={view.items.map(item => ({
+          model: item.model,
+          baseTierPrices: baseTierPrices(item.items),
+          actions: <>
+            {item.source === "none" && <Badge variant="destructive">{t(SOURCE_LABELS.none)}</Badge>}
+            {!item.routed && <Badge variant="outline">{t("operator.pricingNotRouted")}</Badge>}
+            <Button
+              size="icon-xs" variant="ghost"
+              aria-label={t("operator.pricingEditModel", { model: item.model })}
+              title={t("common.edit")}
+              onClick={() => setEditing({ alias: item.model, nonce: Date.now() })}
+            >
+              <Pencil aria-hidden="true" />
+            </Button>
+          </>,
+          details: {
+            show: t("operator.pricingDetails"),
+            hide: t("operator.pricingHideDetails"),
+            content: <div className="grid grid-cols-1 gap-2 py-1">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {t("operator.pricingSource")}
+                <Badge variant="secondary">{t(SOURCE_LABELS[item.source])}</Badge>
+                {item.ref && <code className="break-all">{item.ref}</code>}
+                <span>{t("operator.pricingModelRate")} {formatRate(item.modelRatePPM ?? RATE_ONE)}</span>
+              </div>
+              <p className="text-xs text-muted-foreground">{t("operator.pricingUnitHint")}</p>
+              <PriceSummary items={item.items} sale />
+            </div>,
+          },
+        }))} />
+      )}
+    </ModelPriceSection>
+    <ModelPriceSection
+      title={t("operator.billingDefaultPrice")}
+      hint={t("operator.pricingDefaultPriceHint")}
+      actions={<Button size="sm" variant="outline" onClick={() => setEditingDefault(true)}>{t("operator.pricingEditDefault")}</Button>}
+    >
+      {defaults.length === 0 ? <p className="text-sm">{t("operator.pricingNoDefault")}</p> : (
+        <ModelPriceGrid label={t("operator.billingDefaultPrice")} prices={[{
+          model: t("operator.billingDefaultPrice"),
+          baseTierPrices: baseTierPrices(defaults),
+          details: {
+            show: t("operator.pricingDetails"),
+            hide: t("operator.pricingHideDetails"),
+            content: <PriceSummary items={defaults} sale={false} />,
+          },
+        }]} />
+      )}
+    </ModelPriceSection>
     {editing ? <ModelPricingDialog
       key={editing.nonce}
       alias={editing.alias}

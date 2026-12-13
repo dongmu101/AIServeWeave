@@ -1,48 +1,100 @@
+"use client";
+
+import { ChevronDown } from "lucide-react";
+import { type ReactNode, useState } from "react";
+
 import { meterLabel } from "@/components/console/usage-labels";
-import { TableCell, TableHead } from "@/components/ui/table";
-import { formatCredits } from "@/lib/console/billing";
-import { MODEL_CACHE_PRICE_METERS, MODEL_PRICE_METERS, type BaseTierPrices, type ModelPriceMeter } from "@/lib/console/model-prices";
-import type { Translator } from "@/lib/i18n/translate";
-import { cn } from "@/lib/utils";
+import { useI18n } from "@/components/i18n/provider";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DEFAULT_PRICE_MODEL, formatCredits } from "@/lib/console/billing";
+import { MODEL_PRICE_METERS, type BaseTierPrices, type ModelPriceMeter } from "@/lib/console/model-prices";
 
-type TablePriceProps = { cacheOnly?: boolean; className?: string };
+export type ModelPrice = {
+  model: string;
+  baseTierPrices: BaseTierPrices;
+  annotation?: ReactNode;
+  actions?: ReactNode;
+  details?: { show: string; hide: string; content: ReactNode };
+};
 
-export function ModelPriceHeaders({ t, cacheOnly, className, labels }: TablePriceProps & {
-  t: Translator;
-  labels?: Partial<Record<ModelPriceMeter, string>>;
-}) {
-  const meters = cacheOnly ? MODEL_CACHE_PRICE_METERS : MODEL_PRICE_METERS;
-  return meters.map(meter => (
-    <TableHead key={meter} className={cn("text-right", className)}>{labels?.[meter] ?? meterLabel(meter, t)}</TableHead>
-  ));
-}
-
-export function ModelPriceCells({ prices, locale, cacheOnly, className }: TablePriceProps & { prices: BaseTierPrices; locale: string }) {
-  const meters = cacheOnly ? MODEL_CACHE_PRICE_METERS : MODEL_PRICE_METERS;
-  return meters.map(meter => (
-    <TableCell key={meter} className={cn("text-right font-mono tabular-nums", className)}>
-      <PriceValue value={prices[meter]} locale={locale} />
-    </TableCell>
-  ));
-}
-
-export function ModelPriceList({ prices, locale, t }: { prices: BaseTierPrices; locale: string; t: Translator }) {
+/** All price grids keep the same six columns. Extra information opens below the row.
+ * 所有价格表使用相同的六列，附加信息在行下展开。 */
+export function ModelPriceGrid({ prices, label }: { prices: readonly ModelPrice[]; label?: string }) {
+  const { t } = useI18n();
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const labels: Partial<Record<ModelPriceMeter, string>> = { input: t("pricing.input"), output: t("pricing.output") };
   return (
-    <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-      {MODEL_PRICE_METERS.map(meter => (
-        <div key={meter} className="flex flex-wrap items-baseline gap-x-1.5">
-          <dt className="text-muted-foreground">{meterLabel(meter, t)}</dt>
-          <dd className="font-mono"><PriceValue value={prices[meter]} locale={locale} /></dd>
-        </div>
-      ))}
-    </dl>
+    <div className="overflow-hidden rounded-xl border bg-background">
+      <Table aria-label={label ?? t("pricing.prices")} className="min-w-[42rem]">
+        <TableHeader>
+          <TableRow>
+            <TableHead className="pl-4">{t("pricing.model")}</TableHead>
+            {MODEL_PRICE_METERS.map(meter => (
+              <TableHead key={meter} className="h-auto py-2 text-right whitespace-normal last:pr-4">
+                {labels[meter] ?? meterLabel(meter, t)}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {prices.map(price => (
+            <PriceRow
+              key={price.model}
+              price={price}
+              expanded={expanded === price.model}
+              onToggle={() => setExpanded(expanded === price.model ? null : price.model)}
+            />
+          ))}
+        </TableBody>
+      </Table>
+    </div>
   );
 }
 
-export function ModelPriceNote({ t, className }: { t: Translator; className?: string }) {
-  return <p className={cn("text-sm text-muted-foreground", className)}>{t("tenant.billingPricesClaudeHourNote")}</p>;
-}
-
-function PriceValue({ value, locale }: { value: number | undefined; locale: string }) {
-  return value === undefined ? <span className="text-muted-foreground">—</span> : formatCredits(value, locale);
+function PriceRow({ price, expanded, onToggle }: {
+  price: ModelPrice;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const { locale, t } = useI18n();
+  const { model, baseTierPrices, annotation, actions, details } = price;
+  const name = model === DEFAULT_PRICE_MODEL ? t("pricing.defaultModel") : model;
+  const action = expanded ? details?.hide : details?.show;
+  return (
+    <>
+      <TableRow>
+        <TableCell className="min-w-32 pl-4 whitespace-normal wrap-anywhere">
+          <div className="flex flex-wrap items-center gap-x-2">
+            {details ? (
+              <button
+                type="button" aria-expanded={expanded} aria-label={`${name} · ${action}`} title={action}
+                onClick={onToggle}
+                className="inline-flex min-w-0 items-center gap-1 rounded-sm text-left hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <span className="min-w-0">{name}</span>
+                <ChevronDown aria-hidden="true" className={`size-3.5 shrink-0 text-muted-foreground ${expanded ? "rotate-180" : ""}`} />
+              </button>
+            ) : <span>{name}</span>}
+            {actions}
+          </div>
+          {annotation}
+        </TableCell>
+        {MODEL_PRICE_METERS.map(meter => {
+          const value = baseTierPrices[meter];
+          return (
+            <TableCell key={meter} className="text-right font-mono tabular-nums last:pr-4">
+              {value === undefined ? <span className="text-muted-foreground">—</span> : formatCredits(value, locale)}
+            </TableCell>
+          );
+        })}
+      </TableRow>
+      {details && expanded && (
+        <TableRow className="hover:bg-transparent">
+          <TableCell colSpan={MODEL_PRICE_METERS.length + 1} className="bg-muted/30 px-4 whitespace-normal">
+            {details.content}
+          </TableCell>
+        </TableRow>
+      )}
+    </>
+  );
 }

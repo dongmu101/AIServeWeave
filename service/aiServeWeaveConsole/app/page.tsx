@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { ModelPriceTable } from "@/components/site/model-price-table";
+import { ModelPriceSection, ModelPriceTable } from "@/components/pricing/model-price-table";
 import { SiteFooter } from "@/components/site/site-footer";
 import { SITE_CONTAINER_FULL, SiteHeader } from "@/components/site/site-header";
 import { TrustSummary } from "@/components/site/trust-summary";
@@ -77,17 +77,13 @@ export default async function Home() {
 
         <TrustSummary t={t} />
 
-        <section id="models" className="grid scroll-mt-4 grid-cols-1 gap-3">
-          <div className="space-y-1">
-            <h2 className="text-lg font-medium">{t("pricing.prices")}</h2>
-            <p className="text-sm text-muted-foreground">{t("pricing.pricesHint")}</p>
-          </div>
+        <ModelPriceSection id="models">
           {typeof catalog === "string" ? (
             <p className="rounded-lg border p-6 text-sm text-muted-foreground">{t(catalog === "disabled" ? "pricing.unavailable" : "pricing.catalogLoadFailed")}</p>
           ) : (
             <ModelPriceTable prices={catalog.prices} />
           )}
-        </section>
+        </ModelPriceSection>
       </main>
       <SiteFooter fullWidth />
     </>

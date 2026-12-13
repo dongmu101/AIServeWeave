@@ -129,30 +129,48 @@ test("model prices list both cache write durations and expand to every tier", as
   }] } }));
   await page.goto("/console/billing?tab=prices");
   await expect(page.getByRole("tab", { name: "模型价格", exact: true })).toHaveAttribute("aria-selected", "true");
-  const priceNote = page.getByText(/^你的方案下各模型的售价/);
+  const priceNote = page.getByText("各项基础档售价按每百万 token 的美元金额显示。");
   const claudeHourNote = page.getByText(/不带 safeguards 的原生 Claude Messages 请求写入 1 小时缓存的 token 按同档输入售价的 2 倍计费/);
   await expect(priceNote).toBeVisible();
   await expect(claudeHourNote).toBeVisible();
-  await expect(page.getByRole("columnheader").filter({ hasText: /^(输入|输出|缓存读取|缓存写入（5 分钟）|缓存写入（1 小时）)$/ })).toHaveText([
-    "输入", "输出", "缓存读取", "缓存写入（5 分钟）", "缓存写入（1 小时）",
+  await expect(page.getByRole("columnheader")).toHaveText([
+    "模型", "输入 / 百万 token", "输出 / 百万 token", "缓存读取", "缓存写入（5 分钟）", "缓存写入（1 小时）",
   ]);
-  await expect(page.getByText("倍率 0.8×", { exact: true })).toBeVisible();
   const modelRow = page.getByRole("row").filter({ hasText: "claude-x" });
   await expect(modelRow.getByRole("cell").nth(1)).toHaveText("2.4");
   await expect(modelRow.getByRole("cell").nth(2)).toHaveText("12");
   await expect(modelRow.getByRole("cell").nth(4)).toHaveText("3");
   await expect(modelRow.getByRole("cell").nth(5)).toHaveText("4.8");
   await expect(page.getByRole("row").filter({ hasText: "local-llama" }).getByRole("cell").nth(5)).toHaveText("—");
+  const filters = page.getByRole("group", { name: "模型单价" });
+  const claude = filters.getByRole("button", { name: /Claude\s*2/ });
+  const all = filters.getByRole("button", { name: /全部模型\s*3/ });
+  await expect(filters).toHaveCSS("flex-direction", "column");
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+  await claude.click();
+  await expect(claude).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("local-llama")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "查看全部档位" })).toHaveCount(1);
   await modelRow.getByRole("button", { name: "查看全部档位" }).click();
+  await expect(page.getByText("倍率 0.8×", { exact: true })).toBeVisible();
   await expect(page.getByText("输入超过 200,000 token", { exact: true })).toBeVisible();
   await expect(page.getByText("9.6", { exact: true })).toBeVisible();
+  await all.click();
+  await expect(page.getByText("local-llama")).toBeVisible();
+  await expect(modelRow.getByRole("button")).toHaveAttribute("aria-expanded", "false");
 
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto("/console");
+  await expect(filters).toHaveCSS("flex-direction", "row");
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+  await claude.click();
+  await expect(page.getByText("local-llama")).toHaveCount(0);
   await expect(modelRow.getByRole("cell").nth(5)).toHaveText("4.8");
-  await expect(priceNote).toHaveCount(0);
+  await modelRow.getByRole("button", { name: "查看全部档位" }).click();
+  await expect(page.getByText("9.6", { exact: true })).toBeVisible();
+  await expect(priceNote).toBeVisible();
   await expect(claudeHourNote).toBeVisible();
+  expect(await page.getByRole("main").evaluate(main => main.scrollWidth - main.clientWidth)).toBeLessThanOrEqual(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
 });
 

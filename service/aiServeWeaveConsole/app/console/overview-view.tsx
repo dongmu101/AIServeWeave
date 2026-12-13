@@ -34,7 +34,7 @@ export function OverviewView({ user }: { user: SessionUser }) {
         </CardContent>
       </Card>
 
-      <TenantPrices optional hideNote />
+      <TenantPrices optional />
     </div>
   );
 }

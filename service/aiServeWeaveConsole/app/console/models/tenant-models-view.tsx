@@ -10,10 +10,11 @@ import type { Translator } from "@/lib/i18n/translate";
 import * as React from "react";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { CliQuota } from "@/components/console/cli-quota";
+import { ListPager, PAGE_SIZE } from "@/components/console/list-pager";
 import { DataTable } from "@/components/console/data-table";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/states";
 import { useResource } from "@/components/console/use-resource";
-import { ModelPriceList, ModelPriceNote } from "@/components/pricing/model-price";
+import { ModelPriceSection, ModelPriceTable } from "@/components/pricing/model-price-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -25,7 +26,6 @@ import { baseTierPrices, type BaseTierPrices } from "@/lib/console/model-prices"
 import { parseTenantPrices } from "@/lib/console/tenant-prices";
 
 type Service = TenantModelCatalog["services"][number];
-const PAGE_SIZE = 25;
 const STATES = (t: Translator): Record<string, string> => ({ healthy: t("tenant.healthy"), unhealthy: t("tenant.unhealthy"), registering: t("tenant.registering"), unknown: t("tenant.unknown"), closed: t("tenant.closed") });
 const SUPPORT = (t: Translator): Record<string, string> => ({ supported: t("tenant.supported"), unsupported: t("tenant.notSupported"), unknown: t("tenant.unknown") });
 const SCOPES = (t: Translator): Record<ServiceScope, string> => ({ cloud: t("tenant.modelScopeCloud"), dedicated: t("tenant.modelScopeDedicated") });
@@ -140,7 +140,7 @@ function AgentServices({ agent, collectedAt, onSelect }: { agent: AgentGroup; co
 /** ServiceModels paginates one service's models in a separate detail window.
  * ServiceModels 在独立详情窗口中分页展示一个服务的模型。 */
 function ServiceModels({ service }: { service: Service }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const prices = useResource({ method: "GET", path: "/admin/v1/billing/prices", parse: parseTenantPrices });
   const [query, setQuery] = React.useState("");
   const [page, setPage] = React.useState(0);
@@ -155,38 +155,51 @@ function ServiceModels({ service }: { service: Service }) {
     return byModel;
   }, [prices.data]);
   const hasPrices = service.models.some(model => pricesByModel.has(model.id));
-  return <DialogContent className="sm:max-w-2xl">
+  return <DialogContent className={hasPrices ? "grid-cols-1 sm:max-w-[min(80rem,calc(100%-2rem))]" : "sm:max-w-2xl"}>
     <DialogHeader><DialogTitle><Message id="tenant.modelDetails" /></DialogTitle><DialogDescription className="break-all">Agent {service.agentId} · {service.serviceId} · {service.kind}</DialogDescription></DialogHeader>
     {!service.nodeOnline ? <p className="text-xs text-muted-foreground"><Message id="tenant.thisAgentIsOfflineTheFollowingServiceAnd" /></p> : null}
     <Input aria-label={t("tenant.searchModelsInThisService")} placeholder={t("tenant.searchModelIds")} value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} />
     {prices.errorKind === "not_found" ? null
       : prices.error ? <ErrorState message={prices.error} onRetry={prices.reload} />
       : prices.loading ? <p role="status" className="text-xs text-muted-foreground"><Message id="tenant.billingPricesLoading" /></p>
-      : service.models.length > 0 ? <p className="text-xs text-muted-foreground"><Message id={hasPrices ? "tenant.modelDetailsPricesNote" : "tenant.billingPricesEmpty"} /></p>
+      : !hasPrices && service.models.length > 0 ? <p className="text-xs text-muted-foreground"><Message id="tenant.billingPricesEmpty" /></p>
       : null}
-    {hasPrices ? <ModelPriceNote t={t} className="text-xs" /> : null}
-    {models.length === 0 ? <p className="text-sm text-muted-foreground">{service.models.length === 0 ? t("tenant.noModelsDiscoveredYet") : t("tenant.noModelsMatchYourSearch")}</p> : <ul className="grid gap-2">
-      {models.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE).map(model => {
-        const price = pricesByModel.get(model.id);
-        return <li key={model.id} className="min-w-0 rounded-md bg-muted/40 p-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <code className="break-all text-sm">{model.id}</code>
-            {price ? <ModelPriceList prices={price} locale={locale} t={t} /> : null}
-          </div>
-          <div className="mt-2 flex flex-wrap gap-1">{Object.entries(model.capabilities).map(([capability, support]) => <Badge key={capability} variant="outline" className="h-auto max-w-full whitespace-normal break-all text-xs">{capability} · {SUPPORT(t)[support] ?? support}</Badge>)}</div>
-        </li>;
-      })}
-    </ul>}
-    <ListPager page={currentPage} count={models.length} onChange={setPage} label={t("tenant.modelPagination")} />
+    {models.length === 0 ? (
+      <p className="text-sm text-muted-foreground">{service.models.length === 0 ? t("tenant.noModelsDiscoveredYet") : t("tenant.noModelsMatchYourSearch")}</p>
+    ) : hasPrices ? (
+      <ModelPriceSection hint={t("tenant.modelDetailsPricesNote")}>
+        <ModelPriceTable key={query} paginate prices={models.map(model => ({
+          model: model.id,
+          baseTierPrices: pricesByModel.get(model.id) ?? {},
+          annotation: <Capabilities model={model} />,
+        }))} />
+      </ModelPriceSection>
+    ) : (
+      <>
+        <ul className="grid gap-2">
+          {models.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE).map(model => (
+            <li key={model.id} className="min-w-0 space-y-2 rounded-md bg-muted/40 p-3">
+              <code className="break-all text-sm">{model.id}</code>
+              <Capabilities model={model} />
+            </li>
+          ))}
+        </ul>
+        <ListPager page={currentPage} count={models.length} onChange={setPage} label={t("tenant.modelPagination")} />
+      </>
+    )}
   </DialogContent>;
 }
 
-/** ListPager bounds rendered rows within the collected snapshot.
- * ListPager 限制本次采集快照中同时渲染的行数。 */
-function ListPager({ page, count, onChange, label }: { page: number; count: number; onChange: (page: number) => void; label: string }) {
-  const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
-  return <nav aria-label={label} className="flex flex-wrap items-center justify-between gap-3">
-    <p className="text-xs text-muted-foreground"><Message id="tenant.pageOfMatchingRecordsPerPage" values={{ value: page + 1, pages: pages, count: count, PAGE_SIZE: PAGE_SIZE }} /></p>
-    <div className="flex gap-2"><Button variant="outline" size="sm" disabled={page === 0} onClick={() => onChange(page - 1)}><Message id="tenant.previousPage" /></Button><Button variant="outline" size="sm" disabled={page + 1 >= pages} onClick={() => onChange(page + 1)}><Message id="tenant.nextPage" /></Button></div>
-  </nav>;
+function Capabilities({ model }: { model: Service["models"][number] }) {
+  const { t } = useI18n();
+  const support = SUPPORT(t);
+  return (
+    <div className="flex flex-wrap gap-1">
+      {Object.entries(model.capabilities).map(([capability, value]) => (
+        <Badge key={capability} variant="outline" className="h-auto max-w-full whitespace-normal break-all text-xs">
+          {capability} · {support[value] ?? value}
+        </Badge>
+      ))}
+    </div>
+  );
 }

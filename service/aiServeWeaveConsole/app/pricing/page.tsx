@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { SiteFooter } from "@/components/site/site-footer";
-import { ModelPriceTable } from "@/components/site/model-price-table";
+import { ModelPriceSection, ModelPriceTable } from "@/components/pricing/model-price-table";
 import { SiteHeader } from "@/components/site/site-header";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -149,14 +149,12 @@ export default async function PricingPage() {
             </section>
           ) : null}
 
-          <section id="models" className="grid scroll-mt-4 grid-cols-1 gap-3">
-            <div className="space-y-1">
-              <h2 className="text-lg font-medium">{t("pricing.prices")}</h2>
-              <p className="text-sm text-muted-foreground">{t("pricing.pricesHint")}</p>
-              <Link href="/console/docs/clients" className="text-sm font-medium underline underline-offset-4">{t("tenant.docsClientsTitle")}</Link>
-            </div>
+          <ModelPriceSection
+            id="models"
+            actions={<Link href="/console/docs/clients" className="text-sm font-medium underline underline-offset-4">{t("tenant.docsClientsTitle")}</Link>}
+          >
             <ModelPriceTable prices={catalog.prices} />
-          </section>
+          </ModelPriceSection>
         </>
       )}
     </main>

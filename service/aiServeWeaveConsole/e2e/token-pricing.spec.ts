@@ -32,13 +32,17 @@ test("model pricing warns about unpriced aliases, copies the official price and 
 
   await expect(page.locator("main").getByRole("alert").filter({ hasText: "有 1 个别名正在以 0 价计费" })).toContainText("最近 24 小时有 12 次请求按 0 价计费");
   await expect(page.getByText("3,689 个条目，来源：embedded", { exact: true })).toBeVisible();
-  const row = page.getByRole("row").filter({ hasText: `org/${LONG_TEXT}` });
-  await expect(row).toContainText("1.5x");
-  await expect(row).toContainText("4.5 / 22.5");
-  await expect(page.getByRole("columnheader", { name: "缓存写入（1 小时）", exact: true })).toBeVisible();
-  await expect(row.getByRole("cell", { name: "5.625", exact: true })).toBeVisible();
-  await expect(row.getByRole("cell", { name: "9", exact: true })).toBeVisible();
-  await row.getByRole("button", { name: "全部单价", exact: true }).click();
+  const table = page.getByRole("table", { name: "模型单价" });
+  const filters = page.getByRole("group", { name: "模型单价" });
+  await expect(filters.getByRole("button", { name: /全部模型\s*2/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(table.getByRole("columnheader")).toHaveText(["模型", "输入 / 百万 token", "输出 / 百万 token", "缓存读取", "缓存写入（5 分钟）", "缓存写入（1 小时）"]);
+  await expect(table.getByText("未定价")).toBeVisible();
+  await filters.getByRole("button", { name: /其他模型/ }).click();
+  const row = table.getByRole("row").filter({ hasText: `org/${LONG_TEXT}` });
+  await expect(row.locator("td:not(:first-child)")).toHaveText(["4.5", "22.5", "0.45", "5.625", "9"]);
+  await row.getByRole("button", { name: /全部单价/ }).click();
+  await expect(table.getByText("模型倍率 1.5x", { exact: true })).toBeVisible();
+  await expect(table.getByText("claude-x", { exact: true })).toBeVisible();
   await expect(page.getByText("输入超过 200,000 token", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: `编辑 org/${LONG_TEXT} 的定价`, exact: true }).click();
