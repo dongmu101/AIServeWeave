@@ -2,6 +2,14 @@
 
 本目录只安装 Agent，连接已有的同版本 Registry/Gateway。安装机不需要 Go；模型、GPU 驱动、Docker 和 CLI 由节点用户自行安装。配置文件仍使用 [Agent 配置](../../service/aiServeWeaveAgent/README.md) 的 YAML 语义。
 
+## 从旧目录迁移到 7x-agent
+
+新版安装器、Gateway 和发布包统一使用 `7x-agent_<版本>_<系统>_<架构>`，Windows 另加 `.exe`。请使用同一版本的脚本、二进制和校验清单。新版不会自动移动旧目录，直接执行升级也不会搜索旧路径。
+
+1. 备份配置、身份目录和环境文件，用旧版维护脚本执行 `uninstall`，确认旧服务已退出。该命令保留配置和身份。
+2. 保持原账户、文件权限和所有权，将状态目录复制到下文对应系统的新位置。Ubuntu 还需迁移 `service-user`、`cli-path` 和 `/etc/7x-agent/agent.env`，macOS 需迁移 `cli-path` 和 `environment.json`。目标已有配置或证书时先核对节点身份，避免覆盖。
+3. 更新 `agent.yaml` 中指向旧目录的绝对路径，尤其是 CA、证书和私钥。用新版维护脚本执行 `upgrade`，确认节点上线后再处理旧目录。旧命名的发布包只能用旧版脚本回退。
+
 ## Claude Code 长工具链 400 修复
 
 2026-11-11 的 CLI 契约加固另修复合法通知被误判、Agent 本机故障误报为 400，并为原生路径增加全部本机工具的显式拒绝；调用方工具仍可正常返回客户端执行。升级 CLI 前应在实际 Agent 主机运行门控契约测试，已验证版本为 `2.1.322`，命令和边界见 [CLI 版本与工具隔离](../../service/aiServeWeaveAgent/claudecode/README.md#cli-版本与工具隔离)。生产 `unsafe_tools` 的具体触发分支尚未复现，不应仅凭升级后请求成功就认定根因已消除。
@@ -81,7 +89,7 @@ curl -fsSL --proto '=https' https://www.open7x.com/agent/install.sh | bash -s --
 
 ```bash
 sudo bash agent.sh install --version v0.99.1 --user inference \
-  --file ./aiserveweave-agent_v0.99.1_linux_amd64 --checksums ./SHA256SUMS.txt \
+  --file ./7x-agent_v0.99.1_linux_amd64 --checksums ./SHA256SUMS.txt \
   --node-id gpu-node-01 --registry registry.example.com:9090 \
   --gateway gateway.example.com:9090 --ca-file ./registry-ca.crt \
   --token-file ./node-token.txt \
@@ -92,11 +100,11 @@ arm64 使用对应文件。在线安装将 `--file ... --checksums ...` 换成 `
 
 源码部署的平台可能显示 Git 提交号（如 `763e0a2`）。Ubuntu/macOS 的 `agent.sh` 在本地 `--file` + `--checksums` 模式也接受 7–40 位小写十六进制提交号；程序须由平台对应提交构建，文件名、清单条目及内嵌版本都使用相同提交号。保留版本的回退也支持提交号。此模式不接受 `--base-url`、`latest`、`dev` 或 `-dirty`，不把未发布的提交标成正式 Release。Windows 安装器仍要求正式版本号。暂存模式不执行二进制，不能据此认定版本或实机运行通过。
 
-- 版本二进制：`/usr/local/lib/aiserveweave-agent/releases/<version>/`；稳定入口：`/usr/local/bin/aiserveweave-agent`。
-- 可写配置：`/var/lib/aiserveweave-agent/agent.yaml`；身份：该目录下 `identity/`。普通服务账户必须能创建和替换文件；身份 0600、目录 0700。
-- 服务环境：`/etc/aiserveweave-agent/agent.env`，root:root 0600，systemd EnvironmentFile 语法。HOME、PATH 已显式设置。按需添加托管 API 环境变量；不把密钥写入命令行或工单。
-- CLI 以 `--user` 对应账户登录；nvm/asdf 等非标准安装目录须显式加入 `--path`。后续修改 `/usr/local/lib/aiserveweave-agent/cli-path` 后重新 install/upgrade，或在 agent.env 覆盖 PATH。不依赖 shell profile。脚本不读取、复制或清理 CLI 登录。
-- 日志：`journalctl -u aiserveweave-agent -f`，容量由系统 journald 策略控制。
+- 版本二进制：`/usr/local/lib/7x-agent/releases/<version>/`；稳定入口：`/usr/local/bin/7x-agent`。
+- 可写配置：`/var/lib/7x-agent/agent.yaml`；身份：该目录下 `identity/`。普通服务账户必须能创建和替换文件；身份 0600、目录 0700。
+- 服务环境：`/etc/7x-agent/agent.env`，root:root 0600，systemd EnvironmentFile 语法。HOME、PATH 已显式设置。按需添加托管 API 环境变量；不把密钥写入命令行或工单。
+- CLI 以 `--user` 对应账户登录；nvm/asdf 等非标准安装目录须显式加入 `--path`。后续修改 `/usr/local/lib/7x-agent/cli-path` 后重新 install/upgrade，或在 agent.env 覆盖 PATH。不依赖 shell profile。脚本不读取、复制或清理 CLI 登录。
+- 日志：`journalctl -u 7x-agent -f`，容量由系统 journald 策略控制。
 
 ```bash
 sudo bash agent.sh status
@@ -114,13 +122,13 @@ ssh -L 8899:127.0.0.1:8899 inference@node.example.com
 
 ```bash
 bash agent.sh install --version v0.99.1 \
-  --file ./aiserveweave-agent_v0.99.1_darwin_arm64 --checksums ./SHA256SUMS.txt \
+  --file ./7x-agent_v0.99.1_darwin_arm64 --checksums ./SHA256SUMS.txt \
   --node-id mac-node-01 --registry registry.example.com:9090 \
   --gateway gateway.example.com:9090 --ca-file ./registry-ca.crt --token-file ./node-token.txt
 bash agent.sh status
 ```
 
-程序和状态位于 `~/Library/Application Support/AIServeWeave/Agent`，服务定义为 `~/Library/LaunchAgents/com.aiserveweave.agent.plist`。服务定义使用 `ProcessType=Standard`：设为 `Background` 时 launchd 会对 Agent 及其拉起的 CLI 做后台 CPU 节流，每个 Claude 回合的 CLI 启动会从约 0.2 s 变慢到约 0.9 s。2026-11-30 之前安装的节点需要重新安装一次来刷新服务定义。默认捕获安装时 PATH；可用 `--path` 指定，并在安装根目录的 `cli-path` 调整后重新安装以刷新定义。日志在 `~/Library/Logs/AIServeWeave/Agent/agent.log`，每文件最多 10 MiB，保留当前文件和两个备份。`--root` 可指定其他当前用户安装目录；后续维护必须传同一根目录，一个用户只注册一个该名称的 LaunchAgent。
+程序和状态位于 `~/Library/Application Support/7x-agent`，服务定义为 `~/Library/LaunchAgents/7x-agent.plist`。服务定义使用 `ProcessType=Standard`：设为 `Background` 时 launchd 会对 Agent 及其拉起的 CLI 做后台 CPU 节流，每个 Claude 回合的 CLI 启动会从约 0.2 s 变慢到约 0.9 s。2026-11-30 之前安装的节点需要重新安装一次来刷新服务定义。默认捕获安装时 PATH；可用 `--path` 指定，并在安装根目录的 `cli-path` 调整后重新安装以刷新定义。日志在 `~/Library/Logs/7x-agent/agent.log`，每文件最多 10 MiB，保留当前文件和两个备份。`--root` 可指定其他当前用户安装目录；后续维护必须传同一根目录，一个用户只注册一个该名称的 LaunchAgent。
 
 打开本机 `http://127.0.0.1:8899`。`start/stop/status/reload` 与 Ubuntu 同名。HOME、CLI 登录、Keychain 和 account_dir 均属于当前用户；后台进程不会读取交互式 shell 启动文件。托管 API 等环境变量写入安装根目录的私有 `environment.json`（JSON 字符串键值对象，0600），然后 stop/start；不在 plist 或命令行保存密钥。托管 API Key 也可以直接在设置页面的「本地 AI」里填写，保存后热重载生效，不需要改 `environment.json` 或重启。
 
@@ -130,7 +138,7 @@ bash agent.sh status
 
 ```powershell
 .\agent.ps1 install -Version v0.99.1 `
-  -File .\aiserveweave-agent_v0.99.1_windows_amd64.exe -Checksums .\SHA256SUMS.txt `
+  -File .\7x-agent_v0.99.1_windows_amd64.exe -Checksums .\SHA256SUMS.txt `
   -NodeId win-node-01 -Registry registry.example.com:9090 -Gateway gateway.example.com:9090 `
   -CAFile .\registry-ca.crt -TokenFile .\node-token.txt
 .\agent.ps1 status
@@ -139,7 +147,7 @@ bash agent.sh status
 .\agent.ps1 reload
 ```
 
-ARM64 主机选原生 arm64.exe；安装器按原生 OS 架构检查 PE，x64 PowerShell 仿真不会改变制品选择。安装路径默认为 `%LOCALAPPDATA%\AIServeWeave\Agent`，支持 `-Root` 指定本地 NTFS 路径；后续维护使用相同路径。ACL 仅授权当前用户、SYSTEM 和 Administrators；Agent 会检查身份文件 ACL，不以 Windows 的模拟 Unix mode 替代权限检查。拒绝网络目录、非 NTFS 和安装树上的重解析入口。
+ARM64 主机选原生 arm64.exe；安装器按原生 OS 架构检查 PE，x64 PowerShell 仿真不会改变制品选择。安装路径默认为 `%LOCALAPPDATA%\7x-agent`，支持 `-Root` 指定本地 NTFS 路径；后续维护使用相同路径。ACL 仅授权当前用户、SYSTEM 和 Administrators；Agent 会检查身份文件 ACL，不以 Windows 的模拟 Unix mode 替代权限检查。拒绝网络目录、非 NTFS 和安装树上的重解析入口。
 
 计划任务名称含当前用户 SID；使用 InteractiveToken、最低权限、不保存密码、只在该用户登录后运行。明确设置无限执行时长、允许电池启动和持续运行、忽略重复实例、失败最多重试三次。任务运行私有 PowerShell 启动器并隐藏控制台，启动器复用 `environment.json` 的用户环境；此 JSON 可补充托管 API 环境变量，修改后重新 start。不得加入自动升级参数。脚本遵循本机执行策略；组织禁止脚本或计划任务时应按组织流程处理。
 
@@ -152,14 +160,14 @@ HOME/USERPROFILE、AppData、TEMP/TMP、SystemRoot、PATH 等按后台环境与�
 安排短暂维护窗口。先取得目标发布版本与摘要，确认平台协议及配置兼容性。安装器先验证下载、SHA256、架构和内嵌版本，并用新程序检查已有 YAML；成功后才停止、备份配置、切换入口、启动并等待本地状态进入 running（最多两分钟；不替代隧道及请求验收）。下载或校验失败不会停止旧实例。停止时 Agent 先等在途请求完成，最多 18 秒，超过的会被切断（见 [Agent STATUS](../../service/aiServeWeaveAgent/STATUS.md#停止时先排空隧道2026-12-01)）。升级不替换运行中的 Windows exe。内建自升级默认关闭，部署定义不传启用参数。
 
 ```bash
-sudo bash agent.sh upgrade --version v0.99.2 --file ./aiserveweave-agent_v0.99.2_linux_amd64 --checksums ./SHA256SUMS.txt
+sudo bash agent.sh upgrade --version v0.99.2 --file ./7x-agent_v0.99.2_linux_amd64 --checksums ./SHA256SUMS.txt
 sudo bash agent.sh rollback --version v0.99.1
 sudo bash agent.sh uninstall
 ```
 
 macOS 去掉 sudo 并选择对应文件；Windows 用 `agent.ps1 upgrade -Version ... -File ... -Checksums ...`、`rollback -Version ...`、`uninstall`。旧版本制品保留，已存在的同版本不同字节会被拒绝。首次接入参数只用于首次配置，重复安装不覆盖现有 YAML、身份或 CLI 登录。Ubuntu 服务账户不允许被重复安装悄悄更换。
 
-配置备份在 `state/backups`（Ubuntu 为 `/var/lib/aiserveweave-agent/backups`）。回退只切换二进制，管理员按发布说明决定是否需要恢复某份兼容配置，不能用旧身份备份覆盖当前有效证书。升级后启动失败会明确报错并保留目标入口与旧制品，使用显式 rollback 恢复，不盲目自动回退配置。
+配置备份在 `state/backups`（Ubuntu 为 `/var/lib/7x-agent/backups`）。回退只切换二进制，管理员按发布说明决定是否需要恢复某份兼容配置，不能用旧身份备份覆盖当前有效证书。升级后启动失败会明确报错并保留目标入口与旧制品，使用显式 rollback 恢复，不盲目自动回退配置。
 
 卸载只移除服务和稳定程序入口，保留配置、身份、备份、日志和版本文件；不自动删除 CLI 目录。清除 Agent 数据应在停止且确认备份后由用户显式删除对应目录；平台侧禁用/删除节点是独立操作。首次接入中途失败且未生成 YAML 时，检查私有 identity 目录中的导入材料，确认后手动移除未消费的导入副本再重试，不覆盖已有节点身份。
 

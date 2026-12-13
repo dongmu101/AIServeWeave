@@ -1,23 +1,23 @@
 # 本机开发用：构建 Agent，并在 macOS 上作为当前用户的 launchd LaunchAgent 常驻
 # （登录后自动启动，异常退出 15 秒后自动拉起，正常退出不拉起）。
 #
-# 与 deploy/agent/agent.sh 安装的正式服务（com.aiserveweave.agent）使用不同的
+# 与 deploy/agent/agent.sh 安装的正式服务（7x-agent）使用不同的
 # Label、二进制目录和日志目录，互不覆盖；正式部署仍用 deploy/agent/agent.sh。
 # 两者同时运行时注意 config 里的 metrics_addr / 设置页端口不要冲突。
 #
 # 常用：make install（构建并常驻）、make status、make logs、make uninstall。
 
-LABEL    ?= com.aiserveweave.agent.dev
+LABEL    ?= 7x-agent.dev
 CONFIG   ?= $(CURDIR)/config.yaml
 override CONFIG := $(abspath $(CONFIG))
 # 后台进程不读 shell 启动文件，claude/codex 等 CLI 只能从这里的 PATH 找到；默认取执行 make 时的 PATH。
 AGENT_PATH ?= $(PATH)
 VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
-DEV_ROOT := $(HOME)/Library/Application Support/AIServeWeave/AgentDev
-BIN      := $(DEV_ROOT)/aiserveweave-agent
+DEV_ROOT := $(HOME)/Library/Application Support/7x-agent-dev
+BIN      := $(DEV_ROOT)/7x-agent
 ENV_FILE := $(DEV_ROOT)/environment.json
-LOG_DIR  := $(HOME)/Library/Logs/AIServeWeave/AgentDev
+LOG_DIR  := $(HOME)/Library/Logs/7x-agent-dev
 LOG_FILE := $(LOG_DIR)/agent.log
 PLIST    := $(HOME)/Library/LaunchAgents/$(LABEL).plist
 DOMAIN   := gui/$(shell id -u)

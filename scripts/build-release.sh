@@ -34,12 +34,11 @@ mkdir -p "$OUT_DIR"
 echo "building version ${VERSION} for: ${PLATFORMS}"
 
 for service in $SERVICES; do
-  # Lowercase the CamelCase service directory name into the binary name this
-  # repository already uses elsewhere (aiserveweave-agent, ...).
-  #
-  # 把驼峰式的服务目录名转成仓库其他地方已经在用的二进制名（aiserveweave-agent 等）。
-  bin_suffix="$(echo "$service" | sed 's/^aiServeWeave//' | tr '[:upper:]' '[:lower:]')"
-  bin_name="aiserveweave-${bin_suffix}"
+  if [ "$service" = aiServeWeaveAgent ]; then
+    bin_name=7x-agent
+  else
+    bin_name="aiserveweave-$(echo "${service#aiServeWeave}" | tr '[:upper:]' '[:lower:]')"
+  fi
 
   for platform in $PLATFORMS; do
     goos="${platform%/*}"
@@ -61,7 +60,7 @@ package_dir=$(mktemp -d)
 trap 'rm -rf "$package_dir"' EXIT
 for platform in $PLATFORMS;do
   goos="${platform%/*}";goarch="${platform#*/}"
-  stem="aiserveweave-agent_${VERSION}_${goos}_${goarch}"
+  stem="7x-agent_${VERSION}_${goos}_${goarch}"
   extension="";if [ "$goos" = windows ];then extension=.exe;fi
   [ -f "$OUT_DIR/$stem$extension" ] || continue
   cp "$OUT_DIR/$stem$extension" "$package_dir/"

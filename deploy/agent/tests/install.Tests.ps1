@@ -46,7 +46,7 @@ function Assert-Throws([scriptblock]$Block,[string]$Pattern,[string]$Message){
 function New-Fixture([string]$Name,[hashtable]$Mutate=@{}){
     # A directory of artifacts as the platform would serve them / 平台会提供的制品目录
     $dir=Join-Path $temp $Name;[void](New-Item -ItemType Directory -Path $dir)
-    $asset="aiserveweave-agent_${version}_windows_amd64.exe"
+    $asset="7x-agent_${version}_windows_amd64.exe"
     [IO.File]::WriteAllBytes((Join-Path $dir $asset),[Text.Encoding]::ASCII.GetBytes('fake-agent-binary'))
     [IO.File]::WriteAllText((Join-Path $dir 'agent.ps1'),@'
 param([string]$Action,[string]$Version,[string]$File,[string]$Checksums,[string]$NodeId,[string]$Registry,[string]$Gateway,[string]$CAFile,[string]$TokenFile,[string]$Root,[string]$CliPath,[switch]$Stage)

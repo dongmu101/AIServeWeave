@@ -5,6 +5,7 @@ import hashlib
 import os
 from pathlib import Path
 import platform
+import plistlib
 import pwd
 import subprocess
 import tempfile
@@ -32,7 +33,7 @@ class DeploymentTests(unittest.TestCase):
         self.ca = self.base / 'ca.crt';self.ca.write_text('fixture-ca')
         self.token = self.base / 'token';self.token.write_text('secret-fixture-token')
         self.manifest = self.base / 'SHA256SUMS.txt'
-        self.asset = f'aiserveweave-agent_v0.99.1_{self.goos}_{self.arch}'
+        self.asset = f'7x-agent_v0.99.1_{self.goos}_{self.arch}'
         self.write_manifest(self.binary)
     def write_manifest(self, binary):
         self.manifest.write_text(f'{hashlib.sha256(binary.read_bytes()).hexdigest()}  {self.asset}\n'+'0'*64+'  unrelated_asset\n')
@@ -50,9 +51,18 @@ class DeploymentTests(unittest.TestCase):
         # 暂存有意把 YAML 初始化留给目标机上的可执行程序。
         (self.root/'state/agent.yaml').write_text('existing configuration')
         return result
+    @unittest.skipUnless(platform.system() == 'Darwin', 'macOS LaunchAgent')
+    def test_launch_agent_paths(self):
+        self.install()
+        unit = plistlib.loads((self.root/'7x-agent.plist').read_bytes())
+        self.assertEqual(unit['Label'], '7x-agent')
+        self.assertEqual(unit['ProgramArguments'], [
+            str(self.root/'bin/7x-agent'), '-config', str(self.root/'state/agent.yaml'),
+            '-env-file', str(self.root/'environment.json'), '-log-file', str(self.root/'logs/agent.log'),
+        ])
     def test_upgrade_verification_failure_preserves_active_version(self):
         self.install()
-        entry = self.root/'bin/aiserveweave-agent'
+        entry = self.root/'bin/7x-agent'
         before = entry.resolve()
         self.manifest.write_text('0'*64+f'  {self.asset}\n')
         self.run_script('upgrade',['--version','v0.99.1','--file',str(self.binary),'--checksums',str(self.manifest)],success=False)
@@ -65,26 +75,26 @@ class DeploymentTests(unittest.TestCase):
         self.run_script('install',args)
         self.run_script('rollback',['--version','v0.99.1'])
         self.run_script('uninstall')
-        self.assertFalse((self.root/'bin/aiserveweave-agent').exists())
+        self.assertFalse((self.root/'bin/7x-agent').exists())
         self.assertEqual(identity.read_text(),'node-identity')
         self.assertEqual((self.root/'state/agent.yaml').read_text(),'existing configuration')
     def test_wrong_binary_format_is_rejected(self):
         bad=self.base/'wrong.exe';bad.write_bytes(b'MZ-not-a-linux-or-mac-binary')
         self.write_manifest(bad)
         self.run_script('install',['--version','v0.99.1','--file',str(bad),'--checksums',str(self.manifest)],success=False)
-        self.assertFalse((self.root/'bin/aiserveweave-agent').exists())
+        self.assertFalse((self.root/'bin/7x-agent').exists())
     def test_duplicate_manifest_is_rejected(self):
         self.manifest.write_text(self.manifest.read_text()*2)
         self.run_script('install',['--version','v0.99.1','--file',str(self.binary),'--checksums',str(self.manifest)],success=False)
-        self.assertFalse((self.root/'bin/aiserveweave-agent').exists())
+        self.assertFalse((self.root/'bin/7x-agent').exists())
     def test_local_commit_install_and_rollback_preserve_identity(self):
-        self.asset = f'aiserveweave-agent_763e0a2_{self.goos}_{self.arch}'
+        self.asset = f'7x-agent_763e0a2_{self.goos}_{self.arch}'
         self.write_manifest(self.binary)
         self.run_script('install', ['--version','763e0a2','--file',str(self.binary),'--checksums',str(self.manifest),'--node-id','node-one','--registry','registry.test:9443','--gateway','gateway.test:8443','--ca-file',str(self.ca),'--token-file',str(self.token)])
         (self.root/'state/agent.yaml').write_text('existing configuration')
         identity = self.root/'state/identity/node.key';identity.write_text('node-identity')
         self.run_script('rollback',['--version','763e0a2'])
-        self.assertEqual((self.root/'bin/aiserveweave-agent').resolve().name,self.asset)
+        self.assertEqual((self.root/'bin/7x-agent').resolve().name,self.asset)
         self.assertEqual(identity.read_text(),'node-identity')
     def test_commit_download_is_rejected_before_network_access(self):
         for name,extra in [('online only',[]),('mixed file and URL',['--file',str(self.binary),'--checksums',str(self.manifest)])]:
@@ -102,9 +112,9 @@ class DeploymentTests(unittest.TestCase):
     def test_root_service_user_is_allowed(self):
         result = self.install(['--user','root'])
         self.assertIn('runs as root',result.stderr)
-        self.assertIn('User=root',(self.root/'aiserveweave-agent.service').read_text())
+        self.assertIn('User=root',(self.root/'7x-agent.service').read_text())
         # systemd rejects a quoted WorkingDirectory as "not absolute" / systemd 把带引号的 WorkingDirectory 判为非绝对路径
-        self.assertIn(f"WorkingDirectory={self.root/'state'}\n",(self.root/'aiserveweave-agent.service').read_text())
+        self.assertIn(f"WorkingDirectory={self.root/'state'}\n",(self.root/'7x-agent.service').read_text())
         self.run_script('upgrade',['--version','v0.99.1','--file',str(self.binary),'--checksums',str(self.manifest),'--user','root'])
 
 if __name__ == '__main__': unittest.main()

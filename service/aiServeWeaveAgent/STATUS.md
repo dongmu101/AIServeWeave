@@ -1,4 +1,4 @@
-# aiserveweave-agent
+# 7x-agent
 
 ## Codex 健康检查诊断（2026-12-12）
 

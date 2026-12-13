@@ -48,7 +48,7 @@ class Platform:
 
             def do_GET(self):
                 if self.path == '/agent/v1/manifest':
-                    asset = f'aiserveweave-agent_{stub.version}_{stub.goos}_{stub.arch}' + ('.exe' if stub.goos == 'windows' else '')
+                    asset = f'7x-agent_{stub.version}_{stub.goos}_{stub.arch}' + ('.exe' if stub.goos == 'windows' else '')
                     self.reply(200, json.dumps({'version': stub.version, 'platform_url': stub.url,
                                                 'assets': [{'os': stub.goos, 'arch': stub.arch, 'name': asset, 'sha256': '0' * 64}]},
                                                separators=(',', ':')).encode())

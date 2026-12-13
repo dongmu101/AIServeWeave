@@ -7,7 +7,7 @@ param(
     [string]$Version, [string]$File, [string]$Checksums, [string]$BaseUrl,
     [string]$NodeId, [string]$Registry, [string]$Gateway,
     [string]$CAFile, [string]$TokenFile,
-    [string]$Root = (Join-Path $env:LOCALAPPDATA 'AIServeWeave\Agent'),
+    [string]$Root = (Join-Path $env:LOCALAPPDATA '7x-agent'),
     [string]$CliPath, [switch]$Stage
 )
 Set-StrictMode -Version Latest
@@ -28,9 +28,9 @@ $drive = New-Object IO.DriveInfo([IO.Path]::GetPathRoot($Root))
 if ($drive.DriveFormat -ne 'NTFS') { throw 'The Agent state directory requires NTFS permissions.' }
 $state = Join-Path $Root 'state'
 $config = Join-Path $state 'agent.yaml'
-$entry = Join-Path $Root 'bin\aiserveweave-agent.exe'
+$entry = Join-Path $Root 'bin\7x-agent.exe'
 $runner = Join-Path $Root 'run-agent.ps1'
-$taskName = "AIServeWeave Agent $sid"
+$taskName = "7x-agent $sid"
 $work = $null
 $lockOwned = $false
 
@@ -188,7 +188,7 @@ try {
     $isCommit = $Version -cmatch '^[0-9a-f]{7,40}$'
     if (!$isRelease -and !$isCommit) { throw 'Specify an exact -Version vX.Y.Z or a 7-40 character lowercase Git commit.' }
     if ($isCommit -and ($BaseUrl -or ($Action -ne 'rollback' -and (!$File -or !$Checksums)))) { throw 'Commit versions require -File and -Checksums without -BaseUrl.' }
-    $asset="aiserveweave-agent_${Version}_windows_${arch}.exe"
+    $asset="7x-agent_${Version}_windows_${arch}.exe"
     $releaseDir=Join-Path $Root "releases\$Version"
     $candidate=Join-Path $work $asset
     if ($Action -eq 'rollback') {
@@ -216,7 +216,7 @@ try {
         $stream.Position=$offset
         if($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne $machine){throw "Binary does not match native $arch architecture."}
     } finally {$reader.Dispose();$stream.Dispose()}
-    if(!$Stage -and (Invoke-Agent $candidate @('-version') | Out-String).Trim() -ne "aiserveweave-agent $Version"){throw 'Embedded version mismatch.'}
+    if(!$Stage -and (Invoke-Agent $candidate @('-version') | Out-String).Trim() -ne "7x-agent $Version"){throw 'Embedded version mismatch.'}
     $retained=Join-Path $releaseDir $asset
     if((Test-Path -LiteralPath $retained) -and (Get-FileHash -LiteralPath $retained).Hash -ne $digests[0]){throw 'Release version already exists with different bytes.'}
     New-PrivateDirectory $state
@@ -254,7 +254,7 @@ function Quote-Argument([string]$Value) {
     return '"'+[regex]::Replace([regex]::Replace($Value,'(\\*)"','$1$1\"'),'(\\+)$','$1$1')+'"'
 }
 $start=New-Object Diagnostics.ProcessStartInfo
-$start.FileName=Join-Path $root 'bin\aiserveweave-agent.exe'
+$start.FileName=Join-Path $root 'bin\7x-agent.exe'
 $start.UseShellExecute=$false;$start.CreateNoWindow=$true
 $start.WorkingDirectory=Join-Path $root 'state'
 $arguments=@('-config',(Join-Path $root 'state\agent.yaml'),'-log-file',(Join-Path $root 'state\logs\agent.log'))

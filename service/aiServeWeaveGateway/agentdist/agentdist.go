@@ -70,10 +70,10 @@ var (
 	//
 	// repoName 是 GitHub 的 owner/name。
 	repoName = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
-	// assetName parses aiserveweave-agent_<version>_<os>_<arch>[.exe].
+	// assetName parses 7x-agent_<version>_<os>_<arch>[.exe].
 	//
-	// assetName 解析 aiserveweave-agent_<version>_<os>_<arch>[.exe]。
-	assetName = regexp.MustCompile(`^aiserveweave-agent_(.+)_(linux|darwin|windows)_(amd64|arm64)(\.exe)?$`)
+	// assetName 解析 7x-agent_<version>_<os>_<arch>[.exe]。
+	assetName = regexp.MustCompile(`^7x-agent_(.+)_(linux|darwin|windows)_(amd64|arm64)(\.exe)?$`)
 	// safeVersion keeps a version usable as a single path element.
 	//
 	// safeVersion 保证版本可作为单个路径元素。

@@ -1,4 +1,4 @@
-// Command aiserveweave-agent runs the node-side agent: it manages the local
+// Command 7x-agent runs the node-side agent: it manages the local
 // inference runtimes (Ollama, vLLM, SGLang, TensorRT-LLM, TokenSpeed,
 // ComfyUI) and will dial out to the Gateway over the tunnel. The agent never
 // listens on a public port.
@@ -174,7 +174,7 @@ func main() {
 	}
 
 	if *showVersion {
-		os.Stdout.WriteString("aiserveweave-agent " + version + "\n")
+		os.Stdout.WriteString("7x-agent " + version + "\n")
 		return
 	}
 

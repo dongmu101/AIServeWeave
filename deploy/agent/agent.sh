@@ -58,10 +58,10 @@ case "$platform" in
       [ -z "$root" ] || fail "--root on Ubuntu requires --stage"
       command -v systemctl >/dev/null || fail "systemd is required"
     fi
-    if $stage; then [ -n "$root" ] || fail "--stage requires --root"; else root=/usr/local/lib/aiserveweave-agent; fi
-    state=/var/lib/aiserveweave-agent; entry=/usr/local/bin/aiserveweave-agent
-    if $stage; then state=$root/state;entry=$root/bin/aiserveweave-agent;fi
-    unit=$root/aiserveweave-agent.service
+    if $stage; then [ -n "$root" ] || fail "--stage requires --root"; else root=/usr/local/lib/7x-agent; fi
+    state=/var/lib/7x-agent; entry=/usr/local/bin/7x-agent
+    if $stage; then state=$root/state;entry=$root/bin/7x-agent;fi
+    unit=$root/7x-agent.service
     ;;
   Darwin)
     goos=darwin
@@ -69,9 +69,9 @@ case "$platform" in
     [ "$(sysctl -n hw.optional.arm64)" = 1 ] || fail "requires Apple Silicon"
     arch=arm64
     case "$(sw_vers -productVersion | cut -d. -f1)" in 15|26|27) ;; *) fail "unsupported macOS version";; esac
-    root=${root:-"$HOME/Library/Application Support/AIServeWeave/Agent"}
-    state=$root/state;entry=$root/bin/aiserveweave-agent
-    unit=$root/com.aiserveweave.agent.plist
+    root=${root:-"$HOME/Library/Application Support/7x-agent"}
+    state=$root/state;entry=$root/bin/7x-agent
+    unit=$root/7x-agent.plist
     ;;
   *) fail "use agent.ps1 on Windows";;
 esac
@@ -118,13 +118,13 @@ control() { run_agent "$entry" -config "$config" -control "$1"; }
 service_stop() {
   if $stage; then return; fi
   if [ "$goos" = linux ]; then
-    if [ "$(systemctl show -p LoadState --value aiserveweave-agent.service)" != not-found ]; then systemctl stop aiserveweave-agent.service;fi
+    if [ "$(systemctl show -p LoadState --value 7x-agent.service)" != not-found ]; then systemctl stop 7x-agent.service;fi
   else
     old_status=$(control status 2>/dev/null || true)
     old_pid=$(printf '%s' "$old_status" | sed -n 's/.*"pid":\([0-9][0-9]*\).*/\1/p')
-    job_info=$(launchctl print "gui/$(id -u)/com.aiserveweave.agent" 2>/dev/null || true)
+    job_info=$(launchctl print "gui/$(id -u)/7x-agent" 2>/dev/null || true)
     if [ -z "$old_pid" ];then old_pid=$(printf '%s\n' "$job_info" | sed -n 's/^[[:space:]]*pid = \([0-9][0-9]*\)$/\1/p' | head -1);fi
-    if [ -n "$job_info" ];then launchctl bootout "gui/$(id -u)/com.aiserveweave.agent" || fail "cannot stop LaunchAgent";fi
+    if [ -n "$job_info" ];then launchctl bootout "gui/$(id -u)/7x-agent" || fail "cannot stop LaunchAgent";fi
     if [ -n "$old_pid" ];then
       for ((attempt=0;attempt<25;attempt++));do
         if ! kill -0 "$old_pid" 2>/dev/null;then return;fi
@@ -136,15 +136,15 @@ service_stop() {
 }
 service_start() {
   if $stage; then return; fi
-  if [ "$goos" = linux ]; then systemctl start aiserveweave-agent.service
-  else launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.aiserveweave.agent.plist"; fi
+  if [ "$goos" = linux ]; then systemctl start 7x-agent.service
+  else launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/7x-agent.plist"; fi
 }
 # last_error prints the newest error the Agent logged. The Agent never logs
 # tokens or keys, so the line is safe to show.
 # last_error 打印 Agent 记录的最新一条错误。Agent 从不记录令牌或密钥，这一行可以直接展示。
 last_error() {
-  if [ "$goos" = linux ]; then journalctl -u aiserveweave-agent.service -n 300 -o cat --no-pager 2>/dev/null
-  else tail -n 300 "$HOME/Library/Logs/AIServeWeave/Agent/agent.log" 2>/dev/null; fi |
+  if [ "$goos" = linux ]; then journalctl -u 7x-agent.service -n 300 -o cat --no-pager 2>/dev/null
+  else tail -n 300 "$HOME/Library/Logs/7x-agent/agent.log" 2>/dev/null; fi |
     grep '"level":"ERROR"' | tail -n 1 | sed -n 's/.*"error":"\([^"]*\)".*/\1/p'
 }
 # explain_failure turns the Agent's last error into what to do about it.
@@ -153,8 +153,8 @@ explain_failure() {
   local err hint
   err=$(last_error || true)
   if [ -z "$err" ]; then
-    if [ "$goos" = linux ]; then echo "agent deployment: see journalctl -u aiserveweave-agent -n 50" >&2
-    else echo "agent deployment: see $HOME/Library/Logs/AIServeWeave/Agent/agent.log" >&2; fi
+    if [ "$goos" = linux ]; then echo "agent deployment: see journalctl -u 7x-agent -n 50" >&2
+    else echo "agent deployment: see $HOME/Library/Logs/7x-agent/agent.log" >&2; fi
     return
   fi
   echo "agent deployment: the Agent reports: $err" >&2
@@ -200,8 +200,8 @@ wait_tunnel() {
 load_environment
 case "$command_name" in
   status)
-    if [ "$goos" = linux ];then systemctl --no-pager status aiserveweave-agent.service || true
-    else launchctl print "gui/$(id -u)/com.aiserveweave.agent" || true;fi
+    if [ "$goos" = linux ];then systemctl --no-pager status 7x-agent.service || true
+    else launchctl print "gui/$(id -u)/7x-agent" || true;fi
     control status;exit;;
   stop) service_stop;exit;;
   start) service_start;wait_ready;exit;;
@@ -209,8 +209,8 @@ case "$command_name" in
   uninstall)
     service_stop
     if ! $stage;then
-      if [ "$goos" = linux ];then systemctl disable aiserveweave-agent.service;rm -f /etc/systemd/system/aiserveweave-agent.service;systemctl daemon-reload
-      else rm -f "$HOME/Library/LaunchAgents/com.aiserveweave.agent.plist";fi
+      if [ "$goos" = linux ];then systemctl disable 7x-agent.service;rm -f /etc/systemd/system/7x-agent.service;systemctl daemon-reload
+      else rm -f "$HOME/Library/LaunchAgents/7x-agent.plist";fi
     fi
     rm -f "$entry"
     echo "Uninstalled service; state and release backups retained at $state and $root";exit;;
@@ -227,7 +227,7 @@ elif [[ "$version" =~ ^[0-9a-f]{7,40}$ ]]; then
 else
   fail "--version must be an exact vX.Y.Z release or a 7-40 character lowercase Git commit"
 fi
-asset=aiserveweave-agent_${version}_${goos}_${arch}
+asset=7x-agent_${version}_${goos}_${arch}
 release_dir=$root/releases/$version
 candidate=$work/$asset
 if [ "$command_name" = rollback ]; then
@@ -261,7 +261,7 @@ chmod 755 "$candidate"
 # 暂存不执行异平台程序，也不注册服务。
 if ! $stage;then
   chmod 755 "$work"
-  [ "$(run_agent "$candidate" -version)" = "aiserveweave-agent $version" ] || fail "embedded version mismatch"
+  [ "$(run_agent "$candidate" -version)" = "7x-agent $version" ] || fail "embedded version mismatch"
 fi
 if [ -f "$release_dir/$asset" ];then cmp -s "$candidate" "$release_dir/$asset" || fail "release version already exists with different bytes";fi
 mkdir -p "$root/releases" "$(dirname "$entry")"
@@ -307,13 +307,13 @@ if [ "$goos" = linux ];then
     echo "warning: the Agent runs as root; it and every CLI it starts hold root's privileges" >&2
   fi
   {
-    echo '[Unit]';echo 'Description=AIServeWeave Agent';echo 'Wants=network-online.target';echo 'After=network-online.target'
+    echo '[Unit]';echo 'Description=7x-agent';echo 'Wants=network-online.target';echo 'After=network-online.target'
     echo '[Service]';echo 'Type=simple';printf 'User=%s\n' "$service_user"
     # WorkingDirectory is not unquoted by systemd: a quoted path is rejected as not absolute.
     # systemd 不会对 WorkingDirectory 去引号：带引号的路径会被判为非绝对路径。
     printf 'WorkingDirectory=%s\n' "${state//%/%%}"
     printf 'Environment=%s %s\n' "$(systemd_value "HOME=$user_home")" "$(systemd_value "PATH=$cli_path")"
-    echo 'EnvironmentFile=-/etc/aiserveweave-agent/agent.env'
+    echo 'EnvironmentFile=-/etc/7x-agent/agent.env'
     printf 'ExecStart=%s -config %s\n' "$(systemd_value "$entry")" "$(systemd_value "$config")"
     printf 'ExecReload=%s -config %s -control reload\n' "$(systemd_value "$entry")" "$(systemd_value "$config")"
     # mixed: a stop signals the Agent only; CLIs serving in-flight requests keep running until it has drained.
@@ -323,12 +323,12 @@ if [ "$goos" = linux ];then
   } >"$unit"
 else
   if [ ! -f "$root/environment.json" ];then printf '{}\n' >"$root/environment.json";chmod 600 "$root/environment.json";fi
-  logdir="$HOME/Library/Logs/AIServeWeave/Agent"
+  logdir="$HOME/Library/Logs/7x-agent"
   if $stage;then logdir=$root/logs;fi
   mkdir -p "$logdir"
   {
     echo '<?xml version="1.0" encoding="UTF-8"?>';echo '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">';echo '<plist version="1.0"><dict>'
-    echo '<key>Label</key><string>com.aiserveweave.agent</string><key>ProgramArguments</key><array>'
+    echo '<key>Label</key><string>7x-agent</string><key>ProgramArguments</key><array>'
     for arg in "$entry" -config "$config" -env-file "$root/environment.json" -log-file "$logdir/agent.log";do printf '<string>%s</string>\n' "$(xml_value "$arg")";done
     echo '</array><key>EnvironmentVariables</key><dict>'
     printf '<key>HOME</key><string>%s</string><key>PATH</key><string>%s</string>\n' "$(xml_value "$user_home")" "$(xml_value "$cli_path")"
@@ -340,12 +340,12 @@ ln -s "$release_dir/$asset" "$work/next"
 mv -f "$work/next" "$entry"
 if ! $stage;then
   if [ "$goos" = linux ];then
-    mkdir -p /etc/aiserveweave-agent;chmod 700 /etc/aiserveweave-agent
-    if [ ! -f /etc/aiserveweave-agent/agent.env ];then install -m 600 /dev/null /etc/aiserveweave-agent/agent.env;fi
-    install -m 644 "$unit" /etc/systemd/system/aiserveweave-agent.service
-    systemctl daemon-reload;systemctl enable aiserveweave-agent.service
+    mkdir -p /etc/7x-agent;chmod 700 /etc/7x-agent
+    if [ ! -f /etc/7x-agent/agent.env ];then install -m 600 /dev/null /etc/7x-agent/agent.env;fi
+    install -m 644 "$unit" /etc/systemd/system/7x-agent.service
+    systemctl daemon-reload;systemctl enable 7x-agent.service
   else
-    mkdir -p "$HOME/Library/LaunchAgents";cp "$unit" "$HOME/Library/LaunchAgents/com.aiserveweave.agent.plist"
+    mkdir -p "$HOME/Library/LaunchAgents";cp "$unit" "$HOME/Library/LaunchAgents/7x-agent.plist"
   fi
 fi
 service_start

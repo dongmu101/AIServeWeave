@@ -43,7 +43,7 @@ class InstallScriptTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.base = Path(self.tmp.name)
         self.root = self.base / 'installed Agent'
-        self.asset = f'aiserveweave-agent_{VERSION}_{self.goos}_{self.arch}'
+        self.asset = f'7x-agent_{VERSION}_{self.goos}_{self.arch}'
         self.files = {self.asset: self.binary.read_bytes(), 'agent.sh': AGENT_SH.read_bytes()}
         self.platform = Platform(self.cert, self.key, self.files, self.goos, self.arch)
         self.addCleanup(self.platform.close)
@@ -79,12 +79,12 @@ class InstallScriptTests(unittest.TestCase):
         return result
 
     def assert_installed(self, token=TOKEN):
-        self.assertTrue((self.root / 'bin/aiserveweave-agent').is_symlink())
+        self.assertTrue((self.root / 'bin/7x-agent').is_symlink())
         self.assertEqual((self.root / 'state/identity/bootstrap.token').read_text().strip(), token)
         self.assertEqual((self.root / 'state/identity/ca.crt').read_text(), CA_PEM)
 
     def assert_not_installed(self):
-        self.assertFalse((self.root / 'bin/aiserveweave-agent').exists())
+        self.assertFalse((self.root / 'bin/7x-agent').exists())
 
     def test_code_install_via_pipe_redeems_once_after_downloads(self):
         self.run_install(['--code', CODE], stdin_script=True)

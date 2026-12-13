@@ -113,12 +113,12 @@ detect_platform() {
       if ! $stage && [ "$(id -u)" -ne 0 ]; then
         fail "Ubuntu installation needs root: run the same command with 'sudo bash' in place of 'bash'"
       fi
-      if $stage; then state=$root/state; else state=/var/lib/aiserveweave-agent; fi;;
+      if $stage; then state=$root/state; else state=/var/lib/7x-agent; fi;;
     Darwin)
       goos=darwin
       [ "$(id -u)" -ne 0 ] || fail "run as the intended user, without sudo"
       [ "$arch" = arm64 ] || fail "macOS requires Apple Silicon"
-      state=${root:-"$HOME/Library/Application Support/AIServeWeave/Agent"}/state;;
+      state=${root:-"$HOME/Library/Application Support/7x-agent"}/state;;
     *) fail "unsupported system $(uname -s); use install.ps1 on Windows";;
   esac
   if $stage && [ -z "$root" ]; then fail "--stage requires --root"; fi
@@ -195,7 +195,7 @@ resolve_source() {
     dev) fail "this platform runs a development build; pick a release with --version and --source github";;
   esac
   [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ || "$version" =~ ^[0-9a-f]{7,40}$ ]] || fail "unsupported version $version"
-  asset=aiserveweave-agent_${version}_${goos}_${arch}
+  asset=7x-agent_${version}_${goos}_${arch}
   case "$source" in
     platform)
       [ "$version" = "$platform_version" ] || fail "the platform only serves $platform_version; use --source github for $version"
@@ -351,8 +351,8 @@ set_aside_unfinished() {
   aside="$state.unfinished-$(date +%Y%m%d%H%M%S)"
   log "an earlier install never registered; moving it aside to $aside"
   if ! $stage; then
-    if [ "$goos" = linux ]; then systemctl stop aiserveweave-agent.service 2>/dev/null || true
-    else launchctl bootout "gui/$(id -u)/com.aiserveweave.agent" 2>/dev/null || true; fi
+    if [ "$goos" = linux ]; then systemctl stop 7x-agent.service 2>/dev/null || true
+    else launchctl bootout "gui/$(id -u)/7x-agent" 2>/dev/null || true; fi
   fi
   mv "$state" "$aside"
 }

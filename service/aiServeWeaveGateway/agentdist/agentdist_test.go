@@ -29,8 +29,8 @@ func writeDist(t *testing.T, version string) string {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"aiserveweave-agent_" + version + "_linux_amd64":       "linux-binary",
-		"aiserveweave-agent_" + version + "_windows_amd64.exe": "windows-binary",
+		"7x-agent_" + version + "_linux_amd64":       "linux-binary",
+		"7x-agent_" + version + "_windows_amd64.exe": "windows-binary",
 		"agent.sh":    "#!/bin/sh\n",
 		"agent.ps1":   "# agent\n",
 		"install.sh":  "PLATFORM=" + PlatformPlaceholder + "\n",
@@ -160,8 +160,8 @@ func TestDownloadServesOnlyCurrentVersionFiles(t *testing.T) {
 		name, path string
 		status     int
 	}{
-		{"artifact", "/agent/download/v1.2.3/aiserveweave-agent_v1.2.3_linux_amd64", 200},
-		{"windows artifact", "/agent/download/v1.2.3/aiserveweave-agent_v1.2.3_windows_amd64.exe", 200},
+		{"artifact", "/agent/download/v1.2.3/7x-agent_v1.2.3_linux_amd64", 200},
+		{"windows artifact", "/agent/download/v1.2.3/7x-agent_v1.2.3_windows_amd64.exe", 200},
 		{"agent.sh", "/agent/download/v1.2.3/agent.sh", 200},
 		{"checksums", "/agent/download/v1.2.3/SHA256SUMS.txt", 200},
 		{"other version", "/agent/download/v9.9.9/agent.sh", 404},

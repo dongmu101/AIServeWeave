@@ -88,11 +88,11 @@ agent_dist() {
   for platform in $AGENT_PLATFORMS; do
     goos="${platform%/*}" goarch="${platform#*/}" ext=""
     [[ "$goos" != windows ]] || ext=.exe
-    name="aiserveweave-agent_${VERSION}_${goos}_${goarch}${ext}"
+    name="7x-agent_${VERSION}_${goos}_${goarch}${ext}"
     if [[ -n "$PREBUILT" ]]; then
       take "$name" "$dir/$name" 0755
     else
-      echo "  aiserveweave-agent ${platform}（内置于 Gateway）"
+      echo "  7x-agent ${platform}（内置于 Gateway）"
       compile "$dir/$name" "$goos" "$goarch" aiServeWeaveAgent
     fi
   done
@@ -106,6 +106,7 @@ echo "==> 编译镜像用的 Go 服务（版本 ${VERSION}，平台 ${PLATFORMS}
 for service in "$@"; do
   [[ -f "service/${service}/main.go" ]] || die "未知服务 ${service}（可选: aiServeWeaveRegistry aiServeWeaveControlPlane aiServeWeaveGateway）"
   bin="aiserveweave-$(echo "${service#aiServeWeave}" | tr '[:upper:]' '[:lower:]')"
+  if [[ "$service" == aiServeWeaveAgent ]]; then bin=7x-agent; fi
   dir="${OUT_DIR}/${service}"
   # A stale tree would otherwise keep a platform or Agent this run no longer builds.
   # 否则旧目录会留下本次不再构建的平台或 Agent。

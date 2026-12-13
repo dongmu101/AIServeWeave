@@ -65,7 +65,7 @@
 
 ## Agent
 
-[本机交互终端](../service/aiServeWeaveAgent/README.md#本机交互终端)使用独立命令 `aiserveweave-agent -pty claude`、`-pty codex` 或 `-pty antigravity`。该入口不加载服务配置，没有对应的 YAML 字段。
+[本机交互终端](../service/aiServeWeaveAgent/README.md#本机交互终端)使用独立命令 `7x-agent -pty claude`、`-pty codex` 或 `-pty antigravity`。该入口不加载服务配置，没有对应的 YAML 字段。
 
 显式命令行参数优先，其次是 YAML 中的对应字段，最后使用程序默认值。未传 `-config` 时在当前工作目录查找 `config.yaml`。服务安装时以启动参数指定的路径为准。运行时列表可[热重载](../service/aiServeWeaveAgent/README.md#运行时热重载)，连接、准入和转换器设置变更需重启。
 

@@ -8,7 +8,7 @@ $temp=Join-Path ([IO.Path]::GetTempPath()) ('aisw-deploy space-'+[guid]::NewGuid
 [void](New-Item -ItemType Directory -Path $temp)
 try {
     $arch=if((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment').PROCESSOR_ARCHITECTURE -eq 'ARM64'){'arm64'}else{'amd64'}
-    $asset="aiserveweave-agent_v0.99.1_windows_$arch.exe"
+    $asset="7x-agent_v0.99.1_windows_$arch.exe"
     $binary=Join-Path $temp $asset
     & go build '-ldflags=-X main.version=v0.99.1' -o $binary ./service/aiServeWeaveAgent
     if($LASTEXITCODE -ne 0){throw 'Fixture build failed.'}
@@ -20,7 +20,7 @@ try {
     $root=Join-Path $temp 'installed Agent'
     $options=@{Root=$root;Stage=$true;Version='v0.99.1';File=$binary;Checksums=$manifest}
     & $script install @options -NodeId node-one -Registry registry.test:9090 -Gateway gateway.test:9090 -CAFile $ca -TokenFile $token
-    $entry=Join-Path $root 'bin\aiserveweave-agent.exe'
+    $entry=Join-Path $root 'bin\7x-agent.exe'
     if(!(Test-Path -LiteralPath $entry)){throw 'Installed binary is missing.'}
     $config=Join-Path $root 'state\agent.yaml';[IO.File]::WriteAllText($config,'existing configuration')
     $key=Join-Path $root 'state\identity\node.key';[IO.File]::WriteAllText($key,'node-identity')
@@ -37,12 +37,12 @@ try {
     # Commit builds install only from local verified artifacts, with the same rules as agent.sh.
     # 提交号构建只从本地已校验制品安装，规则与 agent.sh 一致。
     $commit='763e0a2'
-    $commitAsset="aiserveweave-agent_${commit}_windows_$arch.exe"
+    $commitAsset="7x-agent_${commit}_windows_$arch.exe"
     $commitBinary=Join-Path $temp $commitAsset;Copy-Item -LiteralPath $binary -Destination $commitBinary
     $commitSums=Join-Path $temp 'commit-sums.txt';[IO.File]::WriteAllText($commitSums,"$digest  $commitAsset`n")
     $commitRoot=Join-Path $temp 'commit Agent'
     & $script install -Root $commitRoot -Stage -Version $commit -File $commitBinary -Checksums $commitSums -NodeId node-commit -Registry registry.test:9090 -Gateway gateway.test:9090 -CAFile $ca -TokenFile $token
-    if(!(Test-Path -LiteralPath (Join-Path $commitRoot 'bin\aiserveweave-agent.exe'))){throw 'Commit install is missing.'}
+    if(!(Test-Path -LiteralPath (Join-Path $commitRoot 'bin\7x-agent.exe'))){throw 'Commit install is missing.'}
     $rejected=@(
         @{Name='download';Arguments=@{Version=$commit;BaseUrl='https://example.invalid/releases/763e0a2'}},
         @{Name='no checksums';Arguments=@{Version=$commit;File=$commitBinary}},

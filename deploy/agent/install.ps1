@@ -141,7 +141,7 @@
             default { throw 'Unsupported CPU architecture.' }
         }
         if ($Stage -and !$Root) { throw '-Stage requires -Root.' }
-        if (!$Root) { $Root = Join-Path $env:LOCALAPPDATA 'AIServeWeave\Agent' }
+        if (!$Root) { $Root = Join-Path $env:LOCALAPPDATA '7x-agent' }
         $config = Join-Path (Join-Path $Root 'state') 'agent.yaml'
 
         # ---- inputs ----
@@ -185,7 +185,7 @@
         if ($Version -like '*-dirty') { throw "Version $Version was built from a dirty tree; agent.ps1 does not install it. Rebuild the platform from a clean commit or pick a release with -Version." }
         if ($Version -ceq 'dev') { throw 'This platform runs a development build; pick a release with -Version and -Source github.' }
         if ($Version -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$' -and $Version -cnotmatch '^[0-9a-f]{7,40}$') { throw "Unsupported version $Version." }
-        $asset = "aiserveweave-agent_${Version}_windows_${arch}.exe"
+        $asset = "7x-agent_${Version}_windows_${arch}.exe"
         switch -Regex ($Source) {
             '^platform$' {
                 if ($Version -ne $platformVersion) { throw "The platform only serves $platformVersion; use -Source github for $Version." }

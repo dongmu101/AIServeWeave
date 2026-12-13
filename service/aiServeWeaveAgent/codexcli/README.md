@@ -84,7 +84,7 @@ app-server 失败时，Agent 只保留其标准错误的最后 8 KiB，并归入
 
   ```bash
   (
-    agent_path=$(/usr/bin/plutil -extract EnvironmentVariables.PATH raw -o - "$HOME/Library/LaunchAgents/com.aiserveweave.agent.plist") || exit 1
+    agent_path=$(/usr/bin/plutil -extract EnvironmentVariables.PATH raw -o - "$HOME/Library/LaunchAgents/7x-agent.plist") || exit 1
     export PATH="$agent_path"
     command -v node
     command -v codex
