@@ -119,7 +119,7 @@ func (s *Service) checkSignupCode(ctx context.Context, email, code string) error
 // known here.
 //
 // signupCodeSubject 是双语的，因为这里不知道注册表单使用的语言。
-const signupCodeSubject = "AIServeWeave 注册验证码 / Your sign-up code"
+const signupCodeSubject = "7xAI 注册验证码 / Your sign-up code"
 
 var signupCodeHTML = htmltemplate.Must(htmltemplate.New("signup-code").Parse(`<!doctype html>
 <html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#111;line-height:1.6">
