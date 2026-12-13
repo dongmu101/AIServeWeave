@@ -2,9 +2,16 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
-## 自助注册邮箱验证码（2026-12-13）
+## 自助注册邮箱验证码与运维邮件发送（2026-12-13）
 
-控制面配置 `Email.Brevo` 后，自助注册须先经 Brevo 收取 6 位邮箱验证码（10 分钟有效、错 5 次作废、同一邮箱 60 秒冷却、全部署每小时 100 封）。Console 设置 `AISW_CONSOLE_SIGNUP_EMAIL_VERIFICATION=true` 显示发码按钮，人机验证改在发码时进行。两侧须同时开启：先升级控制面，再升级 Console，最后一起打开开关。不迁移数据库，未配置时行为不变。默认测试、临时 Redis 与假 Brevo 的端到端用例通过，**未使用真实 Brevo 账号验收**。见 [ControlPlane STATUS](service/aiServeWeaveControlPlane/STATUS.md#租户自助注册)。
+运维平台新增「邮件发送」页（`/operator/email`），可配置 Brevo API 或 SMTP 服务器（STARTTLS、TLS 直连，或不登录的内网中继），支持发送测试邮件、启用开关与删除配置。启用后，自助注册须先收取 6 位邮箱验证码：10 分钟有效，错 5 次作废，同一邮箱 60 秒冷却，全部署每小时 100 封。人机验证改在发码时进行。Console 每次向控制面查询是否需要验证码，不需要环境变量。
+
+- **配置方式**：上一版的 YAML `Email.Brevo` 与环境变量 `AISW_BREVO_API_KEY`、`AISW_CONSOLE_SIGNUP_EMAIL_VERIFICATION` 已移除。残留的 YAML 块会被忽略，不报错。
+- **升级**：须执行数据库迁移 base `0028_email_settings`。先升级控制面，再升级 Console。
+- **密钥**：Brevo Key 或 SMTP 密码以 `Auth.AccessSecret` 派生的密钥加密存库。轮换 `AccessSecret` 后须在运维页重新填写密钥，否则已启用的注册会因发不出验证码而失败。
+- **验证**：默认测试、两种数据库的真实迁移与读写、临时 Redis，以及假 Brevo / 假 SMTP 的端到端用例均已通过。**尚未用真实 Brevo 账号或真实 SMTP 服务器验收，运维页也未在浏览器中走通。**
+
+详见 [ControlPlane STATUS](service/aiServeWeaveControlPlane/STATUS.md#租户自助注册)。
 
 ## Agent 的 Claude Code 隐私设置（2026-12-13）
 

@@ -55,6 +55,7 @@ type Store struct {
 	installCodes         map[string]model.AgentInstallCode
 	tenantStorage        map[string]model.TenantStorage
 	arkCredentials       map[string]model.ArkCredential
+	emailSettings        *model.EmailSettings
 	files                map[string]model.File
 	users                map[string]model.User
 	platformOperators    map[string]model.PlatformOperator

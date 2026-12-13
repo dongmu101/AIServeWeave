@@ -1,6 +1,7 @@
 package logic_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/logic"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/mailer"
+	"AIServeWeave/service/aiServeWeaveControlPlane/internal/model"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/signupcode"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/store/memstore"
 )
@@ -51,14 +53,43 @@ type verificationFixture struct {
 	svc    *logic.Service
 	sender *recordingSender
 	clock  *fakeClock
+	// built records the settings each sender was built from.
+	built []logic.EmailSenderSettings
 }
 
-func newVerificationFixture(t *testing.T) *verificationFixture {
+var platformOperator = logic.Actor{UserID: "op_test", TenantID: model.PlatformScope, Role: model.RolePlatformOperator, IP: "10.0.0.9"}
+
+// newEmailService returns a service with platform email on and nothing saved.
+func newEmailService(t *testing.T) *verificationFixture {
 	t.Helper()
 	clock := newFakeClock()
-	sender := &recordingSender{}
-	svc := logic.New(memstore.New(), clock, logic.WithSignupVerification(sender, signupcode.NewMemory(clock)))
-	return &verificationFixture{svc: svc, sender: sender, clock: clock}
+	f := &verificationFixture{sender: &recordingSender{}, clock: clock}
+	secrets, err := logic.NewProviderSecrets(bytes.Repeat([]byte{7}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.svc = logic.New(memstore.New(), clock, logic.WithEmail(logic.EmailConfig{
+		Secrets: secrets,
+		Codes:   signupcode.NewMemory(clock),
+		NewSender: func(in logic.EmailSenderSettings) (mailer.Sender, error) {
+			f.built = append(f.built, in)
+			return f.sender, nil
+		},
+	}))
+	return f
+}
+
+// newVerificationFixture saves enabled Brevo settings.
+func newVerificationFixture(t *testing.T) *verificationFixture {
+	t.Helper()
+	f := newEmailService(t)
+	key := "xkeysib-0123456789abcdef"
+	if _, err := f.svc.PutEmailSettings(context.Background(), platformOperator, logic.EmailInput{
+		Enabled: true, Provider: model.EmailProviderBrevo, SenderEmail: "no-reply@example.com", SenderName: "AISW", Secret: &key,
+	}); err != nil {
+		t.Fatalf("PutEmailSettings: %v", err)
+	}
+	return f
 }
 
 const signupPassword = "long-enough-password"
@@ -190,8 +221,8 @@ func TestSendSignupCodeRefusesBadAddress(t *testing.T) {
 
 func TestSignupWithoutVerificationIgnoresTheCode(t *testing.T) {
 	svc := logic.New(memstore.New(), newFakeClock())
-	if svc.SignupVerificationEnabled() {
-		t.Fatal("verification is on without WithSignupVerification")
+	if enabled, err := svc.SignupVerificationEnabled(context.Background()); err != nil || enabled {
+		t.Fatal("verification is on without WithEmail")
 	}
 	if err := svc.SendSignupCode(context.Background(), "gus@example.com"); !errors.Is(err, logic.ErrSignupVerificationOff) {
 		t.Fatalf("SendSignupCode = %v, want ErrSignupVerificationOff", err)

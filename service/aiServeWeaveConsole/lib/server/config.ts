@@ -61,12 +61,6 @@ export interface ServerConfig {
    * signupEnabled 决定是否提供自助注册页及登录页上的注册入口。控制面的注册接口
    * 始终开放，本开关只决定 Console 展示什么。 */
   signupEnabled: boolean;
-  /** signupEmailVerification asks for a mailed code during sign-up. It must
-   * match the control plane: on exactly when Email.Brevo is configured there.
-   *
-   * signupEmailVerification 让注册流程要求邮件验证码。它必须与控制面一致：当且仅当控制面
-   * 配置了 Email.Brevo 时开启。 */
-  signupEmailVerification: boolean;
   /** captchaEnabled puts ALTCHA's human check on the tenant sign-in and
    * sign-up pages and makes their routes require a verified solution.
    *
@@ -119,7 +113,6 @@ export function serverConfig(): ServerConfig {
       DEFAULT_TIMEOUT_MS
     ),
     signupEnabled: flag(process.env.AISW_CONSOLE_SIGNUP_ENABLED, false),
-    signupEmailVerification: flag(process.env.AISW_CONSOLE_SIGNUP_EMAIL_VERIFICATION, false),
     captchaEnabled: flag(process.env.AISW_CONSOLE_CAPTCHA_ENABLED, false),
     captchaSecrets: {
       signature: subkey(sessionKey, "aisw-console-captcha-signature-v1"),

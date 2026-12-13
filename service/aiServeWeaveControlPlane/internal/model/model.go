@@ -451,6 +451,20 @@ const (
 	//
 	// ActionArkCredentialDelete 记录删除火山方舟 Key。
 	ActionArkCredentialDelete = "ark.credential.delete"
+	// ActionEmailSettingsUpdate records saving the platform's email
+	// settings. The detail names the provider, host and sender, never the
+	// secret.
+	//
+	// ActionEmailSettingsUpdate 记录保存平台邮件设置。详情记录服务商、主机与发件人，从不记录密钥。
+	ActionEmailSettingsUpdate = "email.settings.update"
+	// ActionEmailSettingsDelete records removing the platform's email settings.
+	//
+	// ActionEmailSettingsDelete 记录删除平台邮件设置。
+	ActionEmailSettingsDelete = "email.settings.delete"
+	// ActionEmailTestSend records a test email; the detail names no recipient.
+	//
+	// ActionEmailTestSend 记录发送测试邮件；详情不记录收件人。
+	ActionEmailTestSend = "email.test.send"
 	// ActionArkTaskDelete records cancelling or deleting an Ark video task
 	// from the task list. The target is the task id.
 	//

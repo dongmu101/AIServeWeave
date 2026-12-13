@@ -39,7 +39,6 @@ import (
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/fleet"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/handler"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/logic"
-	"AIServeWeave/service/aiServeWeaveControlPlane/internal/mailer"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/modelpullrouter"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/session"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/signupcode"
@@ -234,11 +233,12 @@ type harnessOpts struct {
 	//
 	// ezfp 以易支付为唯一服务商开启计费。
 	ezfp *logic.EzfpConfig
-	// signupMailer turns sign-up email verification on, with codes kept in
-	// memory.
+	// brevoURL points saved Brevo settings at a fake Brevo. Platform email
+	// is always on, as in production; nothing is saved until a test does.
 	//
-	// signupMailer 开启注册邮箱验证，验证码保存在内存中。
-	signupMailer mailer.Sender
+	// brevoURL 让已保存的 Brevo 设置指向假 Brevo。平台邮件与生产环境一样始终开启；测试保存
+	// 之前没有任何设置。
+	brevoURL string
 }
 
 func buildHarness(t *testing.T, opts harnessOpts) *harness {
@@ -313,9 +313,11 @@ func buildHarness(t *testing.T, opts harnessOpts) *harness {
 	if opts.ezfp != nil {
 		logicOpts = append(logicOpts, logic.WithBilling(logic.BillingConfig{Ezfp: opts.ezfp, RefundWindowDays: 30}))
 	}
-	if opts.signupMailer != nil {
-		logicOpts = append(logicOpts, logic.WithSignupVerification(opts.signupMailer, signupcode.NewMemory(clock)))
+	emailSecrets, err := logic.NewProviderSecrets(bytes.Repeat([]byte{9}, 32))
+	if err != nil {
+		t.Fatalf("NewProviderSecrets: %v", err)
 	}
+	logicOpts = append(logicOpts, logic.WithEmail(logic.EmailConfig{Secrets: emailSecrets, Codes: signupcode.NewMemory(clock), BrevoBaseURL: opts.brevoURL}))
 	if modelPullRouter != nil {
 		logicOpts = append(logicOpts, logic.WithModelPullRouter(modelPullRouter))
 	}

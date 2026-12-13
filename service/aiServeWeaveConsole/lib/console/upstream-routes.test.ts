@@ -625,6 +625,20 @@ test("Ark keys and video tasks are allowlisted per surface", () => {
   }
 });
 
+test("platform email settings are operator-only", () => {
+  const operatorResolve = (method: string, path: string, query = "") => resolveOperatorUpstream(method, path.split("/").filter(Boolean), new URLSearchParams(query));
+  for (const method of ["GET", "PUT", "DELETE"]) {
+    assert.deepEqual(operatorResolve(method, "/operator/v1/email", "to=x"), { path: "/operator/v1/email", search: "" });
+    assert.equal(resolve(method, "/operator/v1/email"), null, `${method}: not on the tenant surface`);
+    assert.equal(resolve(method, "/admin/v1/email"), null);
+  }
+  assert.equal(operatorResolve("POST", "/operator/v1/email"), null);
+  assert.deepEqual(operatorResolve("POST", "/operator/v1/email/test"), { path: "/operator/v1/email/test", search: "" });
+  assert.equal(operatorResolve("GET", "/operator/v1/email/test"), null);
+  assert.equal(resolve("POST", "/operator/v1/email/test"), null);
+  assert.equal(operatorResolve("POST", "/operator/v1/email/test/x"), null);
+});
+
 test("tenant picker contacts and exact IDs are operator-only", () => {
   const path = ["operator", "v1", "tenants"];
   const query = new URLSearchParams("contact=1&ids=tnt_a,tnt_b&unrelated=1");

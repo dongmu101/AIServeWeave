@@ -1,5 +1,6 @@
 import { apiDocBodyLimit } from "@/lib/console/api-docs";
 import { isArkPath, sanitizeArkError } from "@/lib/console/ark";
+import { EMAIL_PATH, EMAIL_TEST_PATH, TEST_SEND_TIMEOUT_MS, sanitizeEmailError } from "@/lib/console/email-settings";
 import { MAX_ROUTE_DOCUMENT_BYTES, routeBodyLimit } from "@/lib/console/model-routes";
 import { modelAccessBodyLimit } from "@/lib/console/model-access";
 import { CATALOG_APPROVE_ALL_PATH } from "@/lib/console/pricing";
@@ -126,13 +127,18 @@ async function forward(
   // 需要的 code。
   const isArk = isArkPath("operator", upstream.path);
   const isCatalogBatchWrite = request.method === "POST" && upstream.path === CATALOG_APPROVE_ALL_PATH;
+  // A test email waits for the mail provider (20 seconds upstream); a refused
+  // email settings save carries a code and the offending field.
+  // 测试邮件要等待邮件服务商（上游 20 秒）；被拒的邮件设置保存带有 code 与出错字段。
+  const isEmailTest = request.method === "POST" && upstream.path === EMAIL_TEST_PATH;
+  const isEmailSave = request.method === "PUT" && upstream.path === EMAIL_PATH;
   const result = await callControlPlane({
     method: request.method,
     path: upstream.path,
     search: upstream.search,
     token: session.token,
     body,
-    timeoutMs: isArk ? ARK_CALL_TIMEOUT_MS : isCatalogBatchWrite ? CATALOG_APPROVE_ALL_TIMEOUT_MS : undefined,
+    timeoutMs: isArk ? ARK_CALL_TIMEOUT_MS : isCatalogBatchWrite ? CATALOG_APPROVE_ALL_TIMEOUT_MS : isEmailTest ? TEST_SEND_TIMEOUT_MS : undefined,
     maxResponseBytes:
       upstream.path === "/operator/v1/agent-enrollment"
         ? 128 * 1024
@@ -161,6 +167,9 @@ async function forward(
   }
   if ((result.status === 400 || result.status === 503) && isArk) {
     return jsonResponse(result.status, { error: "upstream_error", ...sanitizeArkError(result.text) });
+  }
+  if (result.status === 400 && isEmailSave) {
+    return jsonResponse(400, { error: "upstream_error", ...sanitizeEmailError(result.text) });
   }
   if (result.status >= 400) {
     return errorResponse(result.status, "upstream_error");

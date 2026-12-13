@@ -10,9 +10,20 @@
 
 新建与自助注册的租户默认每分钟 1200 次请求、每分钟 1 亿 Token、并发 16。同一租户的 Key 共享这些配额。升级不会改写已有租户的限额。所有者和管理员可通过 `PUT /admin/v1/tenants/limits` 调整。并发达到上限后，Gateway 默认允许短暂等待，详见[并发与排队](../aiServeWeaveGateway/README.md#并发与排队)。
 
-## 注册邮箱验证码
+## 注册邮箱验证码与平台邮件发送
 
-在 `controlplane.yaml` 中配置 `Email.Brevo`（`APIKey` 与在 Brevo 中验证过的 `SenderEmail`，可选 `SenderName`）后，自助注册须先调用 `POST /admin/v1/auth/signup/code` 收取 6 位验证码，再在 `POST /admin/v1/auth/signup` 中带 `verification_code`。Console 须同时设置 `AISW_CONSOLE_SIGNUP_EMAIL_VERIFICATION=true`。未配置时注册行为不变。上限与状态码见 [STATUS「租户自助注册」](STATUS.md#租户自助注册)。
+发信设置不在 `controlplane.yaml` 中，由平台运维在 Console `/operator/email` 配置，经 `GET/PUT/DELETE /operator/v1/email` 与 `POST /operator/v1/email/test` 读写，存于 `email_settings` 表（base `0028`）。
+
+**发送方式**有两种：
+
+- **Brevo**：事务邮件 API，需要 API Key 和在 Brevo 中验证过的发件人。
+- **SMTP**：需要主机、端口和连接加密方式，可选 `starttls`、`tls`（直连）或 `none`。登录名可选；填写登录名时，连接不能选 `none`。
+
+**启用后的注册流程**：先调用 `POST /admin/v1/auth/signup/code` 收取 6 位验证码，再在 `POST /admin/v1/auth/signup` 中带上 `verification_code`。公开的 `GET /admin/v1/auth/signup/options` 返回 `{"email_verification": bool}`，Console 据此决定是否显示发码步骤。未保存或未启用时，注册行为与以前相同。
+
+**密钥**以 `Auth.AccessSecret` 经 HKDF 派生的密钥加密，任何接口都不会返回。轮换 `AccessSecret` 后须重新填写。
+
+上限、状态码与取舍见 [STATUS「租户自助注册」](STATUS.md#租户自助注册)。
 
 ## Gemini Nano Banana 3
 

@@ -9,6 +9,7 @@ import { serverConfig } from "@/lib/server/config";
 import { callControlPlane } from "@/lib/server/control-plane";
 import { errorResponse, readBoundedText } from "@/lib/server/responses";
 import { exchangeCredentials } from "@/lib/server/sign-in";
+import { signupEmailVerification } from "@/lib/server/signup-options";
 
 /**
  * POST creates a tenant and its owner through the control plane's public
@@ -23,10 +24,14 @@ import { exchangeCredentials } from "@/lib/server/sign-in";
  * request without a verified ALTCHA solution gets 428 captcha_failed, also
  * without calling upstream.
  *
- * With AISW_CONSOLE_SIGNUP_EMAIL_VERIFICATION on, the body must carry the
- * six-digit code mailed through /api/signup/code, and the human check is not
- * repeated here: it already guarded the send, and the code proves the rest.
- * A wrong or expired code comes back as 422 invalid_verification_code.
+ * Whether a mailed code is required is asked of the control plane on every
+ * sign-up; it follows the operator's email settings. When it is, the body
+ * must carry the six-digit code mailed through /api/signup/code, and the
+ * human check is not repeated here: it already guarded the send, and the code
+ * proves the rest. A missing, wrong or expired code comes back as 422
+ * invalid_verification_code. When the control plane cannot say, the route
+ * answers 502 rather than guess, since guessing "off" would skip the human
+ * check.
  *
  * If the tenant is created but the follow-up sign-in fails, the error from
  * that sign-in is returned. The account exists, and signing in by hand works
@@ -40,9 +45,10 @@ import { exchangeCredentials } from "@/lib/server/sign-in";
  * Console 不提供注册时，本路由不调用上游直接回答 404，与页面本身一致。人机验证开启时，
  * 没有校验通过的 ALTCHA 解的请求得到 428 captcha_failed，同样不调用上游。
  *
- * 开启 AISW_CONSOLE_SIGNUP_EMAIL_VERIFICATION 时，请求体必须带经 /api/signup/code 发出的
- * 6 位验证码，此处不再重复人机验证：发码时已经校验过，验证码证明其余部分。验证码错误或过期
- * 时返回 422 invalid_verification_code。
+ * 是否需要邮件验证码，每次注册时都询问控制面；它随运维的邮件设置变化。需要时，请求体必须
+ * 带经 /api/signup/code 发出的 6 位验证码，此处不再重复人机验证：发码时已经校验过，验证码
+ * 证明其余部分。验证码缺失、错误或过期时返回 422 invalid_verification_code。控制面无法回答时
+ * 返回 502 而不是猜测，因为猜成「关闭」会跳过人机验证。
  *
  * 如果租户已创建而随后的登录失败，返回的是那次登录的错误。账户已经存在，待失败的那一环
  * 恢复后手动登录即可；重试注册只会得到「邮箱已注册」。
@@ -70,10 +76,16 @@ export async function POST(request: Request): Promise<Response> {
   if (!credentials) {
     return errorResponse(400, "invalid_request");
   }
+  const emailVerification = await signupEmailVerification();
+  if (emailVerification === null) {
+    return errorResponse(502, "upstream");
+  }
   const verificationCode = credentials.verificationCode?.trim() ?? "";
-  if (config.signupEmailVerification) {
+  if (emailVerification) {
+    // Also what a form loaded before verification was turned on sends.
+    // 在开启验证之前加载的表单提交时，得到的也是这个回答。
     if (!isVerificationCode(verificationCode)) {
-      return errorResponse(400, "invalid_request");
+      return errorResponse(422, "invalid_verification_code");
     }
   } else if (config.captchaEnabled && !(await verifyCaptcha(credentials.captcha, config.captchaSecrets))) {
     // Checked before the control plane is called, so a failed check never
@@ -91,7 +103,7 @@ export async function POST(request: Request): Promise<Response> {
       tenant_name: credentials.tenantName,
       email: credentials.email,
       password: credentials.password,
-      ...(config.signupEmailVerification ? { verification_code: verificationCode } : {}),
+      ...(emailVerification ? { verification_code: verificationCode } : {}),
     }),
   });
   if (result.kind !== "response") {

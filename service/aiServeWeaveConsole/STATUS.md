@@ -1,4 +1,19 @@
 
+## 运维邮件发送页与注册验证码开关（2026-12-13）
+
+新增运维页面 `/operator/email`，导航项为「邮件发送」。页面提供：
+
+- 选择 Brevo 或 SMTP，填写发件人；
+- SMTP 主机、端口、加密方式与登录名；
+- 只写的密钥；
+- 启用开关、删除配置、发送测试邮件。
+
+契约在 `lib/console/email-settings.ts`，测试在 `email-settings.test.ts`。白名单新增 4 行，只对运维会话开放。`PUT` 被拒时，转发器只把清洗过的 `code` 与出错字段（作为 `reason`）交给浏览器；测试发送的服务端超时放宽到 30 秒。
+
+注册不再读取 `AISW_CONSOLE_SIGNUP_EMAIL_VERIFICATION`，该变量已删除，改为每次向控制面查询。需要先升级控制面。若 Console 先升级，旧控制面对查询返回 404，按「不需要验证码」处理，注册不受影响。
+
+八种语言文案齐全。lint、typecheck、523 项单元测试与生产构建已通过。**尚未与真实控制面联调，也未在浏览器中走通。**
+
 ## 控制台与管理后台全宽布局（2026-12-13）
 
 登录后的两端共用[全宽布局](README.md#控制台与管理后台布局)。审计、请求检索和告警列表按可用高度伸缩。仅需更新 Console。
@@ -206,7 +221,7 @@ Console 通过服务端调用控制面的 Admin/Operator API；Job 取消与产�
 | 租户配额 | `GET /admin/v1/tenants/current`、`PUT /admin/v1/tenants/limits` | 全部登录角色可读；owner/admin 可整组写入，零表示不限制 |
 | 审计 | `GET /admin/v1/audit` | 全部登录角色可读本租户审计；支持 `limit`、`cursor`、`action`、`actor_id`、`since`、`until`，不提供总数 |
 | 租户引导 | `POST /admin/v1/tenants` | 需要 BootstrapToken；不接入常规 Console 会话 |
-| 租户自助注册 | `POST /admin/v1/auth/signup` | `/signup` 页面 + `/api/signup` 路由，由 Console `AISW_CONSOLE_SIGNUP_ENABLED` 开关（控制面注册接口始终开放）；成功后经与登录共用的 `lib/server/sign-in.ts` 建立会话；人机验证开启时在调用控制面之前校验；收到的 `X-Forwarded-For` 原样带给控制面，用于记录注册 IP。`AISW_CONSOLE_SIGNUP_EMAIL_VERIFICATION=true`（须与控制面 `Email.Brevo` 同时开启）时表单增加「发送验证码」与 6 位验证码，新路由 `/api/signup/code` 转发 `POST /admin/v1/auth/signup/code`，人机验证改在发码时进行，注册本身不再重复 |
+| 租户自助注册 | `POST /admin/v1/auth/signup` | `/signup` 页面 + `/api/signup` 路由，由 Console `AISW_CONSOLE_SIGNUP_ENABLED` 开关（控制面注册接口始终开放）；成功后经与登录共用的 `lib/server/sign-in.ts` 建立会话；人机验证开启时在调用控制面之前校验；收到的 `X-Forwarded-For` 原样带给控制面，用于记录注册 IP。是否需要邮箱验证码由控制面 `GET /admin/v1/auth/signup/options` 决定（运维在 `/operator/email` 启用，`lib/server/signup-options.ts` 每次渲染与注册时查询；旧控制面回 404 视为不需要，查询失败时注册返回 502 而不是跳过人机验证）；需要时表单增加「发送验证码」与 6 位验证码，路由 `/api/signup/code` 转发 `POST /admin/v1/auth/signup/code`，人机验证改在发码时进行，注册本身不再重复 |
 | 预充值计费 | `GET /admin/v1/billing`、`POST /admin/v1/billing/{checkout,portal}`、`POST /admin/v1/billing/accounts/:id/checkout`、`GET /admin/v1/billing/{ledger,orders}`；运维 `/operator/v1/billing/*` | 支付端点仅在控制面 `Billing.Enabled` 时挂载，否则 `404`；余额、账号和账目也可由 `AccountSales.Enabled` 独立开启；全部登录角色可读，owner/admin 可结账与打开门户（member `403`）；`503` 表示控制面联系 Dodo 失败 |
 | Gateway 校验 | `POST /internal/v1/apikeys/verify` | 需要 InternalToken；Console 不调用、不持有该密钥 |
 

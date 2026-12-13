@@ -43,7 +43,6 @@ import (
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/config"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/fleet"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/logic"
-	"AIServeWeave/service/aiServeWeaveControlPlane/internal/mailer"
 	cpmetrics "AIServeWeave/service/aiServeWeaveControlPlane/internal/metrics"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/metricshistory"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/modelpullrouter"
@@ -559,17 +558,16 @@ func NewServiceContext(ctx context.Context, cfg config.Config) (*ServiceContext,
 	}
 	logicOpts = append(logicOpts, logic.WithArk(logic.ArkConfig{Secrets: arkSecrets, Logger: slog.Default()}))
 
-	// With Brevo configured, self-service sign-up requires a mailed code.
-	// 配置了 Brevo 时，自助注册必须通过邮件验证码。
-	if brevo := cfg.Email.Brevo; brevo.Enabled() {
-		sender, err := mailer.NewBrevo(mailer.BrevoConfig{
-			APIKey: brevo.APIKey, SenderEmail: brevo.SenderEmail, SenderName: brevo.SenderName, BaseURL: brevo.BaseURL,
-		})
-		if err != nil {
-			return nil, err
-		}
-		logicOpts = append(logicOpts, logic.WithSignupVerification(sender, signupcode.NewRedis(redisClient, clock)))
+	// Platform email is always on: an operator saves how mail is sent, and
+	// sign-up asks for a mailed code while those settings are enabled. The
+	// secrets are sealed with a key derived from Auth.AccessSecret.
+	// 平台邮件始终开启：运维保存发信方式，设置启用时注册要求邮件验证码。密钥以从
+	// Auth.AccessSecret 派生的密钥加密。
+	emailSecrets, err := featureSecrets("", "", cfg.Auth.AccessSecret, emailKeyInfo)
+	if err != nil {
+		return nil, errors.Join(errors.New("email master key"), err)
 	}
+	logicOpts = append(logicOpts, logic.WithEmail(logic.EmailConfig{Secrets: emailSecrets, Codes: signupcode.NewRedis(redisClient, clock)}))
 
 	svcLogic := logic.New(st, clock, logicOpts...)
 	// Compiled-in API reference pages are inserted or refreshed on every

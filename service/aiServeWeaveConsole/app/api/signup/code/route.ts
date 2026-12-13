@@ -14,24 +14,24 @@ import { errorResponse, readBoundedText } from "@/lib/server/responses";
  * verified here rather than on the sign-up itself; the mailed code then
  * proves the rest.
  *
- * When the Console does not offer sign-up or email verification, the route
- * answers 404 without calling upstream. Upstream text is never passed
+ * When the Console does not offer sign-up, the route answers 404 without
+ * calling upstream. Whether email verification is on is the control plane's
+ * call: it answers 404, passed on as email_verification_disabled, when the
+ * operator has not enabled email delivery. Upstream text is never passed
  * through; a 429 keeps the control plane's Retry-After so the form can wait
  * it out.
  *
  * POST 请求控制面发送注册验证码。陌生人可以滥用的是发信，因此人机验证（开启时）在这里校验，
  * 而不是在注册本身；之后由邮件里的验证码证明其余部分。
  *
- * Console 不提供注册或邮箱验证时，本路由不调用上游直接回答 404。上游文本从不透传；429 保留
+ * Console 不提供注册时，本路由不调用上游直接回答 404。是否开启邮箱验证由控制面决定：运维
+ * 未启用邮件发送时它回答 404，转为 email_verification_disabled。上游文本从不透传；429 保留
  * 控制面的 Retry-After，供表单等待。
  */
 export async function POST(request: Request): Promise<Response> {
   const config = serverConfig();
   if (!config.signupEnabled) {
     return errorResponse(404, "signup_disabled");
-  }
-  if (!config.signupEmailVerification) {
-    return errorResponse(404, "email_verification_disabled");
   }
   const trusted = isTrustedWrite({
     method: request.method,

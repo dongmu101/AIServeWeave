@@ -14,10 +14,10 @@ import (
 )
 
 var (
-	// ErrSignupVerificationOff means this deployment does not mail sign-up
-	// codes: no mail provider is configured.
+	// ErrSignupVerificationOff means sign-up codes are not being mailed: no
+	// email settings are saved, or they are saved but not enabled.
 	//
-	// ErrSignupVerificationOff 表示本部署不发送注册验证码：没有配置邮件服务商。
+	// ErrSignupVerificationOff 表示当前不发送注册验证码：没有保存邮件设置，或已保存但未启用。
 	ErrSignupVerificationOff = errors.New("logic: sign-up email verification is not configured")
 	// ErrVerificationCode covers a missing, wrong, expired or spent sign-up
 	// code alike.
@@ -42,25 +42,6 @@ func (e *RetryAfterError) Error() string { return ErrRateLimited.Error() }
 
 func (e *RetryAfterError) Unwrap() error { return ErrRateLimited }
 
-// WithSignupVerification makes self-service sign-up require a code mailed
-// through sender and checked against codes. Without it SignUpTenant ignores
-// the code and SendSignupCode returns ErrSignupVerificationOff.
-//
-// WithSignupVerification 让自助注册必须通过经 sender 发送、由 codes 校验的验证码。没有它时
-// SignUpTenant 忽略验证码，SendSignupCode 返回 ErrSignupVerificationOff。
-func WithSignupVerification(sender mailer.Sender, codes signupcode.Store) Option {
-	return func(s *Service) {
-		if sender != nil && codes != nil {
-			s.signupMailer, s.signupCodes = sender, codes
-		}
-	}
-}
-
-// SignupVerificationEnabled reports whether sign-up requires a mailed code.
-//
-// SignupVerificationEnabled 报告注册是否需要邮件验证码。
-func (s *Service) SignupVerificationEnabled() bool { return s.signupCodes != nil }
-
 // SendSignupCode mails a fresh sign-up code to email. An address that
 // already belongs to a user gets ErrConflict and no email, matching what
 // SignUpTenant would answer. A send the provider refuses forgets the code
@@ -69,7 +50,11 @@ func (s *Service) SignupVerificationEnabled() bool { return s.signupCodes != nil
 // SendSignupCode 向 email 发送新的注册验证码。已属于某个用户的邮箱得到 ErrConflict 且不发信，
 // 与 SignUpTenant 的回答一致。服务商拒绝发送时丢弃该验证码与冷却，此人可以立即重试。
 func (s *Service) SendSignupCode(ctx context.Context, email string) error {
-	if !s.SignupVerificationEnabled() {
+	sender, err := s.signupSender(ctx)
+	if err != nil {
+		return err
+	}
+	if sender == nil {
 		return ErrSignupVerificationOff
 	}
 	email, ok := bareEmail(email)
@@ -80,7 +65,8 @@ func (s *Service) SendSignupCode(ctx context.Context, email string) error {
 		return err
 	}
 
-	code, err := s.signupCodes.Issue(ctx, email)
+	codes := s.email.Codes
+	code, err := codes.Issue(ctx, email)
 	switch {
 	case errors.Is(err, signupcode.ErrCooldown):
 		return &RetryAfterError{Wait: signupcode.Cooldown}
@@ -93,13 +79,13 @@ func (s *Service) SendSignupCode(ctx context.Context, email string) error {
 
 	msg, err := signupCodeMessage(email, code)
 	if err == nil {
-		err = s.signupMailer.Send(ctx, msg)
+		err = sender.Send(ctx, msg)
 	}
 	if err != nil {
 		// The error names neither the recipient nor the key; see mailer.
 		// 错误中既没有收件人也没有 key，见 mailer 包。
 		slog.Warn("sending a sign-up code failed", slog.String("error", err.Error()))
-		if discardErr := s.signupCodes.Discard(context.WithoutCancel(ctx), email); discardErr != nil {
+		if discardErr := codes.Discard(context.WithoutCancel(ctx), email); discardErr != nil {
 			slog.Error("discarding an unsent sign-up code failed", slog.String("error", discardErr.Error()))
 		}
 		return ErrUnavailable
@@ -111,10 +97,14 @@ func (s *Service) SendSignupCode(ctx context.Context, email string) error {
 //
 // checkSignupCode 在开启验证时为 email 消耗 code。
 func (s *Service) checkSignupCode(ctx context.Context, email, code string) error {
-	if !s.SignupVerificationEnabled() {
+	enabled, err := s.SignupVerificationEnabled(ctx)
+	if err != nil {
+		return err
+	}
+	if !enabled {
 		return nil
 	}
-	switch err := s.signupCodes.Consume(ctx, email, code); {
+	switch err := s.email.Codes.Consume(ctx, email, code); {
 	case err == nil:
 		return nil
 	case errors.Is(err, signupcode.ErrMismatch):

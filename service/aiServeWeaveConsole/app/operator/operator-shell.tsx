@@ -18,6 +18,7 @@ import {
   LayoutTemplateIcon,
   LockKeyholeIcon,
   LogOutIcon,
+  MailIcon,
   PlugIcon,
   RocketIcon,
   RouteIcon,
@@ -103,6 +104,7 @@ function navigationItems(t: Translator): readonly NavEntry[] { return [
       { href: "/operator/billing", label: t("operator.billing"), icon: CreditCardIcon },
     ],
   },
+  { href: "/operator/email", label: t("operator.emailNav"), icon: MailIcon },
   { href: "/operator/api-docs", label: t("tenant.apiDocumentation"), icon: BookOpenIcon },
 ]; }
 

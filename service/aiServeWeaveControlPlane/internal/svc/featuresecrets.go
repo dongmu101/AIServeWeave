@@ -16,6 +16,7 @@ import (
 const (
 	tenantStorageKeyInfo = "aisw-tenant-storage-master-key/v1"
 	arkKeyInfo           = "aisw-ark-master-key/v1"
+	emailKeyInfo         = "aisw-email-master-key/v1"
 )
 
 // featureSecrets returns the master key a feature encrypts credentials with:

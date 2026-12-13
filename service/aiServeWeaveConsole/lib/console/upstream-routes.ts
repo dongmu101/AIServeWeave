@@ -400,6 +400,12 @@ const OPERATOR_ROUTES: readonly UpstreamRoute[] = [
   { method: "DELETE", segments: [literal("operator"), literal("v1"), literal("ark")], query: [] },
   { method: "GET", segments: [literal("operator"), literal("v1"), literal("ark"), literal("tasks")], query: ["page_num", "page_size", "status", "model"] },
   { method: "DELETE", segments: [literal("operator"), literal("v1"), literal("ark"), literal("tasks"), param()], query: [] },
+  // Platform email delivery: Brevo or SMTP, used for sign-up verification codes.
+  // 平台邮件发送：Brevo 或 SMTP，用于注册验证码。
+  { method: "GET", segments: [literal("operator"), literal("v1"), literal("email")], query: [] },
+  { method: "PUT", segments: [literal("operator"), literal("v1"), literal("email")], query: [] },
+  { method: "DELETE", segments: [literal("operator"), literal("v1"), literal("email")], query: [] },
+  { method: "POST", segments: [literal("operator"), literal("v1"), literal("email"), literal("test")], query: [] },
 
   {
     method: "GET",

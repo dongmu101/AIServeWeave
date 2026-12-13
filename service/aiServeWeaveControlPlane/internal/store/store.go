@@ -453,6 +453,25 @@ type ArkCredentials interface {
 	DeleteArkCredential(ctx context.Context, scope string) error
 }
 
+// EmailSettings persists the platform's single email settings row.
+//
+// EmailSettings 持久化平台唯一的一行邮件设置。
+type EmailSettings interface {
+	// GetEmailSettings reads the row; ErrNotFound when none was saved.
+	//
+	// GetEmailSettings 读取该行；从未保存过时返回 ErrNotFound。
+	GetEmailSettings(ctx context.Context) (model.EmailSettings, error)
+	// PutEmailSettings inserts or replaces the row, keeping an existing
+	// row's CreatedAt.
+	//
+	// PutEmailSettings 插入或替换该行，已有行的 CreatedAt 保持不变。
+	PutEmailSettings(ctx context.Context, row *model.EmailSettings) error
+	// DeleteEmailSettings removes the row; ErrNotFound when there is none.
+	//
+	// DeleteEmailSettings 删除该行；没有时返回 ErrNotFound。
+	DeleteEmailSettings(ctx context.Context) error
+}
+
 // MaxRetainedTenantStorage bounds one page of ListRetainedTenantStorage.
 // MaxRetainedTenantStorage 限定 ListRetainedTenantStorage 的单页大小。
 const MaxRetainedTenantStorage = 500
@@ -1285,6 +1304,7 @@ type Store interface {
 	NodeProviders
 	TenantStorages
 	ArkCredentials
+	EmailSettings
 	Files
 	AgentInstallCodes
 	Users

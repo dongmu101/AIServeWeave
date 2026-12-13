@@ -76,3 +76,14 @@ test("control plane statuses map onto the Console's verification answers", () =>
   assert.equal(signupCodeErrorKind(428, kindForStatus), "captcha_failed");
   assert.equal(signupCodeErrorKind(429, kindForStatus), "rate_limited");
 });
+
+test("the sign-up options answer is read strictly", async () => {
+  const { signupEmailVerificationFrom } = await import("./signup.ts");
+  assert.equal(signupEmailVerificationFrom(200, '{"email_verification":true}'), true);
+  assert.equal(signupEmailVerificationFrom(200, '{"email_verification":false}'), false);
+  assert.equal(signupEmailVerificationFrom(404, "not found"), false, "an older control plane never asks for a code");
+  assert.equal(signupEmailVerificationFrom(200, '{"email_verification":"yes"}'), null);
+  assert.equal(signupEmailVerificationFrom(200, "{}"), null);
+  assert.equal(signupEmailVerificationFrom(200, "nope"), null);
+  assert.equal(signupEmailVerificationFrom(503, '{"email_verification":false}'), null, "an outage is not an answer");
+});

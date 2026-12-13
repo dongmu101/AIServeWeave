@@ -79,9 +79,10 @@ Next.js 服务端负责会话 Cookie 与受限的接口转发，控制面负责�
 | 功能 | 接口 | Console 页面 | 当前边界 |
 | --- | --- | --- | --- |
 | 登录与账户安全 | `POST /admin/v1/auth/login`、`DELETE /admin/v1/auth/session`、`POST /admin/v1/auth/{password,sessions/revoke}` | `/login`、`/console/account` | 退出会先撤销服务端会话；改密与撤销全部会话后重新登录。`AISW_CONSOLE_CAPTCHA_ENABLED=true` 时需先通过人机验证，见[人机验证](#人机验证) |
-| 租户自助注册 | `POST /admin/v1/auth/signup`，随后 `POST /admin/v1/auth/login` | `/signup` | 控制面注册接口始终开放，需开启 Console `AISW_CONSOLE_SIGNUP_ENABLED`；未开启时页面与 `/api/signup` 均为 404。经 Console 自己的 `/api/signup` 路由，不在转发白名单内；成功后自动以新 owner 登录；人机验证开启时同样需先通过。开启 `AISW_CONSOLE_SIGNUP_EMAIL_VERIFICATION` 时须先经 `/api/signup/code`（`POST /admin/v1/auth/signup/code`）收取邮箱验证码，此时人机验证在发码时进行；该开关须与控制面 `Email.Brevo` 一致，只开控制面会让注册返回 422 |
+| 租户自助注册 | `POST /admin/v1/auth/signup`，随后 `POST /admin/v1/auth/login` | `/signup` | 控制面注册接口始终开放，需开启 Console `AISW_CONSOLE_SIGNUP_ENABLED`；未开启时页面与 `/api/signup` 均为 404。经 Console 自己的 `/api/signup` 路由，不在转发白名单内；成功后自动以新 owner 登录；人机验证开启时同样需先通过。运维在 `/operator/email` 启用邮件发送后，须先经 `/api/signup/code`（`POST /admin/v1/auth/signup/code`）收取邮箱验证码，此时人机验证在发码时进行；是否需要由 Console 每次向控制面 `GET /admin/v1/auth/signup/options` 查询，无需环境变量 |
 | 用户 | `GET/POST /admin/v1/users`、`PUT/POST /admin/v1/users/:id/*` | `/console/users` | owner 可重置密码、改角色、禁用/启用和撤销会话；禁用永久吊销该用户创建的 Key |
 | 平台运维账户 | `/operator/v1/operators*`、`/operator/v1/auth/*` | `/operator/operators`、`/operator/account` | 平台会话独立；不能禁用自己或最后一名有效运维 |
+| 平台邮件发送 | `GET/PUT/DELETE /operator/v1/email`、`POST /operator/v1/email/test` | `/operator/email` | Brevo 或 SMTP；启用后注册须先收邮箱验证码。密钥（Brevo Key / SMTP 密码）只写不读、每次尝试后清空；留空只在服务商（SMTP 还有主机与登录名）不变时保留，规则镜像在 `lib/console/email-settings.ts`。保存被拒时只转交 `code` 与出错字段；测试发送服务端超时 30 秒；写操作不重试 |
 | API Key | `GET/POST /admin/v1/apikeys`、`DELETE /admin/v1/apikeys/:id` | `/console/keys` | 列表支持 `status`、`q` 筛选；owner/admin 可创建、吊销；member 只能吊销自己创建的 Key。吊销不幂等：重复吊销返回 `404` |
 | 配额 | `GET /admin/v1/tenants/current`、`PUT /admin/v1/tenants/limits` | `/console/quota` | 任何登录角色可读租户资料与配额；仅 owner/admin 可整组写入。零表示不限制 |
 | Claude 提示词缓存 | `GET /admin/v1/tenants/current`、`PUT /admin/v1/tenants/claude-prompt-cache` | `/console/quota` | 所有登录角色可查看。owner/admin 可单独保存 5 分钟（默认）或 1 小时，适用于不带 `safeguards` 的原生 Claude Messages。1 小时缓存写入按普通输入单价的 2 倍计费 |

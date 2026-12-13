@@ -57,7 +57,10 @@ Redis 与对象存储是按配置启用的能力；未配置时的退回行为�
 
 go-zero、gorm 及数据库驱动、golang-jwt、`golang.org/x/crypto` 归控制面。其 Admin API、数据库事务、JWT/Redis 可吊销会话与密码哈希需求，不适用于数据面热路径；详细取舍见 [ControlPlane STATUS「为什么这个服务用 go-zero，而数据面不用」](../../service/aiServeWeaveControlPlane/STATUS.md#为什么这个服务用-go-zero而数据面不用)。
 
-注册验证码邮件经 Brevo 事务邮件接口发送（`internal/mailer`），只有一个 HTTP 调用，直接用标准库 `net/http`，不引入 Brevo SDK。
+平台邮件（注册验证码）由 `internal/mailer` 发送，有两种方式，都只用标准库：
+
+- **Brevo**：事务邮件接口只需一个 HTTP 调用，直接用 `net/http`，不引入 Brevo SDK。
+- **SMTP**：用 `net/smtp` 与 `crypto/tls`，邮件正文用 `mime/quotedprintable` 编码，不引入第三方邮件库。
 
 `github.com/dodopayments/dodopayments-go` 归控制面，且只由 `internal/billing/dodo` import：结账、客户门户与 Standard Webhooks 验签由官方 SDK 维护，随之带入 standard-webhooks 与 tidwall/gjson、sjson、match、pretty。Console 不引入 npm `dodopayments`、不持有 Dodo 凭据。理由见 [ControlPlane STATUS「计费与充值」](../../service/aiServeWeaveControlPlane/STATUS.md#计费与充值)。
 

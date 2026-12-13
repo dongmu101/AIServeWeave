@@ -327,3 +327,24 @@ export function signupErrorKind(
       return fallback(status);
   }
 }
+
+/**
+ * signupEmailVerificationFrom reads the control plane's answer to
+ * GET /admin/v1/auth/signup/options: whether sign-up currently asks for a
+ * mailed code. A 404 comes from a control plane older than email
+ * verification, which never asks for one. Anything else unexpected is null:
+ * the Console cannot tell, and a sign-up must not guess.
+ *
+ * signupEmailVerificationFrom 读取控制面对 GET /admin/v1/auth/signup/options 的回答：注册
+ * 当前是否要求邮件验证码。404 来自早于邮箱验证的控制面，它从不要求验证码。其余意外情况返回
+ * null：Console 无从判断，注册也不能猜。
+ */
+export function signupEmailVerificationFrom(status: number, text: string): boolean | null {
+  if (status === 404) return false;
+  if (status !== 200) return null;
+  let value: unknown;
+  try { value = JSON.parse(text); } catch { return null; }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const flag = (value as Record<string, unknown>).email_verification;
+  return typeof flag === "boolean" ? flag : null;
+}

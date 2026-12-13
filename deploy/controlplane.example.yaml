@@ -52,13 +52,10 @@ Auth:
 InternalToken: "${AISW_INTERNAL_TOKEN}"
 BootstrapToken: "${AISW_BOOTSTRAP_TOKEN}"
 # 自助注册接口始终开放。Console 是否显示入口由 AISW_CONSOLE_SIGNUP_ENABLED 决定。
-# 配置 Brevo 后注册须先通过邮箱验证码；Console 须同时设置 AISW_CONSOLE_SIGNUP_EMAIL_VERIFICATION=true。
-# With Brevo configured, sign-up requires a mailed code; set the Console flag to match.
-# Email:
-#   Brevo:
-#     APIKey: "${AISW_BREVO_API_KEY}"
-#     SenderEmail: "no-reply@example.com"   # 须在 Brevo 中验证 / verified in Brevo
-#     SenderName: "AIServeWeave"
+# 注册邮箱验证码的发信设置（Brevo 或 SMTP）在运维平台「邮件发送」页配置，不在本文件；
+# 密钥以 Auth.AccessSecret 派生的密钥加密入库，轮换 AccessSecret 后须重新保存。
+# Email delivery for sign-up codes (Brevo or SMTP) is set on the operator page
+# /operator/email, not here.
 
 # ── 04  节点审批、租户节点与安装 / Nodes and enrollment ──────────────
 Registry:

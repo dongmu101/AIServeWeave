@@ -267,11 +267,12 @@ type SignupRequest struct {
 	Email      string `json:"email"`
 	Password   string `json:"password"`
 	// VerificationCode is the code mailed by POST /admin/v1/auth/signup/code.
-	// It is required when the deployment configures Email.Brevo and ignored
+	// It is required while the operator's email settings are saved and
+	// enabled (GET /admin/v1/auth/signup/options says so) and ignored
 	// otherwise.
 	//
-	// VerificationCode 是 POST /admin/v1/auth/signup/code 发出的验证码。部署配置了
-	// Email.Brevo 时必填，否则忽略。
+	// VerificationCode 是 POST /admin/v1/auth/signup/code 发出的验证码。运维的邮件设置
+	// 已保存且已启用时必填（GET /admin/v1/auth/signup/options 会说明），否则忽略。
 	VerificationCode string `json:"verification_code,omitempty"`
 }
 

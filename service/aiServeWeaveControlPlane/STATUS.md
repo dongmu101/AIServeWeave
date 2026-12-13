@@ -1,3 +1,11 @@
+## 平台邮件发送与注册邮箱验证码（2026-12-13）
+
+平台运维在 `/operator/v1/email` 配置 Brevo 或 SMTP。启用后，自助注册须先收取 6 位邮箱验证码。
+
+迁移 `base/0028_email_settings` 在 MySQL 与 PostgreSQL 上新建单行表 `email_settings`，`sql/init.sql` 已同步。已在临时 MySQL 8.4 和 PostgreSQL 18 上验证基础迁移、既有数据升级、结构漂移检查与读写往返。
+
+**尚未用真实 Brevo 或 SMTP 账号验收。** 端点、规则与上限见「租户自助注册」的「邮箱验证码与平台邮件发送」。
+
 
 ## Claude CLI 重试历史（2026-12-12）
 
@@ -372,7 +380,7 @@ go run ./service/aiServeWeaveGateway \
 
 | 守卫 | 路由 |
 | --- | --- |
-| 公开 | `POST /admin/v1/auth/login`、`POST /admin/v1/platform/auth/login`、只读 `GET /admin/v1/api-docs*`（仅已发布页面）；始终另有 `POST /admin/v1/auth/signup` 与 `POST /admin/v1/auth/signup/code`（后者未配置 `Email.Brevo` 时 404，见「租户自助注册」）；`Billing.Enabled` 且配置了 Dodo 时另有 `POST /billing/v1/dodo/webhook`（靠 Standard Webhooks 签名而不是会话鉴权，见「计费与充值」）；`Billing.Enabled` 时另有只读 `GET /billing/v1/plan-prices`（无需会话，全部价格方案的名称与售价，见「计费与充值 / 接口」）；`Billing.Enabled` 或 `AccountSales.Enabled` 时另有只读 `GET /billing/v1/catalog`（无需会话，返回上架充值包、模型售价（默认方案下，见「计费与充值 / 接口」）、当前可买的包月账号与上架的账号预售，只含名称与价格（账号为 `price_minor` + `currency` 法币月价，未设法币价格的旧商品不列出；预售另带 `kind`、`available` 与剩余名额数 `remaining`），不含 `dodo_product_id`、节点与租户信息；`Cache-Control: public, max-age=60`；只开账号包月时因无法结账，三个列表都为空） |
+| 公开 | `POST /admin/v1/auth/login`、`POST /admin/v1/platform/auth/login`、只读 `GET /admin/v1/api-docs*`（仅已发布页面）；始终另有 `POST /admin/v1/auth/signup`、`POST /admin/v1/auth/signup/code`（运维未启用邮件发送时 404）与 `GET /admin/v1/auth/signup/options`（见「租户自助注册」）；`Billing.Enabled` 且配置了 Dodo 时另有 `POST /billing/v1/dodo/webhook`（靠 Standard Webhooks 签名而不是会话鉴权，见「计费与充值」）；`Billing.Enabled` 时另有只读 `GET /billing/v1/plan-prices`（无需会话，全部价格方案的名称与售价，见「计费与充值 / 接口」）；`Billing.Enabled` 或 `AccountSales.Enabled` 时另有只读 `GET /billing/v1/catalog`（无需会话，返回上架充值包、模型售价（默认方案下，见「计费与充值 / 接口」）、当前可买的包月账号与上架的账号预售，只含名称与价格（账号为 `price_minor` + `currency` 法币月价，未设法币价格的旧商品不列出；预售另带 `kind`、`available` 与剩余名额数 `remaining`），不含 `dodo_product_id`、节点与租户信息；`Cache-Control: public, max-age=60`；只开账号包月时因无法结账，三个列表都为空） |
 | 会话（JWT，租户） | `/admin/v1/users`、`/admin/v1/apikeys`、`/admin/v1/audit`、`/admin/v1/tenants/current`、`/admin/v1/tenants/limits`、`/admin/v1/workflows`、`/admin/v1/jobs*`；`Billing.Enabled` 时另有全部 `/admin/v1/billing*`（含账号法币结账；结账、门户、退款只在配置 Dodo 时挂载，`/admin/v1/billing/alipay*` 只在 `Billing.Alipay.Enabled` 时挂载），`AccountSales.Enabled` 可独立开启账号、概览与账目读取 |
 | 会话（JWT，平台运维，STATUS.md 的 P01） | `/operator/v1/*`（机群清单只读 + 节点写路径 + 租户列表与模型授权；`Billing.Enabled` 时另有全部 `/operator/v1/billing/*`，`AccountSales.Enabled` 可独立开启账号、商户余额管理与账目读取），见「机群清单」「节点写路径」「模型授权」「计费与充值」各节 |
 | BootstrapToken | `POST /admin/v1/tenants`、`POST /admin/v1/platform/operators`（P01 引导创建平台运维账户，复用同一把密钥，理由见「平台运维身份」一节） |
@@ -499,7 +507,47 @@ go run ./service/aiServeWeaveGateway \
 
 **注册 IP。** 自助注册的来源 IP 写入 `users.signup_ip`（base `0024`），注册审计 `tenant.signup` 的 `ip` 是同一个值；BootstrapToken 与 owner 添加的用户、以及升级前的用户为空。该列只存库，任何接口都不返回。Console 的 `/api/signup` 把收到的 `X-Forwarded-For` 原样带给控制面，控制面只在 TCP 对端属于 `TrustedProxies` 时采信：从链的右端往左，取第一个不属于可信代理的地址。未配置 `TrustedProxies` 时行为不变，经 Console 注册记下的是 Console 的地址。Console 直接暴露（前面没有会追加该头的反向代理）时，访客可以伪造它。
 
-**邮箱验证码（2026-12-13）。** 配置 `Email.Brevo.APIKey`（及已在 Brevo 验证的 `SenderEmail`）后，注册必须先经 `POST /admin/v1/auth/signup/code`（请求体 `{"email"}`，公开）收到 6 位验证码，再在注册请求体中带 `verification_code`。未配置时发码路由返回 `404`，注册忽略该字段，行为与之前一致。邮件经 Brevo 事务邮件接口 `POST https://api.brevo.com/v3/smtp/email` 发送（`internal/mailer`，标准库 HTTP，7 秒超时），正文为代码内置的中英双语 HTML 与纯文本。验证码由 `internal/signupcode` 存于共享 Redis：键 `aisw:signup:code:<sha256(邮箱)>` 保存 `sha256(邮箱 + 验证码)` 与剩余次数，邮箱和验证码都不以明文落库；比对与扣次在一个 Lua 脚本内完成。
+**邮箱验证码与平台邮件发送（2026-12-13）。**
+
+**配置。** 发信设置由平台运维在 Console `/operator/email` 配置，不在 YAML 中，存于单行表 `email_settings`（base `0028_email_settings`，`id` 固定为 1）。
+
+运维端点只允许平台会话访问：
+
+- `GET /operator/v1/email`：返回 `{available, settings}`，其中 `settings` 不含密钥，只有 `has_secret`。Brevo 另带 `secret_last4`；SMTP 密码不保存末四位。
+- `PUT /operator/v1/email`：保存设置，见下文。
+- `DELETE /operator/v1/email`
+- `POST /operator/v1/email/test`：请求体 `{"to"}`，用已保存的设置发信，无论是否启用。服务商接受时返回 `204`，未保存时 `404`，服务商拒绝或连不上时 `503`。
+
+`PUT` 的请求体为：
+
+```
+{enabled, provider, sender_email, sender_name, secret?, smtp_host, smtp_port, smtp_username, smtp_security}
+```
+
+`provider` 取 `brevo` 或 `smtp`；`smtp_security` 取 `starttls`、`tls` 或 `none`。填写了 `smtp_username` 时，`smtp_security` 不能是 `none`。不登录的 SMTP 中继不需要密钥。
+
+**留空密钥的规则。** 省略 `secret` 时，只有服务商相同（SMTP 还要求主机与登录名都相同）才保留原密钥。否则返回 `secret_required`，防止一次保存把已存的密钥发往新主机。
+
+**保存失败的响应**为 `400`，请求体 `{code, field}`：`code` 是 `invalid_email_settings` 或 `secret_required`，`field` 是第一个出问题的字段。Console 只把这两个字段转交浏览器。
+
+保存、删除与测试发送都写平台审计：`email_settings.update`、`email_settings.delete`、`email_test.send`。审计详情只记服务商、主机与发件人。
+
+**密钥存储。** 密钥用 `featureSecrets` 从 `Auth.AccessSecret` 派生的主密钥（用途 `aisw-email-master-key/v1`）以 AES-GCM 加密，AAD 为 `aisw-email-settings/v1`。轮换 `AccessSecret` 后已保存的密钥无法解密，后果有三：
+
+- 测试发送与发码返回 `503`；
+- 已启用时注册会因发不出验证码而失败；
+- 保存时也不能留空，须重新填写密钥。
+
+**注册流程。** 已保存且已启用时，注册必须先经 `POST /admin/v1/auth/signup/code`（公开，请求体 `{"email"}`）收到 6 位验证码，再在注册请求体中带 `verification_code`。公开的 `GET /admin/v1/auth/signup/options` 返回 `{"email_verification": bool}`，并带 `Cache-Control: no-store`，Console 每次渲染注册页和每次注册时都会查询它。未保存或未启用时，发码路由返回 `404`，注册忽略该字段，行为与之前一致。
+
+**发信实现**（`internal/mailer`，只用标准库）：
+
+- **Brevo**：调用 `POST https://api.brevo.com/v3/smtp/email`，超时 7 秒。
+- **SMTP**：用 `net/smtp`。设为 `starttls` 时，服务器不支持 STARTTLS 就拒绝发送，不降级为明文；仅在填写了登录名时使用 PLAIN 认证。邮件为 multipart/alternative，quoted-printable 编码，并检查头注入。
+
+两者的错误都只保留服务商的状态码或应答码，不包含收件人与密钥。正文为代码内置的中英双语 HTML 与纯文本。
+
+**验证码存储**（`internal/signupcode`，共享 Redis）：键 `aisw:signup:code:<sha256(邮箱)>` 保存 `sha256(邮箱 + 验证码)` 与剩余次数，邮箱和验证码都不以明文落库。比对与扣次在同一个 Lua 脚本内完成。
 
 | 常量 | 值 | 含义 |
 | --- | --- | --- |
@@ -508,9 +556,28 @@ go run ./service/aiServeWeaveGateway \
 | `signupcode.Cooldown` | 60 秒 | 同一邮箱两次发码的最短间隔（`aisw:signup:cooldown:<sha256>`，`SET NX`） |
 | `signupcode.MaxSendsPerWindow` | `100` | 全部署每个整点小时最多发码数（`aisw:signup:send:window:<小时序号>`） |
 
-发码状态码：`204` 已交给 Brevo、`400` 邮箱不合法、`404` 未配置邮件、`409` 邮箱已注册（不发信）、`429` 冷却中（`Retry-After: 60`）或超过每小时发送上限（`Retry-After: 3600`）、`503` Redis 或 Brevo 失败（Brevo 拒绝时撤销该验证码与冷却，可立即重试；日志只记 Brevo 的状态码与错误码，不记收件人与 Key）。注册新增 `422`：验证码缺失、错误、过期或已用。验证码在租户名、邮箱、密码与邮箱占用检查都通过之后才消耗；之后建租户失败时验证码同样已用掉，需要重新获取。每小时注册上限 `signupgate` 仍在验证码检查之前计数。
+**发码状态码：**
 
-验证：`mailer`（httptest 假 Brevo）、`signupcode`（内存实现 + 临时 Redis 7 上的 live 用例 `AISW_REDIS_TEST_ADDR`）、`logic`、配置校验与 e2e「发码 → 从假 Brevo 取码 → 注册 → 登录」均通过。**未使用真实 Brevo 账号与发件域名验收。**
+| 状态码 | 含义 |
+| --- | --- |
+| `204` | 已交给服务商 |
+| `400` | 邮箱不合法 |
+| `404` | 未启用邮件发送 |
+| `409` | 邮箱已注册，不发信 |
+| `429` | 冷却中（`Retry-After: 60`），或超过每小时发送上限（`Retry-After: 3600`） |
+| `503` | Redis 或服务商失败。服务商拒绝时撤销该验证码与冷却，可立即重试 |
+
+**注册新增 `422`**：验证码缺失、错误、过期或已用。验证码在租户名、邮箱、密码与邮箱占用检查都通过之后才消耗；如果之后建租户失败，验证码同样已经用掉，需要重新获取。每小时注册上限 `signupgate` 仍在验证码检查之前计数。
+
+**验证情况：**
+
+- `mailer`：httptest 假 Brevo，以及进程内自签名证书的假 SMTP（STARTTLS、TLS 直连、拒绝降级、`550` 只留应答码、头注入）。
+- `signupcode`：内存实现，以及临时 Redis 7 上的 live 用例（`AISW_REDIS_TEST_ADDR`）。
+- `logic`：密钥保留规则、校验、仅平台、测试发送失败。
+- `gormstore`：临时 MySQL 8.4 与 PostgreSQL 18 上的迁移、结构漂移检查，以及 `email_settings` 读写的 live 用例。
+- e2e：「运维保存 Brevo → 发码 → 从假 Brevo 取码 → 注册 → 登录」。
+
+以上全部通过。**尚未用真实 Brevo 账号、发件域名或真实 SMTP 服务器验收。**
 
 **已知取舍。** 上限是全部署范围而不是按来源地址：未配置 `TrustedProxies` 时，经 Console 注册的对端永远是 Console 自己，按地址限流只会是同一个全局上限换个名字。代价是攻击者可以用垃圾注册耗尽当小时的额度，让真实用户暂时注册不了。`409` 会告诉调用方该邮箱已注册，这是注册表单说明失败原因的代价，用它枚举账户的速度同样受每小时上限约束。BootstrapToken 路径（`POST /admin/v1/tenants`）不受上限影响，起步配额同样是 `logic.DefaultTenantLimits`。
 

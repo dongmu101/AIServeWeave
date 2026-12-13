@@ -95,17 +95,8 @@ BootstrapToken: "${AISW_BOOTSTRAP_TOKEN}"
 # logic.DefaultTenantLimits. Whether the Console shows the sign-up page is
 # still AISW_CONSOLE_SIGNUP_ENABLED.
 
-# 注册邮箱验证码（Brevo 事务邮件）。设置 APIKey 后，注册须先经
-# POST /admin/v1/auth/signup/code 收到 6 位验证码；Console 须同时设置
-# AISW_CONSOLE_SIGNUP_EMAIL_VERIFICATION=true。留空时注册行为不变。
-# Sign-up email verification through Brevo. With APIKey set, sign-up needs the
-# six-digit code mailed by POST /admin/v1/auth/signup/code; set the Console's
-# AISW_CONSOLE_SIGNUP_EMAIL_VERIFICATION=true to match. Empty keeps sign-up as is.
-# Email:
-#   Brevo:
-#     APIKey: "xkeysib-..."
-#     SenderEmail: "no-reply@example.com"
-#     SenderName: "AIServeWeave"
+# 注册邮箱验证码的发信设置（Brevo 或 SMTP）在运维平台 /operator/email 配置，不在本文件。
+# Email delivery for sign-up codes (Brevo or SMTP) is set on /operator/email.
 
 # ── 05  账号销售 / Account sales ──────────────────────────────────────
 # Monthly exclusive Agent accounts, priced in fiat. See the deployment template for billing.

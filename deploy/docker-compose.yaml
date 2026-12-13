@@ -315,10 +315,6 @@ services:
       # Auth.AccessSecret 派生。
       AISW_ARK_MASTER_KEY: ${AISW_ARK_MASTER_KEY:-}
       AISW_DODO_API_KEY: ${AISW_DODO_API_KEY:-}
-      # Brevo API key for sign-up verification codes, referenced by
-      # controlplane.yaml's Email.Brevo. Empty by default.
-      # Brevo API Key，用于注册验证码，由 controlplane.yaml 的 Email.Brevo 引用，默认为空。
-      AISW_BREVO_API_KEY: ${AISW_BREVO_API_KEY:-}
       AISW_DODO_WEBHOOK_SECRET: ${AISW_DODO_WEBHOOK_SECRET:-}
       # 易支付 (EZFP) keys, referenced by controlplane.yaml's Billing.Ezfp.
       # Empty by default. 易支付密钥，由 controlplane.yaml 的 Billing.Ezfp 引用，默认为空。
@@ -500,9 +496,6 @@ services:
       # ALTCHA human check on tenant sign-in and sign-up; off unless set to true.
       # 租户登录与注册的 ALTCHA 人机验证；设为 true 才开启。
       AISW_CONSOLE_CAPTCHA_ENABLED: ${AISW_CONSOLE_CAPTCHA_ENABLED:-false}
-      # Sign-up asks for a mailed code; must match controlplane.yaml's Email.Brevo.
-      # 注册时要求邮箱验证码；须与 controlplane.yaml 的 Email.Brevo 一致。
-      AISW_CONSOLE_SIGNUP_EMAIL_VERIFICATION: ${AISW_CONSOLE_SIGNUP_EMAIL_VERIFICATION:-false}
       # Shared with Studio: seals the ticket that signs a Console user into
       # Studio without a password. Empty makes the entry a plain link.
       # 与 Studio 共用：密封让 Console 用户免密码登录 Studio 的票据；为空时入口只是普通链接。
