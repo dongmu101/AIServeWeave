@@ -3,6 +3,7 @@ import test from "node:test";
 import { request } from "./api-client.ts";
 import {
   buildInstallCommand,
+  buildMaintenanceCommands,
   credentialFor,
   INSTALL_METHODS,
   INSTALL_OSES,
@@ -143,5 +144,18 @@ test("platform check tells installable, refused and unreachable apart", () => {
   assert.deepEqual(parsePlatformCheck({ version: "<script>", installable: false }), { state: "refused", version: "?" });
   for (const bad of [null, "x", [], {}, { version: "v1.2.3" }, { installable: "yes" }]) {
     assert.deepEqual(parsePlatformCheck(bad), { state: "unreachable" }, JSON.stringify(bad));
+  }
+});
+
+test("maintenance uses the selected HTTPS platform and only Ubuntu needs sudo", () => {
+  for (const os of ["ubuntu", "macos"] as const) {
+    const shell = os === "ubuntu" ? "sudo bash" : "bash";
+    assert.deepEqual(buildMaintenanceCommands("https://example.org:8443/", os), {
+      upgrade: `curl -fsSL --proto '=https' 'https://example.org:8443/agent/install.sh' | ${shell} -s -- --upgrade`,
+      uninstall: `curl -fsSL --proto '=https' 'https://example.org:8443/agent/uninstall.sh' | ${shell}`,
+    });
+  }
+  for (const invalid of ["", "http://example.org", "https://user@example.org", "https://example.org/path", "https://example.org?x=1"]) {
+    assert.equal(buildMaintenanceCommands(invalid, "ubuntu"), null);
   }
 });

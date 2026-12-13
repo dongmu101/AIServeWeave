@@ -38,6 +38,7 @@ Options:
                                the sudo caller under sudo; a named account is created if missing)
   --path PATH                  Background CLI PATH, passed to agent.sh
   --upgrade                    Upgrade an installed node; no credential needed
+  --uninstall                  Remove service and entry; retain configuration, identity and releases
   --skip-network-check         Do not check that the Registry and Gateway addresses are reachable
   --root PATH --stage          Prepare a tree without starting a service (for tests)
 USAGE
@@ -48,7 +49,7 @@ log() { echo "==> $*"; }
 
 code= node_id= token= ca_sha256= registry= gateway= bundle= source=platform version= platform=
 service_user= cli_path= upgrade=false root= stage=false skip_network_check=false replace_unfinished=false redeemed=false
-goos= arch= state= tmp= binary= asset= base_url=
+goos= arch= state= tmp= binary= asset= base_url= uninstall=false
 
 cleanup() { [ -z "$tmp" ] || rm -rf "$tmp"; }
 
@@ -65,6 +66,7 @@ parse_args() {
     case "$1" in
       --help|-h) usage; exit 0;;
       --upgrade) upgrade=true; shift; continue;;
+      --uninstall) uninstall=true; shift; continue;;
       --stage) stage=true; shift; continue;;
       --skip-network-check) skip_network_check=true; shift; continue;;
       --code) code=$(value_of "$@");;
@@ -150,7 +152,12 @@ check_inputs() {
   [ -z "$token$node_id$ca_sha256" ] || modes=$((modes + 1))
   [ -z "$bundle" ] || modes=$((modes + 1))
   [ "$modes" -le 1 ] || fail "use only one of --code, --token (with --node-id/--ca-sha256/--registry/--gateway), --bundle"
-  if $upgrade; then
+  if $uninstall; then
+    if $upgrade || [ "$modes" -ne 0 ] || [ -n "$registry$gateway" ]; then
+      fail "--uninstall cannot be combined with --upgrade or enrollment credentials"
+    fi
+    [ -f "$state/agent.yaml" ] || [ -d "$state/identity" ] || fail "no installed Agent found for --uninstall"
+  elif $upgrade; then
     [ "$modes" -eq 0 ] || fail "--upgrade does not take a credential"
     [ -f "$state/agent.yaml" ] || fail "no installed Agent found for --upgrade"
   elif [ -f "$state/agent.yaml" ]; then
@@ -199,7 +206,7 @@ resolve_source() {
   case "$source" in
     platform)
       [ "$version" = "$platform_version" ] || fail "the platform only serves $platform_version; use --source github for $version"
-      grep -qF "\"name\":\"$asset\"" "$tmp/manifest.json" || fail "the platform has no $goos/$arch build of $version"
+      $uninstall || grep -qF "\"name\":\"$asset\"" "$tmp/manifest.json" || fail "the platform has no $goos/$arch build of $version"
       base_url=$platform/agent/download/$version;;
     github)
       repo=$(json_str repo <"$tmp/manifest.json")
@@ -210,16 +217,20 @@ resolve_source() {
   esac
 }
 
-# download_verified fetches the Agent, agent.sh and the checksum file, and
-# checks both files against the checksum file before anything is redeemed.
-# download_verified 下载 Agent、agent.sh 与校验和文件，并在兑换任何凭据之前按校验和文件核对两个文件。
+# Verify each required file before execution or credential redemption.
+# 执行或兑换凭据前校验所需文件，卸载只需要维护脚本。
 download_verified() {
-  log "downloading Agent $version ($goos/$arch)"
+  local files=(agent.sh)
+  if ! $uninstall; then
+    log "downloading Agent $version ($goos/$arch)"
+    files+=("$asset")
+  fi
   fetch "$base_url/SHA256SUMS.txt" "$tmp/SHA256SUMS.txt" 60 || fail "cannot download SHA256SUMS.txt"
-  fetch "$base_url/$asset" "$tmp/$asset" || fail "cannot download $asset"
-  fetch "$base_url/agent.sh" "$tmp/agent.sh" 60 || fail "cannot download agent.sh"
-  local name expected
-  for name in "$asset" agent.sh; do
+  local name expected timeout
+  for name in "${files[@]}"; do
+    timeout=600
+    [ "$name" != agent.sh ] || timeout=60
+    fetch "$base_url/$name" "$tmp/$name" "$timeout" || fail "cannot download $name"
     expected=$(awk -v name="$name" '$2==name || $2=="*"name {print $1}' "$tmp/SHA256SUMS.txt")
     [[ "$expected" =~ ^[A-Fa-f0-9]{64}$ ]] || fail "SHA256SUMS.txt must list $name exactly once"
     [ "$(printf '%s' "$expected" | tr A-F a-f)" = "$(sha256_of "$tmp/$name")" ] || fail "SHA256 mismatch for $name"
@@ -376,7 +387,8 @@ ensure_service_user() {
 }
 
 run_agent_sh() {
-  local args=("$1" --version "$version" --file "$binary" --checksums "$tmp/SHA256SUMS.txt")
+  local args=("$1")
+  if ! $uninstall; then args+=(--version "$version" --file "$binary" --checksums "$tmp/SHA256SUMS.txt"); fi
   shift
   args+=("$@")
   [ -z "$service_user" ] || args+=(--user "$service_user")
@@ -396,6 +408,10 @@ main() {
   trap 'exit 130' INT TERM
   resolve_source
   download_verified
+  if $uninstall; then
+    run_agent_sh uninstall
+    return 0
+  fi
   if $upgrade; then
     run_agent_sh upgrade
     log "upgraded to $version"
@@ -415,6 +431,7 @@ main() {
     echo "Configure inference backends at http://127.0.0.1:8899 on this machine."
     [ "$goos" != linux ] || echo "From another machine: ssh -L 8899:127.0.0.1:8899 USER@THIS_HOST"
     echo "To upgrade later, run this installer again with --upgrade."
+    echo "To uninstall and retain node data, run this installer again with --uninstall."
   fi
 }
 

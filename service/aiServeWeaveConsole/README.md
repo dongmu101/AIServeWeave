@@ -1,5 +1,11 @@
 # AIServeWeave Console
 
+## 更新与卸载 Agent
+
+租户所有者和管理员在「我的节点」(`/console/nodes`)、运维人员在「Agent 接入」(`/operator/agent-enrollment`) 可点击页首的「更新与卸载 Agent」。选择 Ubuntu 或 macOS，核对平台地址后复制命令，在节点主机执行。地址默认取当前 HTTPS 站点。若安装脚本由其他域名提供，请填写对应的 HTTPS 站点根地址。
+
+更新使用 `install.sh --upgrade`，卸载使用 `uninstall.sh`。复制命令不签发凭据，也不会操作节点。卸载保留本地配置、身份和平台节点记录。自定义安装目录的参数见 [Agent 部署指南](../../deploy/agent/README.md#在线卸载)。
+
 ## Claude CLI 重试图表
 
 运维「指标」页 `/operator/metrics` 显示每个采样窗口内的 Claude CLI 重试次数与计划重试等待秒数。图表取连续累计值之差，首次需要两个采样点。未采集时隐藏对应图表。CLI 静默重试、未送达的回合计时和 Gateway 换节点不计入。启用方法见[控制面](../aiServeWeaveControlPlane/README.md#claude-cli-重试历史)。

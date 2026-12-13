@@ -47,7 +47,9 @@ class Platform:
                 self.wfile.write(body)
 
             def do_GET(self):
-                if self.path == '/agent/v1/manifest':
+                if self.path == '/agent/install.sh' and 'install.sh' in stub.files:
+                    self.reply(200, stub.files['install.sh'], 'text/plain')
+                elif self.path == '/agent/v1/manifest':
                     asset = f'7x-agent_{stub.version}_{stub.goos}_{stub.arch}' + ('.exe' if stub.goos == 'windows' else '')
                     self.reply(200, json.dumps({'version': stub.version, 'platform_url': stub.url,
                                                 'assets': [{'os': stub.goos, 'arch': stub.arch, 'name': asset, 'sha256': '0' * 64}]},

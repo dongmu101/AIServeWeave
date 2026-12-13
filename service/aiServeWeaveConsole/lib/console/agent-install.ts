@@ -163,3 +163,12 @@ export function parsePlatformCheck(value: unknown): PlatformCheck {
   const version = typeof data.version === "string" && MANIFEST_VERSION.test(data.version) ? data.version : "?";
   return { state: "refused", version };
 }
+
+/** Maintenance never requests a node credential. / 维护命令不申请节点凭据。 */
+export function buildMaintenanceCommands(baseUrl: string, os: "ubuntu" | "macos") {
+  let base: string;
+  try { base = origin(baseUrl.trim().replace(/\/$/, "")); } catch { return null; }
+  const shell = os === "ubuntu" ? "sudo bash" : "bash";
+  const script = (name: string) => `curl -fsSL --proto '=https' ${posixQuote(`${base}/agent/${name}.sh`)} | ${shell}`;
+  return { upgrade: `${script("install")} -s -- --upgrade`, uninstall: script("uninstall") };
+}

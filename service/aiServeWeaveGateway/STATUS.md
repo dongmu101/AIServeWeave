@@ -1210,7 +1210,7 @@ sum by (endpoint, route, result, content) (
 
 | 路由 | 说明 |
 | --- | --- |
-| `GET /agent/install.sh`、`/agent/install.ps1` | 目录中的引导脚本，占位符已替换；`no-store` |
+| `GET /agent/install.sh`、`/agent/uninstall.sh`、`/agent/install.ps1` | 目录中的引导脚本，占位符已替换；`no-store` |
 | `GET /agent/v1/manifest` | `{version, platform_url, github?, assets:[{os, arch, name, sha256}], installable, reason?}`；`installable` 为 `false`（`dev`、`-dirty` 或既非发布 tag 也非小写提交号）表示安装脚本会拒绝该版本，启动时同样记一条警告；资产取自 `SHA256SUMS.txt` 中存在于磁盘且符合 `7x-agent_<版本>_<os>_<arch>[.exe]` 命名的文件 |
 | `GET /agent/download/<版本>/<文件>` | 只提供当前版本的制品与 `agent.sh`、`agent.ps1`、`SHA256SUMS.txt`；其他版本、其他文件名、含路径分隔符的一律 `404`（支持 Range） |
 | `POST /agent/v1/redeem` | 请求体至多 1 KiB，转发控制面 `/internal/v1/agent-install/redeem`（共享密钥 `AISW_CONTROL_PLANE_TOKEN`） |
@@ -1218,7 +1218,7 @@ sum by (endpoint, route, result, content) (
 
 转发只转述四类结果：`200` 原样返回（至多 64 KiB）、`404 invalid_code`、`429`（带 `Retry-After`），其余包括控制面 `401/5xx` 与不可达一律不透明的 `503`。请求体、响应体、兑换码与令牌从不写日志；日志里的错误文本经 `runtime.Redact` 去掉令牌。单次转发超时 10 秒。
 
-- **制品与脚本**：`scripts/build-go.sh` 在 Docker 之外生成 `-agent-dist-dir` 所需的版本目录，Gateway 镜像直接拷贝，内容为（Agent 二进制、`agent.sh`、`agent.ps1`、`install.sh`、`install.ps1`、`SHA256SUMS.txt`），引导脚本为 [install.sh](../../deploy/agent/install.sh) 与 [install.ps1](../../deploy/agent/install.ps1)。反代（Nginx）需把 `/agent/` 前缀转到本监听器，见 [部署说明「已有部署启用一行命令安装」](../../deploy/README.md#已有部署启用一行命令安装)。
+- **制品与脚本**：`scripts/build-go.sh` 在 Docker 之外生成 `-agent-dist-dir` 所需的版本目录，Gateway 镜像直接拷贝，内容为（Agent 二进制、`agent.sh`、`agent.ps1`、`install.sh`、`uninstall.sh`、`install.ps1`、`SHA256SUMS.txt`），引导脚本为 [install.sh](../../deploy/agent/install.sh) 与 [install.ps1](../../deploy/agent/install.ps1)。反代（Nginx）需把 `/agent/` 前缀转到本监听器，见 [部署说明「已有部署启用一行命令安装」](../../deploy/README.md#已有部署启用一行命令安装)。
 - **验证范围**：配置拒绝、manifest（正式版/提交号版本/目录缺失）、占位符替换、下载允许列表与路径穿越/跨版本拒绝、转发的状态映射/鉴权头/请求体上限/不可达、日志不含码与令牌、方法限制都有默认测试。没有对真实控制面与真实 Nginx 的端到端验收，真实环境验收见 [Agent 验收矩阵](../../deploy/agent/acceptance.md)。
 
 ## 下一步

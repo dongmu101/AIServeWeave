@@ -17,6 +17,7 @@ from platform_stub import CA_PEM, CA_SHA, CODE, TOKEN, VERSION, Platform
 
 REPO = Path(__file__).resolve().parents[3]
 INSTALL = REPO / 'deploy/agent/install.sh'
+UNINSTALL = REPO / 'deploy/agent/uninstall.sh'
 AGENT_SH = REPO / 'deploy/agent/agent.sh'
 
 
@@ -53,7 +54,7 @@ class InstallScriptTests(unittest.TestCase):
         lines = ''.join(f'{hashlib.sha256(data).hexdigest()}  {name}\n' for name, data in self.files.items())
         self.files['SHA256SUMS.txt'] = lines.encode()
 
-    def run_install(self, args, success=True, stdin_script=False, no_tty=True, network_check=False):
+    def run_install(self, args, success=True, stdin_script=False, no_tty=True, network_check=False, entry=INSTALL):
         """Runs install.sh, optionally piped through bash -s the way the platform serves it.
 
         运行 install.sh；可选地像平台下发时那样通过 bash -s 管道执行。
@@ -63,7 +64,7 @@ class InstallScriptTests(unittest.TestCase):
         if not network_check:
             common.append('--skip-network-check')
         if stdin_script:
-            script = INSTALL.read_text().replace('__AISW_PLATFORM_URL__', self.platform.url)
+            script = entry.read_text().replace('__AISW_PLATFORM_URL__', self.platform.url)
             cmd, stdin = ['bash', '-s', '--', *common, *args], script
         else:
             cmd, stdin = ['bash', str(INSTALL), '--platform', self.platform.url, *common, *args], None
@@ -94,6 +95,42 @@ class InstallScriptTests(unittest.TestCase):
     def test_code_install_from_file(self):
         self.run_install(['--code', CODE])
         self.assert_installed()
+
+    def test_online_uninstall_script(self):
+        self.run_install(['--code', CODE])
+        self.run_install([], stdin_script=True, entry=UNINSTALL, success=False)
+        self.assert_installed()
+        self.files['install.sh'] = INSTALL.read_bytes()
+        del self.files[self.asset]
+        self.run_install([], stdin_script=True, entry=UNINSTALL)
+        self.assertFalse((self.root / 'bin/7x-agent').is_symlink())
+        self.assertTrue((self.root / 'state/identity/ca.crt').is_file())
+        self.assertEqual(len(self.platform.redeem_bodies), 1)
+
+    def test_uninstall_via_pipe_keeps_node_data_without_binary_download(self):
+        self.run_install(['--code', CODE])
+        config = self.root / 'state/agent.yaml'
+        config.write_text('existing configuration')
+        cert = self.root / 'state/identity/node.crt'
+        cert.write_text('existing certificate')
+        del self.files[self.asset]
+        self.run_install(['--uninstall'], stdin_script=True)
+        self.assertFalse((self.root / 'bin/7x-agent').is_symlink())
+        self.assertEqual(config.read_text(), 'existing configuration')
+        self.assertEqual(cert.read_text(), 'existing certificate')
+        self.assertTrue((self.root / 'releases' / VERSION / self.asset).is_file())
+        self.assertEqual(len(self.platform.redeem_bodies), 1)
+
+    def test_uninstall_rejects_conflicting_options_and_unverified_script(self):
+        self.run_install(['--code', CODE])
+        for args in (['--upgrade'], ['--code', CODE]):
+            result = self.run_install(['--uninstall', *args], success=False)
+            self.assertIn('--uninstall cannot be combined', result.stderr)
+        self.files['agent.sh'] += b'\n# tampered\n'
+        result = self.run_install(['--uninstall'], success=False)
+        self.assertIn('SHA256 mismatch for agent.sh', result.stderr)
+        self.assert_installed()
+        self.assertEqual(len(self.platform.redeem_bodies), 1)
 
     def test_download_failure_does_not_redeem(self):
         self.platform.fail_download = True

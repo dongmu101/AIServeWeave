@@ -202,6 +202,7 @@ func New(cfg Config) (*Handler, error) {
 // Mount 把路由注册到 mux 上，位于任何 API Key 校验之外。
 func (h *Handler) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("GET /agent/install.sh", h.script("install.sh"))
+	mux.HandleFunc("GET /agent/uninstall.sh", h.script("uninstall.sh"))
 	mux.HandleFunc("GET /agent/install.ps1", h.script("install.ps1"))
 	mux.HandleFunc("GET /agent/v1/manifest", h.manifest)
 	mux.HandleFunc("GET /agent/download/{version}/{file}", h.download)

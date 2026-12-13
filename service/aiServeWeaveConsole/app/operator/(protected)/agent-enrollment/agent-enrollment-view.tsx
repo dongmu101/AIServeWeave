@@ -8,6 +8,7 @@ import { ErrorMessage } from "@/components/i18n/error-message";
 import { useResource } from "@/components/console/use-resource";
 import { useConsoleRequest } from "@/components/console/use-console-request";
 import { ErrorState, FormError, LoadingState } from "@/components/console/states";
+import { AgentMaintenanceDialog } from "@/components/console/agent-maintenance-dialog";
 import { AgentInstallPanel } from "@/components/console/agent-install-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,7 +50,10 @@ export function AgentEnrollmentView() {
   }
 
   return <div className="grid grid-cols-1 gap-6">
-    <div><h1 className="font-heading text-xl font-semibold tracking-tight"><Message id="operator.agentEnrollment" /></h1><p className="mt-2 text-sm text-muted-foreground"><Message id="operator.enrollmentIntro" /></p></div>
+    <div><div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-heading text-xl font-semibold tracking-tight"><Message id="operator.agentEnrollment" /></h1>
+        <AgentMaintenanceDialog />
+      </div><p className="mt-2 text-sm text-muted-foreground"><Message id="operator.enrollmentIntro" /></p></div>
     <section className="grid gap-3 rounded-xl border bg-card p-4" aria-labelledby="ca-title">
       <h2 id="ca-title" className="font-semibold"><Message id="operator.enrollmentCA" /></h2>
       {ca.error ? <ErrorState message={ca.error} onRetry={ca.reload} /> : ca.loading ? <LoadingState /> : <>

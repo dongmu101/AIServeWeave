@@ -12,6 +12,7 @@ import { CliQuota } from "@/components/console/cli-quota";
 import { EmptyState, ErrorState, FormError, LoadingState } from "@/components/console/states";
 import { useConsoleRequest } from "@/components/console/use-console-request";
 import { useResource } from "@/components/console/use-resource";
+import { AgentMaintenanceDialog } from "@/components/console/agent-maintenance-dialog";
 import { AgentInstallPanel } from "@/components/console/agent-install-panel";
 import { Fact, LoadMeters, STATUS_TONES } from "@/components/console/node-load";
 import { NodeProvidersPanel } from "@/components/console/node-providers-panel";
@@ -112,7 +113,10 @@ export function NodesView({ role }: { role: string }) {
 
   return <div className="grid grid-cols-1 gap-6">
     <div>
-      <h1 className="font-heading text-xl font-semibold tracking-tight"><Message id="tenant.myNodes" /></h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-heading text-xl font-semibold tracking-tight"><Message id="tenant.myNodes" /></h1>
+        {canManage ? <AgentMaintenanceDialog /> : null}
+      </div>
       <p className="mt-2 text-sm text-muted-foreground"><Message id="tenant.myNodesIntro" /></p>
     </div>
     {!data ? (nodes.error ? <ErrorState message={nodes.error} onRetry={nodes.reload} /> : <LoadingState rows={3} />) : <>

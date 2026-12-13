@@ -59,6 +59,7 @@ curl -fsSL --proto '=https' https://www.open7x.com/agent/install.sh | bash -s --
 | 校验 | 先下载 Agent、`agent.sh`/`agent.ps1` 与 `SHA256SUMS.txt`，逐个校验摘要，全部通过才兑换。任何校验失败都不消耗兑换码 |
 | Ubuntu | `--user NAME` 指定服务账户（默认为执行安装的账户：经 `sudo` 时是调用者，直接以 root 执行时是 root；指定的账户不存在则创建）；`--path` 传给 `agent.sh` 作为后台 CLI 的 PATH |
 | 升级 | `--upgrade`/`-Upgrade` 升级已安装节点，不需要凭据，沿用现有配置与身份 |
+| 卸载（Ubuntu、macOS） | 使用下方在线卸载命令或 `install.sh --uninstall`，无需兑换码。自定义安装目录须传入原来的 `--root PATH`。 |
 | 链路检查（Ubuntu/macOS） | 兑换后、安装前检查兑换结果里的 Registry 与每个 Gateway 地址能否解析并建立 TCP 连接，任一不通即报出是哪个地址、哪种问题（DNS／端口拒绝／超时），不安装任何东西；此时兑换码已用掉，修正地址后重新生成。`--skip-network-check` 跳过（如节点只能经代理出网）。首次安装成功启动后继续等待 Gateway 隧道连上（最多 90 秒）才报告完成；等不到或启动失败时打印 Agent 最后一条错误及处理建议（令牌过期、地址不通、待审批、节点被禁用等） |
 | 重装未完成的安装 | 节点从未注册成功（`identity/node.crt` 不存在）时，可直接用新兑换码重跑：脚本停止旧服务，把旧状态目录改名为 `<状态目录>.unfinished-<时间>` 保留排查，再全新安装。已注册节点仍须 `--upgrade` |
 | 排错 | `404 invalid_code`：码错误、已用、已过期或节点已删除，不区分原因，须重新生成；`429`：兑换过于频繁，按 `Retry-After` 等待；`503`：平台暂不可用，码未消耗时可在到期前重试 |
@@ -154,6 +155,20 @@ ARM64 主机选原生 arm64.exe；安装器按原生 OS 架构检查 PE，x64 Po
 状态/停止/重载通过仅当前 SID 可用、拒绝远程连接的 named pipe，包含对端身份检查，不新增 TCP 控制端口。停止先确认 Agent 退出，随后才允许替换稳定 exe；CLI 在运行前加入 kill-on-close Job，关闭或崩溃回收后代。官方 `.exe` 可直接使用；常见 npm `.cmd` 包装器被解析为 Node 与已验证的 `node_modules` 脚本入口，不调用 cmd.exe。其他自定义包装器须改为受支持的绝对 exe 入口，不支持执行任意 shell 片段。
 
 HOME/USERPROFILE、AppData、TEMP/TMP、SystemRoot、PATH 等按后台环境与账户隔离规则传递。磁盘余量检查使用 Windows API；尚无 Windows 探测的其他硬件字段保持 unknown，不伪造数值。日志为 `state\logs\agent.log`，10 MiB × 3。设置页仍为本机 `http://127.0.0.1:8899`。
+
+## 在线卸载
+
+使用安装时的平台域名。Ubuntu 使用 sudo，macOS 使用安装账户。自定义安装目录时，将 macOS 命令末尾的 `bash` 改为 `bash -s -- --root "/原安装目录"`。
+
+```bash
+# Ubuntu
+curl -fsSL --proto '=https' https://www.open7x.com/agent/uninstall.sh | sudo bash
+
+# macOS
+curl -fsSL --proto '=https' https://www.open7x.com/agent/uninstall.sh | bash
+```
+
+脚本调用同一平台的 `install.sh --uninstall`，校验维护脚本后停止服务、取消自启动并移除程序入口。保留配置、身份、日志、版本备份和平台节点。平台不可用时可使用下方离线命令。
 
 ## 升级、回退、卸载
 

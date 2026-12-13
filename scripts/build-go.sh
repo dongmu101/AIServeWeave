@@ -78,10 +78,10 @@ take() {
 }
 
 # agent_dist lays out the directory the Gateway serves under
-# /agent/download/<VERSION>/: the Agent for AGENT_PLATFORMS, the four install
+# /agent/download/<VERSION>/: the Agent for AGENT_PLATFORMS, the five deployment
 # scripts and a SHA256SUMS.txt of just those.
 # agent_dist 摆出 Gateway 在 /agent/download/<VERSION>/ 下提供的目录：AGENT_PLATFORMS 的 Agent、
-# 四个安装脚本，以及只覆盖这些文件的 SHA256SUMS.txt。
+# 五个安装与维护脚本，以及只覆盖这些文件的 SHA256SUMS.txt。
 agent_dist() {
   local dir="$1" platform goos goarch ext name script
   mkdir -p "$dir"
@@ -96,7 +96,7 @@ agent_dist() {
       compile "$dir/$name" "$goos" "$goarch" aiServeWeaveAgent
     fi
   done
-  for script in agent.sh agent.ps1 install.sh install.ps1; do
+  for script in agent.sh agent.ps1 install.sh uninstall.sh install.ps1; do
     if [[ -n "$PREBUILT" ]]; then take "$script" "$dir/$script" 0644; else cp "deploy/agent/$script" "$dir/$script"; fi
   done
   (cd "$dir" && sha256 -- * > SHA256SUMS.txt)

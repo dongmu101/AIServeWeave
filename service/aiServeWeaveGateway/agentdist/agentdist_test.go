@@ -31,10 +31,11 @@ func writeDist(t *testing.T, version string) string {
 	files := map[string]string{
 		"7x-agent_" + version + "_linux_amd64":       "linux-binary",
 		"7x-agent_" + version + "_windows_amd64.exe": "windows-binary",
-		"agent.sh":    "#!/bin/sh\n",
-		"agent.ps1":   "# agent\n",
-		"install.sh":  "PLATFORM=" + PlatformPlaceholder + "\n",
-		"install.ps1": "$p = '" + PlatformPlaceholder + "'\n",
+		"agent.sh":     "#!/bin/sh\n",
+		"agent.ps1":    "# agent\n",
+		"install.sh":   "PLATFORM=" + PlatformPlaceholder + "\n",
+		"uninstall.sh": "REMOVE=" + PlatformPlaceholder + "\n",
+		"install.ps1":  "$p = '" + PlatformPlaceholder + "'\n",
 	}
 	var sums strings.Builder
 	for name, body := range files {
@@ -142,7 +143,11 @@ func TestManifest(t *testing.T) {
 // TestScriptsReplacePlatformURL 检查占位符替换。
 func TestScriptsReplacePlatformURL(t *testing.T) {
 	mux := newTestHandler(t, "v1.2.3", "http://cp", nil)
-	for path, want := range map[string]string{"/agent/install.sh": "PLATFORM=https://www.open7x.com\n", "/agent/install.ps1": "$p = 'https://www.open7x.com'\n"} {
+	for path, want := range map[string]string{
+		"/agent/install.sh":   "PLATFORM=https://www.open7x.com\n",
+		"/agent/uninstall.sh": "REMOVE=https://www.open7x.com\n",
+		"/agent/install.ps1":  "$p = 'https://www.open7x.com'\n",
+	} {
 		w := get(mux, path)
 		if w.Code != 200 || w.Body.String() != want || w.Header().Get("Cache-Control") != "no-store" {
 			t.Errorf("%s status=%d body=%q, want 200 %q", path, w.Code, w.Body, want)
