@@ -169,9 +169,8 @@ func TestCLIStartupBenchmark(t *testing.T) {
 	mu.Unlock()
 }
 
-// benchFixtureEnvironment is nativeFixtureEnvironment without its telemetry
-// switches, so the CLI starts as it does in production.
-// benchFixtureEnvironment 是去掉遥测开关的 nativeFixtureEnvironment，使 CLI 像生产环境一样启动。
+// benchFixtureEnvironment uses the production privacy defaults.
+// benchFixtureEnvironment 使用生产环境默认的隐私设置。
 func benchFixtureEnvironment(t *testing.T, handler http.Handler) []string {
 	t.Helper()
 	ca, leaf, err := upstreamCertificates()

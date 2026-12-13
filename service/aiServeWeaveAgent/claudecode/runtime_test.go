@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -383,5 +384,28 @@ func TestClaudeCapacityBound(t *testing.T) {
 				t.Fatalf("capacity=%d,want %d", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestRuntimeCLIPrivacy(t *testing.T) {
+	for _, optIn := range []bool{false, true} {
+		cfg := runtime.Config{ID: "local", Kind: runtime.KindClaude, EnableCLITelemetry: optIn}
+		rt, err := NewFactory("unused")(cfg, runtime.Dependencies{Clock: runtime.NewSystemClock()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := rt.(*Runtime)
+		env := r.bridge.cliEnv()
+		r.Close()
+		for _, key := range []string{"DISABLE_TELEMETRY", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF"} {
+			if slices.Contains(env, key+"=1") == optIn {
+				t.Errorf("cli_telemetry=%t: unexpected %s", optIn, key)
+			}
+		}
+		for _, key := range []string{"DISABLE_ERROR_REPORTING", "DISABLE_FEEDBACK_COMMAND", "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY"} {
+			if !slices.Contains(env, key+"=1") {
+				t.Errorf("cli_telemetry=%t: missing %s", optIn, key)
+			}
+		}
 	}
 }

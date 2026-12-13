@@ -361,19 +361,11 @@ type RuntimeConfig struct {
 	// false 使每个请求重新发往上游。它依赖共用连接，share_upstream_connections: false
 	// 也会关闭它。其他种类忽略它。设置页面没有这个字段；从页面保存时保留文件里已有的值。
 	CacheStartupRequests *bool `yaml:"cache_startup_requests,omitempty"`
-	// CLITelemetry, for a claude runtime, controls the CLI's own telemetry
-	// and feature-flag fetch in its round processes; nil and false start
-	// them with both off, reading feature flags from the CLI's disk cache,
-	// which saves the wait on that fetch before each model request; true
-	// leaves them on. The account-usage probe keeps telemetry on either way
-	// and so keeps the disk cache current. Other kinds ignore it. The setup
-	// page has no field for it; a save from the page keeps whatever the file
-	// already says.
-	//
-	// CLITelemetry 控制 claude 运行时回合进程中 CLI 自身的遥测与功能开关拉取；nil 与 false
-	// 使这些进程关闭两者，改从 CLI 的磁盘缓存读取功能开关，省掉每次模型请求前对这次拉取的等待；
-	// true 保持开启。账户额度查询无论如何都开着遥测，磁盘缓存因此保持更新。其他种类忽略它。
-	// 设置页面没有这个字段；从页面保存时保留文件里已有的值。
+	// CLITelemetry opts a Claude runtime into telemetry and feature-flag
+	// fetching. It never enables usage-probe telemetry or error reports.
+	// The setup page preserves this local-only setting.
+	// CLITelemetry 为 true 时开启 Claude 运行时的遥测与功能开关拉取。
+	// 额度查询的遥测和所有进程的错误报告始终关闭。本地设置页保存时保留此字段。
 	CLITelemetry *bool `yaml:"cli_telemetry,omitempty"`
 }
 

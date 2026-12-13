@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Agent 的 Claude Code 隐私设置（2026-12-13）
+
+额度查询关闭 CLI 遥测，Agent 启动的 Claude Code 关闭错误报告和反馈调查。已有节点需升级并重启 Agent。训练授权和可选位置使用需在账户设置中修改。已通过本机回环测试，尚未使用生产账户验收。见 [Agent 状态](service/aiServeWeaveAgent/STATUS.md#claude-code-隐私设置2026-12-13)。
+
 ## Agent 健康检查诊断（2026-12-12）
 
 Codex 健康检查可报告失败阶段和 CLI 提前退出的状态码，运行时管理器保留失败检查的耗时。仅需更新 Agent。已通过本机登录检查和模拟故障测试，报障节点待验证。见 [Agent 状态](service/aiServeWeaveAgent/STATUS.md#codex-健康检查诊断2026-12-12)。

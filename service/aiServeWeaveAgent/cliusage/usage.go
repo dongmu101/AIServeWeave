@@ -66,6 +66,9 @@ type Monitor struct {
 	// nudges 提前唤醒 Run 循环，见 Nudge。一个待处理的唤醒就够了，因此缓冲为一，
 	// 缓冲已满时直接丢弃。
 	nudges chan struct{}
+	// A page refresh can cross the threshold while Run is waiting.
+	// 本地页面查询可能在后台等待期间改变下一轮的刷新间隔。
+	reschedule chan struct{}
 	// holds are the refusals Refused recorded (guard.go). Guarded by mu.
 	// holds 是 Refused 记录的拒绝（guard.go）。受 mu 保护。
 	holds []quotaHold
@@ -85,18 +88,19 @@ type Monitor struct {
 // 查询不执行推理。
 const HotPercent = 80
 
-// HotInterval is Run's interval while an account is at HotPercent or above.
-// It equals the one-batch-per-minute floor, the fastest Refresh will go.
-//
-// HotInterval 是有账户达到 HotPercent 时 Run 的间隔。它等于「每分钟一批」的下限，也就是
-// Refresh 能达到的最快频率。
-const HotInterval = time.Minute
+// HotInterval is the polling interval for a live window at 80% to below 100%.
+// HotInterval 适用于已用至少 80% 且未耗尽的有效窗口。
+const HotInterval = 10 * time.Minute
+
+// StaleAfter allows a visible settings page to miss a scheduled update before warning.
+// StaleAfter 给可见的本地设置页留出一次定时刷新和请求延迟的时间。
+const StaleAfter = 15 * time.Minute
 
 // NewMonitor selects at most one provider for each declared runtime of a
 // supported local CLI kind.
 // NewMonitor 为每个受支持本地 CLI 种类的已声明运行时最多选取一个查询来源。
 func NewMonitor(clock runtime.Clock, providers []Provider) *Monitor {
-	m := &Monitor{clock: clock, nudges: make(chan struct{}, 1)}
+	m := &Monitor{clock: clock, nudges: make(chan struct{}, 1), reschedule: make(chan struct{}, 1)}
 	m.providers, m.accounts = selectProviders(providers, nil, nil)
 	return m
 }
@@ -174,7 +178,7 @@ func (m *Monitor) Snapshot() []Account {
 		for j := range accounts[i].Windows {
 			accounts[i].Windows[j].Expired = !m.clock.Now().Before(accounts[i].Windows[j].ResetsAt)
 		}
-		accounts[i].Stale = !accounts[i].CheckedAt.IsZero() && m.clock.Now().Sub(accounts[i].CheckedAt) > 2*time.Minute
+		accounts[i].Stale = !accounts[i].CheckedAt.IsZero() && m.clock.Now().Sub(accounts[i].CheckedAt) > StaleAfter
 	}
 	return accounts
 }
@@ -183,12 +187,12 @@ func (m *Monitor) Snapshot() []Account {
 // is cancelled, so the tunnel has a current snapshot to report even when
 // nobody is looking at the local settings page. While an account is at
 // HotPercent the interval drops to HotInterval, and a Nudge refreshes early.
-// Each pass still goes through Refresh and so keeps its one-batch-per-minute
+// Each pass shares the one-batch-per-minute
 // bound. Run returns at once when no provider is declared.
 //
 // Run 立即刷新一次缓存，此后每隔 interval 刷新一次，直到 ctx 被取消，这样即使没有
 // 人在看本地设置页，隧道也有一份最新快照可以上报。有账户达到 HotPercent 时间隔缩短为
-// HotInterval，Nudge 会让刷新提前。每一轮仍经过 Refresh，因此继续受「每分钟一批」的
+// HotInterval，Nudge 会让刷新提前。所有入口共用「每分钟一批」的
 // 限制。没有声明任何来源时，Run 立即返回。
 //
 // At most one Run loop is active at a time; a second call while one runs
@@ -204,8 +208,8 @@ func (m *Monitor) Run(ctx context.Context, interval time.Duration) {
 	m.mu.Unlock()
 	defer func() { m.mu.Lock(); m.running = false; m.mu.Unlock() }()
 	for {
-		m.Refresh(ctx)
-		if !m.wait(ctx, m.nextInterval(interval)) {
+		m.refresh(ctx)
+		if !m.wait(ctx, interval) {
 			return
 		}
 	}
@@ -231,12 +235,12 @@ func (m *Monitor) Nudge() {
 // ready account has a window that has not reset at HotPercent or above but
 // below 100%. An account with a spent window covering every model does not
 // count: it can serve nothing until that reset, so its figures cannot move,
-// and asking the upstream every minute would only add load (the reset is
+// and polling the upstream more frequently would only add load (the reset is
 // already known, and Hold lets go at it).
 //
 // nextInterval 返回 interval；若 HotInterval 更短，且有 ready 账户的某个尚未重置的窗口
 // 达到 HotPercent 但低于 100%，则返回 HotInterval。有覆盖所有模型的窗口已用完的账户不算：
-// 它在重置前什么也服务不了，数字不会变化，每分钟问一次上游只会增加负担（重置时刻已经
+// 它在重置前什么也服务不了，数字不会变化，加快查询只会增加上游负担（重置时刻已经
 // 知道，Hold 届时会放行）。
 func (m *Monitor) nextInterval(interval time.Duration) time.Duration {
 	if interval <= HotInterval {
@@ -262,20 +266,24 @@ func (m *Monitor) nextInterval(interval time.Duration) time.Duration {
 	return interval
 }
 
-// wait blocks for d, or until a Nudge and then the rest of the per-minute
-// floor, and reports false once ctx ends.
-//
-// wait 阻塞 d；或者等到一次 Nudge，再等完每分钟下限的剩余部分。ctx 结束时返回 false。
-func (m *Monitor) wait(ctx context.Context, d time.Duration) bool {
-	timer, stop := m.clock.NewTimer(d)
-	select {
-	case <-timer:
-		return true
-	case <-m.nudges:
-		stop()
-	case <-ctx.Done():
-		stop()
-		return false
+// wait restarts the timer after a page query. Only a Nudge requests an early read.
+// wait 在页面查询后重算下次刷新时间，仅 Nudge 要求提前查询。
+func (m *Monitor) wait(ctx context.Context, interval time.Duration) bool {
+waitLoop:
+	for {
+		timer, stop := m.clock.NewTimer(m.nextInterval(interval))
+		select {
+		case <-timer:
+			return true
+		case <-m.reschedule:
+			stop()
+		case <-m.nudges:
+			stop()
+			break waitLoop
+		case <-ctx.Done():
+			stop()
+			return false
+		}
 	}
 	var rest time.Duration
 	m.mu.Lock()
@@ -286,7 +294,7 @@ func (m *Monitor) wait(ctx context.Context, d time.Duration) bool {
 	if rest <= 0 {
 		return true
 	}
-	timer, stop = m.clock.NewTimer(rest)
+	timer, stop := m.clock.NewTimer(rest)
 	select {
 	case <-timer:
 		return true
@@ -304,10 +312,19 @@ func (m *Monitor) wait(ctx context.Context, d time.Duration) bool {
 // Refresh 在共同的 15 秒期限内并发查询固定来源。该批次不随 ctx 取消：结果是所有
 // 查看者共用的缓存，单个请求因页面刷新而中断时，不能写入一次失败并挡住此后一分钟的重试。
 func (m *Monitor) Refresh(ctx context.Context) {
+	if m.refresh(ctx) {
+		select {
+		case m.reschedule <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (m *Monitor) refresh(ctx context.Context) bool {
 	m.mu.Lock()
 	if m.refreshing || (!m.lastAttempt.IsZero() && m.clock.Now().Sub(m.lastAttempt) < time.Minute) {
 		m.mu.Unlock()
-		return
+		return false
 	}
 	m.refreshing, m.lastAttempt = true, m.clock.Now()
 	providers := m.providers
@@ -363,4 +380,5 @@ func (m *Monitor) Refresh(ctx context.Context) {
 		})
 	}
 	wg.Wait()
+	return true
 }

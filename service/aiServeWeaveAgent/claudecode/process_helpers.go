@@ -241,7 +241,7 @@ func probeArgs(model, configPath string) []string {
 		"--disable-slash-commands", "--no-chrome", "--no-session-persistence", "--system-prompt", "You are a protocol test assistant. Use only the provided probe tool; do not access any files or commands."}
 }
 
-// cliDefaults are set on every CLI process the Agent starts, after the
+// cliDefaults are set on every background Claude process, after the
 // inherited variables are filtered (which would drop them even when the
 // Agent's own environment sets them):
 //
@@ -263,7 +263,7 @@ func probeArgs(model, configPath string) []string {
 //   - CLAUDE_CODE_STARTUP_FAILURE_RESULTS makes a CLI that refuses to start
 //     say why in a result (startup_failure_reason) instead of on stderr only.
 //
-// cliDefaults 设置在 Agent 启动的每个 CLI 进程上，位于继承变量过滤之后（过滤会丢掉它们，
+// cliDefaults 设置在 Agent 启动的每个后台 Claude 进程上，位于继承变量过滤之后（过滤会丢掉它们，
 // 即使 Agent 自己的环境设置了）：
 //
 //   - DISABLE_AUTOUPDATER 防止 Agent 启动的 CLI 在仍有请求运行时替换已安装的版本；升级改走
@@ -277,19 +277,14 @@ func probeArgs(model, configPath string) []string {
 //     额度后仍然失败。
 //   - CLAUDE_CODE_STARTUP_FAILURE_RESULTS 让拒绝启动的 CLI 在结果中说明原因
 //     （startup_failure_reason），而不是只写到 stderr。
-//
-// Telemetry switches are not set here, so probes such as the account-usage
-// read keep fetching feature flags and refresh the CLI's disk cache. A claude
-// runtime's round processes get DISABLE_TELEMETRY separately (see
-// withoutCLITelemetry), reading flags from that cache.
-// CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is never set.
-// 这里不设置遥测开关，额度查询等探测进程因此照常拉取功能开关并刷新 CLI 的磁盘缓存。claude
-// 运行时的回合进程另行设置 DISABLE_TELEMETRY（见 withoutCLITelemetry），从该缓存读取功能开关。
-// 从不设置 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC。
 var cliDefaults = []string{"DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_OAUTH_401_WAIT_MS=30000",
 	"CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1", "CLAUDE_CODE_STARTUP_FAILURE_RESULTS=1"}
 
 func probeEnv(source []string) []string {
+	return cliEnvironment(source, false)
+}
+
+func cliEnvironment(source []string, enableTelemetry bool) []string {
 	allowed := map[string]bool{"PATH": true, "HOME": true, "USER": true, "LOGNAME": true, "LANG": true, "LC_ALL": true, "TMPDIR": true, "CLAUDE_CONFIG_DIR": true,
 		"HTTP_PROXY": true, "HTTPS_PROXY": true, "ALL_PROXY": true, "NO_PROXY": true, "http_proxy": true, "https_proxy": true, "all_proxy": true, "no_proxy": true,
 		"SSL_CERT_FILE": true, "SSL_CERT_DIR": true, "NODE_EXTRA_CA_CERTS": true}
@@ -300,5 +295,5 @@ func probeEnv(source []string) []string {
 			out = append(out, entry)
 		}
 	}
-	return append(out, cliDefaults...)
+	return cliprocess.ClaudePrivacyEnv(append(out, cliDefaults...), enableTelemetry)
 }

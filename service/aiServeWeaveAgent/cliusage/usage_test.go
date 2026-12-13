@@ -33,9 +33,13 @@ func TestMonitorCachesAndExpires(t *testing.T) {
 	if got := m.Snapshot()[0].Windows[0].UsedPercent; got != 25 {
 		t.Fatalf("cached use=%v, want 25 after modifying returned snapshot", got)
 	}
-	clock.now = now.Add(3 * time.Minute)
+	clock.now = now.Add(10 * time.Minute)
+	if m.Snapshot()[0].Stale {
+		t.Fatal("data should remain fresh through a page refresh interval")
+	}
+	clock.now = now.Add(15*time.Minute + time.Second)
 	if got := m.Snapshot()[0]; !got.Stale {
-		t.Fatalf("snapshot=%+v, want stale after three minutes", got)
+		t.Fatalf("snapshot=%+v, want stale after fifteen minutes", got)
 	}
 	m.Refresh(t.Context())
 	if calls.Load() != 2 || m.Snapshot()[0].Stale {
@@ -118,14 +122,19 @@ func TestMonitorExpiredWindowsRemainUnknown(t *testing.T) {
 type tickClock struct {
 	runtime.Clock
 	now    time.Time
-	timers chan chan time.Time
+	timers chan usageTimer
+}
+
+type usageTimer struct {
+	delay time.Duration
+	fire  chan time.Time
 }
 
 func (c *tickClock) Now() time.Time { return c.now }
 
-func (c *tickClock) NewTimer(time.Duration) (<-chan time.Time, func() bool) {
+func (c *tickClock) NewTimer(delay time.Duration) (<-chan time.Time, func() bool) {
 	ch := make(chan time.Time, 1)
-	c.timers <- ch
+	c.timers <- usageTimer{delay, ch}
 	return ch, func() bool { return true }
 }
 
@@ -134,7 +143,7 @@ func (c *tickClock) NewTimer(time.Duration) (<-chan time.Time, func() bool) {
 // TestMonitorRunRefreshesImmediatelyAndOnEveryTick 验证 Run 首轮立即执行，之后随定时器
 // 触发，取消后结束。
 func TestMonitorRunRefreshesImmediatelyAndOnEveryTick(t *testing.T) {
-	clock := &tickClock{now: time.Unix(1800000000, 0), timers: make(chan chan time.Time)}
+	clock := &tickClock{now: time.Unix(1800000000, 0), timers: make(chan usageTimer, 1)}
 	var calls atomic.Int32
 	m := NewMonitor(clock, []Provider{{Kind: runtime.KindCodex, Read: func(context.Context) (Account, error) {
 		calls.Add(1)
@@ -142,21 +151,23 @@ func TestMonitorRunRefreshesImmediatelyAndOnEveryTick(t *testing.T) {
 	}}})
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
-	go func() { defer close(done); m.Run(ctx, 5*time.Minute) }()
+	go func() { defer close(done); m.Run(ctx, time.Hour) }()
 
 	first := <-clock.timers
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("queries after start = %d, want 1", got)
 	}
-	clock.now = clock.now.Add(5 * time.Minute)
-	first <- clock.now
-	second := <-clock.timers
+	if first.delay != time.Hour {
+		t.Fatalf("normal interval = %s, want 1h", first.delay)
+	}
+	clock.now = clock.now.Add(first.delay)
+	first.fire <- clock.now
+	<-clock.timers
 	if got := calls.Load(); got != 2 {
 		t.Fatalf("queries after one tick = %d, want 2", got)
 	}
 	cancel()
 	<-done
-	_ = second
 }
 
 // TestMonitorRunReturnsWithoutProviders checks a node with no declared CLI
@@ -200,5 +211,35 @@ func TestMonitorReportsHoldWithoutWaitingForQuotaRefresh(t *testing.T) {
 	m.Refresh(t.Context())
 	if reads.Load() != 1 || m.Snapshot()[0].Stale {
 		t.Fatal("a restricted account was polled or expired")
+	}
+}
+
+func TestPageRefreshReschedulesQuotaPolling(t *testing.T) {
+	clock := &tickClock{now: time.Unix(1800000000, 0), timers: make(chan usageTimer, 1)}
+	used := 79.99
+	m := NewMonitor(clock, []Provider{{Kind: runtime.KindClaude, Read: func(context.Context) (Account, error) {
+		return Account{Windows: []Window{{UsedPercent: used, ResetsAt: clock.now.Add(time.Hour)}}}, nil
+	}}})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); m.Run(ctx, time.Hour) }()
+	defer func() { cancel(); <-done }()
+	for i, tc := range []struct {
+		percent float64
+		want    time.Duration
+	}{{79.99, time.Hour}, {80, 10 * time.Minute}, {99.99, 10 * time.Minute}, {100, time.Hour}} {
+		if i != 0 {
+			clock.now = clock.now.Add(time.Minute)
+			used = tc.percent
+			m.Refresh(ctx)
+		}
+		select {
+		case timer := <-clock.timers:
+			if timer.delay != tc.want {
+				t.Fatalf("used=%v%%: interval=%s, want %s", tc.percent, timer.delay, tc.want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("used=%v%%: refresh did not schedule next poll", tc.percent)
+		}
 	}
 }

@@ -93,7 +93,7 @@ Agent 的两条执行路径分别隔离：
 AISW_CLAUDE_CONTRACT_TEST=1 go test ./service/aiServeWeaveAgent/claudecode -run '^TestNativeCLI' -count=1 -timeout=180s -v
 ```
 
-Agent 启动的每个 CLI 进程（推理、认证检查、模型目录与额度查询）都带 `CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1`（[官方环境变量](https://code.claude.com/docs/en/env-vars)），禁止 CLI 把失败的流式请求改为非流式重试。原生回合的调用方文档只合并进流式请求，非流式回退会发出 CLI 自己的占位提示词，消耗额度后仍然失败。遥测开关（`DISABLE_TELEMETRY`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`）没有设置：两者都会同时停止拉取功能开关，而 safeguards 路径是在拉取功能开关的状态下验收的，需要在真实主机上复验后才能开启。
+Agent 启动的每个后台 Claude 进程（推理、认证检查、模型目录与额度查询）都带 `CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1`（[官方环境变量](https://code.claude.com/docs/en/env-vars)），禁止 CLI 把失败的流式请求改为非流式重试。原生回合的调用方文档只合并进流式请求，非流式回退会发出 CLI 自己的占位提示词，消耗额度后仍然失败。隐私设置见下文 [CLI 遥测](#cli-遥测默认关闭)。
 
 这些进程还都带 `DISABLE_AUTOUPDATER=1`（[官方环境变量](https://code.claude.com/docs/en/env-vars)），不会在仍有请求运行时自行替换已安装的版本。Agent 只向 CLI 传递白名单内的环境变量，用户自己设置的这类变量会被过滤掉，因此由 Agent 显式设置。它管不到同一系统账户下交互使用的 Claude Code（包括 IDE 扩展）：2026-11-18 在开发机上观察到，PATH 上的 CLI 在使用过程中被自动从 `2.1.326` 更新为 `2.1.327`。生产主机应让 Agent 使用固定版本的 CLI，做法见 [Agent README](../README.md#claude-code)，升级时先跑上面的门控测试。
 
@@ -187,9 +187,14 @@ Gateway 的 `POST /v1/messages/count_tokens` 使用独立隧道操作。Claude A
 
 ### CLI 遥测（默认关闭）
 
-除非运行时配置了 `cli_telemetry: true`（`runtime.Config.EnableCLITelemetry`），工厂给该运行时回合进程的环境加上 `DISABLE_TELEMETRY=1` 与 `CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF=1`（`probeEnv` 是白名单，Agent 自身环境里的同名变量本来就不会传入）。前者让 CLI 关闭遥测与功能开关求值（CLI 2.1.330 源码："feature-flag evaluation is off (DISABLE_TELEMETRY or DO_NOT_TRACK is set)"），后者让 CLI 此时改读配置目录磁盘缓存里的功能开关，而不是内置默认值。启动请求缓存因此不再看到功能开关求值请求。
+Agent 通过[子进程环境](../internal/cliprocess/environment.go)设置 [Claude Code 环境变量](https://code.claude.com/docs/en/env-vars)，不写用户的全局配置。
 
-账户额度查询（`AccountUsageReader`）刻意不设置这两个变量：它的 CLI 进程会实时拉取功能开关（`--debug` 日志 "GrowthBook init settled after 211ms; … read from payload"，关闭时为 "0ms; … read from disk"），CLI 在取值变化时写回磁盘缓存，回合进程读到的值因此最多落后一个额度查询间隔。实测效果与上游请求的逐字段对比见 [Agent README](../README.md#cli-遥测默认关闭)。
+- 后台推理、认证检查和模型发现默认设置 `DISABLE_TELEMETRY=1` 与 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`。独立额度查询的认证与 `get_usage`、本机 `-pty claude` 始终设置这两项。登录、推理和额度查询仍需联网。
+- 这些进程都设置 `DISABLE_ERROR_REPORTING=1`、`DISABLE_FEEDBACK_COMMAND=1` 和 `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1`，关闭 CLI 错误上报、反馈命令与调查。Agent 自己的运行日志和指标不受影响。
+- 关闭遥测会停止拉取功能开关。Agent 设置 `CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF=1`，让支持此变量的版本沿用已有磁盘缓存。额度查询不再刷新缓存，旧值可能过期，依赖远程功能开关的能力可能不可用。
+- 本地运行时显式配置 `cli_telemetry: true` 时，该运行时的推理、认证和模型发现允许遥测与非必要流量，错误上报和反馈仍关闭。Gateway 无法修改此选项。额度查询独立于该选项。
+
+[账户训练授权、定位及提示范围](../README.md#claude-code-隐私设置)由节点操作者按账户核对。
 
 ## 兼容桥接的支持范围
 

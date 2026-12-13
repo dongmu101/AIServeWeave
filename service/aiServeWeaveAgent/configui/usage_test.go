@@ -26,6 +26,9 @@ func TestCLIUsagePageShowsActualQuota(t *testing.T) {
 	if calls != 0 || !strings.Contains(w.Body.String(), `id="cli-usage"`) {
 		t.Fatalf("queries=%d, section present=%t; want zero queries and quota section", calls, strings.Contains(w.Body.String(), `id="cli-usage"`))
 	}
+	if !strings.Contains(w.Body.String(), "600000") || !strings.Contains(w.Body.String(), "900000") {
+		t.Fatal("missing 10-minute page poll or 15-minute stale threshold")
+	}
 	w = httptest.NewRecorder()
 	r := httptest.NewRequest("GET", "/status/cli-usage", nil)
 	r.Header.Set("Accept-Language", "zh-CN")

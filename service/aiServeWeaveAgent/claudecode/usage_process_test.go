@@ -8,6 +8,11 @@ import (
 )
 
 func usageProcessFixture() {
+	for _, key := range []string{"DISABLE_TELEMETRY", "DISABLE_ERROR_REPORTING", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"} {
+		if os.Getenv(key) != "1" {
+			os.Exit(4)
+		}
+	}
 	if os.Args[1] == "auth" {
 		fmt.Println(`{"loggedIn":true,"authMethod":"claude.ai"}`)
 		return

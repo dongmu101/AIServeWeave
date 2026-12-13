@@ -2,6 +2,8 @@
 
 本目录只安装 Agent，连接已有的同版本 Registry/Gateway。安装机不需要 Go；模型、GPU 驱动、Docker 和 CLI 由节点用户自行安装。配置文件仍使用 [Agent 配置](../../service/aiServeWeaveAgent/README.md) 的 YAML 语义。
 
+使用 Claude Code 时，`install.sh` 新装和升级后会提示[账户隐私设置](https://claude.ai/settings/data-privacy-controls)入口。CLI 遥测与错误报告由 Agent 二进制控制，需使用包含该修改的版本。训练授权与可选位置使用需逐账户设置，详见 [Claude Code 隐私设置](../../service/aiServeWeaveAgent/README.md#claude-code-隐私设置)。
+
 ## 从旧目录迁移到 7x-agent
 
 新版安装器、Gateway 和发布包统一使用 `7x-agent_<版本>_<系统>_<架构>`，Windows 另加 `.exe`。请使用同一版本的脚本、二进制和校验清单。新版不会自动移动旧目录，直接执行升级也不会搜索旧路径。

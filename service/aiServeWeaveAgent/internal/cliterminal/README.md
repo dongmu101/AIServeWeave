@@ -18,7 +18,7 @@
 | `Done` / `Wait` | 等待进程与输出处理结束，退出后仍可读取最终快照。非零退出保留 `exec.ExitError` |
 | `Close` | 取消并等待清理，可重复调用。Unix 回收进程组，Windows 回收 Job |
 
-建议为 `Start` 传入带期限的上下文，成功后立即 `defer session.Close()`。屏幕可随时重绘，不能把可见文字当作推理回复或审批依据。实际会话继承当前进程的工作目录与环境。
+建议为 `Start` 传入带期限的上下文，成功后立即 `defer session.Close()`。屏幕可随时重绘，不能把可见文字当作推理回复或审批依据。实际会话继承当前进程的工作目录与环境。仅 `claude` 子进程会额外应用 [Agent 隐私设置](../../README.md#claude-code-隐私设置)和 `--settings '{"spinnerTipsEnabled":false}'`，隐藏加载提示。
 
 ## 验证
 

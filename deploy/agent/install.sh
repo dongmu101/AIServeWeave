@@ -396,6 +396,9 @@ run_agent_sh() {
   [ -z "$root" ] || args+=(--root "$root")
   ! $stage || args+=(--stage)
   bash "$tmp/agent.sh" "${args[@]}" </dev/null
+  if ! $uninstall; then
+    echo "Claude Code users can turn off model improvement and optional location use for each account at https://claude.ai/settings/data-privacy-controls"
+  fi
 }
 
 main() {

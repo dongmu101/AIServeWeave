@@ -26,7 +26,7 @@ func claudeRestricted(accounts []cliusagestatus.Account, runtimeID string) bool 
 // runs out, rather than after a failed attempt. The cooldown in breaker.go is
 // the reactive half: it learns that an account is spent from a rate_limited
 // answer. This is the proactive half: it reads the quota snapshot every Agent
-// reports (cli_usage, refreshed every few minutes) and demotes an account that
+// reports (cli_usage) and demotes an account that
 // is close to, or at, the end of a window. It also weighs time: an account
 // whose window resets soon with allowance it will not use is tried first,
 // since that allowance is lost at the reset, and one near its limit but about
@@ -39,8 +39,8 @@ func claudeRestricted(accounts []cliusagestatus.Account, runtimeID string) bool 
 //
 // 本文件按剩余额度给 CLI 订阅账户排序，让请求在原本要用的账户用完之前就换到另一个
 // 账户，而不是失败一次之后才换。breaker.go 里的冷却是被动的一半：它从 rate_limited
-// 应答得知账户已用完。这里是主动的一半：读取每个 Agent 上报的额度快照（cli_usage，每隔
-// 几分钟刷新），把接近或已到窗口上限的账户降级。它同时考虑时间：窗口即将重置、且还有用不完
+// 应答得知账户已用完。这里是主动的一半：读取每个 Agent 上报的额度快照（cli_usage），
+// 把接近或已到窗口上限的账户降级。它同时考虑时间：窗口即将重置、且还有用不完
 // 额度的账户先尝试，因为这部分额度在重置时作废；接近上限但马上就重置的账户不降级。
 //
 // 降级只调整顺序。快照是不受信任的 Agent 输入，且有几分钟的延迟，因此被它判为用完的
@@ -140,13 +140,11 @@ type quotaPolicy struct {
 }
 
 // maxQuotaSnapshotAge bounds how old a snapshot may be and still rank its
-// account. The Agent refreshes every five minutes; one that stopped refreshing
-// (a CLI that no longer starts, a wedged monitor) must not keep an account
-// demoted on the strength of a figure from hours ago.
+// account. Hourly polling may leave a gap with no fresh data. The faster
+// ten-minute polling near a limit fits within this bound.
 //
-// maxQuotaSnapshotAge 限定快照还能用来给账户排序的最大年龄。Agent 每五分钟刷新一次；
-// 一个停止刷新的 Agent（CLI 启动不了、monitor 卡住）不应凭几个小时前的数字让账户一直
-// 处于降级状态。
+// maxQuotaSnapshotAge 限定用于排序的快照年龄。常规每小时查询会出现无有效快照的时段，
+// 接近限额时每 10 分钟查询一次，间隔短于此上限。
 const maxQuotaSnapshotAge = 15 * time.Minute
 
 // quotaStatusReady is the account status whose windows carry real figures.

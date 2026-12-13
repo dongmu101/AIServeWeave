@@ -184,3 +184,26 @@ func TestEscapeKey(t *testing.T) {
 		t.Fatalf("sent=%q err=%v", dst.String(), err)
 	}
 }
+
+func TestClaudePrivacy(t *testing.T) {
+	t.Setenv("DISABLE_ERROR_REPORTING", "")
+	t.Setenv("CLAUDE_CODE_ENABLE_FEEDBACK_SURVEY_FOR_OTEL", "1")
+	fakeCLI(t, "claude", `
+test "$DISABLE_ERROR_REPORTING" = 1
+test "$DISABLE_TELEMETRY" = 1
+test "$CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" = 1
+test "$CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY" = 1
+test -z "${CLAUDE_CODE_ENABLE_FEEDBACK_SURVEY_FOR_OTEL:-}"
+test "$1" = --settings
+test "$2" = '{"spinnerTipsEnabled":false}'
+printf private
+`)
+	waitScreen(t, session(t, "claude"), "private")
+	fakeCLI(t, "codex", `
+test "$#" = 0
+test "$DISABLE_ERROR_REPORTING" = ""
+test "$CLAUDE_CODE_ENABLE_FEEDBACK_SURVEY_FOR_OTEL" = 1
+printf unchanged
+`)
+	waitScreen(t, session(t, "codex"), "unchanged")
+}

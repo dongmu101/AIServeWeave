@@ -88,7 +88,8 @@ class InstallScriptTests(unittest.TestCase):
         self.assertFalse((self.root / 'bin/7x-agent').exists())
 
     def test_code_install_via_pipe_redeems_once_after_downloads(self):
-        self.run_install(['--code', CODE], stdin_script=True)
+        result = self.run_install(['--code', CODE], stdin_script=True)
+        self.assertIn('https://claude.ai/settings/data-privacy-controls', result.stdout)
         self.assert_installed()
         self.assertEqual([json.loads(b)['code'] for b in self.platform.redeem_bodies], [CODE])
 
@@ -114,7 +115,8 @@ class InstallScriptTests(unittest.TestCase):
         cert = self.root / 'state/identity/node.crt'
         cert.write_text('existing certificate')
         del self.files[self.asset]
-        self.run_install(['--uninstall'], stdin_script=True)
+        result = self.run_install(['--uninstall'], stdin_script=True)
+        self.assertNotIn('claude.ai/settings', result.stdout)
         self.assertFalse((self.root / 'bin/7x-agent').is_symlink())
         self.assertEqual(config.read_text(), 'existing configuration')
         self.assertEqual(cert.read_text(), 'existing certificate')
@@ -229,7 +231,8 @@ class InstallScriptTests(unittest.TestCase):
         result = self.run_install(['--code', CODE], success=False)
         self.assertIn('--upgrade', result.stderr)
         self.assertEqual(len(self.platform.redeem_bodies), 1)
-        self.run_install(['--upgrade'])
+        result = self.run_install(['--upgrade'])
+        self.assertIn('https://claude.ai/settings/data-privacy-controls', result.stdout)
         self.assertEqual(len(self.platform.redeem_bodies), 1)
         self.assertEqual((self.root / 'state/agent.yaml').read_text(), 'existing configuration')
 

@@ -17,6 +17,8 @@ import (
 
 	"charm.land/cvt"
 	"github.com/charmbracelet/x/xpty"
+
+	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
 
 // Screen is a consistent view of the visible VT grid. Coordinates start at zero.
@@ -81,6 +83,10 @@ func start(ctx context.Context, kind string, cols, rows int, attached *os.File) 
 		return nil, cmd.Err
 	}
 	cmd.Env = os.Environ()
+	if name == "claude" {
+		cmd.Env = cliprocess.ClaudePrivacyEnv(cmd.Env, false)
+		cmd.Args = append(cmd.Args, "--settings", `{"spinnerTipsEnabled":false}`)
+	}
 	pt, err := xpty.NewPty(cols, rows)
 	if err != nil {
 		return nil, fmt.Errorf("open PTY: %w", err)

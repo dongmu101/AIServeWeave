@@ -10,6 +10,28 @@
 
 节点证书和私钥保存在主配置同级的 `identity/` 目录。环境变量、日志和旧版迁移步骤见 [Agent 部署指南](../../deploy/agent/README.md)。
 
+## 本地 CLI 账户额度
+
+配置 Gateway 且有受支持的 CLI 账户时，Agent 启动监视器后立即查询一次。Claude Code、Codex 和 Antigravity 共用同一批查询。
+
+| 条件 | 自动查询间隔 |
+| --- | --- |
+| 常规后台查询 | 60 分钟 |
+| 任一可用账户有未重置的窗口已用至少 80% 且低于 100% | 10 分钟 |
+| 本地设置页保持可见 | 10 分钟 |
+
+所有模型共用的窗口已耗尽时，该账户不触发加速。受限的 Claude 账户暂停查询。打开[本地设置页](http://127.0.0.1:8899)会尝试刷新，切到后台时页面暂停轮询，返回时若已到期则立即刷新。手动点击刷新或收到 CLI 限额告警、拒绝时可以提前查询。所有入口每分钟合计最多查询一批。
+
+页面超过 15 分钟未取得新读数时提示数据已过期。Gateway 仍只用 15 分钟内的快照给账户排序，常规后台查询之间可能有约 45 分钟不按额度排序。Agent 已知的耗尽窗口仍在本机按重置时间拦截。
+
+## Claude Code 隐私设置
+
+升级并重启 Agent 后，后台 Claude Code 默认关闭遥测、错误报告、反馈调查和非必要流量。额度查询始终关闭遥测。已有节点如设置了 `cli_telemetry: true`，请删除该行或改成 `false`，让推理进程也使用默认设置。详见 [CLI 遥测](claudecode/README.md#cli-遥测默认关闭)。
+
+后台使用非交互模式。本机 `7x-agent -pty claude` 关闭非必要流量和加载提示。Claude Code 没有公开的好友邀请或全部推广提示总开关，仍可能出现内置提示。直接启动的 `claude` 和 IDE 扩展不受影响。
+
+请在每个 Claude 账户的[隐私设置](https://claude.ai/settings/data-privacy-controls)中关闭模型改进和可选位置使用。安装器不会修改账户授权。参见 [Claude Code 数据使用](https://code.claude.com/docs/en/data-usage)和[位置使用说明](https://privacy.claude.com/en/articles/11186740-does-claude-use-my-location)。平台为安全和防滥用而通过 IP 推断国家或地区的功能无法关闭。
+
 ## 卸载 7x-agent
 
 在安装 Agent 的机器上执行，使用自建平台时将域名换成安装时的域名。

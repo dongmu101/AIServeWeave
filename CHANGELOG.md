@@ -59,7 +59,7 @@ before upgrading; do not assume a `0.x` bump is safe by default.
   - Gateway 排序新增「快到期」档：窗口进入最后 `-quota-expiring-percent`（新 flag，默认 10%；负值关闭）的时间、按均匀速度还会剩下额度的账户，在节点有空闲槽、其他窗口没有明显超速时排在最前，先用掉重置时会作废的额度；进行中对话的钉选账户（额度充足、有空闲槽、无资源紧张）仍排在它之前，对话不会因此迁走。
   - Gateway 在 CLI 账户答复 `rate_limited` 时，依据快照推断拒绝它的窗口，把该窗口覆盖的同账户其他模型一并冷却到同一时刻（按系列的窗口只覆盖同系列）；之后的快照显示未用完时立即解除。
   - Gateway 新增指标 `gateway_scheduler_quota_first_choice_total{tier}`、`gateway_scheduler_quota_rate_limited_total{tier}`、`gateway_scheduler_quota_cooldown_spread_total`。
-  - Agent 额度监视在有窗口用到 80% 时每分钟刷新；Claude Code 的 `rate_limit_event`（`allowed_warning`/`rejected`）与 Codex 的额度失败触发立即刷新（受每分钟一批约束）。`runtime.Dependencies` 新增可选的 `Quota`（`runtime.QuotaGuard` 接口：`Notice`、`Refused`、`Hold`）。覆盖所有模型的窗口已用完的账户不按每分钟刷新。
+  - Agent 额度监视通常每 60 分钟刷新，有有效窗口已用至少 80% 且不足 100% 时每 10 分钟刷新。本地设置页可见时每 10 分钟刷新。Claude Code 的 `rate_limit_event`（`allowed_warning`/`rejected`）与 Codex 的额度失败触发立即刷新（受每分钟一批约束）。`runtime.Dependencies` 新增可选的 `Quota`（`runtime.QuotaGuard` 接口：`Notice`、`Refused`、`Hold`）。覆盖所有模型的窗口已用完的账户不触发加速。Gateway 继续只按 15 分钟内的快照排序。
   - Agent 已知账户用完时在本地作答：Claude Code 的 Messages、Codex 的对话与生图在回合开始前询问额度监视器，用量读数显示适用窗口到 100%（重置尚未到来），或 CLI 报告了带重置时间的拒绝时，直接答复可重试的 `rate_limited`（`retry_after` 到重置为止），不启动 CLI、不向服务商发出只会被拒绝的请求；拒绝后至少 2 分钟的读数显示未用完时提前解除，最多搁置 8 天。开启额外用量的 Claude 账户到 100% 后同样被搁置。
   - Agent 对没有可用重置时间的额度拒绝（未给出或已过去；Codex 补读窗口失败、生图额度用完；Claude 无 `rejected` 事件的上游 429）也在本地按退避搁置：1 分钟起，1 小时内再被拒即翻倍，至多 1 小时，读数不提前解除。此前这类拒绝不搁置，后续回合仍会发往服务商。Claude 的这种 429 改报可重试的 `rate_limited`（此前为 `upstream`）。`runtime.QuotaGuard.Refused` 的约定随之改为「零或已过的 `resetsAt` 表示重置时间未知，由守卫按退避搁置」。
   - Gateway：CLI 订阅账户连续不带重置时间被拒时，限流冷却逐次翻倍（30s 起，至多 `-max-rate-limit-cooldown`），一次成功后复位；其他后端仍为固定时长。
@@ -111,7 +111,7 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 - Studio 编排引擎的调度改用 Eino `compose`，接口与事件契约不变；编排的调用中发生 panic 时 Gateway 不再退出，节点以 `internal_error` 失败。Gateway 二进制增大约 8.7 MB。只需升级 Gateway。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#studio-编排与运行2026-11-26)。
 
-- Claude 运行时的回合进程默认关闭 CLI 遥测：设置 `DISABLE_TELEMETRY=1` 与 `CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF=1`，CLI 不再在模型请求前等待功能开关拉取，改读磁盘缓存的功能开关；账户额度查询照常开着遥测，每 5 分钟刷新该缓存。Mac mini 实测模型请求发出从约 0.6–1.1 s 提前到约 0.18 s，上游收到的模型请求除每进程 ID 外逐字段一致。install.sh 新装与升级的节点都生效；按运行时写本地字段 `cli_telemetry: true` 恢复开启，Gateway 下发不能改动。只需升级 Agent。见 [Agent README「CLI 遥测（默认关闭）」](service/aiServeWeaveAgent/README.md#cli-遥测默认关闭)。
+- Agent 启动的 Claude Code 关闭错误报告与反馈调查，默认关闭遥测和非必要流量。额度查询始终关闭遥测，不再刷新功能开关磁盘缓存。本机 `-pty claude` 隐藏加载提示。`install.sh` 新装或升级后提示账户隐私设置入口。已有节点需更新并重启 Agent。见 [Claude Code 隐私设置](service/aiServeWeaveAgent/README.md#claude-code-隐私设置)。
 
 - Claude 运行时在各回合之间缓存 CLI 发模型请求前必须等待的启动请求答复（`policy_limits` 与功能开关求值）：命中时立即答复，同时后台刷新，超过 10 分钟未刷新成功的答复不用；组织策略或功能开关的变更通常在下一回合生效，最迟 10 分钟。每回合省掉两次串行上游往返。新增本地字段 `cache_startup_requests: false` 按运行时关闭（Gateway 下发不能改动），回合结束日志新增 `startup_cache_hits` 与 `startup_cache_misses`（未命中原因，只含名称不含值）；OAuth 账户改用 `/api/eval-authed/` 时同样缓存。只需升级 Agent。见 [Agent README「启动请求缓存」](service/aiServeWeaveAgent/README.md#启动请求缓存)。
 

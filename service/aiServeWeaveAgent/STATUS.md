@@ -1,5 +1,11 @@
 # 7x-agent
 
+## Claude Code 隐私设置（2026-12-13）
+
+[隐私设置](README.md#claude-code-隐私设置)覆盖后台运行时、额度查询和本机 `-pty claude`。额度查询不再刷新功能开关缓存。`install.sh` 在新装与升级后提示账户隐私设置入口。
+
+Agent 全包、共享运行时、24 项安装脚本测试和 Claude Code 2.1.346 回环契约测试通过。额度查询和交互终端用替身进程检查启动环境。尚未用生产账户验证额度查询、长期缓存和实际提示内容，也未对外网流量抓包。
+
 ## Codex 健康检查诊断（2026-12-12）
 
 [健康检查失败排查](codexcli/README.md#健康检查失败排查)说明如何区分 CLI 提前退出、协议应答无效和账户读取错误。失败时保留适配器报告的耗时。macOS arm64 本机已用 Codex CLI 0.177.3 验证正常登录检查，并在 PATH 缺少 Node.js 时复现并识别 `node_missing`。模拟 CLI 覆盖错误分类与脱敏。相关包测试和针对性竞态测试通过，未在报障节点验收，未执行真实推理。
@@ -97,7 +103,7 @@ APIMart 运行时固定官方地址与模型，支持基础图像调用和 Studi
 
 ### 关键模块状态机与约束
 
-- **`cliusage/` 限流守卫（2026-11-26）**：暂时性查询失败保留上次读数；窗口 ≥ 80% 时每分钟刷新；CLI 额度事件经 `runtime.QuotaGuard` 触发立即刷新；已知耗尽（窗口 100% 或带重置时间的拒绝）由 `cliusage/guard.go` 本地直接答复 `rate_limited` + `retry_after`、不启动 CLI；无重置时间的拒绝按 1 分钟翻倍退避至多 1 小时。
+- **`cliusage/` 限流守卫（2026-11-26）**：暂时性查询失败保留上次读数；[常规后台每 60 分钟刷新，窗口已用 80% 至不足 100% 或设置页可见时每 10 分钟刷新](README.md#本地-cli-账户额度)；CLI 额度事件经 `runtime.QuotaGuard` 触发立即刷新；已知耗尽（窗口 100% 或带重置时间的拒绝）由 `cliusage/guard.go` 本地直接答复 `rate_limited` + `retry_after`、不启动 CLI；无重置时间的拒绝按 1 分钟翻倍退避至多 1 小时。
 - **`comfyuimanaged/` 约束**：一机一实例；镜像/GPU/挂载/自定义节点来源只读本地 `-comfyui-managed-*` flag，配置了 flag 但启动或校验失败会阻塞 Agent 启动；镜像须带非 `latest` 显式 tag，端口只绑 `127.0.0.1`；`WaitReady` 只检查 TCP 后接入 `manager.Add`；Control 流 `START`/`STOP`/`RESTART` 仅作用于本地实例，**RESTART 即 STOP+START，不检查在途 Job、不换镜像**（在途 Job 检查在 Gateway 按本副本 409、聚合在控制面 `/operator/comfyui-managed`）；自定义节点仅可按名字安装 `-comfyui-managed-custom-nodes`（`name=repourl@ref,...`）已声明项，经 `docker exec` git 克隆至 `-comfyui-managed-custom-nodes-dir`（默认 `/comfyui/custom_nodes`，需镜像自带 `git`、不装 pip 依赖、装完须另行 RESTART）。
 - **`modelpull/` 约束**：
   - **HTTP 条目**：SHA-256 校验、Range 续传到 `<TargetPath>.part`、边下边算哈希、`fsync` 后原子改名；旁写 `<TargetPath>.sha256cache` 缓存大小与 mtime（不改大小与 mtime 的文件篡改不会被启动检查发现，删 sidecar 可强制重算）；来源受 `-model-pull-allowlist` 约束（空即全拒）。
@@ -138,7 +144,7 @@ APIMart 运行时固定官方地址与模型，支持基础图像调用和 Studi
 
 ### 回合延迟优化与线上基线
 
-- **已合入能力**：`internal/cliphase` 分段计时与 `/metrics` 4 个直方图（含 `agent_cli_phase_seconds`；离线基准 `TestCLIStartupBenchmark` 设 `AISW_CLI_BENCH=1`，[字段说明](README.md#本机-cli-回合分段计时)、[P2 规格](../../.scratch/agent-cli-performance/spec.md#comments)）；同运行时共用上游 HTTP/2 连接池（`share_upstream_connections: false` 关闭，[README](README.md#共用上游连接)）；`policy_limits`/功能开关启动请求缓存（10m 失效，`cache_startup_requests: false` 关闭，仅一次性测试，[README](README.md#启动请求缓存)）；回合默认关闭遥测 `DISABLE_TELEMETRY=1` + `CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF=1`（额度查询保持开启以更新缓存；`cli_telemetry: true` 恢复，仅一次性测试，[README](README.md#cli-遥测默认关闭)）；LaunchAgent 模板 `ProcessType=Background` 已改为 `Standard`（已有节点须重建服务定义并重载）。
+- **已合入能力**：`internal/cliphase` 分段计时与 `/metrics` 4 个直方图（含 `agent_cli_phase_seconds`；离线基准 `TestCLIStartupBenchmark` 设 `AISW_CLI_BENCH=1`，[字段说明](README.md#本机-cli-回合分段计时)、[P2 规格](../../.scratch/agent-cli-performance/spec.md#comments)）；同运行时共用上游 HTTP/2 连接池（`share_upstream_connections: false` 关闭，[README](README.md#共用上游连接)）；`policy_limits`/功能开关启动请求缓存（10m 失效，`cache_startup_requests: false` 关闭，仅一次性测试，[README](README.md#启动请求缓存)）；回合默认关闭遥测，额度查询始终关闭遥测且不刷新功能开关缓存（[本地开关](claudecode/README.md#cli-遥测默认关闭)）；LaunchAgent 模板 `ProcessType=Background` 已改为 `Standard`（已有节点须重建服务定义并重载）。
 - **Mac mini 实测基线（2026-12-01 重启生效，约 1970 回合统计）**：`cli_ready` p50 ~860→230 ms、`request_sent` p50 ~1000→260 ms、CLI CPU p50 ~1700→750 ms（主降幅来自取消后台 CPU 节流），基本达标（p50 ~200 ms）；**长尾未查**（`cli_ready` p99 带安全检查 1055 ms、原生直通 734 ms）。
 
 ### CLI 版本实测摘要

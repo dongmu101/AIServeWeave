@@ -13,8 +13,9 @@ import (
 )
 
 type cliUsageView struct {
-	Text     pageText
-	Accounts []cliAccountView
+	RefreshMS, StaleMS int64
+	Text               pageText
+	Accounts           []cliAccountView
 }
 
 type cliAccountView struct {
@@ -32,7 +33,11 @@ type cliWindowView struct {
 // currentCLIUsage renders only cached, credential-free account fields.
 // currentCLIUsage 仅渲染缓存中不含凭据的账户字段。
 func currentCLIUsage(monitor *cliusage.Monitor, locale browserlang.Locale) cliUsageView {
-	view := cliUsageView{Text: newPageText(locale)}
+	view := cliUsageView{
+		Text:      newPageText(locale),
+		RefreshMS: (10 * time.Minute).Milliseconds(),
+		StaleMS:   cliusage.StaleAfter.Milliseconds(),
+	}
 	if monitor == nil {
 		return view
 	}

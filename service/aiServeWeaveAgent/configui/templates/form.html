@@ -258,12 +258,15 @@ button:hover { background: #1d4ed8; }
 <script id="aisw-i18n-state" type="application/json">{{.Text.Bootstrap}}</script>
 <script src="/assets/i18n.js"></script>
 <script>
+const cliUsageInterval = {{.CLIUsage.RefreshMS}};
+let cliUsageDue = 0;
+let cliUsageTimer;
 let cliUsagePending = false;
 function expireCLIUsage() {
   const now = Date.now();
   for (const card of document.querySelectorAll('[data-usage-checked]')) {
     const checked = Date.parse(card.dataset.usageChecked);
-    if (Number.isFinite(checked) && now - checked > 120000) card.querySelector('[data-usage-stale]').hidden = false;
+    if (Number.isFinite(checked) && now - checked > {{.CLIUsage.StaleMS}}) card.querySelector('[data-usage-stale]').hidden = false;
   }
   for (const window of document.querySelectorAll('[data-usage-reset]')) {
     const reset = Date.parse(window.dataset.usageReset);
@@ -277,6 +280,8 @@ async function refreshCLIUsage() {
   expireCLIUsage();
   if (cliUsagePending || document.hidden) return;
   cliUsagePending = true;
+  clearTimeout(cliUsageTimer);
+  cliUsageDue = Date.now() + cliUsageInterval;
   const button = document.getElementById('cli-usage-refresh');
   const status = document.getElementById('cli-usage-refresh-status');
   button.disabled = true;
@@ -301,13 +306,20 @@ async function refreshCLIUsage() {
   } finally {
     button.disabled = false;
     cliUsagePending = false;
+    scheduleCLIUsage();
   }
 }
+function scheduleCLIUsage() {
+  clearTimeout(cliUsageTimer);
+  if (document.hidden || cliUsagePending) return;
+  const delay = cliUsageDue - Date.now();
+  if (delay > 0) cliUsageTimer = setTimeout(refreshCLIUsage, delay);
+  else void refreshCLIUsage();
+}
 document.getElementById('cli-usage-refresh').addEventListener('click', refreshCLIUsage);
-setInterval(refreshCLIUsage, 60000);
 setInterval(expireCLIUsage, 5000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshCLIUsage(); });
-void refreshCLIUsage();
+document.addEventListener('visibilitychange', scheduleCLIUsage);
+scheduleCLIUsage();
 let gatewayRefreshPending = false;
 async function refreshGateway() {
   if (gatewayRefreshPending || document.hidden) return;

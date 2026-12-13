@@ -249,15 +249,11 @@ type Config struct {
 	// 启动请求（policy_limits 与功能开关求值）答复。缓存依附于共用连接池，因此
 	// DisableSharedUpstream 也会关闭它。其他种类忽略它。仅限本地，从不通过隧道接收。
 	DisableStartupCache bool
-	// EnableCLITelemetry keeps the CLI's telemetry and feature-flag fetch on
-	// in the round processes of a claude runtime. Without it those processes
-	// start with both off and read feature flags from the CLI's disk cache,
-	// which the runtime's account-usage probe keeps current. Other kinds
-	// ignore it. Local only; it is never accepted over the tunnel.
-	//
-	// EnableCLITelemetry 使 claude 运行时的回合进程保持 CLI 自身的遥测与功能开关拉取。未设置时
-	// 这些进程关闭两者，改从 CLI 的磁盘缓存读取功能开关，该缓存由运行时的账户额度查询保持更新。
-	// 其他种类忽略它。仅限本地，从不通过隧道接收。
+	// EnableCLITelemetry opts the Claude runtime bridge into telemetry and
+	// feature-flag fetching. It does not affect separate usage probes.
+	// Only local configuration can set this field.
+	// EnableCLITelemetry 开启 Claude 运行时桥接的遥测与功能开关拉取。
+	// 独立的额度查询始终关闭遥测。仅本地配置可设置此字段。
 	EnableCLITelemetry bool
 }
 
