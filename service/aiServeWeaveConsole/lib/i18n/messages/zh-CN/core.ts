@@ -80,6 +80,9 @@ const core = {
   "tenant.billingPaymentUnavailable": "支付服务暂时不可用，请稍后再试。",
   "tenant.presaleUnavailable": "名额已满、价格已变动或已下架。请刷新后重试。",
   "tenant.presaleAssignUnavailable": "无法分配该账号：账号已被占用或正由其他商户结账、类型不符、所在节点不对该商户开放，或订单已不在待发货状态（例如正在退款）。请刷新后重试。",
-  "tenant.refundUnavailable": "该订单当前不能退款：可能已有进行中的退款、已全额退款或处于争议中。请刷新后重试。"
+  "tenant.refundUnavailable": "该订单当前不能退款：可能已有进行中的退款、已全额退款或处于争议中。请刷新后重试。",
+  "common.invalidVerificationCode": "验证码错误或已过期，请重新获取。",
+  "common.emailVerificationDisabled": "本部署未启用邮箱验证，请联系部署管理员。",
+  "common.enterTheVerificationCode": "请输入 6 位验证码。"
 } as const;
 export default core;

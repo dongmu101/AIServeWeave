@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/mail"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -273,6 +274,14 @@ type Config struct {
 	// 默认为空：忽略该头，记录 TCP 对端。列入的对端可以声称任意客户端地址，因此不要列入
 	// 调用方能直接连入的网段。
 	TrustedProxies []string `json:",optional"`
+
+	// Email configures transactional email. With Email.Brevo.APIKey set,
+	// self-service sign-up requires a code mailed to the address first; left
+	// out, sign-up behaves as before and the code route answers 404.
+	//
+	// Email 配置事务邮件。设置 Email.Brevo.APIKey 后，自助注册须先通过发到该邮箱的验证码；
+	// 省略时注册行为不变，发码路由回答 404。
+	Email EmailConf `json:",optional"`
 
 	// Billing configures prepaid-credit billing through Dodo Payments.
 	// Optional and off by default: with it off there is no payment route, no
@@ -1298,6 +1307,65 @@ type AuthConf struct {
 	AccessExpire time.Duration `json:",default=12h"`
 }
 
+// EmailConf configures transactional email providers.
+//
+// EmailConf 配置事务邮件服务商。
+type EmailConf struct {
+	Brevo BrevoConf `json:",optional"`
+}
+
+// BrevoConf configures Brevo's transactional email API.
+//
+// BrevoConf 配置 Brevo 事务邮件接口。
+type BrevoConf struct {
+	// APIKey is a Brevo v3 API key (xkeysib-…). Empty turns email off.
+	//
+	// APIKey 是 Brevo v3 API Key（xkeysib-…）。为空表示关闭邮件。
+	APIKey string `json:",optional"`
+	// SenderEmail must be a sender verified in Brevo.
+	//
+	// SenderEmail 必须是在 Brevo 中验证过的发件人。
+	SenderEmail string `json:",optional"`
+	// SenderName is the display name shown to recipients.
+	//
+	// SenderName 是收件人看到的发件人名称。
+	SenderName string `json:",optional"`
+	// BaseURL overrides https://api.brevo.com, for tests. It must be HTTPS
+	// unless it points at a loopback address.
+	//
+	// BaseURL 覆盖 https://api.brevo.com，用于测试。除指向回环地址外必须是 HTTPS。
+	BaseURL string `json:",optional"`
+}
+
+// Enabled reports whether Brevo is configured.
+//
+// Enabled 报告是否配置了 Brevo。
+func (c BrevoConf) Enabled() bool { return c.APIKey != "" }
+
+func (c BrevoConf) validate() error {
+	if !c.Enabled() {
+		return nil
+	}
+	sender, err := mail.ParseAddress(c.SenderEmail)
+	if err != nil || sender.Name != "" || sender.Address != c.SenderEmail {
+		return errors.New("config: Email.Brevo.SenderEmail must be a single bare address once Email.Brevo.APIKey is set")
+	}
+	if c.BaseURL == "" {
+		return nil
+	}
+	parsed, err := url.Parse(c.BaseURL)
+	if err != nil || parsed.Host == "" {
+		return errors.New("config: Email.Brevo.BaseURL is not a valid URL")
+	}
+	if parsed.Scheme == "https" {
+		return nil
+	}
+	if ip, err := netip.ParseAddr(parsed.Hostname()); parsed.Scheme == "http" && (parsed.Hostname() == "localhost" || (err == nil && ip.IsLoopback())) {
+		return nil
+	}
+	return errors.New("config: Email.Brevo.BaseURL must use https")
+}
+
 // minSecretLen is the shortest secret this service will start with. A short
 // shared secret in a config file is the kind of thing that survives from a
 // local experiment into production, so it is refused at startup rather than
@@ -1351,6 +1419,9 @@ func (c Config) Validate() error {
 		if len(c.ComfyUIManaged.GatewayToken) < minSecretLen {
 			return errors.New("config: ComfyUIManaged.GatewayToken must be at least 32 characters; generate one with `openssl rand -base64 32`")
 		}
+	}
+	if err := c.Email.Brevo.validate(); err != nil {
+		return err
 	}
 	if c.TenantStorage.MasterKey != "" && c.TenantStorage.MasterKeyFile != "" {
 		return errors.New("config: set at most one of TenantStorage.MasterKey and TenantStorage.MasterKeyFile; generate a key with `openssl rand -base64 32`")

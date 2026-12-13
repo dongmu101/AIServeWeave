@@ -30,10 +30,12 @@ import (
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/agentenrollment"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/comfyuimanagedrouter"
+	"AIServeWeave/service/aiServeWeaveControlPlane/internal/mailer"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/model"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/modelpullrouter"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/registryclient"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/session"
+	"AIServeWeave/service/aiServeWeaveControlPlane/internal/signupcode"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/store"
 )
 
@@ -242,6 +244,8 @@ type Service struct {
 	agentInstall         *AgentInstallConfig
 	priceCatalog         *PriceCatalogConfig
 	pricingCache         *usagePricingCache
+	signupMailer         mailer.Sender
+	signupCodes          signupcode.Store
 }
 
 // Option configures a Service.
@@ -448,7 +452,14 @@ func (s *Service) CreateTenant(ctx context.Context, name, ownerEmail, ownerPassw
 //
 // 冲突的回答确实会告诉调用方这个地址已注册。这是注册表单向人说明失败原因的代价，而
 // 把它当作枚举工具使用的上限，由 handler 层的限流来约束。
-func (s *Service) SignUpTenant(ctx context.Context, name, ownerEmail, ownerPassword, ip string) (model.Tenant, model.User, error) {
+//
+// With WithSignupVerification, verificationCode must be the live code
+// SendSignupCode mailed to ownerEmail, or the call returns
+// ErrVerificationCode; without it, verificationCode is ignored.
+//
+// 配置了 WithSignupVerification 时，verificationCode 必须是 SendSignupCode 发到 ownerEmail
+// 的有效验证码，否则返回 ErrVerificationCode；未配置时忽略 verificationCode。
+func (s *Service) SignUpTenant(ctx context.Context, name, ownerEmail, ownerPassword, verificationCode, ip string) (model.Tenant, model.User, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > maxTenantNameLength {
 		return model.Tenant{}, model.User{}, ErrInvalidInput
@@ -462,6 +473,14 @@ func (s *Service) SignUpTenant(ctx context.Context, name, ownerEmail, ownerPassw
 	}
 
 	if err := s.ownerEmailFree(ctx, ownerEmail); err != nil {
+		return model.Tenant{}, model.User{}, err
+	}
+	// The code is spent only once every other check passed, so a taken
+	// address or a short password does not cost the person their code. A
+	// failure while creating the tenant below still spends it.
+	// 只有其他检查都通过后才消耗验证码，邮箱已占用或密码过短不会让人白白失去验证码。下面创建
+	// 租户时失败，验证码仍已被消耗。
+	if err := s.checkSignupCode(ctx, ownerEmail, verificationCode); err != nil {
 		return model.Tenant{}, model.User{}, err
 	}
 

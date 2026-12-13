@@ -1,7 +1,7 @@
 import { ApiError, isRetryable, kindForStatus } from "./errors.ts";
 import type { ApiErrorKind } from "./errors.ts";
-import { signupErrorKind } from "./signup.ts";
-import type { SignupCredentials } from "./signup.ts";
+import { signupCodeErrorKind, signupErrorKind } from "./signup.ts";
+import type { SignupCodeRequest, SignupCredentials } from "./signup.ts";
 
 /**
  * This is the browser's only way to reach the control plane, and it reaches it
@@ -43,6 +43,11 @@ const SESSION_ENDPOINT = "/api/session";
  *
  * SIGNUP_ENDPOINT 是自助注册发生的地方。 */
 const SIGNUP_ENDPOINT = "/api/signup";
+
+/** SIGNUP_CODE_ENDPOINT mails a sign-up verification code.
+ *
+ * SIGNUP_CODE_ENDPOINT 发送注册邮箱验证码。 */
+const SIGNUP_CODE_ENDPOINT = "/api/signup/code";
 
 /** MAX_READ_ATTEMPTS bounds a read's total tries. Three is enough to ride out a
  * dropped connection or one restarting replica, and small enough that a user
@@ -204,6 +209,33 @@ export async function signUp(
     );
   }
   return parseSessionUser(await readJson(response));
+}
+
+/**
+ * sendSignupCode asks for a sign-up code to be mailed to the address. It is
+ * never retried: each send is an email, and the control plane refuses a
+ * repeat within the cooldown anyway.
+ *
+ * sendSignupCode 请求向该邮箱发送注册验证码。它绝不重试：每次发送都是一封邮件，而且控制面
+ * 也会拒绝冷却期内的重复请求。
+ */
+export async function sendSignupCode(
+  request: SignupCodeRequest,
+  deps: RequestDeps = {}
+): Promise<void> {
+  const doFetch = deps.fetchImpl ?? globalThis.fetch;
+  const response = await send(
+    doFetch,
+    SIGNUP_CODE_ENDPOINT,
+    { method: "POST", body: request },
+    undefined
+  );
+  if (!response.ok) {
+    throw new ApiError(
+      signupCodeErrorKind(response.status, kindForStatus),
+      response.status
+    );
+  }
 }
 
 /**

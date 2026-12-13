@@ -21,7 +21,14 @@ import { serverConfig } from "@/lib/server/config";
  * 出来的状态码，因此调用方不会把「控制面回了 503」与「那边根本没东西」搞混。
  */
 export type UpstreamResult =
-  | { kind: "response"; status: number; text: string }
+  | {
+      kind: "response";
+      status: number;
+      text: string;
+      /** retryAfter is the upstream Retry-After header, when present.
+       * retryAfter 是上游的 Retry-After 响应头（存在时）。 */
+      retryAfter?: string;
+    }
   | { kind: "unreachable" }
   | { kind: "timeout" };
 
@@ -101,7 +108,10 @@ export async function callControlPlane(
     });
     const text = call.maxResponseBytes === undefined ? await response.text() : await readBoundedText(response, call.maxResponseBytes);
     if (text === null) return { kind: "unreachable" };
-    return { kind: "response", status: response.status, text };
+    const retryAfter = response.headers.get("retry-after");
+    return retryAfter === null
+      ? { kind: "response", status: response.status, text }
+      : { kind: "response", status: response.status, text, retryAfter };
   } catch (error) {
     return isTimeout(error) ? { kind: "timeout" } : { kind: "unreachable" };
   }

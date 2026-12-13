@@ -80,6 +80,9 @@ const core = {
   "tenant.billingPaymentUnavailable": "결제 서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도하세요.",
   "tenant.presaleUnavailable": "수량이 마감되었거나, 가격이 변경되었거나, 판매가 중단되었습니다. 새로고침 후 다시 시도하세요.",
   "tenant.presaleAssignUnavailable": "이 계정을 배정할 수 없습니다. 계정이 사용 중이거나 다른 테넌트가 결제 중이거나, 유형이 맞지 않거나, 노드가 이 테넌트에 열려 있지 않거나, 주문이 더 이상 배송 대기 상태가 아닙니다(예: 환불 진행 중). 새로고침 후 다시 시도하세요.",
-  "tenant.refundUnavailable": "지금은 이 주문을 환불할 수 없습니다. 환불이 이미 진행 중이거나, 전액 환불되었거나, 분쟁 중일 수 있습니다. 새로고침 후 다시 시도하세요."
+  "tenant.refundUnavailable": "지금은 이 주문을 환불할 수 없습니다. 환불이 이미 진행 중이거나, 전액 환불되었거나, 분쟁 중일 수 있습니다. 새로고침 후 다시 시도하세요.",
+  "common.invalidVerificationCode": "인증 코드가 올바르지 않거나 만료되었습니다. 새 코드를 받으세요.",
+  "common.emailVerificationDisabled": "이 배포에서는 이메일 인증이 활성화되어 있지 않습니다. 배포 관리자에게 문의하세요.",
+  "common.enterTheVerificationCode": "6자리 인증 코드를 입력하세요."
 } as const;
 export default core;

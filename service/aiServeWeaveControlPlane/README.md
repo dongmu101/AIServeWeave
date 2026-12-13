@@ -10,6 +10,10 @@
 
 新建与自助注册的租户默认每分钟 1200 次请求、每分钟 1 亿 Token、并发 16。同一租户的 Key 共享这些配额。升级不会改写已有租户的限额。所有者和管理员可通过 `PUT /admin/v1/tenants/limits` 调整。并发达到上限后，Gateway 默认允许短暂等待，详见[并发与排队](../aiServeWeaveGateway/README.md#并发与排队)。
 
+## 注册邮箱验证码
+
+在 `controlplane.yaml` 中配置 `Email.Brevo`（`APIKey` 与在 Brevo 中验证过的 `SenderEmail`，可选 `SenderName`）后，自助注册须先调用 `POST /admin/v1/auth/signup/code` 收取 6 位验证码，再在 `POST /admin/v1/auth/signup` 中带 `verification_code`。Console 须同时设置 `AISW_CONSOLE_SIGNUP_EMAIL_VERIFICATION=true`。未配置时注册行为不变。上限与状态码见 [STATUS「租户自助注册」](STATUS.md#租户自助注册)。
+
 ## Gemini Nano Banana 3
 
 仅平台运维可为平台节点写入 APIMart 配置。个人工程使用 studio/0013 迁移，素材按工程登记，删除工程后进入待清理状态。 [配置与验收说明](../../docs/studio-nano-banana-3.md)。

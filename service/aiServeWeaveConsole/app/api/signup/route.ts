@@ -1,5 +1,6 @@
 import { isTrustedWrite } from "@/lib/console/request-origin";
 import {
+  isVerificationCode,
   parseSignupBody,
   upstreamSignupDisposition,
 } from "@/lib/console/signup";
@@ -22,6 +23,11 @@ import { exchangeCredentials } from "@/lib/server/sign-in";
  * request without a verified ALTCHA solution gets 428 captcha_failed, also
  * without calling upstream.
  *
+ * With AISW_CONSOLE_SIGNUP_EMAIL_VERIFICATION on, the body must carry the
+ * six-digit code mailed through /api/signup/code, and the human check is not
+ * repeated here: it already guarded the send, and the code proves the rest.
+ * A wrong or expired code comes back as 422 invalid_verification_code.
+ *
  * If the tenant is created but the follow-up sign-in fails, the error from
  * that sign-in is returned. The account exists, and signing in by hand works
  * once whatever failed recovers; retrying the sign-up would only report the
@@ -33,6 +39,10 @@ import { exchangeCredentials } from "@/lib/server/sign-in";
  *
  * Console 不提供注册时，本路由不调用上游直接回答 404，与页面本身一致。人机验证开启时，
  * 没有校验通过的 ALTCHA 解的请求得到 428 captcha_failed，同样不调用上游。
+ *
+ * 开启 AISW_CONSOLE_SIGNUP_EMAIL_VERIFICATION 时，请求体必须带经 /api/signup/code 发出的
+ * 6 位验证码，此处不再重复人机验证：发码时已经校验过，验证码证明其余部分。验证码错误或过期
+ * 时返回 422 invalid_verification_code。
  *
  * 如果租户已创建而随后的登录失败，返回的是那次登录的错误。账户已经存在，待失败的那一环
  * 恢复后手动登录即可；重试注册只会得到「邮箱已注册」。
@@ -60,10 +70,15 @@ export async function POST(request: Request): Promise<Response> {
   if (!credentials) {
     return errorResponse(400, "invalid_request");
   }
-  // Checked before the control plane is called, so a failed check never
-  // counts against the deployment's hourly sign-up bound.
-  // 在调用控制面之前检查，失败的验证因此不会占用部署的每小时注册上限。
-  if (config.captchaEnabled && !(await verifyCaptcha(credentials.captcha, config.captchaSecrets))) {
+  const verificationCode = credentials.verificationCode?.trim() ?? "";
+  if (config.signupEmailVerification) {
+    if (!isVerificationCode(verificationCode)) {
+      return errorResponse(400, "invalid_request");
+    }
+  } else if (config.captchaEnabled && !(await verifyCaptcha(credentials.captcha, config.captchaSecrets))) {
+    // Checked before the control plane is called, so a failed check never
+    // counts against the deployment's hourly sign-up bound.
+    // 在调用控制面之前检查，失败的验证因此不会占用部署的每小时注册上限。
     return errorResponse(428, "captcha_failed");
   }
 
@@ -76,6 +91,7 @@ export async function POST(request: Request): Promise<Response> {
       tenant_name: credentials.tenantName,
       email: credentials.email,
       password: credentials.password,
+      ...(config.signupEmailVerification ? { verification_code: verificationCode } : {}),
     }),
   });
   if (result.kind !== "response") {

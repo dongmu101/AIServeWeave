@@ -46,6 +46,32 @@ export interface SignupCredentials {
   /** captcha is the ALTCHA widget's payload, present when the human check is on.
    * captcha 是 ALTCHA 组件的 payload，人机验证开启时携带。 */
   captcha?: string;
+  /** verificationCode is the code mailed to email, present when the
+   * deployment verifies sign-up email.
+   * verificationCode 是发到 email 的验证码，部署开启注册邮箱验证时携带。 */
+  verificationCode?: string;
+}
+
+/**
+ * VERIFICATION_CODE_LENGTH mirrors the control plane's signupcode.CodeLength.
+ *
+ * VERIFICATION_CODE_LENGTH 与控制面的 signupcode.CodeLength 保持一致。
+ */
+export const VERIFICATION_CODE_LENGTH = 6;
+
+/**
+ * RESEND_COOLDOWN_SECONDS mirrors the control plane's signupcode.Cooldown.
+ * The control plane enforces it; the form only counts it down.
+ *
+ * RESEND_COOLDOWN_SECONDS 与控制面的 signupcode.Cooldown 保持一致。由控制面强制执行，
+ * 表单只负责倒计时。
+ */
+export const RESEND_COOLDOWN_SECONDS = 60;
+
+/** isVerificationCode reports whether code is six ASCII digits.
+ * isVerificationCode 报告 code 是否为 6 位 ASCII 数字。 */
+export function isVerificationCode(code: string): boolean {
+  return /^[0-9]{6}$/.test(code);
 }
 
 /**
@@ -66,7 +92,7 @@ export function parseSignupBody(raw: string): SignupCredentials | null {
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     return null;
   }
-  const { tenantName, email, password, captcha } = parsed as Record<string, unknown>;
+  const { tenantName, email, password, captcha, verificationCode } = parsed as Record<string, unknown>;
   if (
     typeof tenantName !== "string" ||
     typeof email !== "string" ||
@@ -77,12 +103,58 @@ export function parseSignupBody(raw: string): SignupCredentials | null {
   if (captcha !== undefined && typeof captcha !== "string") {
     return null;
   }
+  if (verificationCode !== undefined && typeof verificationCode !== "string") {
+    return null;
+  }
   if (tenantName.trim() === "" || email.trim() === "") {
     return null;
   }
-  return captcha === undefined
-    ? { tenantName, email, password }
-    : { tenantName, email, password, captcha };
+  return {
+    tenantName,
+    email,
+    password,
+    ...(captcha === undefined ? {} : { captcha }),
+    ...(verificationCode === undefined ? {} : { verificationCode }),
+  };
+}
+
+/**
+ * SignupCodeRequest is the body the Console's /api/signup/code route accepts.
+ *
+ * SignupCodeRequest 是 Console 的 /api/signup/code 路由接受的请求体。
+ */
+export interface SignupCodeRequest {
+  email: string;
+  /** captcha is the ALTCHA widget's payload, present when the human check is on.
+   * captcha 是 ALTCHA 组件的 payload，人机验证开启时携带。 */
+  captcha?: string;
+}
+
+/**
+ * parseSignupCodeBody validates the send-code body: a non-empty email and an
+ * optional string captcha. Anything else is null.
+ *
+ * parseSignupCodeBody 校验发码请求体：非空的 email，外加可选的字符串 captcha。其余情况
+ * 一律返回 null。
+ */
+export function parseSignupCodeBody(raw: string): SignupCodeRequest | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return null;
+  }
+  const { email, captcha } = parsed as Record<string, unknown>;
+  if (typeof email !== "string" || email.trim() === "") {
+    return null;
+  }
+  if (captcha !== undefined && typeof captcha !== "string") {
+    return null;
+  }
+  return captcha === undefined ? { email } : { email, captcha };
 }
 
 /**
@@ -101,14 +173,22 @@ export interface SignupForm extends SignupCredentials {
  * localSignupProblem 返回页面无需询问控制面就能指出的第一个问题；表单值得提交时
  * 返回 null。
  */
-export function localSignupProblem(form: SignupForm, locale: Locale = DEFAULT_LOCALE): string | null {
-  const problem = signupProblem(form);
+export function localSignupProblem(form: SignupForm, locale: Locale = DEFAULT_LOCALE, options: SignupProblemOptions = {}): string | null {
+  const problem = signupProblem(form, options);
   return problem ? coreTranslator(locale)(problem.key, problem.values) : null;
+}
+
+/** SignupProblemOptions says which optional checks apply.
+ * SignupProblemOptions 说明适用哪些可选检查。 */
+export interface SignupProblemOptions {
+  /** emailVerification requires a well-formed verification code.
+   * emailVerification 要求格式正确的验证码。 */
+  emailVerification?: boolean;
 }
 
 /** signupProblem retains a fixed reason so open validation feedback can change language.
  * signupProblem 保留固定原因，使已显示的校验提示可随语言切换。 */
-export function signupProblem(form: SignupForm): MessageError | null {
+export function signupProblem(form: SignupForm, options: SignupProblemOptions = {}): MessageError | null {
   const name = form.tenantName.trim();
   if (name === "") {
     return new MessageError("common.enterATenantName");
@@ -124,6 +204,9 @@ export function signupProblem(form: SignupForm): MessageError | null {
   }
   if (form.password !== form.confirmPassword) {
     return new MessageError("common.thePasswordsDoNotMatch");
+  }
+  if (options.emailVerification && !isVerificationCode((form.verificationCode ?? "").trim())) {
+    return new MessageError("common.enterTheVerificationCode");
   }
   return null;
 }
@@ -161,10 +244,61 @@ export function upstreamSignupDisposition(
       return { proceed: false, status: 404, code: "signup_disabled" };
     case 409:
       return { proceed: false, status: 409, code: "email_taken" };
+    case 422:
+      return { proceed: false, status: 422, code: "invalid_verification_code" };
     case 429:
       return { proceed: false, status: 429, code: "rate_limited" };
     default:
       return { proceed: false, status: 502, code: "upstream" };
+  }
+}
+
+/**
+ * upstreamSignupCodeDisposition maps the control plane's send-code status
+ * onto the Console route's own answer. `sent` means the code was handed to
+ * the mail provider.
+ *
+ * upstreamSignupCodeDisposition 把控制面的发码状态码映射成 Console 路由自己的回答。
+ * `sent` 表示验证码已交给邮件服务商。
+ */
+export function upstreamSignupCodeDisposition(
+  status: number
+): { sent: true } | { sent: false; status: number; code: string } {
+  switch (status) {
+    case 204:
+      return { sent: true };
+    case 400:
+      return { sent: false, status: 400, code: "invalid_request" };
+    case 404:
+      return { sent: false, status: 404, code: "email_verification_disabled" };
+    case 409:
+      return { sent: false, status: 409, code: "email_taken" };
+    case 429:
+      return { sent: false, status: 429, code: "rate_limited" };
+    default:
+      return { sent: false, status: 502, code: "upstream" };
+  }
+}
+
+/**
+ * signupCodeErrorKind maps the Console send-code route's status onto the kind
+ * the page shows.
+ *
+ * signupCodeErrorKind 把 Console 发码路由的状态码映射成页面展示用的分类。
+ */
+export function signupCodeErrorKind(
+  status: number,
+  fallback: (status: number) => ApiErrorKind
+): ApiErrorKind {
+  switch (status) {
+    case 404:
+      return "email_verification_disabled";
+    case 409:
+      return "email_taken";
+    case 429:
+      return "rate_limited";
+    default:
+      return fallback(status);
   }
 }
 
@@ -185,6 +319,8 @@ export function signupErrorKind(
       return "signup_disabled";
     case 409:
       return "email_taken";
+    case 422:
+      return "invalid_verification_code";
     case 429:
       return "rate_limited";
     default:

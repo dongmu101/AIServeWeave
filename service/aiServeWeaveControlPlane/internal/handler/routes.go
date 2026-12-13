@@ -132,12 +132,16 @@ func RegisterHandlers(server *rest.Server, ctx *svc.ServiceContext) {
 		{Method: http.MethodPost, Path: "/admin/v1/platform/auth/login", Handler: instrumented(ctx.MetricsRegistry, "/admin/v1/platform/auth/login", platformLogin(ctx))},
 	})
 	// Self-service sign-up is public too and always mounted; what bounds it
-	// is signupgate.MaxPerHour and logic.DefaultTenantLimits.
+	// is signupgate.MaxPerHour and logic.DefaultTenantLimits. The code route
+	// answers 404 unless Email.Brevo is configured, and is bounded by
+	// signupcode's per-address cooldown and deployment-wide hourly cap.
 	//
 	// 自助注册同样公开且始终挂载；约束它的是 signupgate.MaxPerHour 与
-	// logic.DefaultTenantLimits。
+	// logic.DefaultTenantLimits。发码路由在未配置 Email.Brevo 时回答 404，受 signupcode
+	// 的单邮箱冷却与全部署每小时上限约束。
 	server.AddRoutes([]rest.Route{
 		{Method: http.MethodPost, Path: "/admin/v1/auth/signup", Handler: instrumented(ctx.MetricsRegistry, "/admin/v1/auth/signup", signup(ctx))},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/signup/code", Handler: instrumented(ctx.MetricsRegistry, "/admin/v1/auth/signup/code", signupCode(ctx))},
 	})
 
 	// Account sales and credit management may run without payment billing.

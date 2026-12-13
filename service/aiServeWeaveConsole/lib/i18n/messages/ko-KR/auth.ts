@@ -16,6 +16,10 @@ const auth = {
   "auth.register": "등록",
   "auth.donTHaveAnAccountIfYouForgot": "아직 계정이 없나요? {link}. 비밀번호를 잊으셨다면 배포 관리자에게 문의하세요.",
   "auth.alreadyHaveAnAccount_e11670": "이미 계정이 있나요? {link}",
-  "auth.atLeastCharacters": "최소 {MIN_SIGNUP_PASSWORD_LENGTH}자."
+  "auth.atLeastCharacters": "최소 {MIN_SIGNUP_PASSWORD_LENGTH}자.",
+  "auth.verificationCode": "이메일 인증 코드",
+  "auth.sendCode": "코드 보내기",
+  "auth.resendCodeIn": "다시 보내기({seconds}초)",
+  "auth.codeSentTo": "{email}(으)로 코드를 보냈습니다. 10분 동안 유효합니다."
 } as const;
 export default auth;

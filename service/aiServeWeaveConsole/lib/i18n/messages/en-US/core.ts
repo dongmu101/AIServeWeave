@@ -80,6 +80,9 @@ const core = {
   "tenant.billingPaymentUnavailable": "The payment service is temporarily unavailable. Please try again later.",
   "tenant.presaleUnavailable": "This offer is full, its price changed, or it was archived. Refresh and try again.",
   "tenant.presaleAssignUnavailable": "This account cannot be assigned: it is held or in another tenant's checkout, its kind does not match, its node is not open to this tenant, or the order is no longer awaiting delivery (for example, a refund is in progress). Refresh and try again.",
-  "tenant.refundUnavailable": "This order cannot be refunded right now: a refund may already be in progress, it may be fully refunded, or it is disputed. Refresh and try again."
+  "tenant.refundUnavailable": "This order cannot be refunded right now: a refund may already be in progress, it may be fully refunded, or it is disputed. Refresh and try again.",
+  "common.invalidVerificationCode": "The verification code is wrong or has expired. Request a new one.",
+  "common.emailVerificationDisabled": "Email verification is not enabled for this deployment. Contact your deployment administrator.",
+  "common.enterTheVerificationCode": "Enter the 6-digit verification code."
 } as const;
 export default core;

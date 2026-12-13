@@ -43,6 +43,7 @@ import (
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/config"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/fleet"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/logic"
+	"AIServeWeave/service/aiServeWeaveControlPlane/internal/mailer"
 	cpmetrics "AIServeWeave/service/aiServeWeaveControlPlane/internal/metrics"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/metricshistory"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/modelpullrouter"
@@ -55,6 +56,7 @@ import (
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/responseturnretention"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/revocationoutbox"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/session"
+	"AIServeWeave/service/aiServeWeaveControlPlane/internal/signupcode"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/signupgate"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/store/gormstore"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/studioretention"
@@ -556,6 +558,18 @@ func NewServiceContext(ctx context.Context, cfg config.Config) (*ServiceContext,
 		return nil, errors.Join(errors.New("Ark master key"), err)
 	}
 	logicOpts = append(logicOpts, logic.WithArk(logic.ArkConfig{Secrets: arkSecrets, Logger: slog.Default()}))
+
+	// With Brevo configured, self-service sign-up requires a mailed code.
+	// 配置了 Brevo 时，自助注册必须通过邮件验证码。
+	if brevo := cfg.Email.Brevo; brevo.Enabled() {
+		sender, err := mailer.NewBrevo(mailer.BrevoConfig{
+			APIKey: brevo.APIKey, SenderEmail: brevo.SenderEmail, SenderName: brevo.SenderName, BaseURL: brevo.BaseURL,
+		})
+		if err != nil {
+			return nil, err
+		}
+		logicOpts = append(logicOpts, logic.WithSignupVerification(sender, signupcode.NewRedis(redisClient, clock)))
+	}
 
 	svcLogic := logic.New(st, clock, logicOpts...)
 	// Compiled-in API reference pages are inserted or refreshed on every

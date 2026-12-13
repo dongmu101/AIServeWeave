@@ -80,6 +80,9 @@ const core = {
   "tenant.billingPaymentUnavailable": "El servicio de pagos no está disponible temporalmente. Inténtelo de nuevo más tarde.",
   "tenant.presaleUnavailable": "Esta oferta ha agotado su cupo, su precio cambió o se archivó. Actualiza e inténtalo de nuevo.",
   "tenant.presaleAssignUnavailable": "No se puede asignar esta cuenta: está ocupada o en el pago de otro inquilino, su tipo no coincide, su nodo no está abierto a este inquilino o el pedido ya no está pendiente de entrega (por ejemplo, hay un reembolso en curso). Actualiza e inténtalo de nuevo.",
-  "tenant.refundUnavailable": "Este pedido no se puede reembolsar ahora: puede que ya haya un reembolso en curso, que esté reembolsado por completo o que esté en disputa. Actualiza e inténtalo de nuevo."
+  "tenant.refundUnavailable": "Este pedido no se puede reembolsar ahora: puede que ya haya un reembolso en curso, que esté reembolsado por completo o que esté en disputa. Actualiza e inténtalo de nuevo.",
+  "common.invalidVerificationCode": "El código de verificación es incorrecto o ha caducado. Solicita uno nuevo.",
+  "common.emailVerificationDisabled": "La verificación por correo electrónico no está habilitada en esta implementación. Contacta con tu administrador.",
+  "common.enterTheVerificationCode": "Introduce el código de verificación de 6 dígitos."
 } as const;
 export default core;

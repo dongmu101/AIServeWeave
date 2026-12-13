@@ -266,6 +266,21 @@ type SignupRequest struct {
 	TenantName string `json:"tenant_name"`
 	Email      string `json:"email"`
 	Password   string `json:"password"`
+	// VerificationCode is the code mailed by POST /admin/v1/auth/signup/code.
+	// It is required when the deployment configures Email.Brevo and ignored
+	// otherwise.
+	//
+	// VerificationCode 是 POST /admin/v1/auth/signup/code 发出的验证码。部署配置了
+	// Email.Brevo 时必填，否则忽略。
+	VerificationCode string `json:"verification_code,omitempty"`
+}
+
+// SignupCodeRequest asks for a sign-up code to be mailed to Email. Success is
+// 204 with no body.
+//
+// SignupCodeRequest 请求向 Email 发送注册验证码。成功时返回 204，无响应体。
+type SignupCodeRequest struct {
+	Email string `json:"email"`
 }
 
 // CreateTenantResponse is the created tenant and owner.

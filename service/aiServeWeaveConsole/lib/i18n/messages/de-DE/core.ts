@@ -80,6 +80,9 @@ const core = {
   "tenant.billingPaymentUnavailable": "Der Zahlungsdienst ist vorübergehend nicht verfügbar. Bitte versuchen Sie es später erneut.",
   "tenant.presaleUnavailable": "Dieses Angebot ist ausgeschöpft, der Preis hat sich geändert oder es wurde archiviert. Aktualisieren Sie und versuchen Sie es erneut.",
   "tenant.presaleAssignUnavailable": "Dieses Konto kann nicht zugewiesen werden: Es ist belegt oder im Checkout eines anderen Mandanten, der Typ passt nicht, sein Knoten ist für diesen Mandanten nicht freigegeben, oder die Bestellung wartet nicht mehr auf Auslieferung (etwa wegen einer laufenden Erstattung). Aktualisieren Sie und versuchen Sie es erneut.",
-  "tenant.refundUnavailable": "Diese Bestellung kann derzeit nicht erstattet werden: Möglicherweise läuft bereits eine Erstattung, sie ist vollständig erstattet oder strittig. Aktualisieren Sie und versuchen Sie es erneut."
+  "tenant.refundUnavailable": "Diese Bestellung kann derzeit nicht erstattet werden: Möglicherweise läuft bereits eine Erstattung, sie ist vollständig erstattet oder strittig. Aktualisieren Sie und versuchen Sie es erneut.",
+  "common.invalidVerificationCode": "Der Bestätigungscode ist falsch oder abgelaufen. Fordern Sie einen neuen an.",
+  "common.emailVerificationDisabled": "Die E-Mail-Bestätigung ist für diese Bereitstellung nicht aktiviert. Wenden Sie sich an Ihren Administrator.",
+  "common.enterTheVerificationCode": "Geben Sie den 6-stelligen Bestätigungscode ein."
 } as const;
 export default core;

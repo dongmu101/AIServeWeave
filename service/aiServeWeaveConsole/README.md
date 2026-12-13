@@ -79,7 +79,7 @@ Next.js 服务端负责会话 Cookie 与受限的接口转发，控制面负责�
 | 功能 | 接口 | Console 页面 | 当前边界 |
 | --- | --- | --- | --- |
 | 登录与账户安全 | `POST /admin/v1/auth/login`、`DELETE /admin/v1/auth/session`、`POST /admin/v1/auth/{password,sessions/revoke}` | `/login`、`/console/account` | 退出会先撤销服务端会话；改密与撤销全部会话后重新登录。`AISW_CONSOLE_CAPTCHA_ENABLED=true` 时需先通过人机验证，见[人机验证](#人机验证) |
-| 租户自助注册 | `POST /admin/v1/auth/signup`，随后 `POST /admin/v1/auth/login` | `/signup` | 控制面注册接口始终开放，需开启 Console `AISW_CONSOLE_SIGNUP_ENABLED`；未开启时页面与 `/api/signup` 均为 404。经 Console 自己的 `/api/signup` 路由，不在转发白名单内；成功后自动以新 owner 登录；人机验证开启时同样需先通过 |
+| 租户自助注册 | `POST /admin/v1/auth/signup`，随后 `POST /admin/v1/auth/login` | `/signup` | 控制面注册接口始终开放，需开启 Console `AISW_CONSOLE_SIGNUP_ENABLED`；未开启时页面与 `/api/signup` 均为 404。经 Console 自己的 `/api/signup` 路由，不在转发白名单内；成功后自动以新 owner 登录；人机验证开启时同样需先通过。开启 `AISW_CONSOLE_SIGNUP_EMAIL_VERIFICATION` 时须先经 `/api/signup/code`（`POST /admin/v1/auth/signup/code`）收取邮箱验证码，此时人机验证在发码时进行；该开关须与控制面 `Email.Brevo` 一致，只开控制面会让注册返回 422 |
 | 用户 | `GET/POST /admin/v1/users`、`PUT/POST /admin/v1/users/:id/*` | `/console/users` | owner 可重置密码、改角色、禁用/启用和撤销会话；禁用永久吊销该用户创建的 Key |
 | 平台运维账户 | `/operator/v1/operators*`、`/operator/v1/auth/*` | `/operator/operators`、`/operator/account` | 平台会话独立；不能禁用自己或最后一名有效运维 |
 | API Key | `GET/POST /admin/v1/apikeys`、`DELETE /admin/v1/apikeys/:id` | `/console/keys` | 列表支持 `status`、`q` 筛选；owner/admin 可创建、吊销；member 只能吊销自己创建的 Key。吊销不幂等：重复吊销返回 `404` |

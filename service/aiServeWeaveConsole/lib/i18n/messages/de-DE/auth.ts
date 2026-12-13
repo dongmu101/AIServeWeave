@@ -16,6 +16,10 @@ const auth = {
   "auth.register": "Registrieren",
   "auth.donTHaveAnAccountIfYouForgot": "Noch kein Konto? {link}. Bei vergessenem Passwort wenden Sie sich an den Bereitstellungsadministrator.",
   "auth.alreadyHaveAnAccount_e11670": "Bereits ein Konto? {link}",
-  "auth.atLeastCharacters": "Mindestens {MIN_SIGNUP_PASSWORD_LENGTH} Zeichen."
+  "auth.atLeastCharacters": "Mindestens {MIN_SIGNUP_PASSWORD_LENGTH} Zeichen.",
+  "auth.verificationCode": "E-Mail-Bestätigungscode",
+  "auth.sendCode": "Code senden",
+  "auth.resendCodeIn": "Erneut senden ({seconds} s)",
+  "auth.codeSentTo": "Ein Code wurde an {email} gesendet. Er ist 10 Minuten gültig."
 } as const;
 export default auth;

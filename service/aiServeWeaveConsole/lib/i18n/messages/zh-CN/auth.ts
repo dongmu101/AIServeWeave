@@ -16,6 +16,10 @@ const auth = {
   "auth.register": "注册",
   "auth.donTHaveAnAccountIfYouForgot": "还没有账号？ {link} 。忘记密码请联系部署管理员。",
   "auth.alreadyHaveAnAccount_e11670": "已有账号？ {link}",
-  "auth.atLeastCharacters": "至少 {MIN_SIGNUP_PASSWORD_LENGTH} 个字符。"
+  "auth.atLeastCharacters": "至少 {MIN_SIGNUP_PASSWORD_LENGTH} 个字符。",
+  "auth.verificationCode": "邮箱验证码",
+  "auth.sendCode": "发送验证码",
+  "auth.resendCodeIn": "重新发送（{seconds}s）",
+  "auth.codeSentTo": "验证码已发送至 {email}，10 分钟内有效。"
 } as const;
 export default auth;

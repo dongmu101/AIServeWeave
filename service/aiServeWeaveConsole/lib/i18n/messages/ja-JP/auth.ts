@@ -16,6 +16,10 @@ const auth = {
   "auth.register": "登録",
   "auth.donTHaveAnAccountIfYouForgot": "アカウントをお持ちでない場合は {link}。パスワードを忘れた場合はデプロイ管理者にお問い合わせください。",
   "auth.alreadyHaveAnAccount_e11670": "すでにアカウントをお持ちの場合は {link}",
-  "auth.atLeastCharacters": "最低 {MIN_SIGNUP_PASSWORD_LENGTH} 文字。"
+  "auth.atLeastCharacters": "最低 {MIN_SIGNUP_PASSWORD_LENGTH} 文字。",
+  "auth.verificationCode": "メール確認コード",
+  "auth.sendCode": "コードを送信",
+  "auth.resendCodeIn": "再送信（{seconds} 秒）",
+  "auth.codeSentTo": "{email} にコードを送信しました。10 分間有効です。"
 } as const;
 export default auth;

@@ -16,6 +16,10 @@ const auth = {
   "auth.register": "Registrarse",
   "auth.donTHaveAnAccountIfYouForgot": "¿Aún no tienes cuenta? {link}. Si has olvidado la contraseña, contacta con el administrador del despliegue.",
   "auth.alreadyHaveAnAccount_e11670": "¿Ya tienes cuenta? {link}",
-  "auth.atLeastCharacters": "Al menos {MIN_SIGNUP_PASSWORD_LENGTH} caracteres."
+  "auth.atLeastCharacters": "Al menos {MIN_SIGNUP_PASSWORD_LENGTH} caracteres.",
+  "auth.verificationCode": "Código de verificación del correo",
+  "auth.sendCode": "Enviar código",
+  "auth.resendCodeIn": "Reenviar ({seconds} s)",
+  "auth.codeSentTo": "Se ha enviado un código a {email}. Es válido durante 10 minutos."
 } as const;
 export default auth;

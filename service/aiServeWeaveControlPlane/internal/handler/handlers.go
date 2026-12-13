@@ -224,7 +224,7 @@ func signup(ctx *svc.ServiceContext) http.HandlerFunc {
 			}
 		}
 
-		tenant, owner, err := ctx.Logic.SignUpTenant(r.Context(), req.TenantName, req.Email, req.Password, clientIP(ctx, r))
+		tenant, owner, err := ctx.Logic.SignUpTenant(r.Context(), req.TenantName, req.Email, req.Password, req.VerificationCode, clientIP(ctx, r))
 		if err != nil {
 			respondErr(w, err)
 			return
@@ -238,6 +238,27 @@ func signup(ctx *svc.ServiceContext) http.HandlerFunc {
 			},
 			Owner: renderUser(owner),
 		})
+	}
+}
+
+// signupCode mails a sign-up code. It answers 204 when the code was handed
+// to the mail provider, 404 when the deployment does not verify sign-up
+// email, 409 when the address is registered and 429 with Retry-After while
+// the address cools down or the hourly cap is spent.
+//
+// signupCode 发送注册验证码。验证码交给邮件服务商后回答 204；部署不验证注册邮箱时回答 404；
+// 邮箱已注册时回答 409；邮箱冷却中或每小时上限已用完时回答 429 并带 Retry-After。
+func signupCode(ctx *svc.ServiceContext) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req types.SignupCodeRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		if err := ctx.Logic.SendSignupCode(r.Context(), req.Email); err != nil {
+			respondErr(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 
@@ -2723,6 +2744,16 @@ func respondErr(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "the request is not valid")
 	case errors.Is(err, logic.ErrUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "service unavailable")
+	case errors.Is(err, logic.ErrVerificationCode):
+		writeError(w, http.StatusUnprocessableEntity, "invalid or expired verification code")
+	case errors.Is(err, logic.ErrSignupVerificationOff):
+		writeError(w, http.StatusNotFound, "not found")
+	case errors.Is(err, logic.ErrRateLimited):
+		var wait *logic.RetryAfterError
+		if errors.As(err, &wait) && wait.Wait > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(int((wait.Wait+time.Second-1)/time.Second)))
+		}
+		writeError(w, http.StatusTooManyRequests, "too many requests; try again later")
 	default:
 		writeError(w, http.StatusInternalServerError, "internal error")
 	}

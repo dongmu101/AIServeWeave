@@ -39,8 +39,10 @@ import (
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/fleet"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/handler"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/logic"
+	"AIServeWeave/service/aiServeWeaveControlPlane/internal/mailer"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/modelpullrouter"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/session"
+	"AIServeWeave/service/aiServeWeaveControlPlane/internal/signupcode"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/store/memstore"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/svc"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/token"
@@ -232,6 +234,11 @@ type harnessOpts struct {
 	//
 	// ezfp 以易支付为唯一服务商开启计费。
 	ezfp *logic.EzfpConfig
+	// signupMailer turns sign-up email verification on, with codes kept in
+	// memory.
+	//
+	// signupMailer 开启注册邮箱验证，验证码保存在内存中。
+	signupMailer mailer.Sender
 }
 
 func buildHarness(t *testing.T, opts harnessOpts) *harness {
@@ -305,6 +312,9 @@ func buildHarness(t *testing.T, opts harnessOpts) *harness {
 	}
 	if opts.ezfp != nil {
 		logicOpts = append(logicOpts, logic.WithBilling(logic.BillingConfig{Ezfp: opts.ezfp, RefundWindowDays: 30}))
+	}
+	if opts.signupMailer != nil {
+		logicOpts = append(logicOpts, logic.WithSignupVerification(opts.signupMailer, signupcode.NewMemory(clock)))
 	}
 	if modelPullRouter != nil {
 		logicOpts = append(logicOpts, logic.WithModelPullRouter(modelPullRouter))

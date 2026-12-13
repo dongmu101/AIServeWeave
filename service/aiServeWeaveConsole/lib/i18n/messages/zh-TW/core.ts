@@ -80,6 +80,9 @@ const core = {
   "tenant.billingPaymentUnavailable": "支付服務暫時無法使用，請稍後再試。",
   "tenant.presaleUnavailable": "名額已滿、價格已變動或已下架。請重新整理後再試。",
   "tenant.presaleAssignUnavailable": "無法分配此帳號：帳號已被佔用或正由其他商戶結帳、類型不符、所在節點未對該商戶開放，或訂單已不在待出貨狀態（例如正在退款）。請重新整理後再試。",
-  "tenant.refundUnavailable": "此訂單目前無法退款：可能已有進行中的退款、已全額退款或處於爭議中。請重新整理後再試。"
+  "tenant.refundUnavailable": "此訂單目前無法退款：可能已有進行中的退款、已全額退款或處於爭議中。請重新整理後再試。",
+  "common.invalidVerificationCode": "驗證碼錯誤或已過期，請重新取得。",
+  "common.emailVerificationDisabled": "此部署未啟用電子郵件驗證，請聯絡部署管理員。",
+  "common.enterTheVerificationCode": "請輸入 6 位數驗證碼。"
 } as const;
 export default core;

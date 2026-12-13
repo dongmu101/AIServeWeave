@@ -372,7 +372,7 @@ go run ./service/aiServeWeaveGateway \
 
 | 守卫 | 路由 |
 | --- | --- |
-| 公开 | `POST /admin/v1/auth/login`、`POST /admin/v1/platform/auth/login`、只读 `GET /admin/v1/api-docs*`（仅已发布页面）；始终另有 `POST /admin/v1/auth/signup`（见「租户自助注册」）；`Billing.Enabled` 且配置了 Dodo 时另有 `POST /billing/v1/dodo/webhook`（靠 Standard Webhooks 签名而不是会话鉴权，见「计费与充值」）；`Billing.Enabled` 时另有只读 `GET /billing/v1/plan-prices`（无需会话，全部价格方案的名称与售价，见「计费与充值 / 接口」）；`Billing.Enabled` 或 `AccountSales.Enabled` 时另有只读 `GET /billing/v1/catalog`（无需会话，返回上架充值包、模型售价（默认方案下，见「计费与充值 / 接口」）、当前可买的包月账号与上架的账号预售，只含名称与价格（账号为 `price_minor` + `currency` 法币月价，未设法币价格的旧商品不列出；预售另带 `kind`、`available` 与剩余名额数 `remaining`），不含 `dodo_product_id`、节点与租户信息；`Cache-Control: public, max-age=60`；只开账号包月时因无法结账，三个列表都为空） |
+| 公开 | `POST /admin/v1/auth/login`、`POST /admin/v1/platform/auth/login`、只读 `GET /admin/v1/api-docs*`（仅已发布页面）；始终另有 `POST /admin/v1/auth/signup` 与 `POST /admin/v1/auth/signup/code`（后者未配置 `Email.Brevo` 时 404，见「租户自助注册」）；`Billing.Enabled` 且配置了 Dodo 时另有 `POST /billing/v1/dodo/webhook`（靠 Standard Webhooks 签名而不是会话鉴权，见「计费与充值」）；`Billing.Enabled` 时另有只读 `GET /billing/v1/plan-prices`（无需会话，全部价格方案的名称与售价，见「计费与充值 / 接口」）；`Billing.Enabled` 或 `AccountSales.Enabled` 时另有只读 `GET /billing/v1/catalog`（无需会话，返回上架充值包、模型售价（默认方案下，见「计费与充值 / 接口」）、当前可买的包月账号与上架的账号预售，只含名称与价格（账号为 `price_minor` + `currency` 法币月价，未设法币价格的旧商品不列出；预售另带 `kind`、`available` 与剩余名额数 `remaining`），不含 `dodo_product_id`、节点与租户信息；`Cache-Control: public, max-age=60`；只开账号包月时因无法结账，三个列表都为空） |
 | 会话（JWT，租户） | `/admin/v1/users`、`/admin/v1/apikeys`、`/admin/v1/audit`、`/admin/v1/tenants/current`、`/admin/v1/tenants/limits`、`/admin/v1/workflows`、`/admin/v1/jobs*`；`Billing.Enabled` 时另有全部 `/admin/v1/billing*`（含账号法币结账；结账、门户、退款只在配置 Dodo 时挂载，`/admin/v1/billing/alipay*` 只在 `Billing.Alipay.Enabled` 时挂载），`AccountSales.Enabled` 可独立开启账号、概览与账目读取 |
 | 会话（JWT，平台运维，STATUS.md 的 P01） | `/operator/v1/*`（机群清单只读 + 节点写路径 + 租户列表与模型授权；`Billing.Enabled` 时另有全部 `/operator/v1/billing/*`，`AccountSales.Enabled` 可独立开启账号、商户余额管理与账目读取），见「机群清单」「节点写路径」「模型授权」「计费与充值」各节 |
 | BootstrapToken | `POST /admin/v1/tenants`、`POST /admin/v1/platform/operators`（P01 引导创建平台运维账户，复用同一把密钥，理由见「平台运维身份」一节） |
@@ -498,6 +498,19 @@ go run ./service/aiServeWeaveGateway \
 状态码：`201` 成功、`400` 输入不合法或请求体有未知字段、`409` 邮箱已注册、`429` 超过每小时上限（带 `Retry-After: 3600`）、`503` 连不上 Redis（拒绝而不是放行）。
 
 **注册 IP。** 自助注册的来源 IP 写入 `users.signup_ip`（base `0024`），注册审计 `tenant.signup` 的 `ip` 是同一个值；BootstrapToken 与 owner 添加的用户、以及升级前的用户为空。该列只存库，任何接口都不返回。Console 的 `/api/signup` 把收到的 `X-Forwarded-For` 原样带给控制面，控制面只在 TCP 对端属于 `TrustedProxies` 时采信：从链的右端往左，取第一个不属于可信代理的地址。未配置 `TrustedProxies` 时行为不变，经 Console 注册记下的是 Console 的地址。Console 直接暴露（前面没有会追加该头的反向代理）时，访客可以伪造它。
+
+**邮箱验证码（2026-12-13）。** 配置 `Email.Brevo.APIKey`（及已在 Brevo 验证的 `SenderEmail`）后，注册必须先经 `POST /admin/v1/auth/signup/code`（请求体 `{"email"}`，公开）收到 6 位验证码，再在注册请求体中带 `verification_code`。未配置时发码路由返回 `404`，注册忽略该字段，行为与之前一致。邮件经 Brevo 事务邮件接口 `POST https://api.brevo.com/v3/smtp/email` 发送（`internal/mailer`，标准库 HTTP，7 秒超时），正文为代码内置的中英双语 HTML 与纯文本。验证码由 `internal/signupcode` 存于共享 Redis：键 `aisw:signup:code:<sha256(邮箱)>` 保存 `sha256(邮箱 + 验证码)` 与剩余次数，邮箱和验证码都不以明文落库；比对与扣次在一个 Lua 脚本内完成。
+
+| 常量 | 值 | 含义 |
+| --- | --- | --- |
+| `signupcode.TTL` | 10 分钟 | 验证码有效期；重新发送会替换旧码 |
+| `signupcode.MaxAttempts` | `5` | 同一验证码最多容忍的错误次数，用完即作废 |
+| `signupcode.Cooldown` | 60 秒 | 同一邮箱两次发码的最短间隔（`aisw:signup:cooldown:<sha256>`，`SET NX`） |
+| `signupcode.MaxSendsPerWindow` | `100` | 全部署每个整点小时最多发码数（`aisw:signup:send:window:<小时序号>`） |
+
+发码状态码：`204` 已交给 Brevo、`400` 邮箱不合法、`404` 未配置邮件、`409` 邮箱已注册（不发信）、`429` 冷却中（`Retry-After: 60`）或超过每小时发送上限（`Retry-After: 3600`）、`503` Redis 或 Brevo 失败（Brevo 拒绝时撤销该验证码与冷却，可立即重试；日志只记 Brevo 的状态码与错误码，不记收件人与 Key）。注册新增 `422`：验证码缺失、错误、过期或已用。验证码在租户名、邮箱、密码与邮箱占用检查都通过之后才消耗；之后建租户失败时验证码同样已用掉，需要重新获取。每小时注册上限 `signupgate` 仍在验证码检查之前计数。
+
+验证：`mailer`（httptest 假 Brevo）、`signupcode`（内存实现 + 临时 Redis 7 上的 live 用例 `AISW_REDIS_TEST_ADDR`）、`logic`、配置校验与 e2e「发码 → 从假 Brevo 取码 → 注册 → 登录」均通过。**未使用真实 Brevo 账号与发件域名验收。**
 
 **已知取舍。** 上限是全部署范围而不是按来源地址：未配置 `TrustedProxies` 时，经 Console 注册的对端永远是 Console 自己，按地址限流只会是同一个全局上限换个名字。代价是攻击者可以用垃圾注册耗尽当小时的额度，让真实用户暂时注册不了。`409` 会告诉调用方该邮箱已注册，这是注册表单说明失败原因的代价，用它枚举账户的速度同样受每小时上限约束。BootstrapToken 路径（`POST /admin/v1/tenants`）不受上限影响，起步配额同样是 `logic.DefaultTenantLimits`。
 

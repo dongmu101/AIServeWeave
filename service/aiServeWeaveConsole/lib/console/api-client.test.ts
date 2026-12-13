@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { request, signIn, signOut } from "./api-client.ts";
+import { request, sendSignupCode, signIn, signOut } from "./api-client.ts";
 import { parseNoContent } from "./contract.ts";
 import { ApiError } from "./errors.ts";
 
@@ -323,4 +323,16 @@ test("sign-in carries the captcha payload only when given, and reports a 428 as 
   await assert.rejects(signIn("o@example.com", "pw", { ...refused.deps, captcha: "x" }), (error: unknown) =>
     error instanceof ApiError && error.kind === "captcha_failed" && error.status === 428);
   assert.equal(refused.calls.length, 1);
+});
+
+test("sendSignupCode posts once and classifies refusals", async () => {
+  const sent = recorder([new Response(null, { status: 204 })]);
+  await sendSignupCode({ email: "a@example.invalid", captcha: "x" }, sent.deps);
+  assert.deepEqual(sent.calls, [{ url: "/api/signup/code", method: "POST", body: JSON.stringify({ email: "a@example.invalid", captcha: "x" }) }]);
+
+  for (const [status, kind] of [[404, "email_verification_disabled"], [409, "email_taken"], [428, "captcha_failed"], [429, "rate_limited"], [502, "server"]] as const) {
+    const refused = recorder([new Response(JSON.stringify({ error: "x" }), { status })]);
+    await assert.rejects(sendSignupCode({ email: "a@example.invalid" }, refused.deps), (error: unknown) => error instanceof ApiError && error.kind === kind && error.status === status);
+    assert.equal(refused.calls.length, 1, `status ${status} is not retried`);
+  }
 });

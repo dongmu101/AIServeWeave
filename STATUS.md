@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## 自助注册邮箱验证码（2026-12-13）
+
+控制面配置 `Email.Brevo` 后，自助注册须先经 Brevo 收取 6 位邮箱验证码（10 分钟有效、错 5 次作废、同一邮箱 60 秒冷却、全部署每小时 100 封）。Console 设置 `AISW_CONSOLE_SIGNUP_EMAIL_VERIFICATION=true` 显示发码按钮，人机验证改在发码时进行。两侧须同时开启：先升级控制面，再升级 Console，最后一起打开开关。不迁移数据库，未配置时行为不变。默认测试、临时 Redis 与假 Brevo 的端到端用例通过，**未使用真实 Brevo 账号验收**。见 [ControlPlane STATUS](service/aiServeWeaveControlPlane/STATUS.md#租户自助注册)。
+
 ## Agent 的 Claude Code 隐私设置（2026-12-13）
 
 额度查询关闭 CLI 遥测，Agent 启动的 Claude Code 关闭错误报告和反馈调查。已有节点需升级并重启 Agent。训练授权和可选位置使用需在账户设置中修改。已通过本机回环测试，尚未使用生产账户验收。见 [Agent 状态](service/aiServeWeaveAgent/STATUS.md#claude-code-隐私设置2026-12-13)。

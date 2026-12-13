@@ -80,6 +80,9 @@ const core = {
   "tenant.billingPaymentUnavailable": "決済サービスは一時的に利用できません。しばらくしてから再試行してください。",
   "tenant.presaleUnavailable": "枠が埋まったか、価格が変更されたか、公開停止されました。更新して再試行してください。",
   "tenant.presaleAssignUnavailable": "このアカウントは割り当てられません。使用中または他のテナントが決済中である、種別が一致しない、ノードがこのテナントに開放されていない、または注文が発送待ちではない（返金処理中など）可能性があります。更新して再試行してください。",
-  "tenant.refundUnavailable": "この注文は現在返金できません。返金処理中、全額返金済み、または異議申し立て中の可能性があります。更新して再試行してください。"
+  "tenant.refundUnavailable": "この注文は現在返金できません。返金処理中、全額返金済み、または異議申し立て中の可能性があります。更新して再試行してください。",
+  "common.invalidVerificationCode": "確認コードが正しくないか、有効期限が切れています。新しいコードを取得してください。",
+  "common.emailVerificationDisabled": "このデプロイではメール認証が有効になっていません。デプロイ管理者にお問い合わせください。",
+  "common.enterTheVerificationCode": "6 桁の確認コードを入力してください。"
 } as const;
 export default core;

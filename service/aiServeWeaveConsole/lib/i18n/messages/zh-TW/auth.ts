@@ -16,6 +16,10 @@ const auth = {
   "auth.register": "註冊",
   "auth.donTHaveAnAccountIfYouForgot": "還沒有帳號？{link}。若忘記密碼，請聯絡部署管理員。",
   "auth.alreadyHaveAnAccount_e11670": "已有帳號？{link}",
-  "auth.atLeastCharacters": "至少 {MIN_SIGNUP_PASSWORD_LENGTH} 個字元。"
+  "auth.atLeastCharacters": "至少 {MIN_SIGNUP_PASSWORD_LENGTH} 個字元。",
+  "auth.verificationCode": "電子郵件驗證碼",
+  "auth.sendCode": "傳送驗證碼",
+  "auth.resendCodeIn": "重新傳送（{seconds}s）",
+  "auth.codeSentTo": "驗證碼已傳送至 {email}，10 分鐘內有效。"
 } as const;
 export default auth;

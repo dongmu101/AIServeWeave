@@ -32,7 +32,9 @@ export type ApiErrorKind =
   | "email_taken"
   | "rate_limited"
   | "signup_disabled"
-  | "captcha_failed";
+  | "captcha_failed"
+  | "invalid_verification_code"
+  | "email_verification_disabled";
 
 /**
  * MESSAGE_KEYS identifies the fixed copy shown for each kind. Upstream error text is never
@@ -66,6 +68,8 @@ const MESSAGE_KEYS: Record<ApiErrorKind, MessageKey> = {
   rate_limited: "common.tooManyRegistrationRequestsPleaseTryAgainLater",
   signup_disabled: "common.selfRegistrationIsDisabledForThisDeploymentContact",
   captcha_failed: "common.captchaFailed",
+  invalid_verification_code: "common.invalidVerificationCode",
+  email_verification_disabled: "common.emailVerificationDisabled",
 };
 
 /**
