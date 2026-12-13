@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 
 import { BrandMark } from "@/components/console/brand-mark";
+import { DEFAULT_SERVICE_NAME } from "@/lib/legal/entity";
 
 /** Both workspaces keep the same gutters and scroll only below the navigation.
  * 两个工作区的页首与正文左右对齐，仅导航下方的正文滚动。 */
@@ -22,7 +23,7 @@ export function WorkspaceFrame({
         <Link href={home} className="flex shrink-0 items-center gap-2 whitespace-nowrap font-heading text-sm font-semibold">
           <BrandMark />
           <span className="sr-only md:not-sr-only">
-            AIServeWeave <span className="font-normal text-muted-foreground">{title}</span>
+            {DEFAULT_SERVICE_NAME} <span className="font-normal text-muted-foreground">{title}</span>
           </span>
         </Link>
         {header}

@@ -9,7 +9,7 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "AIServeWeave Studio",
+  title: "7x-AI Studio",
   description: "与平台上的模型对话，编排 AI 流程。",
   robots: { index: false, follow: false },
 };

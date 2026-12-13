@@ -60,17 +60,17 @@
       {
         "lang": "curl",
         "label": "cURL",
-        "code": "curl {{BASE_URL}}/api/embeddings \\\n  -H \"Authorization: Bearer {{API_KEY}}\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\n    \"model\": \"{{MODEL}}\",\n    \"prompt\": \"AIServeWeave 是一个分布式推理平台\"\n  }'"
+        "code": "curl {{BASE_URL}}/api/embeddings \\\n  -H \"Authorization: Bearer {{API_KEY}}\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\n    \"model\": \"{{MODEL}}\",\n    \"prompt\": \"7x-AI 是一个分布式推理平台\"\n  }'"
       },
       {
         "lang": "python",
         "label": "Python",
-        "code": "import requests\n\nresp = requests.post(\n    \"{{BASE_URL}}/api/embeddings\",\n    headers={\"Authorization\": \"Bearer {{API_KEY}}\"},\n    json={\"model\": \"{{MODEL}}\", \"prompt\": \"AIServeWeave 是一个分布式推理平台\"},\n)\nresp.raise_for_status()\nvector = resp.json()[\"embedding\"]\nprint(len(vector))"
+        "code": "import requests\n\nresp = requests.post(\n    \"{{BASE_URL}}/api/embeddings\",\n    headers={\"Authorization\": \"Bearer {{API_KEY}}\"},\n    json={\"model\": \"{{MODEL}}\", \"prompt\": \"7x-AI 是一个分布式推理平台\"},\n)\nresp.raise_for_status()\nvector = resp.json()[\"embedding\"]\nprint(len(vector))"
       },
       {
         "lang": "javascript",
         "label": "JavaScript",
-        "code": "const resp = await fetch(\"{{BASE_URL}}/api/embeddings\", {\n  method: \"POST\",\n  headers: {\n    \"Authorization\": \"Bearer {{API_KEY}}\",\n    \"Content-Type\": \"application/json\",\n  },\n  body: JSON.stringify({ model: \"{{MODEL}}\", prompt: \"AIServeWeave 是一个分布式推理平台\" }),\n});\nconst body = await resp.json();\nif (!resp.ok) throw new Error(typeof body.error === \"string\" ? body.error : body.error.message);\nconsole.log(body.embedding.length);"
+        "code": "const resp = await fetch(\"{{BASE_URL}}/api/embeddings\", {\n  method: \"POST\",\n  headers: {\n    \"Authorization\": \"Bearer {{API_KEY}}\",\n    \"Content-Type\": \"application/json\",\n  },\n  body: JSON.stringify({ model: \"{{MODEL}}\", prompt: \"7x-AI 是一个分布式推理平台\" }),\n});\nconst body = await resp.json();\nif (!resp.ok) throw new Error(typeof body.error === \"string\" ? body.error : body.error.message);\nconsole.log(body.embedding.length);"
       }
     ],
     "response_examples": [

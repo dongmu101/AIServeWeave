@@ -1,5 +1,5 @@
 {
-  "oas/info/title": "AIServeWeave Gateway API",
+  "oas/info/title": "7x-AI Gateway API",
   "oas/info/description": "aiServeWeaveGateway exposes two groups of HTTP APIs:\n\n- **Public inference frontend** (default listen address; requires a tenant API Key): OpenAI-compatible chat/embeddings/responses/models, plus workflow Job submission, status, SSE events, cancellation, and artifact downloads.\n- **Read-only operations API** (mounted only when `-admin-addr` is configured separately; uses a deployment secret rather than a tenant Key): fleet inventory, workflow catalog, per-tenant job lists, and effective routing status for aggregation by the control plane. It performs no writes.\n\nSource: `service/aiServeWeaveGateway/httpapi/` (public frontend) and `service/aiServeWeaveGateway/adminapi/` (operations API).\n",
   "oas/servers/0/description": "Public inference endpoint (default port; configurable with -addr)",
   "oas/servers/1/description": "Read-only operations API (configured separately with -admin-addr; disabled if unset)",

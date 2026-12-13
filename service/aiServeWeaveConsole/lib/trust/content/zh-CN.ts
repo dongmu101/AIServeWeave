@@ -119,7 +119,7 @@ export function zhCN(e: LegalEntity): TrustDocument {
         id: "open-source",
         heading: "可以核实的承诺",
         blocks: [
-          "本服务基于开源项目 AIServeWeave，网关、Agent、控制面与控制台的代码都在 GitHub 公开。本页的每一条说法都能在代码里找到对应：请求日志的字段、各项默认保留期、Agent 启动 CLI 的参数都写在代码里，欢迎审阅。",
+          "7x-AI 的网关、Agent、控制面与控制台的代码都在 GitHub 公开。本页的每一条说法都能在代码里找到对应：请求日志的字段、各项默认保留期、Agent 启动 CLI 的参数都写在代码里，欢迎审阅。",
         ],
       },
       {

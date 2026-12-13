@@ -5,7 +5,7 @@ const auth = {
   "auth.ifYouForgotYourPasswordContactYourDeployment": ". Bei vergessenem Passwort wenden Sie sich an den Bereitstellungsadministrator.",
   "auth.ifYouForgotYourPasswordOrDoNot": "Bei vergessenem Passwort oder fehlendem Konto wenden Sie sich an den Bereitstellungsadministrator.",
   "auth.signInWithYourEmailAndPassword": "Melden Sie sich mit E-Mail-Adresse und Passwort an.",
-  "auth.aiserveweavePlatformOperations": "AIServeWeave-Plattformbetrieb",
+  "auth.aiserveweavePlatformOperations": "7x-AI-Plattformbetrieb",
   "auth.signInWithASeparatePlatformOperatorAccount": "Melden Sie sich mit einem separaten Plattform-Betriebskonto an. Mandantenkonten gewähren keine Betriebsrechte.",
   "auth.createANewTenantAndBecomeItsOwner": "Erstellen Sie einen neuen Mandanten und werden Sie dessen owner. Nach der Registrierung sofort nutzbar.",
   "auth.alreadyHaveAnAccount": "Bereits ein Konto?",

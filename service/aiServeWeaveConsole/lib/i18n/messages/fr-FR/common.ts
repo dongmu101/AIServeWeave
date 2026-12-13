@@ -36,8 +36,8 @@ const common = {
   "common.qqGroup": "Groupe QQ",
   "common.qqGroupHint": "Scannez avec QQ pour rejoindre le groupe communautaire.",
   "common.languageLoadFailed": "Impossible de charger la langue. Veuillez réessayer.",
-  "common.consoleTitle": "Console AIServeWeave",
-  "common.consoleDescription": "Gestion des locataires AIServeWeave : utilisateurs, clés API et journaux d’audit.",
+  "common.consoleTitle": "Console 7x-AI",
+  "common.consoleDescription": "Gestion des locataires 7x-AI : utilisateurs, clés API et journaux d’audit.",
   "common.seconds": "{value} s",
   "common.items": {
     "one": "{count} élément",

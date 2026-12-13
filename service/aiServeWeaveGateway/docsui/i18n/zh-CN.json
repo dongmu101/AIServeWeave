@@ -1,5 +1,5 @@
 {
-  "oas/info/title": "AIServeWeave Gateway API",
+  "oas/info/title": "7x-AI Gateway API",
   "oas/info/description": "aiServeWeaveGateway 对外暴露的两组 HTTP 接口：\n\n- **公开推理前门**（默认监听地址，需要租户 API Key）：OpenAI 兼容的\n  chat/embeddings/responses/models，以及工作流 Job 的提交、状态、SSE 事件流、\n  取消与产物下载。\n- **只读运维接口**（`-admin-addr` 单独配置时才挂载，使用部署密钥而非租户 Key）：\n  机群清单、工作流目录、按租户的 job 列表与路由生效状态，供控制面聚合展示，不做任何写操作。\n\n源码位置：`service/aiServeWeaveGateway/httpapi/`（公开前门）与\n`service/aiServeWeaveGateway/adminapi/`（运维接口）。\n",
   "oas/servers/0/description": "公开推理前门（默认端口，可通过 -addr 配置）",
   "oas/servers/1/description": "只读运维接口（通过 -admin-addr 单独配置，未配置则不启动）",

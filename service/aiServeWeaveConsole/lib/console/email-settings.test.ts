@@ -148,7 +148,7 @@ test("the PUT body leaves out a blank secret and the SMTP fields for Brevo", () 
   assert.equal(buildEmailPutBody(draft({ secret: " pw " }, smtp)).secret, "pw");
   assert.equal("secret" in buildEmailPutBody(draft({ smtpUsername: "", secret: "pw" }, smtp)), false, "a relay without login sends none");
   assert.deepEqual(buildEmailPutBody(draft({ provider: "brevo", senderEmail: "a@example.com", secret: "xkeysib-1", smtpHost: "ignored" })), {
-    enabled: true, provider: "brevo", sender_email: "a@example.com", sender_name: "AIServeWeave",
+    enabled: true, provider: "brevo", sender_email: "a@example.com", sender_name: "7x-AI",
     smtp_host: "", smtp_port: 0, smtp_username: "", smtp_security: "", secret: "xkeysib-1",
   });
 });

@@ -12,6 +12,7 @@ test("OAS display projection preserves the original object and all machine field
  const spec={openapi:"3.0.3",info:{title:"AIServeWeave Gateway API"},servers:[{url:"http://localhost:8080",description:"公开推理前门（默认端口，可通过 -addr 配置）"}],paths:{"/v1/models":{get:{summary:"列出当前至少一个已连接节点声明支持 chat 能力的模型",responses:{"200":{description:"模型列表"}}}}},components:{schemas:{Machine:{type:"string",enum:["Authorize"],default:"Try it out",example:"Execute"}}}};
  const copy=structuredClone(spec),localized=localizeSpecText(spec,read("en-US"));
  assert.deepEqual(spec,copy);
+ assert.equal(localized.info.title,"7x-AI Gateway API");
  assert.notEqual(localized.paths["/v1/models"].get.summary,spec.paths["/v1/models"].get.summary);
  assert.equal(localized.servers[0].url,spec.servers[0].url);
  assert.deepEqual(localized.components,spec.components);

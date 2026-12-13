@@ -36,8 +36,8 @@ const common = {
   "common.qqGroup": "QQ-Gruppe",
   "common.qqGroupHint": "Mit QQ scannen, um der Community-Gruppe beizutreten.",
   "common.languageLoadFailed": "Die Sprache konnte nicht geladen werden. Bitte erneut versuchen.",
-  "common.consoleTitle": "AIServeWeave-Konsole",
-  "common.consoleDescription": "AIServeWeave-Mandantenverwaltung: Benutzer, API-Schlüssel und Audit-Protokolle.",
+  "common.consoleTitle": "7x-AI-Konsole",
+  "common.consoleDescription": "7x-AI-Mandantenverwaltung: Benutzer, API-Schlüssel und Audit-Protokolle.",
   "common.seconds": "{value} s",
   "common.items": {
     "one": "{count} Eintrag",

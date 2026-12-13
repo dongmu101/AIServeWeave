@@ -5,7 +5,7 @@ const auth = {
   "auth.ifYouForgotYourPasswordContactYourDeployment": "。若忘記密碼，請聯絡部署管理員。",
   "auth.ifYouForgotYourPasswordOrDoNot": "若忘記密碼或尚未取得帳號，請聯絡部署管理員。",
   "auth.signInWithYourEmailAndPassword": "使用你的電子郵件與密碼登入。",
-  "auth.aiserveweavePlatformOperations": "AIServeWeave 平台維運",
+  "auth.aiserveweavePlatformOperations": "7x-AI 平台維運",
   "auth.signInWithASeparatePlatformOperatorAccount": "使用獨立的平台維運帳號登入；用戶帳號不具備維運權限。",
   "auth.createANewTenantAndBecomeItsOwner": "建立新用戶，你將成為其 owner。註冊後即可立即使用。",
   "auth.alreadyHaveAnAccount": "已有帳號？",

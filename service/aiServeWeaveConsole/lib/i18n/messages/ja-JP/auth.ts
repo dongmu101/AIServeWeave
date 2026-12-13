@@ -5,7 +5,7 @@ const auth = {
   "auth.ifYouForgotYourPasswordContactYourDeployment": "。パスワードを忘れた場合は、デプロイ管理者にお問い合わせください。",
   "auth.ifYouForgotYourPasswordOrDoNot": "パスワードを忘れた場合やアカウントがない場合は、デプロイ管理者にお問い合わせください。",
   "auth.signInWithYourEmailAndPassword": "メールアドレスとパスワードでログインしてください。",
-  "auth.aiserveweavePlatformOperations": "AIServeWeave プラットフォーム運用",
+  "auth.aiserveweavePlatformOperations": "7x-AI プラットフォーム運用",
   "auth.signInWithASeparatePlatformOperatorAccount": "独立したプラットフォーム運用アカウントでログインしてください。テナントアカウントには運用権限はありません。",
   "auth.createANewTenantAndBecomeItsOwner": "新しいテナントを作成し、その owner になります。登録後すぐに利用できます。",
   "auth.alreadyHaveAnAccount": "すでにアカウントをお持ちの場合",

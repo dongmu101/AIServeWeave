@@ -1,5 +1,5 @@
 {
-  "oas/info/title": "AIServeWeave Gateway API",
+  "oas/info/title": "7x-AI Gateway API",
   "oas/info/description": "aiServeWeaveGateway 對外公開兩組 HTTP 介面：\n\n- **公開推論入口**（預設監聽位址，需要租戶 API Key）：相容 OpenAI 的 chat/embeddings/responses/models，以及工作流程 Job 的提交、狀態、SSE 事件串流、取消與產物下載。\n- **唯讀維運介面**（僅在獨立設定 `-admin-addr` 時掛載，使用部署密鑰而非租戶 Key）：機群清單、工作流程目錄、各租戶 job 清單與路由生效狀態，供控制面彙整顯示，不執行任何寫入操作。\n\n原始碼位置：`service/aiServeWeaveGateway/httpapi/`（公開入口）與 `service/aiServeWeaveGateway/adminapi/`（維運介面）。\n",
   "oas/servers/0/description": "公開推論入口（預設連接埠，可透過 -addr 設定）",
   "oas/servers/1/description": "唯讀維運介面（透過 -admin-addr 獨立設定，未設定則不啟動）",

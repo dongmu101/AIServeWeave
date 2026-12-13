@@ -5,7 +5,7 @@ const auth = {
   "auth.ifYouForgotYourPasswordContactYourDeployment": "。忘记密码请联系部署管理员。",
   "auth.ifYouForgotYourPasswordOrDoNot": "忘记密码或尚未获得账号，请联系部署管理员。",
   "auth.signInWithYourEmailAndPassword": "使用你的邮箱和密码登录。",
-  "auth.aiserveweavePlatformOperations": "AIServeWeave 平台运维",
+  "auth.aiserveweavePlatformOperations": "7x-AI 平台运维",
   "auth.signInWithASeparatePlatformOperatorAccount": "使用独立的平台运维账号登录；用户账号不授予运维权限。",
   "auth.createANewTenantAndBecomeItsOwner": "创建一个新用户，你将成为它的 owner。注册后立即可用。",
   "auth.alreadyHaveAnAccount": "已有账号？",

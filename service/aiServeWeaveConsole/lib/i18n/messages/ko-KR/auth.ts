@@ -5,7 +5,7 @@ const auth = {
   "auth.ifYouForgotYourPasswordContactYourDeployment": ". 비밀번호를 잊으셨다면 배포 관리자에게 문의하세요.",
   "auth.ifYouForgotYourPasswordOrDoNot": "비밀번호를 잊으셨거나 아직 계정이 없다면 배포 관리자에게 문의하세요.",
   "auth.signInWithYourEmailAndPassword": "이메일과 비밀번호로 로그인하세요.",
-  "auth.aiserveweavePlatformOperations": "AIServeWeave 플랫폼 운영",
+  "auth.aiserveweavePlatformOperations": "7x-AI 플랫폼 운영",
   "auth.signInWithASeparatePlatformOperatorAccount": "별도의 플랫폼 운영 계정으로 로그인하세요. 테넌트 계정에는 운영 권한이 부여되지 않습니다.",
   "auth.createANewTenantAndBecomeItsOwner": "새 테넌트를 생성하면 해당 테넌트의 owner가 됩니다. 등록 후 바로 사용할 수 있습니다.",
   "auth.alreadyHaveAnAccount": "이미 계정이 있나요?",

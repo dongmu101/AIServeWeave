@@ -1,5 +1,5 @@
 {
-  "oas/info/title": "AIServeWeave Gateway API",
+  "oas/info/title": "7x-AI Gateway API",
   "oas/info/description": "aiServeWeaveGateway stellt zwei Gruppen von HTTP-APIs bereit:\n\n- **Öffentlicher Inferenzzugang** (Standardadresse, Mandanten-API-Key erforderlich): OpenAI-kompatible chat/embeddings/responses/models sowie Einreichung, Status, SSE-Ereignisse, Abbruch und Artefaktdownload von Workflow-Jobs.\n- **Schreibgeschützte Betriebs-API** (nur bei separat konfiguriertem `-admin-addr`; Deployment-Schlüssel statt Mandanten-Key): Flotteninventar, Workflow-Katalog, job-Listen je Mandant und angewandter Routing-Status zur Aggregation durch die Control Plane. Sie führt keine Schreibvorgänge aus.\n\nQuellcode: `service/aiServeWeaveGateway/httpapi/` (öffentlicher Zugang) und `service/aiServeWeaveGateway/adminapi/` (Betriebs-API).\n",
   "oas/servers/0/description": "Öffentlicher Inferenzzugang (Standardport, über -addr konfigurierbar)",
   "oas/servers/1/description": "Schreibgeschützte Betriebs-API (separat über -admin-addr konfiguriert; ohne Angabe deaktiviert)",

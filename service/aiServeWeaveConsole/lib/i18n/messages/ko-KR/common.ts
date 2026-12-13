@@ -36,8 +36,8 @@ const common = {
   "common.qqGroup": "QQ 그룹",
   "common.qqGroupHint": "QQ로 스캔하여 커뮤니티 그룹에 참여하세요.",
   "common.languageLoadFailed": "언어를 불러오지 못했습니다. 다시 시도해 주세요.",
-  "common.consoleTitle": "AIServeWeave 콘솔",
-  "common.consoleDescription": "AIServeWeave 테넌트 관리: 사용자, API 키 및 감사 로그.",
+  "common.consoleTitle": "7x-AI 콘솔",
+  "common.consoleDescription": "7x-AI 테넌트 관리: 사용자, API 키 및 감사 로그.",
   "common.seconds": "{value}초",
   "common.items": {
     "other": "{count}개"

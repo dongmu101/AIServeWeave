@@ -119,7 +119,7 @@ export function zhTW(e: LegalEntity): TrustDocument {
         id: "open-source",
         heading: "可以核實的承諾",
         blocks: [
-          "本服務基於開源專案 AIServeWeave，閘道、Agent、控制面與控制台的程式碼都在 GitHub 公開。本頁的每一項說法都能在程式碼中找到對應：請求日誌的欄位、各項預設保留期、Agent 啟動 CLI 的參數都寫在程式碼裡，歡迎審閱。",
+          "7x-AI 的閘道、Agent、控制面與控制台的程式碼都在 GitHub 公開。本頁的每一項說法都能在程式碼中找到對應：請求日誌的欄位、各項預設保留期、Agent 啟動 CLI 的參數都寫在程式碼裡，歡迎審閱。",
         ],
       },
       {

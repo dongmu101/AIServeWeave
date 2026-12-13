@@ -11243,17 +11243,17 @@ export const DOC_SOURCES: readonly DocSource[] = [
           {
             "lang": "curl",
             "label": "cURL",
-            "code": "curl {{BASE_URL}}/api/embeddings \\\n  -H \"Authorization: Bearer {{API_KEY}}\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\n    \"model\": \"{{MODEL}}\",\n    \"prompt\": \"AIServeWeave 是一个分布式推理平台\"\n  }'"
+            "code": "curl {{BASE_URL}}/api/embeddings \\\n  -H \"Authorization: Bearer {{API_KEY}}\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\n    \"model\": \"{{MODEL}}\",\n    \"prompt\": \"7x-AI 是一个分布式推理平台\"\n  }'"
           },
           {
             "lang": "python",
             "label": "Python",
-            "code": "import requests\n\nresp = requests.post(\n    \"{{BASE_URL}}/api/embeddings\",\n    headers={\"Authorization\": \"Bearer {{API_KEY}}\"},\n    json={\"model\": \"{{MODEL}}\", \"prompt\": \"AIServeWeave 是一个分布式推理平台\"},\n)\nresp.raise_for_status()\nvector = resp.json()[\"embedding\"]\nprint(len(vector))"
+            "code": "import requests\n\nresp = requests.post(\n    \"{{BASE_URL}}/api/embeddings\",\n    headers={\"Authorization\": \"Bearer {{API_KEY}}\"},\n    json={\"model\": \"{{MODEL}}\", \"prompt\": \"7x-AI 是一个分布式推理平台\"},\n)\nresp.raise_for_status()\nvector = resp.json()[\"embedding\"]\nprint(len(vector))"
           },
           {
             "lang": "javascript",
             "label": "JavaScript",
-            "code": "const resp = await fetch(\"{{BASE_URL}}/api/embeddings\", {\n  method: \"POST\",\n  headers: {\n    \"Authorization\": \"Bearer {{API_KEY}}\",\n    \"Content-Type\": \"application/json\",\n  },\n  body: JSON.stringify({ model: \"{{MODEL}}\", prompt: \"AIServeWeave 是一个分布式推理平台\" }),\n});\nconst body = await resp.json();\nif (!resp.ok) throw new Error(typeof body.error === \"string\" ? body.error : body.error.message);\nconsole.log(body.embedding.length);"
+            "code": "const resp = await fetch(\"{{BASE_URL}}/api/embeddings\", {\n  method: \"POST\",\n  headers: {\n    \"Authorization\": \"Bearer {{API_KEY}}\",\n    \"Content-Type\": \"application/json\",\n  },\n  body: JSON.stringify({ model: \"{{MODEL}}\", prompt: \"7x-AI 是一个分布式推理平台\" }),\n});\nconst body = await resp.json();\nif (!resp.ok) throw new Error(typeof body.error === \"string\" ? body.error : body.error.message);\nconsole.log(body.embedding.length);"
           }
         ],
         "response_examples": [
@@ -11334,7 +11334,7 @@ export const DOC_SOURCES: readonly DocSource[] = [
         ]
       }
     },
-    "fingerprint": "0be24bae6686608edab49f2c7e751d60a0d52f8f8b9c5b914f97af12079345da",
+    "fingerprint": "d1d3f689c4e0b7eb8f8c8bcc746c74a69864f87b0f099ea03054f240f4140bd8",
     "fields": [
       {
         "path": [

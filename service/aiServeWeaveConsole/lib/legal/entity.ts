@@ -13,7 +13,7 @@
 /** DEFAULT_SERVICE_NAME is the product name used when none is configured.
  *
  * DEFAULT_SERVICE_NAME 是未配置时使用的产品名称。 */
-export const DEFAULT_SERVICE_NAME = "AIServeWeave";
+export const DEFAULT_SERVICE_NAME = "7x-AI";
 
 /** DEFAULT_REFUND_WINDOW_DAYS mirrors the control plane's
  * Billing.RefundWindowDays default.

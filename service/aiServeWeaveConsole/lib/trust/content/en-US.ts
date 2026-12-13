@@ -121,7 +121,7 @@ export function enUS(e: LegalEntity): TrustDocument {
         id: "open-source",
         heading: "Commitments you can verify",
         blocks: [
-          "This service is built on the open-source AIServeWeave project, and the code of the gateway, Agent, control plane and console is public on GitHub. Every statement on this page has a counterpart in the code: the request log fields, each default retention period and the flags the Agent launches CLIs with are all there for you to review.",
+          "The source code for the 7x-AI gateway, Agent, control plane and console is public on GitHub. Every statement on this page has a counterpart in the code: the request log fields, each default retention period and the flags the Agent launches CLIs with are all there for you to review.",
         ],
       },
       {

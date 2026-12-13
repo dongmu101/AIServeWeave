@@ -5,7 +5,7 @@ const auth = {
   "auth.ifYouForgotYourPasswordContactYourDeployment": ". If you forgot your password, contact your deployment administrator.",
   "auth.ifYouForgotYourPasswordOrDoNot": "If you forgot your password or do not have an account yet, contact your deployment administrator.",
   "auth.signInWithYourEmailAndPassword": "Sign in with your email and password.",
-  "auth.aiserveweavePlatformOperations": "AIServeWeave Platform Operations",
+  "auth.aiserveweavePlatformOperations": "7x-AI Platform Operations",
   "auth.signInWithASeparatePlatformOperatorAccount": "Sign in with a separate platform operator account. Tenant accounts do not grant operations privileges.",
   "auth.createANewTenantAndBecomeItsOwner": "Create a new tenant and become its owner. It is ready to use immediately after registration.",
   "auth.alreadyHaveAnAccount": "Already have an account?",

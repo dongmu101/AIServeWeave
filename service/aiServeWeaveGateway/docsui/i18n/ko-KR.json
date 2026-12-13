@@ -1,5 +1,5 @@
 {
-  "oas/info/title": "AIServeWeave Gateway API",
+  "oas/info/title": "7x-AI Gateway API",
   "oas/info/description": "aiServeWeaveGateway는 두 종류의 HTTP API를 공개합니다:\n\n- **공개 추론 프런트엔드**(기본 수신 주소, 테넌트 API Key 필요): OpenAI 호환 chat/embeddings/responses/models와 워크플로 Job 제출, 상태, SSE 이벤트, 취소 및 결과물 다운로드.\n- **읽기 전용 운영 API**(`-admin-addr`를 별도 설정한 경우만 제공하며 테넌트 Key 대신 배포 비밀 키 사용): 클러스터 목록, 워크플로 카탈로그, 테넌트별 job 목록 및 라우팅 적용 상태를 컨트롤 플레인이 집계해 표시하도록 제공합니다. 쓰기 작업은 하지 않습니다.\n\n소스: `service/aiServeWeaveGateway/httpapi/`(공개 프런트엔드) 및 `service/aiServeWeaveGateway/adminapi/`(운영 API).\n",
   "oas/servers/0/description": "공개 추론 엔드포인트(기본 포트, -addr로 설정 가능)",
   "oas/servers/1/description": "읽기 전용 운영 API(-admin-addr로 별도 설정, 미설정 시 시작하지 않음)",

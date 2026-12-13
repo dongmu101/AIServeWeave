@@ -1,5 +1,5 @@
 {
-  "oas/info/title": "AIServeWeave Gateway API",
+  "oas/info/title": "7x-AI Gateway API",
   "oas/info/description": "aiServeWeaveGateway expone dos grupos de API HTTP:\n\n- **Entrada pública de inferencia** (dirección de escucha predeterminada; requiere API Key del inquilino): chat/embeddings/responses/models compatible con OpenAI, además de envío, estado, eventos SSE, cancelación y descarga de artefactos de Job de flujos.\n- **API de operaciones de solo lectura** (solo se monta al configurar `-admin-addr` por separado; usa un secreto del despliegue en lugar de una Key de inquilino): inventario de flota, catálogo de flujos, listas de job por inquilino y estado efectivo de rutas para agregación en el plano de control. No realiza escrituras.\n\nCódigo: `service/aiServeWeaveGateway/httpapi/` (entrada pública) y `service/aiServeWeaveGateway/adminapi/` (operaciones).\n",
   "oas/servers/0/description": "Entrada pública de inferencia (puerto predeterminado, configurable con -addr)",
   "oas/servers/1/description": "API de operaciones de solo lectura (se configura aparte con -admin-addr; no se inicia si se omite)",

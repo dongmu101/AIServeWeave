@@ -31,7 +31,7 @@ test("parseLegalEntity uses configured values and reports nothing missing", () =
 
 test("parseLegalEntity falls back to visible placeholders and lists what is missing", () => {
   const entity = parseLegalEntity({});
-  assert.equal(entity.serviceName, "AIServeWeave");
+  assert.equal(entity.serviceName, "7x-AI");
   assert.equal(entity.company, PLACEHOLDERS.company);
   assert.equal(entity.email, null);
   assert.equal(entity.emailText, PLACEHOLDERS.email);

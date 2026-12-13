@@ -1,6 +1,7 @@
 import type { RequestSpec } from "./api-client.ts";
 import { ApiError } from "./errors.ts";
 import type { MessageKey } from "../i18n/messages.ts";
+import { DEFAULT_SERVICE_NAME } from "../legal/entity.ts";
 
 /**
  * This module mirrors the control plane's platform email endpoints
@@ -150,7 +151,7 @@ export interface EmailDraft {
 /** draftFromSettings fills the form from saved settings; the secret is never filled. / draftFromSettings 用已保存的设置填充表单；密钥永远不填充。 */
 export function draftFromSettings(saved: EmailSettings | null): EmailDraft {
   if (!saved) {
-    return { enabled: true, provider: "brevo", senderEmail: "", senderName: "AIServeWeave", secret: "", smtpHost: "", smtpPort: String(SMTP_DEFAULT_PORTS.starttls), smtpUsername: "", smtpSecurity: "starttls" };
+    return { enabled: true, provider: "brevo", senderEmail: "", senderName: DEFAULT_SERVICE_NAME, secret: "", smtpHost: "", smtpPort: String(SMTP_DEFAULT_PORTS.starttls), smtpUsername: "", smtpSecurity: "starttls" };
   }
   const security = saved.smtpSecurity === "" ? "starttls" : saved.smtpSecurity;
   return {

@@ -327,7 +327,7 @@ Playwright 结果、失败截图与 trace 位于 `test-results/`，指定窄屏�
 
 - **正文**写在 `lib/legal/content/`，有英文、简体中文、繁体中文三个版本，以英文为准；其他界面语言显示英文正文并附提示。修改正文时同步三个版本并更新 `lib/legal/types.ts` 的 `LEGAL_UPDATED`；`lib/legal/legal.test.ts` 会检查三个版本的章节结构一致。
 - **数据安全页正文**写在 `lib/trust/content/`，同样是英文、简体、繁体三个版本，其他语言显示英文并提示；`lib/trust/trust.test.ts` 检查结构一致。页面上每条陈述都对应当前代码行为（请求日志字段、`store: true` 才保存的续接轮次、各项默认保留期、Agent 关闭 CLI 会话持久化、第三方凭据加密），依据列在 `lib/trust/types.ts` 的 `TRUST_UPDATED` 注释里。这些行为或控制面 / Gateway 的默认保留期变化时，同步修改三个版本与 `TRUST_UPDATED`；部署改了保留期配置时，页面上的「默认」值也要相应调整。
-- **营运方资讯**从环境变量读取（见 [.env.example](.env.example)）：`AISW_CONSOLE_LEGAL_SERVICE_NAME`（默认 AIServeWeave）、`_COMPANY`、`_ADDRESS`、`_EMAIL`、`_JURISDICTION`、`_REFUND_WINDOW_DAYS`。未设置或格式不对时显示方括号占位符，服务端首次渲染时打印警告，**上线前必须填写**。
+- **营运方资讯**从环境变量读取（见 [.env.example](.env.example)）：`AISW_CONSOLE_LEGAL_SERVICE_NAME`（默认 7x-AI）、`_COMPANY`、`_ADDRESS`、`_EMAIL`、`_JURISDICTION`、`_REFUND_WINDOW_DAYS`。未设置或格式不对时显示方括号占位符，服务端首次渲染时打印警告，**上线前必须填写**。
 - **退款期限** `AISW_CONSOLE_LEGAL_REFUND_WINDOW_DAYS` 必须与控制面 `Billing.RefundWindowDays` 一致（默认 30；0 时退款政策改为「美元一经入账不予退款」）。Console 不读取控制面配置，两边不一致时页面陈述会与实际规则不符。
 - 退款政策与当前实现一致：美元退款只退未用部分，目前通过邮件申请（Console 尚无租户自助申请界面），由运维在 `/operator/billing` 处理；已开通的账号包月不退；预售未交付可全额退款；支付宝额度支付的订单系统内不可撤销。业务规则变更时须同步修改条款正文。
 - `/pricing` 的商品来自控制面目录，计费未开启、目录为空与读取失败分别显示不同提示，提交支付审核前须先上架商品。
