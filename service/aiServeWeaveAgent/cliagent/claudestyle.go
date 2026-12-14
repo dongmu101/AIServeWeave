@@ -112,10 +112,7 @@ func (p *claudeParser) line(event []byte, out sink) (bool, error) {
 			}
 		}
 		var err error
-		p.usage, err = usageWithDetails(object(obj["usage"]),
-			[][]string{{"input_tokens", "inputTokens"}, {"cache_read_input_tokens", "cacheReadInputTokens"}, {"cache_creation_input_tokens", "cacheCreationInputTokens"}},
-			[]string{"", pricing.MeterCacheRead, pricing.MeterCacheWrite},
-			[][]string{{"output_tokens", "outputTokens"}})
+		p.usage, err = claudeUsage(object(obj["usage"]))
 		p.done = err == nil
 		return p.done, err
 	case "error":
@@ -164,4 +161,11 @@ func claudeModels(raw json.RawMessage, keys ...string) ([]string, error) {
 		}
 	}
 	return ids, nil
+}
+
+func claudeUsage(obj map[string]json.RawMessage) (*runtime.Usage, error) {
+	return usageWithDetails(obj,
+		[][]string{{"input_tokens", "inputTokens"}, {"cache_read_input_tokens", "cacheReadInputTokens"}, {"cache_creation_input_tokens", "cacheCreationInputTokens"}},
+		[]string{"", pricing.MeterCacheRead, pricing.MeterCacheWrite},
+		[][]string{{"output_tokens", "outputTokens"}})
 }

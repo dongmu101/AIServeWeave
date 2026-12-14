@@ -1,0 +1,269 @@
+package cliagent
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	_ "embed"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"os/exec"
+	"strings"
+	"time"
+
+	"AIServeWeave/common/runtime"
+	"AIServeWeave/common/runtime/openai"
+	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
+)
+
+//go:embed claude_agent.cjs
+var agentRunner string
+
+const agentSuffix = "-agent"
+
+func init() {
+	register(&cliSpec{Kind: runtime.KindClaudeCodeAgent, Label: "Claude Code Agent", Executables: []string{"docker"}})
+}
+
+func validAgentModels(models []string) bool {
+	for _, id := range models {
+		if !modelID.MatchString(id) || !modelID.MatchString(id+agentSuffix) {
+			return false
+		}
+	}
+	return true
+}
+
+// No host bind mounts, Docker socket, credentials or external network.
+// 镜像只读，每个请求独享临时工作区和 HOME。容器不能直接访问上游。
+func sandboxArgs(name string) []string {
+	return []string{"run", "--rm", "--name", name, "--pull=never", "--network=none", "--read-only",
+		"--cap-drop=ALL", "--security-opt=no-new-privileges", "--user=1000:1000", "--pids-limit=128",
+		"--memory=1536m", "--cpus=2", "--tmpfs", "/tmp:rw,nosuid,nodev,size=512m,mode=1777",
+		"--env", "HOME=/tmp/home", "--workdir=/tmp", "--log-driver=none"}
+}
+
+func discoverAgent(c *call, cfg runtime.Config) ([]string, error) {
+	name := "aisw-probe-" + randomHex()
+	args := append(sandboxArgs(name), "--entrypoint=node", cfg.AgentImage, "-e",
+		"require('node:child_process').execFileSync('claude',['--version'],{stdio:'inherit'})")
+	found := false
+	_, err := c.run(args, nil, func(line []byte) (bool, error) {
+		found = found || bytes.Contains(line, []byte("Claude Code"))
+		return false, nil
+	})
+	if err != nil || !found {
+		cleanupSandbox(c, name)
+		return nil, ErrProcess
+	}
+	ids := make([]string, 0, len(cfg.Models))
+	for _, id := range cfg.Models {
+		ids = append(ids, id+agentSuffix)
+	}
+	return ids, nil
+}
+
+func cleanupSandbox(c *call, name string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, _ = runCLI(ctx, c.exe, c.env, c.dir, []string{"rm", "--force", name}, nil, false, func([]byte) (bool, error) { return false, nil })
+}
+
+func (r *Runtime) runAgent(c *call, model, prompt string, emit func(runtime.ChatEvent) error) error {
+	name := "aisw-agent-" + randomHex()
+	args := append(sandboxArgs(name), "--interactive", "--entrypoint=node", r.cfg.AgentImage, "-e", agentRunner)
+	cmd := exec.CommandContext(c.ctx, c.exe, args...)
+	cmd.Dir, cmd.Env, cmd.WaitDelay = c.dir, c.env, 2*time.Second
+	if cliprocess.Configure(cmd) != nil {
+		return ErrProcess
+	}
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return ErrProcess
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return ErrProcess
+	}
+	if cliprocess.Start(cmd) != nil {
+		return ErrProcess
+	}
+	defer func() {
+		_ = in.Close()
+		_ = cmd.Cancel()
+		_ = cmd.Wait()
+		cleanupSandbox(c, name)
+	}()
+	return r.agentExchange(c, strings.TrimSuffix(model, agentSuffix), prompt, in, out, emit)
+}
+
+// The untrusted runner may only request bounded Messages calls on this one
+// model. Its stdin carries response chunks, never upstream headers or keys.
+func (r *Runtime) agentExchange(c *call, model, prompt string, in io.Writer, out io.Reader, emit func(runtime.ChatEvent) error) error {
+	enc := json.NewEncoder(in)
+	if enc.Encode(map[string]any{"model": model, "turns": r.cfg.AgentMaxTurns, "prompt": prompt}) != nil {
+		return ErrProcess
+	}
+	scan := bufio.NewScanner(out)
+	scan.Buffer(make([]byte, 64<<10), 33<<20)
+	var usage runtime.Usage
+	calls, total := 0, 0
+	for scan.Scan() {
+		c.touch()
+		total += len(scan.Bytes())
+		if total > 128<<20 {
+			return ErrProtocol
+		}
+		var frame struct {
+			Request map[string]json.RawMessage
+			Result  json.RawMessage
+		}
+		if json.Unmarshal(scan.Bytes(), &frame) != nil {
+			return ErrProtocol
+		}
+		if frame.Request != nil && frame.Result == nil {
+			calls++
+			if calls > r.cfg.AgentMaxTurns+4 {
+				return ErrTurn
+			}
+			if err := r.relayMessages(c, model, frame.Request, enc, &usage); err != nil {
+				return err
+			}
+			continue
+		}
+		result := object(frame.Result)
+		if calls == 0 || frame.Request != nil || str(result, "type") != "result" {
+			return ErrProtocol
+		}
+		if str(result, "subtype") != "success" || string(result["is_error"]) == "true" {
+			return ErrTurn
+		}
+		text := str(result, "result")
+		if text == "" || len(text) > maxTextBytes || usage.TotalTokens == 0 {
+			return ErrProtocol
+		}
+		if err := emit(runtime.ChatEvent{Delta: runtime.ChatMessageDelta{Content: text}}); err != nil {
+			return err
+		}
+		return emit(runtime.ChatEvent{FinishReason: "stop", Usage: &usage})
+	}
+	return ErrTurn
+}
+
+func (r *Runtime) relayMessages(c *call, model string, body map[string]json.RawMessage, enc *json.Encoder, total *runtime.Usage) error {
+	body["model"], _ = json.Marshal(model)
+	data, err := json.Marshal(body)
+	if err != nil || len(data) > 32<<20 {
+		return ErrProtocol
+	}
+	endpoint, err := url.JoinPath(r.cfg.BaseURL, "v1/messages")
+	if err != nil {
+		return ErrRequest
+	}
+	req, err := http.NewRequestWithContext(c.ctx, http.MethodPost, endpoint, bytes.NewReader(data))
+	if err != nil {
+		return ErrRequest
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("anthropic-version", "2023-06-01")
+	req.Header.Set("Authorization", "Bearer "+r.cfg.APIKey)
+	client := *r.deps.HTTPClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
+	if err != nil {
+		return ErrTurn
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == 401 || resp.StatusCode == 403 {
+		return ErrAuthentication
+	}
+	if resp.StatusCode != http.StatusOK {
+		return ErrTurn
+	}
+	sse := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream")
+	if enc.Encode(map[string]any{"status": resp.StatusCode, "sse": sse}) != nil {
+		return ErrProcess
+	}
+	// Meter at the HTTPS boundary. The workspace can execute code, so a
+	// result event originating inside it cannot be authoritative for billing.
+	stream := &agentResponse{enc: enc, touch: c.touch}
+	reader := io.TeeReader(resp.Body, stream)
+	usage, err := agentUsage(reader, sse)
+	if err != nil {
+		return err
+	}
+	if usage == nil {
+		return ErrProtocol
+	}
+	total.PromptTokens += usage.PromptTokens
+	total.CompletionTokens += usage.CompletionTokens
+	total.TotalTokens += usage.TotalTokens
+	for k, n := range usage.Details {
+		total.AddDetail(k, n)
+	}
+	if enc.Encode(map[string]bool{"end": true}) != nil {
+		return ErrProcess
+	}
+	return nil
+}
+
+type agentResponse struct {
+	enc   *json.Encoder
+	touch func()
+	size  int
+}
+
+func (s *agentResponse) Write(p []byte) (int, error) {
+	s.size += len(p)
+	if s.size > maxOutputBytes {
+		return 0, ErrProtocol
+	}
+	s.touch()
+	if err := s.enc.Encode(map[string][]byte{"data": p}); err != nil {
+		return 0, ErrProcess
+	}
+	return len(p), nil
+}
+
+// Each message_delta carries cumulative counts for that call.
+func agentUsage(r io.Reader, sse bool) (*runtime.Usage, error) {
+	if !sse {
+		var result struct{ Usage map[string]json.RawMessage }
+		if json.NewDecoder(r).Decode(&result) != nil {
+			return nil, ErrProtocol
+		}
+		return claudeUsage(result.Usage)
+	}
+	decoder := openai.NewSSEDecoder(r, 4<<20, 4<<20)
+	counts := map[string]json.RawMessage{}
+	for {
+		_, data, err := decoder.Next()
+		if err != nil {
+			return nil, ErrProtocol
+		}
+		var event struct {
+			Type    string
+			Message struct{ Usage map[string]json.RawMessage }
+			Usage   map[string]json.RawMessage
+		}
+		if json.Unmarshal([]byte(data), &event) != nil {
+			return nil, ErrProtocol
+		}
+		switch event.Type {
+		case "message_start":
+			for key, value := range event.Message.Usage {
+				counts[key] = value
+			}
+		case "message_delta":
+			for key, value := range event.Usage {
+				counts[key] = value
+			}
+		case "message_stop":
+			return claudeUsage(counts)
+		case "error":
+			return nil, ErrTurn
+		}
+	}
+}

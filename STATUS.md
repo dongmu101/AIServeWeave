@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## DeepSeek 与 Claude Code Agent（2026-12-14）
+
+新增显式启用的 [Claude Code Agent](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md)。本机 Gateway 经 mTLS 连接 Agent，Claude Code 2.1.346 在临时容器执行 Bash，DeepSeek Flash 根据结果完成回复。生产环境未部署。需要升级 Agent 并构建镜像，Gateway 更新用于提示输出上限，隧道和数据库无需迁移。
+
 ## 自助注册邮箱验证码与运维邮件发送（2026-12-13）
 
 运维平台新增「邮件发送」页（`/operator/email`），可配置 Brevo API 或 SMTP 服务器（STARTTLS、TLS 直连，或不登录的内网中继），支持发送测试邮件、启用开关与删除配置。启用后，自助注册须先收取 6 位邮箱验证码：10 分钟有效，错 5 次作废，同一邮箱 60 秒冷却，全部署每小时 100 封。人机验证改在发码时进行。Console 每次向控制面查询是否需要验证码，不需要环境变量。

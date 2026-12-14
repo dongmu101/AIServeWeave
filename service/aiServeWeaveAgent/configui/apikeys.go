@@ -35,7 +35,7 @@ const (
 func applyAPIKeys(configPath string, runtimes []agentconfig.RuntimeConfig, form url.Values) error {
 	for i := range runtimes {
 		rc := &runtimes[i]
-		if !runtime.Kind(rc.Kind).IsHosted() {
+		if !runtime.Kind(rc.Kind).UsesProviderKey() {
 			rc.APIKeyFile = ""
 			continue
 		}
@@ -87,7 +87,7 @@ func removeUnusedKeyFiles(configPath string, saved, next []agentconfig.RuntimeCo
 func keyedRuntimes(runtimes []agentconfig.RuntimeConfig) []string {
 	ids := []string{}
 	for _, rc := range runtimes {
-		if rc.APIKeyFile != "" && runtime.Kind(rc.Kind).IsHosted() {
+		if rc.APIKeyFile != "" && runtime.Kind(rc.Kind).UsesProviderKey() {
 			ids = append(ids, rc.ID)
 		}
 	}

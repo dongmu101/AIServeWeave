@@ -1,5 +1,9 @@
 # aiserveweave-gateway
 
+## Claude Code Agent（2026-12-14）
+
+[容器运行时](../aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md) 使用已有 Chat 隧道，输出上限沿用 CLI 兼容提示。新增可选真实 DeepSeek 联调测试，已在本机通过。
+
 ## Claude CLI 重试计量（2026-12-12）
 
 可选计时字段支持统计 CLI 重试事件和计划延迟。已用模拟 CLI 经真实回环 mTLS 验证失败回合的计时、400/413 错误传递和流式请求首事件前拒绝。未用线上节点验收。见[重试指标](README.md#claude-cli-重试指标)。

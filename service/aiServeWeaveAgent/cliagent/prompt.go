@@ -109,9 +109,13 @@ func buildPrompt(spec *cliSpec, req runtime.ChatRequest, turn antigravityOutput)
 	if err != nil {
 		return "", ErrRequest
 	}
-	prompt := "You are answering through the AIServeWeave " + spec.Label + " CLI adapter. " +
-		"Do not use tools, read or write files, browse, or run commands. " +
-		"The conversation so far is the JSON array below, in order, each element holding a role and its text. "
+	prompt := "You are answering through the AIServeWeave " + spec.Label + " CLI adapter. "
+	if spec.Kind == runtime.KindClaudeCodeAgent {
+		prompt += "Use the available workspace tools and skills when helpful. Include findings and any changes in your final answer. "
+	} else {
+		prompt += "Do not use tools, read or write files, browse, or run commands. "
+	}
+	prompt += "The conversation so far is the JSON array below, in order, each element holding a role and its text. "
 	if turn.tools != nil {
 		prompt += "Only the caller executes tools. To request one of the declared functions, return a tool_call in the supplied output schema. " +
 			"Use tool messages as results of earlier tool_calls, matched by tool_call_id. "

@@ -141,6 +141,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 		},
 		Runtimes: []RuntimeConfig{
 			{ID: "ollama-local", Kind: "ollama", BaseURL: "http://127.0.0.1:11434"},
+			{ID: "sandbox", Kind: "claude_code_agent", APIKeyEnv: "AISW_KEY", Models: "deepseek-flash", AgentImage: "custom:1", AgentMaxTurns: 5},
 		},
 		AutoDiscover: &autoDiscover,
 		MetricsAddr:  &metricsAddr,
@@ -161,7 +162,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	if got.Gateway.NodeID != want.Gateway.NodeID {
 		t.Errorf("NodeID = %q, want %q", got.Gateway.NodeID, want.Gateway.NodeID)
 	}
-	if len(got.Runtimes) != 1 || got.Runtimes[0] != want.Runtimes[0] {
+	if len(got.Runtimes) != 2 || got.Runtimes[0] != want.Runtimes[0] || got.Runtimes[1] != want.Runtimes[1] {
 		t.Errorf("Runtimes = %v, want %v", got.Runtimes, want.Runtimes)
 	}
 	if got.AutoDiscover == nil || *got.AutoDiscover != true {

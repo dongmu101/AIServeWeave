@@ -1,12 +1,14 @@
 # 编程智能体 CLI 运行时
 
+[Claude Code Agent](CLAUDE_AGENT.md) 使用本机临时容器和独立的上游 API Key，允许在容器内执行工具。以下登录、工具限制和命令行说明适用于其余 CLI。
+
 [Antigravity CLI 官方文档与适配代码](../../../docs/cli-reference.md#antigravity-cli)
 
 Agent 本地 `kind: grok` / `opencode` / `cursor` / `codebuddy` / `qoder` / `pi` / `antigravity`。标准库实现，没有新增第三方依赖。
 
 这些后端复用本机对应 CLI 自己的登录，认证由 CLI 管理；Agent 不读取、导出或转发 token。它们发布 `chat` / `chat_stream` 能力，通过 Gateway 现有的 `/v1/chat/completions`（以及转换到 Chat 的 `/v1/responses`）对外服务。Antigravity 额外支持结构化输出和由调用方执行的函数调用。
 
-命令行参数、输出事件和模型发现方式参考 [dbx](https://github.com/t8y2/dbx) 的各个 CLI 适配器，但去掉了 dbx 的 MCP 工具面：本包不给模型任何工具。Antigravity 不在 dbx 中，它的参数和事件格式以 [官方 CLI 参考](https://antigravity.google/docs/cli/reference/) 和 agy 1.5.25 实测为准。
+命令行参数、输出事件和模型发现方式参考 [dbx](https://github.com/t8y2/dbx) 的各个 CLI 适配器，但去掉了 dbx 的 MCP 工具面：下列适配器不给模型任何本机执行工具。Antigravity 不在 dbx 中，它的参数和事件格式以 [官方 CLI 参考](https://antigravity.google/docs/cli/reference/) 和 agy 1.5.25 实测为准。
 
 ## 结构
 
@@ -303,7 +305,7 @@ OpenCode 与 Pi 透传所有 `*_API_KEY`，这同样包括托管供应商用的�
 
 ## 验证
 
-命令行参数与事件格式以 dbx 的适配器为准，本仓库尚未用任何真实 CLI 实机验收。Antigravity 的文本参数、stdin 消息、事件格式与清理命令已在 agy 1.5.25 上手动实测。模拟 CLI 测试覆盖 Schema 输出和工具续接，两副本 mTLS 测试覆盖 JSON 与 SSE 的跨副本工具往返。真实账户经 Agent 和 Gateway 的验收仍待完成。
+命令行参数与事件格式以 dbx 的适配器为准，以下登录适配器的验收情况见各自说明。Antigravity 的文本参数、stdin 消息、事件格式与清理命令已在 agy 1.5.25 上手动实测。模拟 CLI 测试覆盖 Schema 输出和工具续接，两副本 mTLS 测试覆盖 JSON 与 SSE 的跨副本工具往返。真实账户经 Agent 和 Gateway 的验收仍待完成。
 
 其中 CodeBuddy 与 Qoder 的 `--tools ""` 和 CodeBuddy 的 `--strict-mcp-config` 是本包在 dbx 参数之外加的收紧项，尚未验证这些 CLI 版本都接受。如果升级后回合一律失败，先用 `--help` 核对这两个参数。
 

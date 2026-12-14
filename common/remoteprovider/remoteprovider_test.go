@@ -20,6 +20,7 @@ func TestValidateProviderByKindClass(t *testing.T) {
 		{"hosted refuses localhost", Provider{ID: "remote-a", Kind: "openai_compatible", BaseURL: "https://localhost/v1", APIKey: "k"}, false},
 		{"hosted refuses account dir", Provider{ID: "remote-a", Kind: "openai", APIKey: "k", AccountDir: "/srv/a"}, false},
 
+		{"container execution is local only", Provider{ID: "remote-agent", Kind: "claude_code_agent"}, false},
 		{"cli plain", Provider{ID: "remote-claude", Kind: "claude"}, true},
 		{"cli absolute account dir", Provider{ID: "remote-claude", Kind: "claude", AccountDir: "/home/ai/.claude-b"}, true},
 		{"cli home account dir", Provider{ID: "remote-codex", Kind: "codex", AccountDir: "~/.codex-b"}, true},

@@ -214,34 +214,26 @@ func applyConfig(cfg *agentconfig.Config, explicit map[string]bool, opts *tunnel
 //
 // probe_timeout 转为 ProbeTimeout；留空则使用该种类的默认值。
 //
-// A hosted provider's key is read at this point from api_key_file when set,
-// otherwise from the environment variable named by api_key_env; an unset
-// variable or unreadable file leaves the key empty, which the provider then
-// rejects as unauthorized rather than failing startup (-check-config reports
-// an unreadable file). api_key_file, api_key_env and models apply to hosted
-// kinds only, the same rule the setup page follows, so a CLI's start-up never
-// depends on whether some environment variable happens to be set. Duplicate
-// model IDs are dropped.
-//
-// 托管供应商的 Key 在此处读取：设置了 api_key_file 时读该文件，否则读 api_key_env
-// 指定的环境变量；变量未设置或文件读不到时 Key 为空，由供应商以未授权拒绝，而不是
-// 让启动失败（读不到的文件由 -check-config 报告）。api_key_file、api_key_env 与
-// models 只对托管种类生效（与设置页面的规则相同），本机 CLI 能否启动从不取决于某个
-// 环境变量是否碰巧存在。重复的模型 ID 会被去掉。
+// Hosted providers and claude_code_agent use the local key file first,
+// then the named environment variable, and deduplicate declared model IDs.
+// 托管供应商和 claude_code_agent 优先使用本地 Key 文件，否则读取指定环境变量。模型 ID 去重。
 func runtimesFromConfig(declared []agentconfig.RuntimeConfig) []runtime.Config {
 	if len(declared) == 0 {
 		return nil
 	}
 	out := make([]runtime.Config, len(declared))
 	for i, rc := range declared {
-		out[i] = runtime.Config{ID: rc.ID, Kind: runtime.Kind(rc.Kind), BaseURL: rc.BaseURL, ReasoningParser: rc.ReasoningParser, AccountDir: expandHome(rc.AccountDir),
+		out[i] = runtime.Config{
+			ID: rc.ID, Kind: runtime.Kind(rc.Kind), BaseURL: rc.BaseURL,
+			AgentImage: rc.AgentImage, AgentMaxTurns: rc.AgentMaxTurns,
+			ReasoningParser: rc.ReasoningParser, AccountDir: expandHome(rc.AccountDir),
 			DisableSharedUpstream: rc.ShareUpstreamConnections != nil && !*rc.ShareUpstreamConnections,
 			DisableStartupCache:   rc.CacheStartupRequests != nil && !*rc.CacheStartupRequests,
 			EnableCLITelemetry:    rc.CLITelemetry != nil && *rc.CLITelemetry}
 		// agentconfig.Load has already rejected an invalid value.
 		// agentconfig.Load 已拒绝非法值。
 		out[i].ProbeTimeout, _ = rc.ProbeTimeoutDuration()
-		if !out[i].Kind.IsHosted() {
+		if !out[i].Kind.UsesProviderKey() {
 			continue
 		}
 		switch {

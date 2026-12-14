@@ -65,6 +65,17 @@ func (c Config) Normalize() Config {
 	}
 	n.BaseURL = normalizeBaseURL(n.BaseURL)
 
+	if n.Kind == KindClaudeCodeAgent {
+		if n.AgentImage == "" {
+			n.AgentImage = "aisw-claude-code:local"
+		}
+		if n.AgentMaxTurns == 0 {
+			n.AgentMaxTurns = 12
+		}
+		if n.MaxConcurrent == 0 {
+			n.MaxConcurrent = 1
+		}
+	}
 	if n.ProbeTimeout == 0 {
 		n.ProbeTimeout = defaultProbeTimeout
 		switch {
@@ -125,11 +136,11 @@ func normalizeBaseURL(raw string) string {
 
 // Validate checks a Normalize'd Config and reports every problem found
 // (not just the first), joined into one *RuntimeError with Code
-// ErrorInvalidConfig. Local CLI kinds (Kind.IsLocalCLI) keep authentication
+// ErrorInvalidConfig. Login-based CLI kinds keep authentication
 // local and accept no forwarded HTTP address or credentials.
 //
 // Validate 校验规范化后的配置，以 ErrorInvalidConfig 聚合报告全部问题。
-// 本地 CLI 种类（Kind.IsLocalCLI）只在本机鉴权，不接受转发的 HTTP 地址或凭据。
+// 使用登录的 CLI 只在本机鉴权，不接受转发的 HTTP 地址或凭据。
 func (c Config) Validate() error {
 	var problems []string
 
@@ -144,7 +155,7 @@ func (c Config) Validate() error {
 	}
 
 	switch {
-	case c.Kind.IsLocalCLI():
+	case c.Kind.IsLocalCLI() && c.Kind != KindClaudeCodeAgent:
 		if c.BaseURL != "" || c.APIKey != "" || len(c.Headers) != 0 || c.TLS != (TLSConfig{}) {
 			problems = append(problems, "CLI runtimes use local authentication; base_url, api_key, headers and TLS must be empty")
 		}
@@ -168,6 +179,26 @@ func (c Config) Validate() error {
 		if u.Fragment != "" {
 			problems = append(problems, "base_url must not contain a fragment")
 		}
+	}
+
+	if c.Kind == KindClaudeCodeAgent {
+		if !strings.HasPrefix(c.BaseURL, "https://") || len(c.Headers) > 0 || c.TLS != (TLSConfig{}) {
+			problems = append(problems, "claude_code_agent requires HTTPS without custom headers or TLS overrides")
+		}
+		if c.APIKey == "" || strings.ContainsAny(c.APIKey, "\r\n") || c.APIKey != strings.TrimSpace(c.APIKey) {
+			problems = append(problems, "claude_code_agent requires a local API key")
+		}
+		if c.AgentImage == "" || strings.HasPrefix(c.AgentImage, "-") || strings.ContainsAny(c.AgentImage, " \t\r\n") {
+			problems = append(problems, "agent_image must name a locally installed Docker image")
+		}
+		if c.AgentMaxTurns < 1 || c.AgentMaxTurns > 64 || len(c.Models) == 0 || len(c.Models) > 256 {
+			problems = append(problems, "claude_code_agent requires 1-256 models and agent_max_turns in [1,64]")
+		}
+		if c.MaxConcurrent < 1 || c.RequestTimeout <= 0 || c.StreamIdleTimeout <= 0 {
+			problems = append(problems, "claude_code_agent requires positive concurrency and deadlines")
+		}
+	} else if c.AgentImage != "" || c.AgentMaxTurns != 0 {
+		problems = append(problems, "agent_image and agent_max_turns require claude_code_agent")
 	}
 
 	seenModels := make(map[string]bool, len(c.Models))

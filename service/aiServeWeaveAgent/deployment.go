@@ -102,7 +102,7 @@ func validateDeployment(cfg *agentconfig.Config) error {
 		}
 	}
 	for _, declared := range cfg.Runtimes {
-		if declared.APIKeyFile == "" || !runtime.Kind(declared.Kind).IsHosted() {
+		if declared.APIKeyFile == "" || !runtime.Kind(declared.Kind).UsesProviderKey() {
 			continue
 		}
 		// A key file must be private and readable; startup would otherwise

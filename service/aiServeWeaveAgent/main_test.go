@@ -521,3 +521,35 @@ func TestAPIMartRegistryDiscovery(t *testing.T) {
 		t.Fatal("not an image adapter")
 	}
 }
+
+func TestClaudeCodeAgentLocalPolicy(t *testing.T) {
+	t.Setenv("AISW_TEST_UPSTREAM", "fake-local-key")
+	local := runtimesFromConfig([]agentconfig.RuntimeConfig{{
+		ID: "local-agent", Kind: "claude_code_agent", APIKeyEnv: "AISW_TEST_UPSTREAM", Models: "deepseek-flash", AgentImage: "custom:local", AgentMaxTurns: 4,
+	}})
+	cfg := local[0].Normalize()
+	if cfg.BaseURL != "https://api.deepseek.com/anthropic" || cfg.APIKey != "fake-local-key" || cfg.AgentMaxTurns != 4 || cfg.AgentImage != "custom:local" || cfg.MaxConcurrent != 1 || cfg.Validate() != nil {
+		t.Fatal("invalid local defaults")
+	}
+	deps := newDependencies(slog.New(slog.DiscardHandler), metrics.New())
+	reg, err := newRegistry(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reg.Create(cfg, deps); err == nil {
+		t.Fatal("undeclared agent admitted")
+	}
+	reg, err = newRegistry(local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.MaxConcurrent = 9
+	rt, err := reg.Create(cfg, deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	if rt.Descriptor().MaxConcurrent != 1 {
+		t.Error("remote limits replaced local policy")
+	}
+}

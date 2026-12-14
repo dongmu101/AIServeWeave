@@ -1,5 +1,7 @@
 # Claude Code CLI 运行时
 
+如需 DeepSeek 上游和本机工具，请使用独立的 [Claude Code Agent](../cliagent/CLAUDE_AGENT.md)。本页的订阅适配器不加载该配置。
+
 [Claude Code 官方文档与适配代码](../../../docs/cli-reference.md#claude-code)
 
 同一 Agent 对同一登录目录最多同时运行 8 个 CLI，多个运行时共用这些名额。确认账号受限后会持久停用，停止推理、计数与后台探测。停用范围、告警与手工恢复见 [Agent 账号保护与恢复](../README.md#claude-账号保护与恢复)。

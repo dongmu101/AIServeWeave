@@ -25,6 +25,8 @@ const (
 	// KindClaude names the locally declared Claude Code Messages adapter.
 	// KindClaude 表示本地声明的 Claude Code Messages 适配器。
 	KindClaude Kind = "claude"
+	// KindClaudeCodeAgent runs Claude Code in a disposable local container.
+	KindClaudeCodeAgent Kind = "claude_code_agent"
 
 	// Agent-local headless CLI text adapters live in
 	// service/aiServeWeaveAgent/cliagent.
@@ -98,15 +100,12 @@ const (
 	KindAnthropicCompatible Kind = "anthropic_compatible"
 )
 
-// IsLocalCLI reports whether k is an Agent-local CLI backend with local
-// authentication rather than an HTTP address or forwarded credentials.
-// The Gemini CLI image extension reads its API key from the local environment.
-//
-// IsLocalCLI 报告 k 是否为 Agent 本地 CLI 后端：仅在本机鉴权，不接受 HTTP
-// 地址或转发凭据。Gemini CLI 生图扩展使用本机环境变量中的 API Key。
+// IsLocalCLI identifies node-side processes for admission. Only claude_code_agent
+// also uses a locally configured HTTP provider key.
+// 本机 CLI 按进程准入。只有 claude_code_agent 还使用本地声明的 HTTP 上游。
 func (k Kind) IsLocalCLI() bool {
 	switch k {
-	case KindCodex, KindClaude, KindGrok, KindOpenCode, KindCursor, KindCodeBuddy, KindQoder, KindPi, KindAntigravity, KindGeminiCLI:
+	case KindCodex, KindClaude, KindClaudeCodeAgent, KindGrok, KindOpenCode, KindCursor, KindCodeBuddy, KindQoder, KindPi, KindAntigravity, KindGeminiCLI:
 		return true
 	}
 	return false
@@ -143,6 +142,9 @@ func (k Kind) IsHosted() bool {
 	return false
 }
 
+// UsesProviderKey includes the local CLI whose upstream is authenticated by the Agent.
+func (k Kind) UsesProviderKey() bool { return k.IsHosted() || k == KindClaudeCodeAgent }
+
 // defaultBaseURLs are the documented API roots Normalize fills in when a
 // hosted runtime leaves base_url empty. OpenAI-compatible roots include the
 // version segment, as each provider documents for its SDK base_url; the
@@ -154,15 +156,16 @@ func (k Kind) IsHosted() bool {
 // Anthropic 根地址不含版本段，与 ANTHROPIC_BASE_URL 一致。*_compatible 种类没有
 // 默认值。
 var defaultBaseURLs = map[Kind]string{
-	KindOpenAI:    "https://api.openai.com/v1",
-	KindAPIMart:   "https://api.apimart.ai",
-	KindGemini:    "https://generativelanguage.googleapis.com/v1beta/openai",
-	KindDeepSeek:  "https://api.deepseek.com/v1",
-	KindKimi:      "https://api.moonshot.cn/v1",
-	KindQwen:      "https://dashscope.aliyuncs.com/compatible-mode/v1",
-	KindZhipu:     "https://open.bigmodel.cn/api/paas/v4",
-	KindMiniMax:   "https://api.minimaxi.com/v1",
-	KindAnthropic: "https://api.anthropic.com",
+	KindClaudeCodeAgent: "https://api.deepseek.com/anthropic",
+	KindOpenAI:          "https://api.openai.com/v1",
+	KindAPIMart:         "https://api.apimart.ai",
+	KindGemini:          "https://generativelanguage.googleapis.com/v1beta/openai",
+	KindDeepSeek:        "https://api.deepseek.com/v1",
+	KindKimi:            "https://api.moonshot.cn/v1",
+	KindQwen:            "https://dashscope.aliyuncs.com/compatible-mode/v1",
+	KindZhipu:           "https://open.bigmodel.cn/api/paas/v4",
+	KindMiniMax:         "https://api.minimaxi.com/v1",
+	KindAnthropic:       "https://api.anthropic.com",
 }
 
 // DefaultBaseURL returns the documented API root for a hosted kind, or "".
@@ -204,6 +207,9 @@ type Config struct {
 	// Models 是运维为无法列出自身模型的端点声明的模型目录。设置后，托管运行时
 	// 发布的正是这些 ID，而不是端点返回的列表。仅限本地，从不通过隧道接收。
 	Models []string
+	// Local-only Claude Code sandbox policy, never populated from tunnel specs.
+	AgentImage    string
+	AgentMaxTurns int
 	// ReasoningParser names a fallback that splits reasoning out of the
 	// reply text for a backend that leaves it inline: ReasoningParserThinkTags
 	// or ReasoningParserThinkTagsPrefilled. Empty means none. It never

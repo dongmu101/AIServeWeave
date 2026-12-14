@@ -168,12 +168,11 @@ func (f *fleet) startAgent(seeds []string) {
 	if f.backend.IsLocalCLI() {
 		backendURL = ""
 	}
-	if err := f.manager.Add(ctx, runtime.Config{
-		ID:            "backend-1",
-		Kind:          f.backend,
-		BaseURL:       backendURL,
-		MaxConcurrent: 8,
-	}); err != nil {
+	cfg := runtime.Config{ID: "backend-1", Kind: f.backend, BaseURL: backendURL, MaxConcurrent: 8}
+	if f.backend == runtime.KindClaudeCodeAgent {
+		cfg.APIKey, cfg.Models = "fixture", []string{"deepseek-flash"}
+	}
+	if err := f.manager.Add(ctx, cfg); err != nil {
 		f.t.Fatalf("adding the backend: %v", err)
 	}
 	allowed := []string{"backend-1"}

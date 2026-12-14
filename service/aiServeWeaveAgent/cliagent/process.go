@@ -29,8 +29,8 @@ var (
 	// ErrRPC means the CLI rejected a discovery request; its message is withheld.
 	// ErrRPC 表示 CLI 拒绝了发现请求，不暴露原始错误正文。
 	ErrRPC = errors.New("cliagent: CLI rejected a request")
-	// ErrUnexpectedTool means the CLI attempted a tool call, which this package never allows.
-	// ErrUnexpectedTool 表示 CLI 试图调用工具，本包从不允许。
+	// ErrUnexpectedTool rejects tool calls outside the container adapter.
+	// ErrUnexpectedTool 表示非容器适配器遇到了本机工具调用。
 	ErrUnexpectedTool = errors.New("cliagent: CLI attempted a tool call")
 	// ErrTurn means the headless turn failed; CLI output is withheld.
 	// ErrTurn 表示 headless 回合失败，不暴露 CLI 输出。

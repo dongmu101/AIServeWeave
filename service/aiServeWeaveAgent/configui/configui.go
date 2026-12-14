@@ -364,7 +364,7 @@ func formValuesFromConfig(cfg *agentconfig.Config) formValues {
 		if hasAccountDir(runtime.Kind(rc.Kind)) {
 			line = rc.ID + "," + rc.Kind + "," + rc.AccountDir
 		}
-		if runtime.Kind(rc.Kind).IsHosted() && (rc.APIKeyEnv != "" || rc.Models != "") {
+		if runtime.Kind(rc.Kind).UsesProviderKey() && (rc.APIKeyEnv != "" || rc.Models != "") {
 			line += "," + rc.APIKeyEnv + "," + strings.Join(rc.Models.IDs(), " ")
 		}
 		runtimeLines = append(runtimeLines, line)
@@ -459,6 +459,7 @@ func keepFileOnlyRuntimeFields(next, saved []agentconfig.RuntimeConfig) {
 	for i := range next {
 		for _, old := range saved {
 			if old.ID == next[i].ID && old.Kind == next[i].Kind {
+				next[i].AgentImage, next[i].AgentMaxTurns = old.AgentImage, old.AgentMaxTurns
 				next[i].ReasoningParser = old.ReasoningParser
 				next[i].ProbeTimeout = old.ProbeTimeout
 				next[i].ShareUpstreamConnections = old.ShareUpstreamConnections
@@ -544,7 +545,7 @@ func parseRuntimes(s string) []agentconfig.RuntimeConfig {
 		if hasAccountDir(k) {
 			rc.BaseURL, rc.AccountDir = "", strings.TrimSpace(rest)
 		}
-		if k.IsHosted() {
+		if k.UsesProviderKey() {
 			fields := append(strings.SplitN(rest, ",", 3), "", "")
 			rc.BaseURL, rc.APIKeyEnv = strings.TrimSpace(fields[0]), strings.TrimSpace(fields[1])
 			rc.Models = agentconfig.ModelList(strings.Join(agentconfig.ModelList(fields[2]).IDs(), " "))

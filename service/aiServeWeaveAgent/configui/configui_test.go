@@ -311,3 +311,15 @@ func TestGeminiImageConfigRoundTrip(t *testing.T) {
 		t.Fatalf("reloaded declaration=%q, want gemini-local,gemini-cli,", got)
 	}
 }
+
+func TestClaudeCodeAgentSettingsRoundTrip(t *testing.T) {
+	cfg := &agentconfig.Config{Runtimes: []agentconfig.RuntimeConfig{{ID: "local", Kind: "claude_code_agent", Models: "deepseek-flash", AgentMaxTurns: 6, AgentImage: "custom:local", APIKeyFile: "secret.key"}}}
+	next := parseRuntimes(formValuesFromConfig(cfg).Runtimes)
+	keepFileOnlyRuntimeFields(next, cfg.Runtimes)
+	if err := applyAPIKeys("", next, url.Values{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(next) != 1 || next[0] != cfg.Runtimes[0] {
+		t.Errorf("lost settings: %+v", next)
+	}
+}

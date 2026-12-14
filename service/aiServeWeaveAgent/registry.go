@@ -165,6 +165,10 @@ func newReloadableRegistry(local *localDeclarations) (runtime.Registry, error) {
 				return nil, &runtime.RuntimeError{Code: runtime.ErrorInvalidConfig, RuntimeID: cfg.ID, Kind: cfg.Kind,
 					Message: "runtime kind must be declared in the local Agent configuration"}
 			}
+			if cfg.Kind == runtime.KindClaudeCodeAgent {
+				// Pin the entire execution and upstream policy, including limits.
+				return build(own, deps)
+			}
 			cfg.AccountDir = own.AccountDir
 			cfg.DisableSharedUpstream = own.DisableSharedUpstream
 			cfg.DisableStartupCache = own.DisableStartupCache

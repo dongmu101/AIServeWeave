@@ -282,34 +282,36 @@ type GatewayConfig struct {
 type RuntimeConfig struct {
 	ID   string `yaml:"id"`
 	Kind string `yaml:"kind"`
-	// BaseURL is empty for local CLI kinds, which use the CLI's own login,
+	// BaseURL is empty for login-based CLI kinds, which use the CLI's own login,
 	// and optional for hosted providers, which default to the official
 	// endpoint.
-	// BaseURL 对本机 CLI 种类留空（使用 CLI 自己的登录），对托管供应商可选
+	// BaseURL 对使用登录的 CLI 留空（使用 CLI 自己的登录），对托管供应商可选
 	// （默认使用官方端点）。
 	BaseURL string `yaml:"base_url,omitempty"`
 	// APIKeyEnv names the environment variable holding a hosted provider's
 	// API key. The file stores only that name, never the key itself. It is
-	// read for hosted kinds only.
+	// read for hosted kinds and claude_code_agent.
 	// APIKeyEnv 指定保存托管供应商 API Key 的环境变量名。文件只保存变量名，
-	// 从不保存 Key 本身。只对托管种类读取。
+	// 从不保存 Key 本身。适用于托管种类和 claude_code_agent。
 	APIKeyEnv string `yaml:"api_key_env,omitempty"`
 	// APIKeyFile is the path of a private file holding a hosted provider's
 	// API key, the same file-path convention as cert_file: the YAML stores
 	// the path, never the key. The setup page writes such files under the
 	// config directory's keys/ folder. When set it takes precedence over
-	// APIKeyEnv. It is read for hosted kinds only.
+	// APIKeyEnv. It is read for hosted kinds and claude_code_agent.
 	//
 	// APIKeyFile 是保存托管供应商 API Key 的私有文件路径，与 cert_file 同一约定：YAML
 	// 只保存路径，从不保存 Key。设置页面把这类文件写在配置目录的 keys/ 下。设置后
-	// 优先于 APIKeyEnv。只对托管种类读取。
+	// 优先于 APIKeyEnv。适用于托管种类和 claude_code_agent。
 	APIKeyFile string `yaml:"api_key_file,omitempty"`
 	// Models declares the catalogue for a hosted endpoint that cannot list
 	// its own models; when set it is authoritative. See ModelList for the
 	// accepted spellings.
 	// Models 为无法列出自身模型的托管端点声明模型目录；设置后以它为准。可接受的
 	// 写法见 ModelList。
-	Models ModelList `yaml:"models,omitempty"`
+	Models        ModelList `yaml:"models,omitempty"`
+	AgentImage    string    `yaml:"agent_image,omitempty"`
+	AgentMaxTurns int       `yaml:"agent_max_turns,omitempty"`
 	// ReasoningParser is runtime.Config.ReasoningParser: "think_tags" or
 	// "think_tags_prefilled" splits inline <think> reasoning out of the
 	// replies of an OpenAI-compatible backend that does not separate it
@@ -529,6 +531,12 @@ func Save(path string, cfg *Config) error {
 		}
 		if rc.Models != "" {
 			entry["models"] = string(rc.Models)
+		}
+		if rc.AgentImage != "" {
+			entry["agent_image"] = rc.AgentImage
+		}
+		if rc.AgentMaxTurns != 0 {
+			entry["agent_max_turns"] = rc.AgentMaxTurns
 		}
 		if rc.ReasoningParser != "" {
 			entry["reasoning_parser"] = rc.ReasoningParser

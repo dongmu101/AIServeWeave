@@ -214,3 +214,25 @@ func TestCodexConfigIsLocalOnly(t *testing.T) {
 		})
 	}
 }
+
+func TestClaudeCodeAgentValidation(t *testing.T) {
+	cfg := Config{ID: "sandbox", Kind: KindClaudeCodeAgent, Models: []string{"deepseek-flash"}, APIKey: "key"}.Normalize()
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*Config){
+		"plaintext": func(c *Config) { c.BaseURL = "http://api.example.com" },
+		"key":       func(c *Config) { c.APIKey = "" },
+		"catalog":   func(c *Config) { c.Models = nil },
+		"image":     func(c *Config) { c.AgentImage = "--privileged" },
+		"turns":     func(c *Config) { c.AgentMaxTurns = 65 },
+		"legacy":    func(c *Config) { c.Kind = KindClaude },
+		"headers":   func(c *Config) { c.Headers = map[string]string{"X-Override": "host"} },
+	} {
+		bad := cfg
+		change(&bad)
+		if bad.Validate() == nil {
+			t.Errorf("accepted %s", name)
+		}
+	}
+}

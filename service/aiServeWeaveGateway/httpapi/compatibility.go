@@ -13,14 +13,15 @@ import (
 // advisoryOutputLimit 列出输出上限只被接收、不被执行的后端：不提供该选项的
 // headless CLI。
 var advisoryOutputLimit = map[runtime.Kind]string{
-	runtime.KindCodex:       "Codex",
-	runtime.KindGrok:        "Grok",
-	runtime.KindOpenCode:    "OpenCode",
-	runtime.KindCursor:      "Cursor",
-	runtime.KindCodeBuddy:   "CodeBuddy",
-	runtime.KindQoder:       "Qoder",
-	runtime.KindPi:          "Pi",
-	runtime.KindAntigravity: "Antigravity",
+	runtime.KindClaudeCodeAgent: "Claude Code Agent",
+	runtime.KindCodex:           "Codex",
+	runtime.KindGrok:            "Grok",
+	runtime.KindOpenCode:        "OpenCode",
+	runtime.KindCursor:          "Cursor",
+	runtime.KindCodeBuddy:       "CodeBuddy",
+	runtime.KindQoder:           "Qoder",
+	runtime.KindPi:              "Pi",
+	runtime.KindAntigravity:     "Antigravity",
 }
 
 // writeOutputLimitWarning reports advisory limits only for the backend that actually served the request.

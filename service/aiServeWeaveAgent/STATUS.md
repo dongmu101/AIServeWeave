@@ -1,5 +1,11 @@
 # 7x-agent
 
+## DeepSeek 与 Claude Code Agent（2026-12-14）
+
+新增 [claude_code_agent](cliagent/CLAUDE_AGENT.md)。本地设置页支持上游、Key 和模型，YAML 可指定镜像及回合数。默认关闭。单次请求使用独立容器，读取预置技能、钩子及记忆，不持久化用户修改。
+
+本机真实 DeepSeek Flash 经 Gateway、mTLS 和 Claude Code 2.1.346 完成两次上游调用，回复匹配容器 Bash 生成的随机 UUID。此后将用量汇总移至 Agent 的 HTTPS 响应读取处，用模拟上游和真实容器复验。Agent 全包、Gateway HTTP 与端到端测试通过。未部署到生产节点。
+
 ## Claude Code 启动请求缓存（2026-12-14）
 
 [启动请求缓存](README.md#启动请求缓存)命中后不再重发上游请求。超过 10 分钟后，由下一次匹配的 CLI 请求更新缓存。Agent 全包测试和启动缓存五轮竞态测试通过，模拟上游覆盖 `policy_limits`、`eval`、`eval-authed` 以及关闭后拒绝迟到写入。尚未在真实上游验收。

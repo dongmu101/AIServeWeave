@@ -94,6 +94,14 @@ func NewFactory(executable string) runtime.Factory {
 		if err := cfg.Validate(); err != nil {
 			return nil, err
 		}
+		if cfg.Kind == runtime.KindClaudeCodeAgent {
+			if deps.HTTPClient == nil || !validAgentModels(cfg.Models) {
+				return nil, &runtime.RuntimeError{Code: runtime.ErrorInvalidConfig, Kind: cfg.Kind, RuntimeID: cfg.ID, Message: "invalid Claude Code Agent models or HTTP client"}
+			}
+			local := *spec
+			local.Discover = func(c *call) ([]string, error) { return discoverAgent(c, cfg) }
+			spec = &local
+		}
 		if cfg.Kind == runtime.KindAntigravity {
 			cfg.MaxConcurrent = cliprocess.AccountConcurrency(cfg.MaxConcurrent)
 		}
@@ -541,6 +549,9 @@ func (r *Runtime) ChatStream(parent context.Context, req runtime.ChatRequest) (r
 		}
 		err := withHome(r.spec, r.executable, r.env, func(c *call) error {
 			c.ctx, c.touch = ctx, touch
+			if r.spec.Kind == runtime.KindClaudeCodeAgent {
+				return r.runAgent(c, model, prompt, emit)
+			}
 			return runTurn(c, model, prompt, req.Reasoning, output, emit)
 		})
 		if cause := context.Cause(ctx); err != nil && cause != nil && !errors.Is(cause, errFinished) {
