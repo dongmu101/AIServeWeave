@@ -306,7 +306,7 @@ func TestClaudeEmptyWindowRetryIsBoundedAndPerAccount(t *testing.T) {
 			t.Fatalf("after failure %d: delay=%s, want %dm", i+1, delay, minutes)
 		}
 		clock.now = clock.now.Add(delay)
-		m.refresh(t.Context(), time.Hour)
+		m.refresh(t.Context(), time.Hour, "scheduled")
 	}
 	// Recovery at minute 28 leaves the other account due at minute 60.
 	// 第 28 分钟恢复后，另一账户仍在第 60 分钟到期。

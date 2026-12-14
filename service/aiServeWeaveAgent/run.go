@@ -55,7 +55,7 @@ func run(logger *slog.Logger, opts *tunnelOptions, mpOpts *modelPullOptions, cmO
 
 	deps := newDependencies(logger, metricsRegistry)
 	// 所有 CLI 运行时共享额度状态，已知额度耗尽时可在本地拒绝请求。
-	cliUsage := newCLIUsageMonitor(declaredRuntimes, deps.Clock)
+	cliUsage := newCLIUsageMonitor(declaredRuntimes, deps.Clock, logger)
 	deps.Quota = cliUsage
 	// 在首次心跳和请求到达前完成主机负载采样。
 	admissionController := admOpts.controller(deps.Clock, metricsRegistry, logger)

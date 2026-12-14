@@ -187,6 +187,16 @@ Gateway 的 `POST /v1/messages/count_tokens` 使用独立隧道操作。Claude A
 
 ### 额度查询诊断
 
+在 `INFO` 级别下，Agent 额度监视器每次尝试读取 Claude 额度，都会在同批查询结束后记录一条 `Claude Code quota query finished`。按 `runtime_id` 和 `started_at` 可以核对查询频率。心跳读取快照、因限频合并的刷新和已经停用的账户不会产生这条日志。一次尝试包含本地并发检查和登录检查，可能在调用 `get_usage` 前结束。日志无法统计 CLI 实际发送的上游 HTTP 请求。
+
+| 字段 | 含义 |
+| --- | --- |
+| `trigger` | `startup` 监视器启动，`scheduled` 定时查询，`retry` 失败后重试，`limit_event` 限额事件，`settings` 本地设置页打开、轮询或手动刷新 |
+| `started_at`、`duration_ms` | 本账户查询的开始时间和耗时，不计等待其他账户完成的时间 |
+| `status` | 本次查询结果。成功为 `ready`，未提供额度为 `unavailable`，需要登录为 `unauthorized`，其他失败为 `error` |
+| `used_cache`、`checked_at` | 是否沿用 Agent 旧读数，以及当前读数的原始查询时间。没有读数时省略 `checked_at`。CLI 内部缓存对 Agent 不可见 |
+| `next_query_at` | 按本批结果预计的下次后台查询时间。设置页、限额事件或其他账户的变化可能调整时间。没有后台计划时为 `null` |
+
 Agent 发送 `get_usage` 时沿用 Claude CLI 的默认行为。CLI 可能扫描近期本地会话来生成行为统计，Agent 不保存或上报这些统计。`rate_limits_available` 是 CLI 返回的字段，安装脚本不设置它。即使该字段为 `true`，本次 `rate_limits` 也可能为空。Agent 单独解析各个额度窗口，某个窗口缺失或格式异常时仍展示其余有效窗口。查询失败时检查 Agent 日志中的 `Claude Code quota query failed`，按 `reason` 区分原因。
 
 - `get_usage_rejected` 表示 CLI 对控制请求返回失败，`missing_response` 表示未收到对应应答。

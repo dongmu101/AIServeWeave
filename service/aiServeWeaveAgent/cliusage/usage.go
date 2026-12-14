@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sync"
 	"time"
@@ -93,6 +94,8 @@ func (p pollState) nextRetry(err error) time.Duration {
 // Monitor 将额度查询限制为每分钟一批，每个 CLI 最多一个查询进程。
 type Monitor struct {
 	clock       runtime.Clock
+	logger      *slog.Logger
+	interval    time.Duration // Run's base interval, zero while stopped / 后台查询基础间隔，未运行时为零
 	providers   []Provider
 	mu          sync.Mutex
 	refreshing  bool
@@ -139,7 +142,13 @@ const StaleAfter = 15 * time.Minute
 // supported local CLI kind.
 // NewMonitor 为每个受支持本地 CLI 种类的已声明运行时最多选取一个查询来源。
 func NewMonitor(clock runtime.Clock, providers []Provider) *Monitor {
-	m := &Monitor{clock: clock, nudges: make(chan struct{}, 1), reschedule: make(chan struct{}, 1)}
+	return NewMonitorWithLogger(clock, providers, nil)
+}
+
+// NewMonitorWithLogger records Claude quota query outcomes using the Agent logger.
+// NewMonitorWithLogger 使用 Agent 日志记录 Claude 额度查询结果。
+func NewMonitorWithLogger(clock runtime.Clock, providers []Provider, logger *slog.Logger) *Monitor {
+	m := &Monitor{clock: clock, logger: logger, nudges: make(chan struct{}, 1), reschedule: make(chan struct{}, 1)}
 	m.Replace(providers)
 	return m
 }
@@ -251,16 +260,20 @@ func (m *Monitor) Run(ctx context.Context, interval time.Duration) {
 		m.mu.Unlock()
 		return
 	}
-	m.running = true
+	m.running, m.interval = true, interval
 	m.mu.Unlock()
-	defer func() { m.mu.Lock(); m.running = false; m.mu.Unlock() }()
-	m.refresh(ctx, 0)
+	defer func() { m.mu.Lock(); m.running, m.interval = false, 0; m.mu.Unlock() }()
+	m.refresh(ctx, 0, "startup")
 	for {
 		next, ok := m.wait(ctx, interval)
 		if !ok {
 			return
 		}
-		m.refresh(ctx, next)
+		trigger := "scheduled"
+		if next == 0 {
+			trigger = "limit_event"
+		}
+		m.refresh(ctx, next, trigger)
 	}
 }
 
@@ -380,7 +393,7 @@ func (m *Monitor) wait(ctx context.Context, interval time.Duration) (time.Durati
 // Refresh 在共同的 15 秒期限内并发查询固定来源。该批次不随 ctx 取消：结果是所有
 // 查看者共用的缓存，单个请求因页面刷新而中断时，不能写入一次失败并挡住此后一分钟的重试。
 func (m *Monitor) Refresh(ctx context.Context) {
-	if m.refresh(ctx, 0) {
+	if m.refresh(ctx, 0, "settings") {
 		select {
 		case m.reschedule <- struct{}{}:
 		default:
@@ -388,7 +401,7 @@ func (m *Monitor) Refresh(ctx context.Context) {
 	}
 }
 
-func (m *Monitor) refresh(ctx context.Context, interval time.Duration) bool {
+func (m *Monitor) refresh(ctx context.Context, interval time.Duration, trigger string) bool {
 	m.mu.Lock()
 	if m.refreshing || (!m.lastAttempt.IsZero() && m.clock.Now().Sub(m.lastAttempt) < time.Minute) {
 		m.mu.Unlock()
@@ -412,12 +425,15 @@ func (m *Monitor) refresh(ctx context.Context, interval time.Duration) bool {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancel()
 	var wg sync.WaitGroup
+	var queries []queryLog
 	for _, p := range providers {
 		if p.RestrictedAt != nil && !p.RestrictedAt().IsZero() {
 			continue
 		}
 		wg.Go(func() {
+			started := m.clock.Now()
 			account, err := p.Read(ctx)
+			elapsed := m.clock.Now().Sub(started)
 			if p.Kind != runtime.KindClaude || account.CheckedAt.IsZero() || err != nil {
 				account.CheckedAt = m.clock.Now()
 			}
@@ -438,6 +454,10 @@ func (m *Monitor) refresh(ctx context.Context, interval time.Duration) bool {
 			// 按 key 与 Source 而不是下标匹配：查询期间 Replace 可能已改变来源集合，已移除
 			// 或已换到另一份登录的运行时的结果直接丢弃。
 			m.mu.Lock()
+			query := queryLog{provider: p, trigger: trigger, started: started, elapsed: elapsed, status: account.Status}
+			if trigger == "scheduled" && m.polls[p.key()].retry > 0 {
+				query.trigger = "retry"
+			}
 			for i, current := range m.providers {
 				if current.key() == p.key() && current.Source == p.Source {
 					state := pollState{at: now}
@@ -459,12 +479,20 @@ func (m *Monitor) refresh(ctx context.Context, interval time.Duration) bool {
 					} else {
 						m.accounts[i] = account
 					}
+					if m.accounts[i].Status == "ready" {
+						query.checked = m.accounts[i].CheckedAt
+						query.usedCache = query.status != "ready"
+					}
 					break
 				}
+			}
+			if p.Kind == runtime.KindClaude && m.logger != nil {
+				queries = append(queries, query)
 			}
 			m.mu.Unlock()
 		})
 	}
 	wg.Wait()
+	m.logQueries(queries)
 	return true
 }

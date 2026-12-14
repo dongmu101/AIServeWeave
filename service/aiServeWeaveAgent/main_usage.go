@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log/slog"
 	"sync"
 	"time"
 
@@ -57,8 +58,8 @@ func cliUsageProviders(configs []runtime.Config) []cliusage.Provider {
 
 // newCLIUsageMonitor builds the monitor for the locally declared CLI backends.
 // newCLIUsageMonitor 为本地声明的 CLI 后端构造 monitor。
-func newCLIUsageMonitor(configs []runtime.Config, clock runtime.Clock) *cliusage.Monitor {
-	return cliusage.NewMonitor(clock, cliUsageProviders(configs))
+func newCLIUsageMonitor(configs []runtime.Config, clock runtime.Clock, logger *slog.Logger) *cliusage.Monitor {
+	return cliusage.NewMonitorWithLogger(clock, cliUsageProviders(configs), logger)
 }
 
 // usageRefresher re-selects the quota accounts from the effective local
