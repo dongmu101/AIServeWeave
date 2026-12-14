@@ -43,6 +43,7 @@
 package agentconfig
 
 import (
+	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveAgent/attachments"
 	"AIServeWeave/service/aiServeWeaveAgent/internal/localstate"
 	"bytes"
@@ -309,9 +310,10 @@ type RuntimeConfig struct {
 	// accepted spellings.
 	// Models 为无法列出自身模型的托管端点声明模型目录；设置后以它为准。可接受的
 	// 写法见 ModelList。
-	Models        ModelList `yaml:"models,omitempty"`
-	AgentImage    string    `yaml:"agent_image,omitempty"`
-	AgentMaxTurns int       `yaml:"agent_max_turns,omitempty"`
+	Models        ModelList         `yaml:"models,omitempty"`
+	ModelAliases  map[string]string `yaml:"model_aliases,omitempty"`
+	AgentImage    string            `yaml:"agent_image,omitempty"`
+	AgentMaxTurns int               `yaml:"agent_max_turns,omitempty"`
 	// ReasoningParser is runtime.Config.ReasoningParser: "think_tags" or
 	// "think_tags_prefilled" splits inline <think> reasoning out of the
 	// replies of an OpenAI-compatible backend that does not separate it
@@ -403,12 +405,10 @@ func (rc RuntimeConfig) ProbeTimeoutDuration() (time.Duration, error) {
 
 // ModelList is a model catalogue written either as one space- or
 // comma-separated string or as a YAML list; Load turns a list into the
-// string form. It is a string rather than a slice so RuntimeConfig stays
-// comparable with ==, which callers rely on.
+// string form.
 //
 // ModelList 是模型目录，既可以写成一个以空格或逗号分隔的字符串，也可以写成
-// YAML 列表；Load 会把列表转成字符串形式。它用字符串而不是切片，是为了让
-// RuntimeConfig 仍可用 == 比较，调用方依赖这一点。
+// YAML 列表；Load 会把列表转成字符串形式。
 type ModelList string
 
 // IDs splits the list on spaces and commas.
@@ -417,9 +417,26 @@ func (m ModelList) IDs() []string {
 	return strings.FieldsFunc(string(m), func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
 }
 
-// modelListHook decodes a YAML list into a ModelList.
-// modelListHook 把 YAML 列表解码为 ModelList。
-func modelListHook(from, to reflect.Type, data any) (any, error) {
+// Reject non-string aliases before Viper can coerce them to strings.
+// 在 Viper 自动转换之前检查别名类型，并把 YAML 模型列表解码成 ModelList。
+func modelConfigHook(from, to reflect.Type, data any) (any, error) {
+	if to == reflect.TypeOf(RuntimeConfig{}) {
+		fields, _ := data.(map[string]any)
+		raw, present := fields["model_aliases"]
+		if !present {
+			return data, nil
+		}
+		aliases, ok := raw.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("model_aliases must be a mapping")
+		}
+		for _, value := range aliases {
+			if _, ok := value.(string); !ok {
+				return nil, fmt.Errorf("model_aliases values must be strings")
+			}
+		}
+		return data, nil
+	}
 	if to != reflect.TypeOf(ModelList("")) || from.Kind() != reflect.Slice {
 		return data, nil
 	}
@@ -436,6 +453,47 @@ func modelListHook(from, to reflect.Type, data any) (any, error) {
 		parts = append(parts, s)
 	}
 	return strings.Join(parts, " "), nil
+}
+
+// Viper folds mapping keys to lower case. Restore upstream ID spelling
+// from models without ever folding the public alias value.
+func (rc *RuntimeConfig) resolveAliases() error {
+	if len(rc.ModelAliases) == 0 {
+		return nil
+	}
+	if runtime.Kind(rc.Kind) != runtime.KindClaudeCodeAgent {
+		return fmt.Errorf("model_aliases requires claude_code_agent")
+	}
+	// Use the spelling in models for both saved YAML and the upstream request.
+	byKey := make(map[string]string)
+	var models []string
+	seen := map[string]bool{}
+	for _, id := range rc.Models.IDs() {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		models = append(models, id)
+		key := strings.ToLower(id)
+		if _, exists := byKey[key]; exists {
+			byKey[key] = "" // multiple upstream IDs share this case-insensitive key
+		} else {
+			byKey[key] = id
+		}
+	}
+	aliases := make(map[string]string, len(rc.ModelAliases))
+	for name, alias := range rc.ModelAliases {
+		id := byKey[strings.ToLower(name)]
+		if _, duplicate := aliases[id]; id == "" || duplicate {
+			return fmt.Errorf("model_aliases key %q must match exactly one entry in models", name)
+		}
+		aliases[id] = alias
+	}
+	if _, _, err := (runtime.Config{Models: models, ModelAliases: aliases}).ClaudeAgentModels(); err != nil {
+		return err
+	}
+	rc.ModelAliases = aliases
+	return nil
 }
 
 // Load reads and parses a -config file at path. A parse error is wrapped
@@ -461,7 +519,11 @@ func Load(path string) (*Config, error) {
 	if err := cfg.Admission.Validate(); err != nil {
 		return nil, fmt.Errorf("agentconfig: %s: %w", path, err)
 	}
-	for _, rc := range cfg.Runtimes {
+	for i := range cfg.Runtimes {
+		rc := &cfg.Runtimes[i]
+		if err := rc.resolveAliases(); err != nil {
+			return nil, fmt.Errorf("agentconfig: %s: runtime %q: %w", path, rc.ID, err)
+		}
 		if _, err := rc.ProbeTimeoutDuration(); err != nil {
 			return nil, fmt.Errorf("agentconfig: %s: %w", path, err)
 		}
@@ -531,6 +593,13 @@ func Save(path string, cfg *Config) error {
 		}
 		if rc.Models != "" {
 			entry["models"] = string(rc.Models)
+		}
+		if len(rc.ModelAliases) != 0 {
+			// Validate before overwriting the file, including after a UI model list edit.
+			if err := rc.resolveAliases(); err != nil {
+				return fmt.Errorf("agentconfig: runtime %q: %w", rc.ID, err)
+			}
+			entry["model_aliases"] = rc.ModelAliases
 		}
 		if rc.AgentImage != "" {
 			entry["agent_image"] = rc.AgentImage
@@ -602,17 +671,17 @@ func nonZeroYAMLFields(section any) map[string]any {
 
 // withYAMLTags is the viper.DecoderConfigOption that makes Load's
 // v.Unmarshal read Config's "yaml" struct tags (see structTagName) instead
-// of viper's own default "mapstructure" tag, and adds modelListHook in front
+// of viper's own default "mapstructure" tag, and adds modelConfigHook in front
 // of viper's own decode hooks.
 //
 // withYAMLTags 是让 Load 的 v.Unmarshal 读取 Config 的 "yaml" 结构体标签
 // （见 structTagName）、而不是 viper 自己默认的 "mapstructure" 标签的
-// viper.DecoderConfigOption，并在 viper 自带的解码钩子之前加上 modelListHook。
+// viper.DecoderConfigOption，并在 viper 自带的解码钩子之前加上 modelConfigHook。
 func withYAMLTags(dc *mapstructure.DecoderConfig) {
 	dc.TagName = structTagName
 	if dc.DecodeHook == nil {
-		dc.DecodeHook = modelListHook
+		dc.DecodeHook = modelConfigHook
 		return
 	}
-	dc.DecodeHook = mapstructure.ComposeDecodeHookFunc(modelListHook, dc.DecodeHook)
+	dc.DecodeHook = mapstructure.ComposeDecodeHookFunc(modelConfigHook, dc.DecodeHook)
 }

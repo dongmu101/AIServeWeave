@@ -54,8 +54,9 @@ type Runtime struct {
 	models map[string]bool // last successfully discovered catalogue / 最近一次成功发现的模型目录
 	// variants maps a base name to its level variants, see cliSpec.EffortVariants.
 	// variants 把基础名映射到其各档位变体，见 cliSpec.EffortVariants。
-	variants map[string]map[string]string
-	wg       sync.WaitGroup
+	variants  map[string]map[string]string
+	upstreams map[string]string // immutable public ID → Claude Code upstream model
+	wg        sync.WaitGroup
 }
 
 var _ runtime.InferenceRuntime = (*Runtime)(nil)
@@ -94,19 +95,25 @@ func NewFactory(executable string) runtime.Factory {
 		if err := cfg.Validate(); err != nil {
 			return nil, err
 		}
+		var upstreams map[string]string
 		if cfg.Kind == runtime.KindClaudeCodeAgent {
-			if deps.HTTPClient == nil || !validAgentModels(cfg.Models) {
+			if deps.HTTPClient == nil {
 				return nil, &runtime.RuntimeError{Code: runtime.ErrorInvalidConfig, Kind: cfg.Kind, RuntimeID: cfg.ID, Message: "invalid Claude Code Agent models or HTTP client"}
 			}
+			ids, resolved, err := cfg.ClaudeAgentModels()
+			if err != nil {
+				return nil, err
+			}
+			upstreams = resolved
 			local := *spec
-			local.Discover = func(c *call) ([]string, error) { return discoverAgent(c, cfg) }
+			local.Discover = func(c *call) ([]string, error) { return discoverAgent(c, cfg.AgentImage, ids) }
 			spec = &local
 		}
 		if cfg.Kind == runtime.KindAntigravity {
 			cfg.MaxConcurrent = cliprocess.AccountConcurrency(cfg.MaxConcurrent)
 		}
 		root, cancel := context.WithCancel(context.Background())
-		return &Runtime{spec: spec, cfg: cfg, deps: deps, executable: executable, env: os.Environ(), root: root, cancel: cancel,
+		return &Runtime{spec: spec, cfg: cfg, upstreams: upstreams, deps: deps, executable: executable, env: os.Environ(), root: root, cancel: cancel,
 			limiter: runtime.NewLimiter(cfg.MaxConcurrent)}, nil
 	}
 }
@@ -301,6 +308,9 @@ func (r *Runtime) knownModel(id string) bool {
 // cliModel 返回某个请求要传给 CLI 的模型 ID：model 是基础名时为 reasoning 选中的
 // 变体（见 effortVariants），否则就是 model 本身。
 func (r *Runtime) cliModel(model string, reasoning *runtime.ReasoningConfig) string {
+	if r.upstreams != nil {
+		return r.upstreams[model]
+	}
 	r.mu.Lock()
 	levels := r.variants[model]
 	r.mu.Unlock()

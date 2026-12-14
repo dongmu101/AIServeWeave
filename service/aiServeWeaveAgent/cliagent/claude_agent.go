@@ -21,19 +21,8 @@ import (
 //go:embed claude_agent.cjs
 var agentRunner string
 
-const agentSuffix = "-agent"
-
 func init() {
 	register(&cliSpec{Kind: runtime.KindClaudeCodeAgent, Label: "Claude Code Agent", Executables: []string{"docker"}})
-}
-
-func validAgentModels(models []string) bool {
-	for _, id := range models {
-		if !modelID.MatchString(id) || !modelID.MatchString(id+agentSuffix) {
-			return false
-		}
-	}
-	return true
 }
 
 // No host bind mounts, Docker socket, credentials or external network.
@@ -45,9 +34,9 @@ func sandboxArgs(name string) []string {
 		"--env", "HOME=/tmp/home", "--workdir=/tmp", "--log-driver=none"}
 }
 
-func discoverAgent(c *call, cfg runtime.Config) ([]string, error) {
+func discoverAgent(c *call, image string, ids []string) ([]string, error) {
 	name := "aisw-probe-" + randomHex()
-	args := append(sandboxArgs(name), "--entrypoint=node", cfg.AgentImage, "-e",
+	args := append(sandboxArgs(name), "--entrypoint=node", image, "-e",
 		"require('node:child_process').execFileSync('claude',['--version'],{stdio:'inherit'})")
 	found := false
 	_, err := c.run(args, nil, func(line []byte) (bool, error) {
@@ -57,10 +46,6 @@ func discoverAgent(c *call, cfg runtime.Config) ([]string, error) {
 	if err != nil || !found {
 		cleanupSandbox(c, name)
 		return nil, ErrProcess
-	}
-	ids := make([]string, 0, len(cfg.Models))
-	for _, id := range cfg.Models {
-		ids = append(ids, id+agentSuffix)
 	}
 	return ids, nil
 }
@@ -96,7 +81,7 @@ func (r *Runtime) runAgent(c *call, model, prompt string, emit func(runtime.Chat
 		_ = cmd.Wait()
 		cleanupSandbox(c, name)
 	}()
-	return r.agentExchange(c, strings.TrimSuffix(model, agentSuffix), prompt, in, out, emit)
+	return r.agentExchange(c, model, prompt, in, out, emit)
 }
 
 // The untrusted runner may only request bounded Messages calls on this one

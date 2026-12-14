@@ -18,6 +18,8 @@ runtimes:
   - id: deepseek-agent
     kind: claude_code_agent
     models: [deepseek-flash]
+    model_aliases:
+      deepseek-flash: 7x-ops-Flash
     api_key_env: AISW_DEEPSEEK_KEY
     base_url: https://api.deepseek.com/anthropic
     agent_image: aisw-claude-code:local
@@ -26,13 +28,20 @@ runtimes:
 
 最后三项是默认值，镜像名和回合数通过 YAML 调整。运行时只接受本地声明。自定义上游需支持 HTTPS、Bearer 认证、Anthropic Messages 的工具调用和用量字段。Agent 在根地址后追加 `/v1/messages`，不跟随重定向。探测只验证本机镜像、CLI 与配置，不验证 Key 余额或模型可用性。
 
-4. Agent 在模型 ID 后附加 `-agent`，例如 `deepseek-flash-agent`。Gateway 如果启用了别名路由，需添加指向此 ID 的目标，按实际业务配置访问权限和价格。用 控制面签发的 Gateway 调用凭据测试：
+4. 用控制面签发的 Gateway 调用凭据测试。未启用 Gateway 路由表时，上例在 `/v1/models` 中显示 `7x-ops-Flash`，请求和回复也使用这个名称。
 
 ```sh
 curl "$GATEWAY_URL/v1/chat/completions" \
   -H "Authorization: Bearer $GATEWAY_KEY" -H 'Content-Type: application/json' \
-  -d '{"model":"deepseek-flash-agent","messages":[{"role":"user","content":"调用 workspace-check 技能检查示例工作区。"}]}'
+  -d '{"model":"7x-ops-Flash","messages":[{"role":"user","content":"调用 workspace-check 技能检查示例工作区。"}]}'
 ```
+
+## 模型别名
+
+`model_aliases` 是仅适用于 `claude_code_agent` 的可选 YAML 映射。左侧填 `models` 中的上游模型 ID，右侧填要发布的完整名称。Agent 保留别名的大小写，调用 Claude Code 和上游时使用左侧的真实 ID。未指定别名的模型沿用 `<上游 ID>-agent`。每个模型只发布一个名称。设置页保存时保留仍在列表中的模型别名。
+
+- 别名需与同一运行时的其他公开名称（含默认名称）互不重复。未知上游、空名称、含空格或保留名 `default` 会导致配置校验失败。YAML 映射键忽略大小写，不能用别名区分仅大小写不同的上游 ID。
+- 如已启用 Gateway 路由表，在 Console 的「模型路由」把「运行时模型」更新为 `7x-ops-Flash`。要保留同名对外 ID，「模型别名」也填 `7x-ops-Flash`。按最终对外名称检查授权和价格。未启用路由表时无需新增路由。
 
 ## 工具、技能和记忆
 
@@ -55,6 +64,6 @@ curl "$GATEWAY_URL/v1/chat/completions" \
 构建示例镜像后，在仓库根目录执行以下测试。第一条使用模拟上游，不消耗真实额度。第二条在 macOS 或 Linux 使用临时 `AISW_DEEPSEEK_KEY` 访问真实 DeepSeek，产生费用。测试启动本地 Gateway 和 mTLS 隧道，核对 Bash 生成的随机 UUID 与最后答复。
 
 ```sh
-AISW_CLAUDE_AGENT_TEST=1 go test -count=1 ./service/aiServeWeaveAgent/cliagent -run TestAgent
+AISW_CLAUDE_AGENT_TEST=1 go test -count=1 ./service/aiServeWeaveAgent/cliagent ./service/aiServeWeaveGateway/e2e -run 'TestAgent|TestClaudeAgentAliasThroughTunnel'
 AISW_DEEPSEEK_LIVE=1 go test -count=1 ./service/aiServeWeaveGateway/e2e -run TestLiveClaudeCodeAgentThroughTunnel -v
 ```

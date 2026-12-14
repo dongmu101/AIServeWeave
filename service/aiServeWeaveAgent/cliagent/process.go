@@ -496,7 +496,7 @@ func object(raw json.RawMessage) map[string]json.RawMessage {
 // leading dash (it would read as a flag), no whitespace or control bytes.
 // modelID 只接受可安全作为单个 argv 值的目录 ID：不以短横线开头（否则会被
 // 当作参数），不含空白或控制字符。
-var modelID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]{0,255}$`)
+var modelID = regexp.MustCompile(runtime.CLIModelIDPattern)
 
 // modelSet collects real model IDs in CLI order, dropping aliases,
 // duplicates and IDs unsafe to pass as an argument, and keeping at most

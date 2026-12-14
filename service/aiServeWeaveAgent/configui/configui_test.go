@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -183,7 +184,7 @@ func TestParseRuntimesDropsMalformedLines(t *testing.T) {
 		t.Fatalf("parseRuntimes() = %v, want %v", got, want)
 	}
 	for i := range want {
-		if got[i] != want[i] {
+		if !reflect.DeepEqual(got[i], want[i]) {
 			t.Errorf("parseRuntimes()[%d] = %+v, want %+v", i, got[i], want[i])
 		}
 	}
@@ -255,7 +256,7 @@ func TestIndexHandlerSaveAndReload(t *testing.T) {
 	if saved.Attachments != attachmentConfig {
 		t.Fatal("saving the setup page discarded local attachment settings")
 	}
-	if len(saved.Runtimes) != 2 || saved.Runtimes[0].ID != "ollama-local" || saved.Runtimes[1] != (agentconfig.RuntimeConfig{ID: "codex-local", Kind: "codex"}) {
+	if len(saved.Runtimes) != 2 || saved.Runtimes[0].ID != "ollama-local" || !reflect.DeepEqual(saved.Runtimes[1], agentconfig.RuntimeConfig{ID: "codex-local", Kind: "codex"}) {
 		t.Errorf("saved Runtimes = %v, want ollama-local and local-only codex-local", saved.Runtimes)
 	}
 	if got := strings.Join(saved.Gateway.AllowedRuntimes, ","); got != "ollama-local,codex-local" {
@@ -286,7 +287,7 @@ func TestIndexHandlerRejectsOtherMethods(t *testing.T) {
 func TestParseCodexRuntime(t *testing.T) {
 	got := parseRuntimes("codex-local,codex,\nclaude-local,claude,\ninvalid-http,ollama,")
 	want := []agentconfig.RuntimeConfig{{ID: "codex-local", Kind: "codex"}, {ID: "claude-local", Kind: "claude"}}
-	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("runtimes=%+v, want %+v", got, want)
 	}
 }
@@ -304,7 +305,7 @@ func TestGeminiImageConfigRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := agentconfig.RuntimeConfig{ID: "gemini-local", Kind: "gemini-cli"}
-	if len(loaded.Runtimes) != 1 || loaded.Runtimes[0] != want {
+	if len(loaded.Runtimes) != 1 || !reflect.DeepEqual(loaded.Runtimes[0], want) {
 		t.Fatalf("saved runtimes=%+v, want %+v", loaded.Runtimes, want)
 	}
 	if got := formValuesFromConfig(loaded).Runtimes; got != "gemini-local,gemini-cli," {
@@ -313,13 +314,13 @@ func TestGeminiImageConfigRoundTrip(t *testing.T) {
 }
 
 func TestClaudeCodeAgentSettingsRoundTrip(t *testing.T) {
-	cfg := &agentconfig.Config{Runtimes: []agentconfig.RuntimeConfig{{ID: "local", Kind: "claude_code_agent", Models: "deepseek-flash", AgentMaxTurns: 6, AgentImage: "custom:local", APIKeyFile: "secret.key"}}}
+	cfg := &agentconfig.Config{Runtimes: []agentconfig.RuntimeConfig{{ID: "local", Kind: "claude_code_agent", Models: "deepseek-flash", ModelAliases: map[string]string{"deepseek-flash": "7x-ops-Flash"}, AgentMaxTurns: 6, AgentImage: "custom:local", APIKeyFile: "secret.key"}}}
 	next := parseRuntimes(formValuesFromConfig(cfg).Runtimes)
 	keepFileOnlyRuntimeFields(next, cfg.Runtimes)
 	if err := applyAPIKeys("", next, url.Values{}); err != nil {
 		t.Fatal(err)
 	}
-	if len(next) != 1 || next[0] != cfg.Runtimes[0] {
+	if len(next) != 1 || !reflect.DeepEqual(next[0], cfg.Runtimes[0]) {
 		t.Errorf("lost settings: %+v", next)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -134,6 +135,39 @@ func normalizeBaseURL(raw string) string {
 	return u.String()
 }
 
+// CLIModelIDPattern admits model names safe to pass as a single CLI argument.
+const CLIModelIDPattern = `^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]{0,255}$`
+
+var cliModelID = regexp.MustCompile(CLIModelIDPattern)
+
+// ClaudeAgentModels builds the advertised catalogue and its inverse together.
+// 别名按原样发布。未指定别名的模型保留原来的 -agent 后缀。
+func (c Config) ClaudeAgentModels() ([]string, map[string]string, error) {
+	ids := make([]string, 0, len(c.Models))
+	upstreams := make(map[string]string, len(c.Models))
+	matched := 0
+	for _, model := range c.Models {
+		id, ok := c.ModelAliases[model]
+		if ok {
+			matched++
+		} else {
+			id = model + "-agent"
+		}
+		if !cliModelID.MatchString(model) || !cliModelID.MatchString(id) || strings.EqualFold(id, "default") {
+			return nil, nil, fmt.Errorf("invalid claude_code_agent model or model_aliases entry for %q", model)
+		}
+		if _, exists := upstreams[id]; exists {
+			return nil, nil, fmt.Errorf("model_aliases: duplicate public model ID %q", id)
+		}
+		ids = append(ids, id)
+		upstreams[id] = model
+	}
+	if matched != len(c.ModelAliases) {
+		return nil, nil, fmt.Errorf("model_aliases keys must be declared in models")
+	}
+	return ids, upstreams, nil
+}
+
 // Validate checks a Normalize'd Config and reports every problem found
 // (not just the first), joined into one *RuntimeError with Code
 // ErrorInvalidConfig. Login-based CLI kinds keep authentication
@@ -191,14 +225,17 @@ func (c Config) Validate() error {
 		if c.AgentImage == "" || strings.HasPrefix(c.AgentImage, "-") || strings.ContainsAny(c.AgentImage, " \t\r\n") {
 			problems = append(problems, "agent_image must name a locally installed Docker image")
 		}
+		if _, _, err := c.ClaudeAgentModels(); err != nil {
+			problems = append(problems, err.Error())
+		}
 		if c.AgentMaxTurns < 1 || c.AgentMaxTurns > 64 || len(c.Models) == 0 || len(c.Models) > 256 {
 			problems = append(problems, "claude_code_agent requires 1-256 models and agent_max_turns in [1,64]")
 		}
 		if c.MaxConcurrent < 1 || c.RequestTimeout <= 0 || c.StreamIdleTimeout <= 0 {
 			problems = append(problems, "claude_code_agent requires positive concurrency and deadlines")
 		}
-	} else if c.AgentImage != "" || c.AgentMaxTurns != 0 {
-		problems = append(problems, "agent_image and agent_max_turns require claude_code_agent")
+	} else if c.AgentImage != "" || c.AgentMaxTurns != 0 || len(c.ModelAliases) != 0 {
+		problems = append(problems, "agent_image, agent_max_turns and model_aliases require claude_code_agent")
 	}
 
 	seenModels := make(map[string]bool, len(c.Models))

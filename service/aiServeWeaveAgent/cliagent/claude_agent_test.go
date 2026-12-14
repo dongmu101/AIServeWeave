@@ -22,7 +22,7 @@ func agentRuntime(t *testing.T, h http.HandlerFunc) *Runtime {
 	t.Helper()
 	server := httptest.NewTLSServer(h)
 	t.Cleanup(server.Close)
-	rt, err := New(runtime.Config{ID: "local", Kind: runtime.KindClaudeCodeAgent, BaseURL: server.URL + "/anthropic", APIKey: "test-private-key", Models: []string{"deepseek-flash"}, AgentImage: "aisw-claude-code:local"}, runtime.Dependencies{Clock: runtime.NewSystemClock(), HTTPClient: server.Client()})
+	rt, err := New(runtime.Config{ID: "local", Kind: runtime.KindClaudeCodeAgent, BaseURL: server.URL + "/anthropic", APIKey: "test-private-key", Models: []string{"deepseek-flash", "deepseek-v4-pro"}, ModelAliases: map[string]string{"deepseek-flash": "7x-ops-Flash"}, AgentImage: "aisw-claude-code:local"}, runtime.Dependencies{Clock: runtime.NewSystemClock(), HTTPClient: server.Client()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,10 @@ func TestAgentRelay(t *testing.T) {
 		w.Header().Set("Set-Cookie", "secret-cookie")
 		fmt.Fprint(w, `{"usage":{"input_tokens":4,"output_tokens":2}}`)
 	})
-	prompt, err := buildPrompt(r.spec, chatRequest("deepseek-flash-agent", "Check the workspace"), antigravityOutput{})
+	if r.cliModel("7x-ops-Flash", nil) != "deepseek-flash" || r.cliModel("deepseek-v4-pro-agent", nil) != "deepseek-v4-pro" || r.cliModel("deepseek-flash-agent", nil) != "" {
+		t.Fatal("unexpected upstream mapping")
+	}
+	prompt, err := buildPrompt(r.spec, chatRequest("7x-ops-Flash", "Check the workspace"), antigravityOutput{})
 	if err != nil || strings.Contains(prompt, "Do not use tools") {
 		t.Fatal("tool use blocked")
 	}
@@ -51,7 +54,7 @@ func TestAgentRelay(t *testing.T) {
 `)
 	var buf bytes.Buffer
 	var events []runtime.ChatEvent
-	err = r.agentExchange(&call{ctx: t.Context(), touch: func() {}}, "deepseek-flash", prompt, &buf, input, func(e runtime.ChatEvent) error { events = append(events, e); return nil })
+	err = r.agentExchange(&call{ctx: t.Context(), touch: func() {}}, r.cliModel("7x-ops-Flash", nil), prompt, &buf, input, func(e runtime.ChatEvent) error { events = append(events, e); return nil })
 	if err != nil || calls.Load() != 2 || len(events) != 2 || events[0].Delta.Content != "answer" || events[1].Usage.TotalTokens != 12 {
 		t.Fatalf("events %v: %v", events, err)
 	}
@@ -60,7 +63,7 @@ func TestAgentRelay(t *testing.T) {
 			t.Fatal("sensitive data sent to container")
 		}
 	}
-	req := chatRequest("deepseek-flash-agent", "run")
+	req := chatRequest("7x-ops-Flash", "run")
 	req.Tools = []runtime.Tool{{Type: "function"}}
 	if _, err := r.ChatStream(t.Context(), req); !errors.Is(err, errUnsupported) {
 		t.Fatal(err)
@@ -108,11 +111,11 @@ func TestAgentContainer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	models, err := r.ListModels(ctx)
-	if err != nil || len(models) != 1 || models[0].ID != "deepseek-flash-agent" {
+	if err != nil || len(models) != 2 || models[0].ID != "7x-ops-Flash" || models[1].ID != "deepseek-v4-pro-agent" {
 		t.Fatalf("discover %v: %v", models, err)
 	}
 	reply, err := r.Chat(ctx, chatRequest(models[0].ID, "Verify the installation"))
-	if err != nil || reply.Message.Content != "verified" || calls.Load() != 3 || reply.Usage.TotalTokens != 36 {
+	if err != nil || reply.Model != "7x-ops-Flash" || reply.Message.Content != "verified" || calls.Load() != 3 || reply.Usage.TotalTokens != 36 {
 		t.Fatalf("calls %d, reply %+v, err %v", calls.Load(), reply, err)
 	}
 }

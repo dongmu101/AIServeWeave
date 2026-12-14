@@ -49,6 +49,8 @@ runtimes:
   #   base_url: https://api.deepseek.com/anthropic
   #   api_key_env: AISW_DEEPSEEK_KEY
   #   models: [deepseek-flash]
+  #   model_aliases:
+  #     deepseek-flash: 7x-ops-Flash
   #   agent_image: aisw-claude-code:local
   #   agent_max_turns: 12
 

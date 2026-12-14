@@ -225,7 +225,7 @@ func runtimesFromConfig(declared []agentconfig.RuntimeConfig) []runtime.Config {
 	for i, rc := range declared {
 		out[i] = runtime.Config{
 			ID: rc.ID, Kind: runtime.Kind(rc.Kind), BaseURL: rc.BaseURL,
-			AgentImage: rc.AgentImage, AgentMaxTurns: rc.AgentMaxTurns,
+			AgentImage: rc.AgentImage, AgentMaxTurns: rc.AgentMaxTurns, ModelAliases: rc.ModelAliases,
 			ReasoningParser: rc.ReasoningParser, AccountDir: expandHome(rc.AccountDir),
 			DisableSharedUpstream: rc.ShareUpstreamConnections != nil && !*rc.ShareUpstreamConnections,
 			DisableStartupCache:   rc.CacheStartupRequests != nil && !*rc.CacheStartupRequests,

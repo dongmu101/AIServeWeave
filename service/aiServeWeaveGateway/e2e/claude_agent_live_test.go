@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -117,4 +118,58 @@ func (o *agentObserver) RoundTrip(req *http.Request) (*http.Response, error) {
 		o.t.Log("DeepSeek transport failed")
 	}
 	return resp, err
+}
+
+// Verify public names across mTLS without sending anything to a paid provider.
+func TestClaudeAgentAliasThroughTunnel(t *testing.T) {
+	if os.Getenv("AISW_CLAUDE_AGENT_TEST") != "1" {
+		t.Skip("requires local Claude Code container image")
+	}
+	const public = "7x-ops-Flash"
+	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var data struct{ Model string }
+		if json.NewDecoder(req.Body).Decode(&data) != nil || data.Model != "deepseek-flash" {
+			t.Error("unexpected upstream model")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, payload := range []string{
+			`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"deepseek-flash","content":[],"stop_reason":null,"usage":{"input_tokens":8,"output_tokens":0}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"alias confirmed"}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}`,
+			`{"type":"message_stop"}`,
+		} {
+			var event struct{ Type string }
+			_ = json.Unmarshal([]byte(payload), &event)
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event.Type, payload)
+		}
+	}))
+	defer provider.Close()
+	f := newFleetWithBackend(t, 1, runtime.KindClaudeCodeAgent, func(cfg runtime.Config, deps runtime.Dependencies) (runtime.Runtime, error) {
+		cfg.BaseURL = provider.URL
+		cfg.ModelAliases = map[string]string{"deepseek-flash": public}
+		deps.HTTPClient = provider.Client()
+		return cliagent.New(cfg, deps)
+	})
+	f.awaitReady(f.replicas...)
+	api := httpapi.New(scheduler.New(f.replicas[0].server, scheduler.Config{}), httpapi.Config{APIKeys: []string{"fixture"}})
+	defer api.Close()
+	server := httptest.NewServer(api)
+	defer server.Close()
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/v1/models", nil)
+	req.Header.Set("Authorization", "Bearer fixture")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var list struct{ Data []struct{ ID string } }
+	if json.NewDecoder(resp.Body).Decode(&list) != nil || len(list.Data) != 1 || list.Data[0].ID != public {
+		t.Fatalf("unexpected model list: %+v", list)
+	}
+	msg, reason := postAgentChat(t, server.URL, "fixture", public, []claudeChatMessage{{Role: "user", Content: "check"}}, nil, false, 200, false)
+	if msg.Content != "alias confirmed" || reason != "stop" {
+		t.Fatalf("unexpected reply: %+v", msg)
+	}
 }

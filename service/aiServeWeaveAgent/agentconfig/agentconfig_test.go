@@ -4,6 +4,7 @@ import (
 	"AIServeWeave/service/aiServeWeaveAgent/attachments"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -86,7 +87,7 @@ log_level: debug
 	if len(cfg.Runtimes) != 2 {
 		t.Fatalf("Runtimes = %v, want 2 entries", cfg.Runtimes)
 	}
-	if cfg.Runtimes[0] != (RuntimeConfig{ID: "ollama-local", Kind: "ollama", BaseURL: "http://127.0.0.1:11434"}) {
+	if !reflect.DeepEqual(cfg.Runtimes[0], RuntimeConfig{ID: "ollama-local", Kind: "ollama", BaseURL: "http://127.0.0.1:11434"}) {
 		t.Errorf("Runtimes[0] = %+v, want ollama-local/ollama", cfg.Runtimes[0])
 	}
 	if cfg.AutoDiscover == nil || *cfg.AutoDiscover != false {
@@ -162,7 +163,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	if got.Gateway.NodeID != want.Gateway.NodeID {
 		t.Errorf("NodeID = %q, want %q", got.Gateway.NodeID, want.Gateway.NodeID)
 	}
-	if len(got.Runtimes) != 2 || got.Runtimes[0] != want.Runtimes[0] || got.Runtimes[1] != want.Runtimes[1] {
+	if !reflect.DeepEqual(got.Runtimes, want.Runtimes) {
 		t.Errorf("Runtimes = %v, want %v", got.Runtimes, want.Runtimes)
 	}
 	if got.AutoDiscover == nil || *got.AutoDiscover != true {
@@ -170,5 +171,35 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	}
 	if got.MetricsAddr == nil || *got.MetricsAddr != "127.0.0.1:9091" {
 		t.Errorf("MetricsAddr = %v, want pointer to 127.0.0.1:9091", got.MetricsAddr)
+	}
+}
+
+func TestModelAliases(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agent.yaml")
+	const prefix = "runtimes:\n  - id: ds\n    kind: claude_code_agent\n    models: [DeepSeek-Flash, pro]\n    model_aliases: "
+	read := func(aliases string) (*Config, error) {
+		if err := os.WriteFile(path, []byte(prefix+aliases+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return Load(path)
+	}
+	cfg, err := read("\n      DeepSeek-Flash: 7x-ops-Flash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Runtimes[0].ModelAliases["DeepSeek-Flash"] != "7x-ops-Flash" {
+		t.Fatal("model spelling lost")
+	}
+	if err := Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(path)
+	if err != nil || !reflect.DeepEqual(again.Runtimes, cfg.Runtimes) {
+		t.Fatalf("round trip: %v", err)
+	}
+	for _, bad := range []string{"{missing: other}", "{pro: default}", "{pro: 'bad alias'}", "{pro: ''}", "{pro: 123}", "{pro: x, DeepSeek-Flash: x}", "{DeepSeek-Flash: pro-agent}", "[foo]"} {
+		if _, err := read(bad); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
 	}
 }

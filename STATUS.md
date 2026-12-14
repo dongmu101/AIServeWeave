@@ -4,6 +4,8 @@
 
 ## DeepSeek 与 Claude Code Agent（2026-12-14）
 
+Agent 支持 [model_aliases](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#模型别名) 指定发布名称。已有 Gateway 路由需同步更新目标。已通过本机容器与模拟上游验证。
+
 新增显式启用的 [Claude Code Agent](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md)。本机 Gateway 经 mTLS 连接 Agent，Claude Code 2.1.346 在临时容器执行 Bash，DeepSeek Flash 根据结果完成回复。生产环境未部署。需要升级 Agent 并构建镜像，Gateway 更新用于提示输出上限，隧道和数据库无需迁移。
 
 ## 自助注册邮箱验证码与运维邮件发送（2026-12-13）

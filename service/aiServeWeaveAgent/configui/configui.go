@@ -460,6 +460,14 @@ func keepFileOnlyRuntimeFields(next, saved []agentconfig.RuntimeConfig) {
 		for _, old := range saved {
 			if old.ID == next[i].ID && old.Kind == next[i].Kind {
 				next[i].AgentImage, next[i].AgentMaxTurns = old.AgentImage, old.AgentMaxTurns
+				for _, model := range next[i].Models.IDs() {
+					if alias, ok := old.ModelAliases[model]; ok {
+						if next[i].ModelAliases == nil {
+							next[i].ModelAliases = map[string]string{}
+						}
+						next[i].ModelAliases[model] = alias
+					}
+				}
 				next[i].ReasoningParser = old.ReasoningParser
 				next[i].ProbeTimeout = old.ProbeTimeout
 				next[i].ShareUpstreamConnections = old.ShareUpstreamConnections
