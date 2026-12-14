@@ -34,7 +34,7 @@ type accountGuard struct {
 func (a *accountGuard) bindLogger(logger *slog.Logger, runtimeID string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.logger = logger
+	a.logger = logger.With("runtime_id", runtimeID)
 	if !a.since.IsZero() {
 		logger.Warn("Claude Code login remains paused", "runtime_id", runtimeID, "marker", filepath.Base(a.marker))
 	}

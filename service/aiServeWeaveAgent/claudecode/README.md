@@ -185,6 +185,16 @@ Gateway 的 `POST /v1/messages/count_tokens` 使用独立隧道操作。Claude A
 - **未命中原因**：回合结束日志的 `startup_cache_misses` 列出本回合每个未命中的请求（最多 8 条，以 `; ` 分隔），格式为 `<类别>:<原因>[ 附加]`。类别为 `policy_limits`、`eval` 或 `eval-authed`。原因为 `first`（运行时启动后该类别的第一个请求）、`stale`（条目超过 10 分钟）、`differs=<部分>`（与同类别上一个请求不同的部分，如 `header:If-None-Match`、`attributes.<名称>`、`body:<字段>`、`query`、`path`，最多 8 个，只有名称，从不含值）或 `not_cached`（没有不同之处，但上次的答复没有缓存）。附加项为 `status=<状态码>`（答复状态码不缓存）、`too_large`（答复超过 1 MiB）或 `upstream_error`（上游请求出错）。
 - **失败路径**：未命中时请求照原路径发送，答复边转发边记录，完整读完后才存入缓存；缓存不新增任何失败路径。关闭方法见 [Agent README](../README.md#启动请求缓存)。
 
+### 额度查询诊断
+
+Agent 单独解析各个额度窗口，某个窗口缺失或格式异常时仍展示其余有效窗口。查询失败时检查 Agent 日志中的 `Claude Code quota query failed`，按 `reason` 区分原因。
+
+- `get_usage_rejected` 表示 CLI 对控制请求返回失败，`missing_response` 表示未收到对应应答。
+- `rate_limits_unavailable` 表示 CLI 未声明额度可用，`no_valid_windows` 表示没有可读取的比例与重置时间，`invalid_response` 表示响应格式异常。
+- `busy`、`timeout`、`unauthorized` 和 `query_failed` 分别表示本地检查繁忙、超时、需要登录和其他查询错误。
+
+日志不含 CLI 原始输出和登录目录。后台重试见 [本地 CLI 账户额度](../README.md#本地-cli-账户额度)。
+
 ### CLI 遥测（默认关闭）
 
 Agent 通过[子进程环境](../internal/cliprocess/environment.go)设置 [Claude Code 环境变量](https://code.claude.com/docs/en/env-vars)，不写用户的全局配置。

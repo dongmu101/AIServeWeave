@@ -51,6 +51,24 @@ type Provider struct {
 // key 标识一个来源读取的账户：每个运行时一个，因此同一种类、各有登录的两个运行时是两个账户。
 func (p Provider) key() string { return string(p.Kind) + "\x00" + p.RuntimeID }
 
+// Keep poll timing separate from CheckedAt, which belongs to the last good reading.
+// 查询时间与最后一次有效读数的 CheckedAt 分开保存。
+type pollState struct {
+	at    time.Time
+	retry time.Duration
+}
+
+func (p pollState) nextRetry() time.Duration {
+	switch p.retry {
+	case 0:
+		return 5 * time.Minute
+	case 5 * time.Minute, 10 * time.Minute:
+		return 2 * p.retry
+	default:
+		return time.Hour
+	}
+}
+
 // Monitor bounds quota queries to one batch per minute and one process per CLI.
 // Monitor 将额度查询限制为每分钟一批，每个 CLI 最多一个查询进程。
 type Monitor struct {
@@ -61,6 +79,7 @@ type Monitor struct {
 	running     bool // a Run loop is active / 有一个 Run 循环正在运行
 	lastAttempt time.Time
 	accounts    []Account
+	polls       map[string]pollState
 	// nudges wakes the Run loop early; see Nudge. One pending nudge is
 	// enough, so it is buffered by one and a full buffer drops the send.
 	// nudges 提前唤醒 Run 循环，见 Nudge。一个待处理的唤醒就够了，因此缓冲为一，
@@ -101,7 +120,7 @@ const StaleAfter = 15 * time.Minute
 // NewMonitor 为每个受支持本地 CLI 种类的已声明运行时最多选取一个查询来源。
 func NewMonitor(clock runtime.Clock, providers []Provider) *Monitor {
 	m := &Monitor{clock: clock, nudges: make(chan struct{}, 1), reschedule: make(chan struct{}, 1)}
-	m.providers, m.accounts = selectProviders(providers, nil, nil)
+	m.Replace(providers)
 	return m
 }
 
@@ -121,6 +140,13 @@ func (m *Monitor) Replace(providers []Provider) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.providers, m.accounts = selectProviders(providers, m.providers, m.accounts)
+	polls := make(map[string]pollState, len(m.providers))
+	for i, p := range m.providers {
+		if m.accounts[i].Status != "pending" {
+			polls[p.key()] = m.polls[p.key()]
+		}
+	}
+	m.polls = polls
 	m.pruneHoldsLocked()
 	return len(m.providers) > 0 && !m.running
 }
@@ -178,7 +204,8 @@ func (m *Monitor) Snapshot() []Account {
 		for j := range accounts[i].Windows {
 			accounts[i].Windows[j].Expired = !m.clock.Now().Before(accounts[i].Windows[j].ResetsAt)
 		}
-		accounts[i].Stale = !accounts[i].CheckedAt.IsZero() && m.clock.Now().Sub(accounts[i].CheckedAt) > StaleAfter
+		expired := !accounts[i].CheckedAt.IsZero() && m.clock.Now().Sub(accounts[i].CheckedAt) > StaleAfter
+		accounts[i].Stale = accounts[i].Stale || expired
 	}
 	return accounts
 }
@@ -207,11 +234,13 @@ func (m *Monitor) Run(ctx context.Context, interval time.Duration) {
 	m.running = true
 	m.mu.Unlock()
 	defer func() { m.mu.Lock(); m.running = false; m.mu.Unlock() }()
+	m.refresh(ctx, 0)
 	for {
-		m.refresh(ctx)
-		if !m.wait(ctx, interval) {
+		next, ok := m.wait(ctx, interval)
+		if !ok {
 			return
 		}
+		m.refresh(ctx, next)
 	}
 }
 
@@ -231,27 +260,24 @@ func (m *Monitor) Nudge() {
 	}
 }
 
-// nextInterval is interval, or HotInterval when that is shorter and some
+// normalIntervalLocked is interval, or HotInterval when that is shorter and some
 // ready account has a window that has not reset at HotPercent or above but
 // below 100%. An account with a spent window covering every model does not
 // count: it can serve nothing until that reset, so its figures cannot move,
 // and polling the upstream more frequently would only add load (the reset is
 // already known, and Hold lets go at it).
 //
-// nextInterval 返回 interval；若 HotInterval 更短，且有 ready 账户的某个尚未重置的窗口
+// normalIntervalLocked 返回 interval；若 HotInterval 更短，且有 ready 账户的某个尚未重置的窗口
 // 达到 HotPercent 但低于 100%，则返回 HotInterval。有覆盖所有模型的窗口已用完的账户不算：
 // 它在重置前什么也服务不了，数字不会变化，加快查询只会增加上游负担（重置时刻已经
 // 知道，Hold 届时会放行）。
-func (m *Monitor) nextInterval(interval time.Duration) time.Duration {
+func (m *Monitor) normalIntervalLocked(interval time.Duration, now time.Time) time.Duration {
 	if interval <= HotInterval {
 		return interval
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	now := m.clock.Now()
 	for i := range m.accounts {
 		account := &m.accounts[i]
-		if account.Status != "ready" {
+		if account.Status != "ready" || m.polls[m.providers[i].key()].retry != 0 {
 			continue
 		}
 		if _, frozen := spentUntil(account, "", now); frozen {
@@ -266,41 +292,63 @@ func (m *Monitor) nextInterval(interval time.Duration) time.Duration {
 	return interval
 }
 
-// wait restarts the timer after a page query. Only a Nudge requests an early read.
-// wait 在页面查询后重算下次刷新时间，仅 Nudge 要求提前查询。
-func (m *Monitor) wait(ctx context.Context, interval time.Duration) bool {
-waitLoop:
+// Failed Claude logins retry independently without moving other accounts' deadlines.
+// Claude 额度查询失败时单独重试，不推迟其他账户的正常查询。
+func (m *Monitor) delayLocked(p Provider, normal, interval time.Duration, now time.Time) time.Duration {
+	state := m.polls[p.key()]
+	if state.retry > 0 {
+		normal = min(interval, state.retry)
+	}
+	return normal - now.Sub(state.at)
+}
+
+func (m *Monitor) nextInterval(interval time.Duration) time.Duration {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.clock.Now()
+	normal := m.normalIntervalLocked(interval, now)
+	delay := interval
+	for _, p := range m.providers {
+		if p.RestrictedAt != nil && !p.RestrictedAt().IsZero() {
+			continue
+		}
+		delay = min(delay, m.delayLocked(p, normal, interval, now))
+	}
+	return max(0, delay, time.Minute-now.Sub(m.lastAttempt))
+}
+
+// Zero requests a full batch. A normal timer polls only accounts that are due.
+// 返回零表示强制查询全部账户，常规定时器只查询到期账户。
+func (m *Monitor) wait(ctx context.Context, interval time.Duration) (time.Duration, bool) {
 	for {
 		timer, stop := m.clock.NewTimer(m.nextInterval(interval))
 		select {
 		case <-timer:
-			return true
+			return interval, true
 		case <-m.reschedule:
 			stop()
+			continue
 		case <-m.nudges:
 			stop()
-			break waitLoop
 		case <-ctx.Done():
 			stop()
-			return false
+			return 0, false
 		}
+		break
 	}
-	var rest time.Duration
 	m.mu.Lock()
-	if !m.lastAttempt.IsZero() {
-		rest = time.Minute - m.clock.Now().Sub(m.lastAttempt)
-	}
+	rest := time.Minute - m.clock.Now().Sub(m.lastAttempt)
 	m.mu.Unlock()
 	if rest <= 0 {
-		return true
+		return 0, true
 	}
 	timer, stop := m.clock.NewTimer(rest)
+	defer stop()
 	select {
 	case <-timer:
-		return true
+		return 0, true
 	case <-ctx.Done():
-		stop()
-		return false
+		return 0, false
 	}
 }
 
@@ -312,7 +360,7 @@ waitLoop:
 // Refresh 在共同的 15 秒期限内并发查询固定来源。该批次不随 ctx 取消：结果是所有
 // 查看者共用的缓存，单个请求因页面刷新而中断时，不能写入一次失败并挡住此后一分钟的重试。
 func (m *Monitor) Refresh(ctx context.Context) {
-	if m.refresh(ctx) {
+	if m.refresh(ctx, 0) {
 		select {
 		case m.reschedule <- struct{}{}:
 		default:
@@ -320,14 +368,25 @@ func (m *Monitor) Refresh(ctx context.Context) {
 	}
 }
 
-func (m *Monitor) refresh(ctx context.Context) bool {
+func (m *Monitor) refresh(ctx context.Context, interval time.Duration) bool {
 	m.mu.Lock()
 	if m.refreshing || (!m.lastAttempt.IsZero() && m.clock.Now().Sub(m.lastAttempt) < time.Minute) {
 		m.mu.Unlock()
 		return false
 	}
-	m.refreshing, m.lastAttempt = true, m.clock.Now()
-	providers := m.providers
+	now := m.clock.Now()
+	normal := m.normalIntervalLocked(interval, now)
+	var providers []Provider
+	for _, p := range m.providers {
+		if interval == 0 || m.delayLocked(p, normal, interval, now) <= 0 {
+			providers = append(providers, p)
+		}
+	}
+	if len(providers) == 0 {
+		m.mu.Unlock()
+		return false
+	}
+	m.refreshing, m.lastAttempt = true, now
 	m.mu.Unlock()
 	defer func() { m.mu.Lock(); m.refreshing = false; m.mu.Unlock() }()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
@@ -355,22 +414,19 @@ func (m *Monitor) refresh(ctx context.Context) bool {
 			// dropped or moved to another login is discarded.
 			// 按 key 与 Source 而不是下标匹配：查询期间 Replace 可能已改变来源集合，已移除
 			// 或已换到另一份登录的运行时的结果直接丢弃。
-			//
-			// A failed query keeps the figures last read, with their own
-			// CheckedAt, so they age instead of vanishing: Stale here, and
-			// too old for the Gateway to rank by after its snapshot age
-			// bound. An account without figures counts as having quota to
-			// spare, and one timed-out query must not turn a nearly spent
-			// account into that. A definite answer (unauthorized,
-			// unavailable) still replaces them.
-			// 查询失败时保留上次读到的数字及其 CheckedAt，让它们自然变旧而不是消失：本地显示
-			// 为 Stale，超过 Gateway 的快照年龄上限后不再参与排序。没有数字的账户被当作额度
-			// 充足，一次查询超时不能把快用完的账户变成那样。明确的答复（未登录、未提供）仍会
-			// 替换它们。
 			m.mu.Lock()
 			for i, current := range m.providers {
 				if current.key() == p.key() && current.Source == p.Source {
-					if account.Status != "error" || m.accounts[i].Status != "ready" {
+					state := pollState{at: now}
+					if p.Kind == runtime.KindClaude && (account.Status == "unavailable" || account.Status == "error") {
+						state.retry = m.polls[p.key()].nextRetry()
+					}
+					m.polls[p.key()] = state
+					// Don't renew CheckedAt on a failed poll. Logout always clears the cache.
+					// 失败时不延长旧读数的有效期。退出登录始终清空缓存。
+					if (account.Status == "error" || state.retry > 0) && m.accounts[i].Status == "ready" {
+						m.accounts[i].Stale = state.retry > 0
+					} else {
 						m.accounts[i] = account
 					}
 					break

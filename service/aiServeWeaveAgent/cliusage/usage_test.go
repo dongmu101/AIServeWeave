@@ -243,3 +243,87 @@ func TestPageRefreshReschedulesQuotaPolling(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeQuotaRetrySchedule(t *testing.T) {
+	clock := &tickClock{now: time.Unix(1800000000, 0), timers: make(chan usageTimer, 1)}
+	var claude, healthy atomic.Int32
+	m := NewMonitor(clock, []Provider{
+		{Kind: runtime.KindClaude, Read: func(context.Context) (Account, error) {
+			if claude.Add(1) <= 4 {
+				return Account{}, ErrUnavailable
+			}
+			return Account{Windows: []Window{{UsedPercent: 25, ResetsAt: clock.now.Add(time.Hour)}}}, nil
+		}},
+		{Kind: runtime.KindCodex, Read: func(context.Context) (Account, error) {
+			healthy.Add(1)
+			return Account{Windows: []Window{{UsedPercent: 20, ResetsAt: clock.now.Add(time.Hour)}}}, nil
+		}},
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); m.Run(ctx, time.Hour) }()
+	defer func() { cancel(); <-done }()
+	// Claude polls at 0, 5, 15, 35, 95 and 155 minutes. Codex stays hourly.
+	for _, step := range []struct{ minutes, queries, other int }{
+		{5, 1, 1}, {10, 2, 1}, {20, 3, 1}, {25, 4, 1}, {35, 4, 2}, {25, 5, 2}, {35, 5, 3}, {25, 6, 3},
+	} {
+		select {
+		case timer := <-clock.timers:
+			if timer.delay != time.Duration(step.minutes)*time.Minute || int(claude.Load()) != step.queries || int(healthy.Load()) != step.other {
+				t.Fatalf("delay=%v claude=%d codex=%d, want %+v", timer.delay, claude.Load(), healthy.Load(), step)
+			}
+			if step.queries == 6 {
+				return
+			}
+			clock.now = clock.now.Add(timer.delay)
+			timer.fire <- clock.now
+		case <-time.After(2 * time.Second):
+			t.Fatal("missing poll timer")
+		}
+	}
+}
+
+func TestClaudeQuotaKeepsLastSuccessUntilLogoutOrSourceChange(t *testing.T) {
+	clock := &usageClock{now: time.Unix(1800000000, 0)}
+	var failure error
+	p := Provider{Kind: runtime.KindClaude, Source: "first", Read: func(context.Context) (Account, error) {
+		if failure != nil {
+			return Account{}, failure
+		}
+		return Account{Windows: []Window{{UsedPercent: 85, ResetsAt: clock.now.Add(time.Hour)}}}, nil
+	}}
+	m := NewMonitor(clock, []Provider{p})
+	m.Refresh(t.Context())
+	checked := clock.now
+	for _, err := range []error{ErrUnavailable, errors.New("temporary")} {
+		clock.now = clock.now.Add(time.Minute)
+		failure = err
+		m.Refresh(t.Context())
+		got := m.Snapshot()[0]
+		if got.Status != "ready" || !got.Stale || got.CheckedAt != checked || len(got.Windows) != 1 || got.Windows[0].UsedPercent != 85 {
+			t.Fatalf("lost last success: %+v", got)
+		}
+	}
+	clock.now = clock.now.Add(time.Minute)
+	failure = nil
+	m.Refresh(t.Context())
+	if got := m.Snapshot()[0]; got.Stale || got.CheckedAt != clock.now || m.nextInterval(time.Hour) != HotInterval {
+		t.Fatalf("recovery: %+v", got)
+	}
+	clock.now = clock.now.Add(time.Minute)
+	failure = ErrUnauthorized
+	m.Refresh(t.Context())
+	if got := m.Snapshot()[0]; got.Status != "unauthorized" || len(got.Windows) != 0 || m.nextInterval(time.Hour) != time.Hour {
+		t.Fatalf("logout: %+v", got)
+	}
+	clock.now = clock.now.Add(time.Minute)
+	failure = ErrUnavailable
+	m.Refresh(t.Context())
+	p.Source = "second"
+	m.Replace([]Provider{p})
+	clock.now = clock.now.Add(time.Minute)
+	m.Refresh(t.Context())
+	if got := m.Snapshot()[0]; got.Status != "unavailable" || m.nextInterval(time.Hour) != 5*time.Minute {
+		t.Fatalf("new login inherited previous retries: %+v", got)
+	}
+}
