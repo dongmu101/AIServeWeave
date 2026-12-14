@@ -6,7 +6,10 @@ const row = (tenant_id: string, model: string, total: number, cost_micro: number
   tenant_id, model, prompt_tokens: total - 100, completion_tokens: 100, total_tokens: total, request_count: 2, cache_read_tokens: 10, cache_write_tokens: 0, cost_micro,
 });
 const summary = { items: [row("tnt_a", "model-x", 3000, 3_000_000), row("tnt_a", "model-y", 1000, 1_000_000), row("tnt_b", "model-x", 5000, 5_000_000)] };
-const tenants = { items: [{ id: "tnt_a", name: "Alpha Studio", status: "active", created_at: "2026-11-01T00:00:00Z" }], next_cursor: "" };
+const alpha = {
+  id: "tnt_a", name: "Alpha Studio", user_name: "Alice", email: "alice@example.com",
+  status: "active", created_at: "2026-11-01T00:00:00Z",
+};
 
 test("operator usage ranks tenants by name, drills into one, and keeps it across windows", async ({ page }) => {
   const reads: string[] = [];
@@ -14,20 +17,23 @@ test("operator usage ranks tenants by name, drills into one, and keeps it across
     reads.push(new URL(route.request().url()).search);
     return route.fulfill({ json: summary });
   });
-  await page.route(/\/api\/operator\/operator\/v1\/tenants(\?|$)/, route => route.fulfill({ json: tenants }));
+  await page.route(/\/api\/operator\/operator\/v1\/tenants(\?|$)/, route => route.fulfill({ json: { items: [alpha], next_cursor: "" } }));
   await page.goto("/operator/usage");
 
   const rows = page.locator("tbody tr");
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText("tnt_b", { useInnerText: true });
   await expect(rows.nth(0)).toContainText("55.6%");
-  await expect(rows.nth(1)).toContainText("Alpha Studio");
+  await expect.poll(() => rows.nth(1).getByRole("button").innerText()).toBe(
+    "Alpha Studio\ntnt_a\nAlice\nalice@example.com\n2 个模型",
+  );
+  await expect(rows.nth(0).getByRole("button")).toHaveText("tnt_b\n1 个模型", { useInnerText: true });
   await expect(page.locator("tfoot")).toContainText("9,000");
   await expect(page.getByText("消耗美元", { exact: true }).first()).toBeVisible();
 
   await page.getByRole("button", { name: /Alpha Studio/ }).click();
   await expect(page.getByRole("tab")).toHaveCount(1);
-  await expect(page.getByRole("combobox", { name: "租户" })).toContainText("Alpha Studio");
+  await expect(page.getByRole("combobox", { name: "用户" })).toContainText("Alpha Studio");
   await expect(page.locator('[data-slot="card"]').first()).toContainText("4,000");
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText("model-x");
@@ -37,10 +43,30 @@ test("operator usage ranks tenants by name, drills into one, and keeps it across
   await expect.poll(() => reads.length).toBe(2);
   expect(reads[1]).toMatch(/^\?since=/);
   expect(reads.every(search => !search.includes("tenant_id"))).toBe(true);
-  await expect(page.getByRole("combobox", { name: "租户" })).toContainText("Alpha Studio");
+  await expect(page.getByRole("combobox", { name: "用户" })).toContainText("Alpha Studio");
 
   await page.getByRole("button", { name: "清除", exact: true }).click();
   await expect(page.getByRole("tab")).toHaveCount(2);
+});
+
+test("operator usage fetches contacts for the displayed tenants in batches", async ({ page }) => {
+  const items = Array.from({ length: 65 }, (_, i) => row(`tnt_${i}`, "model-x", 500 - i, 0));
+  const batches: string[][] = [];
+  await page.route(/\/api\/operator\/operator\/v1\/usage\/summary(\?|$)/, route => route.fulfill({ json: { items } }));
+  await page.route(/\/api\/operator\/operator\/v1\/tenants(\?|$)/, route => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get("contact")).toBe("1");
+    const ids = query.get("ids")!.split(",");
+    batches.push(ids);
+    return route.fulfill({ json: {
+      items: ids.map(id => ({ ...alpha, id, email: `${id}@example.com` })), next_cursor: "",
+    } });
+  });
+  await page.goto("/operator/usage");
+  const rows = page.locator("tbody tr");
+  await expect(rows.last()).toContainText("tnt_64@example.com");
+  await expect(rows.first()).toContainText("tnt_0@example.com");
+  expect(batches.map(batch => batch.length)).toEqual([64, 1]);
 });
 
 test("operator usage hides credits with billing off and says when a window is empty", async ({ page }) => {

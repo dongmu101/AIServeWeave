@@ -5,6 +5,7 @@ import { XIcon } from "lucide-react";
 import { cn } from "cn";
 
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/states";
+import { useConsoleRequest } from "@/components/console/use-console-request";
 import { useResource } from "@/components/console/use-resource";
 import { Message } from "@/components/i18n/message";
 import { useI18n } from "@/components/i18n/provider";
@@ -15,7 +16,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatCredits } from "@/lib/console/billing";
-import { parseTenants } from "@/lib/console/contract";
+import { parseTenants, type OperatorTenant } from "@/lib/console/contract";
+import { MAX_TENANTS_PER_NODE } from "@/lib/console/node-access";
 import { groupUsage, rangeSince, usageTotals, type UsageGroup, type UsageRange, type UsageTotals } from "@/lib/console/operator-usage";
 import { billingShown, parseUsageSummary, type UsageSummary } from "@/lib/console/usage";
 import type { Locale } from "@/lib/i18n/locale";
@@ -41,14 +43,12 @@ function localToIso(value: string): string {
  * Picking a tenant narrows every figure to it. The summary is read once per
  * time window without `tenant_id` and narrowed here, which gives the same
  * figures as the server's own filter (see lib/console/operator-usage.ts) while
- * letting the picker list every tenant with usage in the window. Tenant names
- * come from the first page of the tenant list; a tenant beyond it is shown by ID.
+ * letting the picker list every tenant with usage in the window.
  *
  * UsageView 向平台运维展示跨租户、跨模型的 token 消耗：先是合计，再分别按租户与按模型
  * 列表。选中某个租户后，全部数字收窄到该租户。每个时间窗口只读取一次不带 `tenant_id`
  * 的汇总，在这里收窄，数字与服务端自己的筛选相同（见 lib/console/operator-usage.ts），
- * 同时选择器能列出窗口内有用量的全部租户。租户名称取自租户列表第一页，不在其中的租户
- * 显示其 ID。
+ * 同时选择器能列出窗口内有用量的全部租户。
  */
 export function UsageView() {
   const { t } = useI18n();
@@ -61,8 +61,6 @@ export function UsageView() {
   // 租户与标签页在切换时间窗口（会重新挂载主体）后保留。
   const [tenantId, setTenantId] = React.useState("");
   const [tab, setTab] = React.useState<"tenant" | "model">("tenant");
-  const tenants = useResource({ method: "GET", surface: "operator", path: "/operator/v1/tenants", query: { limit: "200" }, parse: parseTenants });
-  const names = React.useMemo(() => new Map(tenants.data?.items.map((tenant) => [tenant.id, tenant.name])), [tenants.data]);
 
   const query: Record<string, string> = {};
   if (since) query.since = since;
@@ -140,18 +138,49 @@ export function UsageView() {
       ) : summary.data.items.length === 0 ? (
         <EmptyState title={t("operator.noUsageRecordsMatchTheSelectedCriteria")} description={t("operator.tryADifferentTimeRangeOrTenantId")} />
       ) : (
-        <UsageBody summary={summary.data} names={names} tenantId={tenantId} onTenant={setTenantId} tab={tab} onTab={setTab} />
+        <UsageBody summary={summary.data} tenantId={tenantId} onTenant={setTenantId} tab={tab} onTab={setTab} />
       )}
     </div>
   );
 }
 
+// The tenants endpoint applies the node picker limit to each ids filter.
+// 租户接口的 ids 筛选与节点租户选择器共用数量上限，仅查询有用量的租户。
+function useUsageTenants(groups: UsageGroup[], selected: string) {
+  const run = useConsoleRequest();
+  const [tenants, setTenants] = React.useState(new Map<string, OperatorTenant>());
+  const extraId = selected && !groups.some((group) => group.id === selected) ? selected : "";
+
+  React.useEffect(() => {
+    const controller = new AbortController();
+    const ids = groups.map((group) => group.id).filter(Boolean);
+    if (extraId) ids.push(extraId);
+    async function load() {
+      const contacts = new Map<string, OperatorTenant>();
+      for (let i = 0; i < ids.length; i += MAX_TENANTS_PER_NODE) {
+        const batch = ids.slice(i, i + MAX_TENANTS_PER_NODE);
+        const page = await run({
+          method: "GET", surface: "operator", path: "/operator/v1/tenants",
+          query: { ids: batch.join(","), contact: "1", limit: String(batch.length) },
+          parse: parseTenants, signal: controller.signal,
+        }).catch(() => null);
+        if (controller.signal.aborted) return;
+        if (!page) continue;
+        for (const tenant of page.items) contacts.set(tenant.id, tenant);
+        setTenants(new Map(contacts));
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [groups, extraId, run]);
+  return tenants;
+}
+
 /** UsageBody narrows the summary to the picked tenant and lays out the tiles
  * and the two tables.
  * UsageBody 把汇总收窄到所选租户，并排布统计卡片与两张表。 */
-function UsageBody({ summary, names, tenantId, onTenant: setTenantId, tab, onTab: setTab }: {
+function UsageBody({ summary, tenantId, onTenant: setTenantId, tab, onTab: setTab }: {
   summary: UsageSummary;
-  names: ReadonlyMap<string, string>;
   tenantId: string;
   onTenant: (id: string) => void;
   tab: "tenant" | "model";
@@ -159,12 +188,13 @@ function UsageBody({ summary, names, tenantId, onTenant: setTenantId, tab, onTab
 }) {
   const { locale, t } = useI18n();
   const tenantGroups = React.useMemo(() => groupUsage(summary.items, "tenant"), [summary]);
+  const tenants = useUsageTenants(tenantGroups, tenantId);
   const scoped = React.useMemo(() => (tenantId ? summary.items.filter((item) => item.tenantId === tenantId) : summary.items), [summary, tenantId]);
   const modelGroups = React.useMemo(() => groupUsage(scoped, "model"), [scoped]);
   const totals = usageTotals(scoped);
   const billing = billingShown(summary.items);
   const shownTab = tenantId ? "model" : tab;
-  const tenantLabel = (id: string) => (id ? names.get(id) || id : t("tenant.unattributed"));
+  const tenantLabel = (id: string) => (id ? tenants.get(id)?.name || id : t("tenant.unattributed"));
   const options = tenantId && !tenantGroups.some((group) => group.id === tenantId) ? [tenantId, ...tenantGroups.map((group) => group.id)] : tenantGroups.map((group) => group.id);
 
   return (
@@ -216,7 +246,7 @@ function UsageBody({ summary, names, tenantId, onTenant: setTenantId, tab, onTab
                   <SelectItem key={id} value={id}>
                     <span className="grid min-w-0">
                       <span className="truncate">{tenantLabel(id)}</span>
-                      {names.get(id) ? <span className="truncate font-mono text-xs text-muted-foreground">{id}</span> : null}
+                      {tenants.get(id)?.name ? <span className="truncate font-mono text-xs text-muted-foreground">{id}</span> : null}
                     </span>
                   </SelectItem>
                 ))}
@@ -237,20 +267,24 @@ function UsageBody({ summary, names, tenantId, onTenant: setTenantId, tab, onTab
               totals={usageTotals(summary.items)}
               billing={billing}
               locale={locale}
-              name={(group) => (
-                <button
-                  type="button"
-                  disabled={!group.id}
-                  onClick={() => setTenantId(group.id)}
-                  className="grid max-w-64 min-w-36 rounded-sm text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50 enabled:hover:[&>span:first-child]:underline"
-                >
-                  <span className="truncate font-medium underline-offset-4" title={tenantLabel(group.id)}>{tenantLabel(group.id)}</span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {names.get(group.id) ? <span className="font-mono">{group.id} · </span> : null}
-                    {t("tenant.models_4678e8", { count: group.breadth })}
-                  </span>
-                </button>
-              )}
+              name={(group) => {
+                const tenant = tenants.get(group.id);
+                const label = tenantLabel(group.id);
+                return (
+                  <button
+                    type="button"
+                    disabled={!group.id}
+                    onClick={() => setTenantId(group.id)}
+                    className="grid max-w-64 min-w-36 gap-0.5 rounded-sm text-left text-xs text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50 enabled:hover:[&>span:first-child]:underline"
+                  >
+                    <span className="truncate text-sm font-medium text-foreground underline-offset-4" title={label}>{label}</span>
+                    {tenant?.name ? <span className="truncate font-mono" title={group.id}>{group.id}</span> : null}
+                    {tenant?.userName ? <span className="truncate" title={tenant.userName}>{tenant.userName}</span> : null}
+                    {tenant?.email ? <span className="truncate" title={tenant.email}>{tenant.email}</span> : null}
+                    <span>{t("tenant.models_4678e8", { count: group.breadth })}</span>
+                  </button>
+                );
+              }}
             />
           </TabsContent>
         )}
