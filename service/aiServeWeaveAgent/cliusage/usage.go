@@ -26,6 +26,17 @@ var ErrUnavailable = errors.New("CLI subscription usage unavailable")
 // ErrNoValidWindows 表示 CLI 声明额度可用，但此次没有返回有效窗口。
 var ErrNoValidWindows = fmt.Errorf("no valid windows: %w", ErrUnavailable)
 
+// VerifiedFailure supplies the last reading for the verified login, or an empty
+// account if none matches. A previous login may have used the same directory.
+// VerifiedFailure 仅携带已核实登录的上次读数。没有匹配值时留空，避免复用同目录旧账号的额度。
+type VerifiedFailure struct {
+	Cause    error
+	Previous Account
+}
+
+func (e *VerifiedFailure) Error() string { return e.Cause.Error() }
+func (e *VerifiedFailure) Unwrap() error { return e.Cause }
+
 // Window contains one upstream-reported quota window, never a token estimate.
 // Window 保存一个上游报告的额度窗口，不包含 token 推算值。
 type Window = cliusagestatus.Window
@@ -407,7 +418,10 @@ func (m *Monitor) refresh(ctx context.Context, interval time.Duration) bool {
 		}
 		wg.Go(func() {
 			account, err := p.Read(ctx)
-			account.RuntimeID, account.Kind, account.CheckedAt, account.Stale = p.RuntimeID, p.Kind, m.clock.Now(), false
+			if p.Kind != runtime.KindClaude || account.CheckedAt.IsZero() || err != nil {
+				account.CheckedAt = m.clock.Now()
+			}
+			account.RuntimeID, account.Kind, account.Stale = p.RuntimeID, p.Kind, false
 			account.Status = "ready"
 			if err != nil || len(account.Windows) == 0 {
 				account.Status, account.Windows = "error", nil
@@ -433,7 +447,14 @@ func (m *Monitor) refresh(ctx context.Context, interval time.Duration) bool {
 					m.polls[p.key()] = state
 					// Don't renew CheckedAt on a failed poll. Logout always clears the cache.
 					// 失败时不延长旧读数的有效期。退出登录始终清空缓存。
-					if (account.Status == "error" || state.retry > 0) && m.accounts[i].Status == "ready" {
+					var failure *VerifiedFailure
+					if state.retry > 0 && errors.As(err, &failure) {
+						if len(failure.Previous.Windows) > 0 {
+							account.Status, account.Stale = "ready", true
+							account.Windows, account.CheckedAt = failure.Previous.Windows, failure.Previous.CheckedAt
+						}
+						m.accounts[i] = account
+					} else if (account.Status == "error" || state.retry > 0) && m.accounts[i].Status == "ready" {
 						m.accounts[i].Stale = state.retry > 0
 					} else {
 						m.accounts[i] = account

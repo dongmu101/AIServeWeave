@@ -199,6 +199,17 @@ func (b *boundedCapture) Write(p []byte) (int, error) {
 }
 
 func checkAuth(ctx context.Context, program string, env []string) error {
+	return checkAuthStatus(ctx, program, env, &authStatus{})
+}
+
+type authStatus struct {
+	LoggedIn   bool   `json:"loggedIn"`
+	AuthMethod string `json:"authMethod"`
+	Email      string `json:"email"`
+	OrgID      string `json:"orgId"`
+}
+
+func checkAuthStatus(ctx context.Context, program string, env []string, status *authStatus) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	dir, err := os.MkdirTemp("", "aisw-claude-auth-")
@@ -218,11 +229,7 @@ func checkAuth(ctx context.Context, program string, env []string) error {
 	if errors.Is(err, errAccountRestricted) {
 		return err
 	}
-	var status struct {
-		LoggedIn   bool   `json:"loggedIn"`
-		AuthMethod string `json:"authMethod"`
-	}
-	if json.Unmarshal(output.buffer.Bytes(), &status) != nil {
+	if json.Unmarshal(output.buffer.Bytes(), status) != nil {
 		return errAuthCheck
 	}
 	if !status.LoggedIn || status.AuthMethod != "claude.ai" {

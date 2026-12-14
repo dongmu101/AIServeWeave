@@ -153,6 +153,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Fixed
 
+- Agent 重启后，Claude Code 额度查询失败时可恢复同一登录尚未重置的额度，继续自动重试并保留原查询时间。新增空响应与字段解析失败的[脱敏诊断](service/aiServeWeaveAgent/claudecode/README.md#额度查询诊断)。只需升级 Agent，无需修改安装脚本。
+
 - Agent 在 Claude Code 声明额度可用却返回空窗口时，首次重试从 5 分钟提前到 1 分钟，持续失败时重试间隔最长 10 分钟。取得有效窗口后自动恢复上报。只需升级 Agent，见 [本地 CLI 账户额度](service/aiServeWeaveAgent/README.md#本地-cli-账户额度)。
 
 - 支付宝（一人付）为美元购买的额度改由控制面自动兑换为美元。原先由浏览器在回跳后兑换，但支付宝常在自己的 App 内回跳，那里没有 Console 登录态，于是跳到登录页，付款后美元不入账。现在 Console 购买时带 `purpose`（`credits` 或 `presale`），控制面每 20 秒检查近 24 小时内为美元购买过的租户，查到额度就整笔兑换；为预售购买后 1 小时内不自动兑换。概览新增 `auto_redeem`。迁移 `billing/0017` 给 `alipay_purchases` 加 `purpose` 列。旧版 Console 不发送 `purpose`，这样的购买仍须手动入账。控制面与 Console 须一起升级，执行 `-migrate up`。见[支付宝说明](docs/billing-alipay.md#使用)。

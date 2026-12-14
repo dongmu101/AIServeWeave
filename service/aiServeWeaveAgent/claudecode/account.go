@@ -29,6 +29,7 @@ type accountGuard struct {
 	denied   map[authScope]time.Time
 	sessions map[*messagesSession]chan struct{} // closed after the process exits
 	check    context.CancelFunc
+	usage    usageCache // serialized by beginCheck / 由 beginCheck 串行保护
 }
 
 func (a *accountGuard) bindLogger(logger *slog.Logger, runtimeID string) {
@@ -57,6 +58,7 @@ func guardFor(dir string) *accountGuard {
 	// 不向远程指定的账户目录写入文件。状态文件名只使用目录摘要。
 	if filepath.IsAbs(home) {
 		a.marker = filepath.Join(home, ".aiserveweave", "claude-holds", fmt.Sprintf("%x.hold", sha256.Sum256([]byte(dir))))
+		a.usage.path = filepath.Join(home, ".aiserveweave", "claude-usage", fmt.Sprintf("%x.json", sha256.Sum256([]byte(dir))))
 		if info, err := os.Lstat(a.marker); err == nil {
 			a.since = info.ModTime()
 		} else if !errors.Is(err, os.ErrNotExist) {

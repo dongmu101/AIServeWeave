@@ -100,3 +100,24 @@ func TestUsageDiagnosticsWithholdCLIOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestUsageWindowFailureDetails(t *testing.T) {
+	var logs bytes.Buffer
+	guard := &accountGuard{logger: slog.New(slog.NewJSONHandler(&logs, nil))}
+	for _, tc := range []struct{ limits, detail string }{
+		{`null`, "null_rate_limits"},
+		{`{}`, "empty_rate_limits"},
+		{`{"SECRET":{}}`, "unknown_windows"},
+		{`{"seven_day":null}`, "null_windows"},
+		{`{"five_hour":{"utilization":null,"resets_at":null}}`, "missing_fields"},
+		{`{"seven_day":{"utilization":"SECRET"}}`, "invalid_fields"},
+		{`{"seven_day":{"utilization":10,"resets_at":"SECRET"}}`, "invalid_fields"},
+	} {
+		logs.Reset()
+		_, err := parseAccountUsage([]byte(`{"type":"control_response","response":{"subtype":"success","request_id":"aisw_account_usage","response":{"rate_limits_available":true,"rate_limits":` + tc.limits + `}}}`))
+		guard.logUsageFailure(err)
+		if !strings.Contains(logs.String(), `"reason":"no_valid_windows"`) || !strings.Contains(logs.String(), `"detail":"`+tc.detail+`"`) || strings.Contains(logs.String(), "SECRET") {
+			t.Fatalf("want safe detail %s, got %s", tc.detail, logs.String())
+		}
+	}
+}

@@ -315,6 +315,24 @@ func TestClaudeEmptyWindowRetryIsBoundedAndPerAccount(t *testing.T) {
 	}
 }
 
+func TestClaudeVerifiedFailurePreservesRetryAndClearsOtherLogin(t *testing.T) {
+	clock := &usageClock{now: time.Unix(1800000000, 0)}
+	last := Account{CheckedAt: clock.now.Add(-time.Hour), Windows: []Window{{Name: "seven_day", UsedPercent: 60, ResetsAt: clock.now.Add(time.Hour)}}}
+	m := NewMonitor(clock, []Provider{{Kind: runtime.KindClaude, Read: func(context.Context) (Account, error) {
+		return Account{}, &VerifiedFailure{Cause: ErrNoValidWindows, Previous: last}
+	}}})
+	m.Refresh(t.Context())
+	if got := m.Snapshot()[0]; got.Status != "ready" || !got.Stale || got.CheckedAt != last.CheckedAt || m.nextInterval(time.Hour) != time.Minute {
+		t.Fatalf("stale quota must keep the original time and retry: %+v", got)
+	}
+	clock.now = clock.now.Add(time.Minute)
+	last = Account{}
+	m.Refresh(t.Context())
+	if got := m.Snapshot()[0]; got.Status != "unavailable" || len(got.Windows) != 0 {
+		t.Fatalf("reused another login's quota: %+v", got)
+	}
+}
+
 func TestClaudeQuotaKeepsLastSuccessUntilLogoutOrSourceChange(t *testing.T) {
 	clock := &usageClock{now: time.Unix(1800000000, 0)}
 	var failure error

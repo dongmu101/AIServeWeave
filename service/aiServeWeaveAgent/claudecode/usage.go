@@ -23,6 +23,13 @@ var (
 	errUsageNoResponse = fmt.Errorf("missing get_usage response: %w", cliusage.ErrUnavailable)
 )
 
+type windowFailure string
+
+func (e windowFailure) Error() string { return cliusage.ErrNoValidWindows.Error() }
+func (e windowFailure) Unwrap() error { return cliusage.ErrNoValidWindows }
+
+var usageWindowNames = []string{"five_hour", "seven_day", "seven_day_sonnet", "seven_day_opus"}
+
 // Never log the CLI payload, account directory or raw error.
 // 只记录固定原因，不输出 CLI 响应、账号目录或原始错误。
 func (a *accountGuard) logUsageFailure(err error) {
@@ -51,7 +58,16 @@ func (a *accountGuard) logUsageFailure(err error) {
 	case errors.Is(err, context.DeadlineExceeded):
 		reason = "timeout"
 	}
-	logger.Warn("Claude Code quota query failed", "reason", reason)
+	attrs := []any{"reason", reason}
+	var detail windowFailure
+	if errors.As(err, &detail) {
+		attrs = append(attrs, "detail", string(detail))
+	}
+	var failure *cliusage.VerifiedFailure
+	if errors.As(err, &failure) && len(failure.Previous.Windows) > 0 {
+		attrs = append(attrs, "last_success", failure.Previous.CheckedAt)
+	}
+	logger.Warn("Claude Code quota query failed", attrs...)
 }
 
 // AccountRestriction reads the local hold for the same login as AccountUsageReader.
@@ -86,7 +102,7 @@ func AccountUsageReader(accountDir string) func(context.Context) (cliusage.Accou
 			return cliusage.Account{}, err
 		}
 		defer release()
-		result, err := readAccountUsage(ctx, "claude", env)
+		result, err := account.readUsage(ctx, "claude", env)
 		if errors.Is(err, errAccountRestricted) {
 			account.restrict()
 			return cliusage.Account{}, loginRestricted()
@@ -102,13 +118,27 @@ func AccountUsageReader(accountDir string) func(context.Context) (cliusage.Accou
 	}
 }
 
-func readAccountUsage(ctx context.Context, program string, env []string) (cliusage.Account, error) {
-	if err := checkAuth(ctx, program, env); err != nil {
+func (a *accountGuard) readUsage(ctx context.Context, program string, env []string) (cliusage.Account, error) {
+	var status authStatus
+	if err := checkAuthStatus(ctx, program, env, &status); err != nil {
 		if errors.Is(err, errLoginRequired) {
+			a.usage.clear()
 			return cliusage.Account{}, cliusage.ErrUnauthorized
+		}
+		if errors.Is(err, errAccountRestricted) {
+			a.usage.clear()
 		}
 		return cliusage.Account{}, err
 	}
+	result, err := queryAccountUsage(ctx, program, env)
+	if errors.Is(err, errAccountRestricted) {
+		a.usage.clear()
+		return cliusage.Account{}, err
+	}
+	return a.usage.record(status, result, err, time.Now().UTC())
+}
+
+func queryAccountUsage(ctx context.Context, program string, env []string) (cliusage.Account, error) {
 	dir, err := os.MkdirTemp("", "aisw-claude-usage-")
 	if err != nil {
 		return cliusage.Account{}, errProbeSetup
@@ -157,8 +187,8 @@ func parseAccountUsage(data []byte) (cliusage.Account, error) {
 			return cliusage.Account{}, errUsageRejected
 		}
 		var result struct {
-			Available bool                       `json:"rate_limits_available"`
-			Windows   map[string]json.RawMessage `json:"rate_limits"`
+			Available bool            `json:"rate_limits_available"`
+			Windows   json.RawMessage `json:"rate_limits"`
 		}
 		if json.Unmarshal(event.Response.Response, &result) != nil {
 			return cliusage.Account{}, errCLIProtocol
@@ -166,30 +196,64 @@ func parseAccountUsage(data []byte) (cliusage.Account, error) {
 		if !result.Available {
 			return cliusage.Account{}, cliusage.ErrUnavailable
 		}
-		var account cliusage.Account
-		// Decode each window separately so a malformed optional window cannot hide the others.
-		// 每个窗口独立解析，避免可选窗口格式异常时丢掉其他有效额度。
-		for _, name := range []string{"five_hour", "seven_day", "seven_day_sonnet", "seven_day_opus"} {
-			var w struct {
-				Used  *float64 `json:"utilization"`
-				Reset string   `json:"resets_at"`
-			}
-			if raw := result.Windows[name]; raw == nil || json.Unmarshal(raw, &w) != nil {
-				continue
-			}
-			reset, err := time.Parse(time.RFC3339, w.Reset)
-			if w.Used == nil || *w.Used < 0 || err != nil {
-				continue
-			}
-			account.Windows = append(account.Windows, cliusage.Window{Name: name, UsedPercent: *w.Used, ResetsAt: reset})
-		}
-		if len(account.Windows) == 0 {
-			return account, cliusage.ErrNoValidWindows
-		}
-		return account, nil
+		return parseUsageWindows(result.Windows)
 	}
 	if scanner.Err() != nil {
 		return cliusage.Account{}, errCLIProtocol
 	}
 	return cliusage.Account{}, errUsageNoResponse
+}
+
+// Decode each window separately so a malformed optional window cannot hide the others.
+// 每个窗口独立解析，避免可选窗口格式异常时丢掉其他有效额度。
+func parseUsageWindows(data json.RawMessage) (cliusage.Account, error) {
+	var account cliusage.Account
+	var windows map[string]json.RawMessage
+	switch {
+	case data == nil:
+		return account, windowFailure("missing_rate_limits")
+	case json.Unmarshal(data, &windows) != nil:
+		return account, errCLIProtocol
+	case windows == nil:
+		return account, windowFailure("null_rate_limits")
+	case len(windows) == 0:
+		return account, windowFailure("empty_rate_limits")
+	}
+	detail := windowFailure("unknown_windows")
+	for _, name := range usageWindowNames {
+		var w struct {
+			Used  *float64 `json:"utilization"`
+			Reset string   `json:"resets_at"`
+		}
+		raw := windows[name]
+		if raw == nil {
+			continue
+		}
+		if bytes.Equal(raw, []byte("null")) {
+			if detail == "unknown_windows" {
+				detail = "null_windows"
+			}
+			continue
+		}
+		if json.Unmarshal(raw, &w) != nil {
+			detail = "invalid_fields"
+			continue
+		}
+		if w.Used == nil || w.Reset == "" {
+			if detail != "invalid_fields" {
+				detail = "missing_fields"
+			}
+			continue
+		}
+		reset, err := time.Parse(time.RFC3339, w.Reset)
+		if *w.Used < 0 || err != nil {
+			detail = "invalid_fields"
+			continue
+		}
+		account.Windows = append(account.Windows, cliusage.Window{Name: name, UsedPercent: *w.Used, ResetsAt: reset})
+	}
+	if len(account.Windows) == 0 {
+		return account, detail
+	}
+	return account, nil
 }
