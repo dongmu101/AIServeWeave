@@ -2,10 +2,50 @@ package claudecode
 
 import (
 	"bytes"
+	"context"
 	"log/slog"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
+
+	"AIServeWeave/common/runtime"
+	"AIServeWeave/service/aiServeWeaveAgent/cliusage"
 )
+
+// No settings page, manual refresh or inference should be needed after an empty reply.
+// CLI 首次返回空窗口时，无需打开设置页、手动刷新或执行推理即可恢复。
+func TestClaudeEmptyWindowsRecoverInBackground(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const empty = `{"type":"control_response","response":{"subtype":"success","request_id":"aisw_account_usage","response":{"rate_limits_available":true,"rate_limits":{"five_hour":null,"seven_day":null}}}}`
+		const weekly = `{"type":"control_response","response":{"subtype":"success","request_id":"aisw_account_usage","response":{"rate_limits_available":true,"rate_limits":{"five_hour":null,"seven_day":{"utilization":60,"resets_at":"2026-12-16T23:59:59.886579+00:00"}}}}}`
+		var calls int
+		monitor := cliusage.NewMonitor(runtime.NewSystemClock(), []cliusage.Provider{{
+			Kind: runtime.KindClaude, RuntimeID: "claude-local",
+			Read: func(context.Context) (cliusage.Account, error) {
+				calls++
+				if calls <= 2 {
+					return parseAccountUsage([]byte(empty))
+				}
+				return parseAccountUsage([]byte(weekly))
+			},
+		}})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go monitor.Run(ctx, time.Hour)
+		synctest.Wait()
+		if got := monitor.Snapshot()[0]; got.Status != "unavailable" || len(got.Windows) != 0 {
+			t.Fatalf("unexpected initial quota: %+v", got)
+		}
+		time.Sleep(3 * time.Minute)
+		synctest.Wait()
+		got := monitor.Snapshot()[0]
+		if calls != 3 || got.Status != "ready" || !got.CheckedAt.Equal(time.Now()) || len(got.Windows) != 1 ||
+			got.Windows[0].Name != "seven_day" || got.Windows[0].UsedPercent != 60 {
+			t.Fatalf("after 3 minutes: calls=%d quota=%+v, want fresh weekly quota", calls, got)
+		}
+	})
+}
 
 // TestParseAccountUsage validates only correlated, explicitly available subscription windows.
 // TestParseAccountUsage 只接受请求匹配且明确可用的订阅窗口。

@@ -20,7 +20,6 @@ const accountUsageID = "aisw_account_usage"
 
 var (
 	errUsageRejected   = fmt.Errorf("get_usage rejected: %w", cliusage.ErrUnavailable)
-	errUsageNoWindows  = fmt.Errorf("no valid windows: %w", cliusage.ErrUnavailable)
 	errUsageNoResponse = fmt.Errorf("missing get_usage response: %w", cliusage.ErrUnavailable)
 )
 
@@ -41,7 +40,7 @@ func (a *accountGuard) logUsageFailure(err error) {
 		reason = "unauthorized"
 	case errors.Is(err, errUsageRejected):
 		reason = "get_usage_rejected"
-	case errors.Is(err, errUsageNoWindows):
+	case errors.Is(err, cliusage.ErrNoValidWindows):
 		reason = "no_valid_windows"
 	case errors.Is(err, errUsageNoResponse):
 		reason = "missing_response"
@@ -185,7 +184,7 @@ func parseAccountUsage(data []byte) (cliusage.Account, error) {
 			account.Windows = append(account.Windows, cliusage.Window{Name: name, UsedPercent: *w.Used, ResetsAt: reset})
 		}
 		if len(account.Windows) == 0 {
-			return account, errUsageNoWindows
+			return account, cliusage.ErrNoValidWindows
 		}
 		return account, nil
 	}

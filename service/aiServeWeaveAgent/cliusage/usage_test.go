@@ -283,6 +283,38 @@ func TestClaudeQuotaRetrySchedule(t *testing.T) {
 	}
 }
 
+func TestClaudeEmptyWindowRetryIsBoundedAndPerAccount(t *testing.T) {
+	clock := &usageClock{now: time.Unix(1800000000, 0)}
+	var empty, healthy int
+	m := NewMonitor(clock, []Provider{
+		{Kind: runtime.KindClaude, RuntimeID: "empty", Read: func(context.Context) (Account, error) {
+			empty++
+			if empty <= 5 {
+				return Account{}, ErrNoValidWindows
+			}
+			return Account{Windows: []Window{{UsedPercent: 10, ResetsAt: clock.now.Add(time.Hour)}}}, nil
+		}},
+		{Kind: runtime.KindClaude, RuntimeID: "healthy", Read: func(context.Context) (Account, error) {
+			healthy++
+			return Account{Windows: []Window{{UsedPercent: 20, ResetsAt: clock.now.Add(time.Hour)}}}, nil
+		}},
+	})
+	m.Refresh(t.Context())
+	for i, minutes := range []int{1, 2, 5, 10, 10} {
+		delay := m.nextInterval(time.Hour)
+		if delay != time.Duration(minutes)*time.Minute {
+			t.Fatalf("after failure %d: delay=%s, want %dm", i+1, delay, minutes)
+		}
+		clock.now = clock.now.Add(delay)
+		m.refresh(t.Context(), time.Hour)
+	}
+	// Recovery at minute 28 leaves the other account due at minute 60.
+	// 第 28 分钟恢复后，另一账户仍在第 60 分钟到期。
+	if got := m.Snapshot()[0]; empty != 6 || healthy != 1 || got.Status != "ready" || m.nextInterval(time.Hour) != 32*time.Minute {
+		t.Fatalf("empty calls=%d healthy calls=%d recovered=%+v next=%s", empty, healthy, got, m.nextInterval(time.Hour))
+	}
+}
+
 func TestClaudeQuotaKeepsLastSuccessUntilLogoutOrSourceChange(t *testing.T) {
 	clock := &usageClock{now: time.Unix(1800000000, 0)}
 	var failure error
@@ -295,7 +327,7 @@ func TestClaudeQuotaKeepsLastSuccessUntilLogoutOrSourceChange(t *testing.T) {
 	m := NewMonitor(clock, []Provider{p})
 	m.Refresh(t.Context())
 	checked := clock.now
-	for _, err := range []error{ErrUnavailable, errors.New("temporary")} {
+	for _, err := range []error{ErrNoValidWindows, ErrUnavailable, errors.New("temporary")} {
 		clock.now = clock.now.Add(time.Minute)
 		failure = err
 		m.Refresh(t.Context())

@@ -5,6 +5,7 @@ package cliusage
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -20,6 +21,10 @@ var ErrUnauthorized = errors.New("CLI subscription login required")
 // ErrUnavailable means the CLI did not provide subscription quota data.
 // ErrUnavailable 表示 CLI 未提供订阅额度数据。
 var ErrUnavailable = errors.New("CLI subscription usage unavailable")
+
+// ErrNoValidWindows means the CLI advertised quota support but returned no usable window.
+// ErrNoValidWindows 表示 CLI 声明额度可用，但此次没有返回有效窗口。
+var ErrNoValidWindows = fmt.Errorf("no valid windows: %w", ErrUnavailable)
 
 // Window contains one upstream-reported quota window, never a token estimate.
 // Window 保存一个上游报告的额度窗口，不包含 token 推算值。
@@ -58,15 +63,19 @@ type pollState struct {
 	retry time.Duration
 }
 
-func (p pollState) nextRetry() time.Duration {
-	switch p.retry {
-	case 0:
-		return 5 * time.Minute
-	case 5 * time.Minute, 10 * time.Minute:
-		return 2 * p.retry
-	default:
-		return time.Hour
+func (p pollState) nextRetry(err error) time.Duration {
+	steps := [...]time.Duration{5 * time.Minute, 10 * time.Minute, 20 * time.Minute, time.Hour}
+	if errors.Is(err, ErrNoValidWindows) {
+		// An empty result can recover on the next get_usage without a new login.
+		// 空窗口可能在下一次 get_usage 时恢复，无需重新登录。
+		steps = [...]time.Duration{time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute}
 	}
+	for _, step := range steps {
+		if step > p.retry {
+			return step
+		}
+	}
+	return steps[len(steps)-1]
 }
 
 // Monitor bounds quota queries to one batch per minute and one process per CLI.
@@ -419,7 +428,7 @@ func (m *Monitor) refresh(ctx context.Context, interval time.Duration) bool {
 				if current.key() == p.key() && current.Source == p.Source {
 					state := pollState{at: now}
 					if p.Kind == runtime.KindClaude && (account.Status == "unavailable" || account.Status == "error") {
-						state.retry = m.polls[p.key()].nextRetry()
+						state.retry = m.polls[p.key()].nextRetry(err)
 					}
 					m.polls[p.key()] = state
 					// Don't renew CheckedAt on a failed poll. Logout always clears the cache.

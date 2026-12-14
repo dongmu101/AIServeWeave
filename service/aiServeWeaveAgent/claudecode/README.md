@@ -190,7 +190,8 @@ Gateway 的 `POST /v1/messages/count_tokens` 使用独立隧道操作。Claude A
 Agent 单独解析各个额度窗口，某个窗口缺失或格式异常时仍展示其余有效窗口。查询失败时检查 Agent 日志中的 `Claude Code quota query failed`，按 `reason` 区分原因。
 
 - `get_usage_rejected` 表示 CLI 对控制请求返回失败，`missing_response` 表示未收到对应应答。
-- `rate_limits_unavailable` 表示 CLI 未声明额度可用，`no_valid_windows` 表示没有可读取的比例与重置时间，`invalid_response` 表示响应格式异常。
+- `no_valid_windows` 表示 CLI 声明额度可用，但所有已知窗口都缺少有效的已用比例或重置时间。Agent 会在后台自动重查该账户，连续出现时依次等待 1、2、5、10 分钟，此后每 10 分钟一次。只要有一个有效窗口就会恢复上报，例如仅有 7 天额度时，5 小时额度仍留空。无需打开设置页。
+- `rate_limits_unavailable` 表示 CLI 未声明额度可用，`invalid_response` 表示响应格式异常。
 - `busy`、`timeout`、`unauthorized` 和 `query_failed` 分别表示本地检查繁忙、超时、需要登录和其他查询错误。
 
 日志不含 CLI 原始输出和登录目录。后台重试见 [本地 CLI 账户额度](../README.md#本地-cli-账户额度)。
