@@ -30,15 +30,15 @@ func usageProcessFixture() {
 			Type    string `json:"type"`
 			ID      string `json:"request_id"`
 			Request struct {
-				Subtype string `json:"subtype"`
-				Skip    bool   `json:"skip_behaviors"`
+				Subtype string          `json:"subtype"`
+				Skip    json.RawMessage `json:"skip_behaviors"`
 			} `json:"request"`
 		}
 		if decoder.Decode(&request) != nil || request.Type != "control_request" || request.Request.Subtype != subtype {
 			os.Exit(3)
 		}
 		if subtype == "get_usage" {
-			if !request.Request.Skip {
+			if request.Request.Skip != nil {
 				os.Exit(3)
 			}
 			var limits map[string]any

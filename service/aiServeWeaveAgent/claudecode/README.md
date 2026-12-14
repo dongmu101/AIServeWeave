@@ -187,7 +187,7 @@ Gateway 的 `POST /v1/messages/count_tokens` 使用独立隧道操作。Claude A
 
 ### 额度查询诊断
 
-Agent 向 Claude CLI 发送 `get_usage`，其中 `skip_behaviors: true` 仅跳过本地会话统计。`rate_limits_available` 是 CLI 返回的字段，安装脚本不设置它。即使该字段为 `true`，本次 `rate_limits` 也可能为空。Agent 单独解析各个额度窗口，某个窗口缺失或格式异常时仍展示其余有效窗口。查询失败时检查 Agent 日志中的 `Claude Code quota query failed`，按 `reason` 区分原因。
+Agent 发送 `get_usage` 时沿用 Claude CLI 的默认行为。CLI 可能扫描近期本地会话来生成行为统计，Agent 不保存或上报这些统计。`rate_limits_available` 是 CLI 返回的字段，安装脚本不设置它。即使该字段为 `true`，本次 `rate_limits` 也可能为空。Agent 单独解析各个额度窗口，某个窗口缺失或格式异常时仍展示其余有效窗口。查询失败时检查 Agent 日志中的 `Claude Code quota query failed`，按 `reason` 区分原因。
 
 - `get_usage_rejected` 表示 CLI 对控制请求返回失败，`missing_response` 表示未收到对应应答。
 - `no_valid_windows` 表示 CLI 声明额度可用，但所有已知窗口都缺少有效的已用比例或重置时间。Agent 会在后台自动重查该账户，连续出现时依次等待 1、2、5、10 分钟，此后每 10 分钟一次。只要有一个有效窗口就会恢复上报，例如仅有 7 天额度时，5 小时额度仍留空。无需打开设置页。

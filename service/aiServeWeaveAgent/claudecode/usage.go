@@ -151,7 +151,7 @@ func queryAccountUsage(ctx context.Context, program string, env []string) (clius
 	var requests bytes.Buffer
 	encoder := json.NewEncoder(&requests)
 	_ = encoder.Encode(map[string]any{"type": "control_request", "request_id": "aisw_usage_init", "request": map[string]any{"subtype": "initialize"}})
-	_ = encoder.Encode(map[string]any{"type": "control_request", "request_id": accountUsageID, "request": map[string]any{"subtype": "get_usage", "skip_behaviors": true}})
+	_ = encoder.Encode(map[string]any{"type": "control_request", "request_id": accountUsageID, "request": map[string]any{"subtype": "get_usage"}})
 	cmd := exec.CommandContext(ctx, program, args...)
 	output := boundedCapture{limit: maxEventBytes}
 	cmd.Dir, cmd.Env, cmd.Stdin = dir, env, &requests
