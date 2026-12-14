@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -15,10 +16,70 @@ import (
 	"sync"
 	"testing"
 	"testing/iotest"
+	"testing/synctest"
 	"time"
 
 	"AIServeWeave/common/runtime"
 )
+
+type startupTransport struct{ calls int }
+
+func (s *startupTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	s.calls++
+	return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header),
+		Body: io.NopCloser(strings.NewReader(fmt.Sprint(s.calls)))}, nil
+}
+
+func TestStartupCacheOnlyForwardsCLIMisses(t *testing.T) {
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodGet, "/api/claude_code/policy_limits", ""},
+		{http.MethodPost, "/api/eval/test", `{"attributes":{"sessionId":"a"}}`},
+		{http.MethodPost, "/api/eval-authed/test", `{"attributes":{"sessionId":"a"}}`},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				upstream := &startupTransport{}
+				pool := newUpstreamPool(true)
+				defer pool.close()
+				pool.once.Do(func() {
+					pool.transport = &http.Transport{}
+					pool.transport.RegisterProtocol("fixture", upstream)
+				})
+				proxy := &upstreamProxy{ctx: t.Context(), shared: pool, capture: &upstreamCapture{}}
+				request := func(want int) {
+					t.Helper()
+					input := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+					output := httptest.NewRecorder()
+					proxy.forward(output, input, &url.URL{Scheme: "fixture", Host: upstreamAPIHost, Path: tc.path}, false, true)
+					synctest.Wait()
+					if output.Code != http.StatusOK || output.Body.String() != fmt.Sprint(want) || upstream.calls != want {
+						t.Fatalf("status=%d body=%q calls=%d, want the answer from call %d and no extra requests", output.Code, output.Body, upstream.calls, want)
+					}
+				}
+				request(1)
+				time.Sleep(startupCacheMaxAge - time.Second)
+				request(1)
+				time.Sleep(2 * time.Second)
+				if upstream.calls != 1 {
+					t.Fatal("cache expiry sent a request without the CLI")
+				}
+				request(2)
+				request(2)
+			})
+		})
+	}
+}
+
+func TestStartupCacheCloseIgnoresLateResponse(t *testing.T) {
+	cache := newStartupCache()
+	req := startupRequest{family: "policy_limits"}
+	cache.store(req.key, http.StatusOK, nil, []byte("initial"))
+	cache.close()
+	cache.store(req.key, http.StatusOK, nil, []byte("late"))
+	if entry, _ := cache.lookup(req); entry != nil {
+		t.Fatal("closed startup cache served an entry")
+	}
+}
 
 func TestBackendFailurePreservesCapturedUpstreamErrors(t *testing.T) {
 	r := &Runtime{cfg: runtime.Config{ID: "fixture"}, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}

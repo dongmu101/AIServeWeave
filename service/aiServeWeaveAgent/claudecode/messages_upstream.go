@@ -968,7 +968,6 @@ func (p *upstreamProxy) forward(w http.ResponseWriter, r *http.Request, target *
 	if startup != nil {
 		entry, reason := startup.lookup(startupReq)
 		if entry != nil {
-			startup.refresh(startupReq.key, shared, out.Method, target, out.Host, out.Header.Clone(), kept)
 			p.capture.startupHits.Add(1)
 			entry.serve(w)
 			return

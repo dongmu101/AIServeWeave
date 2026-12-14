@@ -2,12 +2,10 @@ package claudecode
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -21,13 +19,9 @@ import (
 // new process, so without it every round pays those upstream round trips in
 // series.
 //
-// A cached answer is served at once and the same request is then sent
-// upstream in the background, at most one at a time per key, to refresh the
-// entry; an entry nobody refreshed for startupCacheMaxAge is not served, and
-// the request goes upstream as before. A refresh answered with a status
-// that is not cached removes the entry; a refresh that fails in transport
-// keeps it until it ages out. The key covers method, path, query, every
-// end-to-end request header — including the credential, so accounts and
+// A hit returns locally without extending the lifetime of the entry. Only
+// the next CLI request after expiry can fetch a new answer. The key covers
+// method, path, query, every end-to-end request header — including the credential, so accounts and
 // tokens never share an entry — and the body, with the evaluation's
 // per-process attributes.sessionId removed. Anything the cache cannot
 // handle takes the original path, so the cache adds no failure of its own.
@@ -36,25 +30,17 @@ import (
 // GET /api/claude_code/policy_limits 与功能开关求值 POST /api/eval/…（或 /api/eval-authed/…）。每个回合的 CLI
 // 都是新进程，没有缓存时每个回合都要串行付这几次上游往返。
 //
-// 命中时立即返回缓存的答复，随后在后台把同一请求发往上游刷新条目，每个键同时最多一个；
-// 超过 startupCacheMaxAge 无人刷新的条目不再使用，请求照原样发往上游。刷新得到不缓存的
-// 状态码时删除条目；刷新在传输层失败时保留条目，直到它过期。缓存键覆盖方法、路径、查询串、
-// 全部端到端请求头（包括凭据，因此不同账户与 token 从不共用条目）以及请求体，其中去掉求值
+// 命中时只返回缓存的答复，不延长有效期。过期后等下一次 CLI 请求再向上游取值。
+// 缓存键覆盖方法、路径、查询串、全部端到端请求头（包括凭据，因此不同账户与 token 从不共用条目）以及请求体，其中去掉求值
 // 请求里每个进程不同的 attributes.sessionId。缓存处理不了的请求一律走原路径，缓存因此
 // 不引入自己的失败。
 type startupCache struct {
-	ctx    context.Context
-	cancel context.CancelFunc
-	now    func() time.Time
-	mu     sync.Mutex
-	items  map[[sha256.Size]byte]*startupEntry
+	now   func() time.Time
+	mu    sync.Mutex
+	items map[[sha256.Size]byte]*startupEntry
 	// seen holds each family's most recent request parts, for miss reasons.
 	// seen 保存每个类别最近一个请求的各部分摘要，用于说明未命中原因。
 	seen map[string]map[string][sha256.Size]byte
-	// refreshing holds the keys with a background refresh in flight.
-	// refreshing 保存后台刷新正在进行中的键。
-	refreshing map[[sha256.Size]byte]bool
-	wg         sync.WaitGroup
 }
 
 type startupEntry struct {
@@ -65,13 +51,9 @@ type startupEntry struct {
 }
 
 const (
-	// startupCacheMaxAge bounds how stale a served answer can be when
-	// background refreshes keep failing or no round has run for a while.
-	// startupCacheMaxAge 限定后台刷新持续失败或一段时间没有回合时所用答复的最大陈旧程度。
+	// The lifetime starts when the upstream answer is stored.
+	// 从保存上游答复时开始计算有效期。
 	startupCacheMaxAge = 10 * time.Minute
-	// startupRefreshTimeout bounds one background refresh.
-	// startupRefreshTimeout 限定一次后台刷新的时长。
-	startupRefreshTimeout = 30 * time.Second
 	// maxStartupAnswerBytes bounds the body of an answer kept in the cache;
 	// a larger one is relayed as before and not cached.
 	// maxStartupAnswerBytes 限定缓存中单个答复的响应体大小；更大的答复照常转发且不缓存。
@@ -79,23 +61,22 @@ const (
 )
 
 func newStartupCache() *startupCache {
-	ctx, cancel := context.WithCancel(context.Background())
-	return &startupCache{ctx: ctx, cancel: cancel, now: time.Now,
-		items: make(map[[sha256.Size]byte]*startupEntry), refreshing: make(map[[sha256.Size]byte]bool),
-		seen: make(map[string]map[string][sha256.Size]byte)}
+	return &startupCache{
+		now:   time.Now,
+		items: make(map[[sha256.Size]byte]*startupEntry),
+		seen:  make(map[string]map[string][sha256.Size]byte),
+	}
 }
 
-// close cancels background refreshes, waits for them and drops every entry.
-// close 取消后台刷新、等待其返回并丢弃全部条目。
+// close drops cached data and prevents in-flight requests from repopulating it.
+// close 清空缓存，并阻止尚未结束的请求重新写入。
 func (c *startupCache) close() {
 	if c == nil {
 		return
 	}
-	c.cancel()
-	c.wg.Wait()
 	c.mu.Lock()
-	c.items = make(map[[sha256.Size]byte]*startupEntry)
-	c.mu.Unlock()
+	defer c.mu.Unlock()
+	c.items, c.seen = nil, nil
 }
 
 // startupRequest is a start-up request the cache handles: its key, the
@@ -226,6 +207,9 @@ const maxMissParts = 8
 func (c *startupCache) lookup(req startupRequest) (*startupEntry, string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.items == nil {
+		return nil, "not_cached"
+	}
 	previous, seen := c.seen[req.family]
 	c.seen[req.family] = req.parts
 	entry, ok := c.items[req.key]
@@ -266,7 +250,7 @@ func (c *startupCache) lookup(req startupRequest) (*startupEntry, string) {
 func (c *startupCache) store(key [sha256.Size]byte, status int, header http.Header, body []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.ctx.Err() != nil {
+	if c.items == nil {
 		return
 	}
 	if !cacheableStartupStatus(status) || len(body) > maxStartupAnswerBytes {
@@ -299,57 +283,6 @@ func (e *startupEntry) serve(w http.ResponseWriter) {
 	}
 	w.WriteHeader(e.status)
 	_, _ = w.Write(e.body)
-}
-
-// refresh sends the request upstream once in the background over rt and
-// stores the answer, unless a refresh of key is already in flight or the
-// cache is closed. header is the request's end-to-end header and body its
-// whole body; neither is changed.
-// refresh 在后台经 rt 把请求发往上游一次并保存答复；同一键已有刷新在进行或缓存已关闭时
-// 不做任何事。header 是请求的端到端请求头，body 是完整请求体；两者都不会被修改。
-func (c *startupCache) refresh(key [sha256.Size]byte, rt http.RoundTripper, method string, target *url.URL, host string, header http.Header, body []byte) {
-	c.mu.Lock()
-	if c.refreshing[key] || c.ctx.Err() != nil {
-		c.mu.Unlock()
-		return
-	}
-	c.refreshing[key] = true
-	c.wg.Add(1)
-	c.mu.Unlock()
-	go func() {
-		defer c.wg.Done()
-		defer func() {
-			c.mu.Lock()
-			delete(c.refreshing, key)
-			c.mu.Unlock()
-		}()
-		ctx, cancel := context.WithTimeout(c.ctx, startupRefreshTimeout)
-		defer cancel()
-		var reader io.Reader = http.NoBody
-		if len(body) > 0 {
-			reader = bytes.NewReader(body)
-		}
-		out, err := http.NewRequestWithContext(ctx, method, target.String(), reader)
-		if err != nil {
-			return
-		}
-		out.Header = header
-		out.Host = host
-		out.ContentLength = int64(len(body))
-		if len(body) > 0 {
-			out.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(body)), nil }
-		}
-		response, err := rt.RoundTrip(out)
-		if err != nil {
-			return
-		}
-		defer response.Body.Close()
-		answer, err := io.ReadAll(io.LimitReader(response.Body, maxStartupAnswerBytes+1))
-		if err != nil {
-			return
-		}
-		c.store(key, response.StatusCode, response.Header, answer)
-	}()
 }
 
 // startupRecorder keeps the bytes of an answer relayed on a cache miss, up to
