@@ -143,7 +143,7 @@ codex`,
       { text: "tenant.docsClientDeepseekHarnessStep2", codes: ["$DSH_HOME/profiles/web/cordis.patch.yml", "apiKeyEnv"] },
       { text: "tenant.docsClientDeepseekHarnessStep3", codes: ["npx @deepseek-ai/dsh web"] },
     ],
-    note: { tone: "caution", text: "tenant.docsClientDeepseekHarnessNote", codes: ["@huahao/dsh-llm-claude", "claude-"] },
+    note: { tone: "caution", text: "tenant.docsClientDeepseekHarnessNote", codes: ["anthropic-messages", "API route"] },
     tabs: [
       {
         key: "yaml",
@@ -161,9 +161,7 @@ codex`,
       {
         key: "claude",
         label: "Claude",
-        code: `# Claude models need the @huahao/dsh-llm-claude plugin
-# model ids must start with claude-
-- id: llm-pi-ai
+        code: `- id: llm-pi-ai
   config:
     providers:
       gateway:
@@ -177,8 +175,6 @@ codex`,
         key: "shell",
         label: "Shell",
         code: `export GATEWAY_API_KEY={{API_KEY}}
-# only for Claude models
-npx @deepseek-ai/dsh plugin --profile web add @huahao/dsh-llm-claude
 npx @deepseek-ai/dsh web`,
       },
     ],

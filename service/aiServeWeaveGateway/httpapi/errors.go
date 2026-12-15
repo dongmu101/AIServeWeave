@@ -127,6 +127,11 @@ func claudeLimitDetails(e *runtime.RuntimeError) (stage, reason, message string)
 // reuse the same judgment handleDispatchError already makes instead of
 // re-deriving it.
 func dispatchErrorDetails(logger *slog.Logger, err error) (status int, errType, code, message string) {
+	if errors.Is(err, scheduler.ErrClaudeAPIRequired) {
+		logger.Warn("Claude API route required", "stage", "gateway_schedule", "code", "claude_api_required")
+		return http.StatusBadRequest, "invalid_request_error", "claude_api_required",
+			"DeepSeek Harness requires an API route for this model. Select an API-backed model or ask the administrator to configure one."
+	}
 	if errors.Is(err, scheduler.ErrModelUnavailable) {
 		logger.Warn("the requested model's nodes are temporarily unavailable")
 		return http.StatusServiceUnavailable, "api_error", "model_unavailable",

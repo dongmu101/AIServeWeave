@@ -944,7 +944,7 @@ const tenant = {
   "tenant.docsClientDeepseekHarnessStep1": "Interfaz gráfica: en Settings → Models, añade una API de modelo personalizada, elige el protocolo OpenAI Chat Completions y escribe {code} como dirección.",
   "tenant.docsClientDeepseekHarnessStep2": "O con el archivo de configuración: escribe el proveedor en {code} (consulta «cordis.patch.yml») y pon la API Key en la variable de entorno que indica {code2}.",
   "tenant.docsClientDeepseekHarnessStep3": "Ejecuta {code} para iniciarlo.",
-  "tenant.docsClientDeepseekHarnessNote": "Para usar modelos Claude, instala antes el plugin {code} y usa el protocolo Anthropic Messages en la ruta; los id de modelo deben empezar por {code2} (consulta «Claude»).",
+  "tenant.docsClientDeepseekHarnessNote": "Para Claude, elige un modelo con acceso por API y selecciona el protocolo {code}. Si el error menciona {code2}, pide al administrador que configure una ruta de API. Harness omite los nodos de suscripción de Claude Code.",
   "tenant.docsClientCcSwitchTagline": "Aplicación de escritorio que importa la configuración del proveedor con un clic",
   "tenant.docsClientCcSwitchStep1": "Instala la aplicación de escritorio CC Switch.",
   "tenant.docsClientCcSwitchStep2": "(Opcional) Escribe abajo la API Key y pulsa el botón de importar: Claude Code usa {code} y Codex usa {code2}.",

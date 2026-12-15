@@ -85,6 +85,11 @@ type messagesRequest struct {
 	ToolChoice    *toolChoice     `json:"tool_choice,omitempty"`
 	Stream        bool            `json:"stream,omitempty"`
 	Thinking      *thinkingConfig `json:"thinking,omitempty"`
+	OutputConfig  *outputConfig   `json:"output_config,omitempty"`
+}
+
+type outputConfig struct {
+	Effort string `json:"effort"`
 }
 
 // errRequest marks a ChatRequest that cannot be expressed as Messages.
@@ -186,6 +191,13 @@ func buildRequest(req runtime.ChatRequest, stream bool) (map[string]json.RawMess
 		out.Tools = append(out.Tools, tool{Name: t.Function.Name, Description: t.Function.Description, InputSchema: schema})
 	}
 	out.Thinking, out.MaxTokens = thinkingFor(req, out.MaxTokens)
+	// An explicit output_config may include a schema. Keep it intact.
+	if _, explicit := req.Extra["output_config"]; !explicit && out.Thinking != nil && out.Thinking.Type == "adaptive" {
+		switch effort := req.Reasoning.Effort; effort {
+		case runtime.ReasoningEffortLow, runtime.ReasoningEffortMedium, runtime.ReasoningEffortHigh, runtime.ReasoningEffortXHigh, runtime.ReasoningEffortMax:
+			out.OutputConfig = &outputConfig{Effort: effort}
+		}
+	}
 	switch req.ToolChoice {
 	case "":
 	case "auto", "none":
@@ -262,6 +274,14 @@ func thinkingFor(req runtime.ChatRequest, maxTokens int) (*thinkingConfig, int) 
 				return nil, maxTokens
 			}
 			break
+		}
+	}
+	// Claude 5.5 rejects manual thinking. Do not manufacture a token budget
+	// for adaptive requests. Leave explicit caller budgets for upstream validation.
+	if r.BudgetTokens == 0 {
+		switch req.Model {
+		case "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5":
+			return &thinkingConfig{Type: "adaptive"}, maxTokens
 		}
 	}
 	budget := r.Budget()

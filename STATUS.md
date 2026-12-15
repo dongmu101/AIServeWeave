@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## DeepSeek Harness 与 Claude 订阅分流（2026-12-15）
+
+[Gateway](service/aiServeWeaveGateway/README.md#deepseek-harness-使用-claude-api) 为已识别的 Harness 请求排除 Claude 订阅节点。Claude 5.5 的 [API 适配器](common/runtime/anthropic/README.md) 保留自适应思考。控制台更新了接入说明。需升级 Gateway 和提供该 API 的 Agent，并配置可用的 API 路由。离线回归及针对性竞态测试通过，尚未部署或进行生产验收。
+
 ## Claude Code 订阅 429（2026-12-15）
 
 [Agent](service/aiServeWeaveAgent/README.md#额度耗尽与限流) 对无有效重置时间的拒绝采用 5 至 30 秒退避，恢复成功后清除该模型的计数。[Gateway](service/aiServeWeaveGateway/README.md#claude-code-订阅请求排查) 区分上游限流、暂停派发和容量不足，并返回等待秒数。需要更新 Agent 和 Gateway。相关包回归与针对性竞态测试通过，本次修复尚未部署或生产验收。

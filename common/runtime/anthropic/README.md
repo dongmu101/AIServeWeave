@@ -80,6 +80,7 @@ Messages 要求角色交替，所以相邻的同角色消息会被合并。
 `ChatRequest.Reasoning` 映射为 `thinking`：
 
 - 关闭发送 `{"type":"disabled"}`。
+- 对 `claude-opus-5-5`、`claude-sonnet-5-5`、`claude-haiku-5-5`，开启思考且没有显式 token 预算时使用 `adaptive`，保留支持的 `output_config.effort`。调用方通过 Extra 显式传入的 `output_config` 优先。其他模型仍使用预算换算。详见 [Anthropic 思考模式兼容性](https://platform.claude.com/docs/en/api/errors)。
 - 开启时，调用方给的 `BudgetTokens` 原样作为 `budget_tokens` 发送，由上游判断；由档位换算的预算（见 [runtime README](../README.md#思考开关与兜底解析器)）收进 `max_tokens - 1` 以内，剩余不足 1024 时不开启。调用方没给 `max_tokens` 时发送 `预算 + 4096`，因为预算计入 `max_tokens`。
 - 最后一个 assistant 回合调用了工具、却没有带回签过名的思考块时不开启：Messages 此时要求带回这些块，否则返回 400，而从没见过签名的客户端无法提供。
 

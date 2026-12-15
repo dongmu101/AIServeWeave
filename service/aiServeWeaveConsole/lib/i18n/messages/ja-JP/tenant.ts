@@ -944,7 +944,7 @@ const tenant = {
   "tenant.docsClientDeepseekHarnessStep1": "GUI：Settings → Models でカスタムモデル API を追加し、プロトコルに OpenAI Chat Completions を選んで、アドレスに {code} を入力します。",
   "tenant.docsClientDeepseekHarnessStep2": "設定ファイルを使う場合：プロバイダーを {code} に書き（「cordis.patch.yml」を参照）、API Key を {code2} で指定した環境変数に設定します。",
   "tenant.docsClientDeepseekHarnessStep3": "{code} を実行して起動します。",
-  "tenant.docsClientDeepseekHarnessNote": "Claude モデルを使うには、先に {code} プラグインをインストールし、ルートのプロトコルを Anthropic Messages に設定します。モデル id は {code2} で始める必要があります（「Claude」を参照）。",
+  "tenant.docsClientDeepseekHarnessNote": "Claude では API 経由で利用できるモデルを選び、プロトコルを {code} に設定してください。エラーに {code2} と表示されたら、管理者に API ルートの設定を依頼してください。Harness は Claude Code のサブスクリプションノードを使いません。",
   "tenant.docsClientCcSwitchTagline": "プロバイダー設定をワンクリックでインポートできるデスクトップアプリ",
   "tenant.docsClientCcSwitchStep1": "CC Switch デスクトップアプリをインストールします。",
   "tenant.docsClientCcSwitchStep2": "（任意）下に API Key を入力し、インポートボタンを押します。Claude Code は {code}、Codex は {code2} を使います。",

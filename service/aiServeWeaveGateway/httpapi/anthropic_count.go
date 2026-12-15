@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"AIServeWeave/common/runtime"
-	"AIServeWeave/service/aiServeWeaveGateway/scheduler"
 )
 
 const anthropicCountPath = "/v1/messages/count_tokens"
@@ -84,7 +83,7 @@ func (h *handlers) anthropicCountTokens(w http.ResponseWriter, r *http.Request) 
 		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
 	}
-	noteRequestModel(r.Context(), body.Model)
+	r = body.requestProbe.attach(r)
 	model, _ := stripContextWindowSuffix(body.Model)
 	if base, _, ok := parseModelSuffix(model); ok {
 		model = base
@@ -95,7 +94,7 @@ func (h *handlers) anthropicCountTokens(w http.ResponseWriter, r *http.Request) 
 		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
 	}
-	ctx := scheduler.WithSessionKey(r.Context(), sessionKey(r, body.requestProbe))
+	ctx := r.Context()
 	count, err := h.sched.CountMessagesTokens(ctx, request)
 	if err != nil {
 		if upstream := runtime.UpstreamOf(err); upstream != nil && runtime.ValidUpstreamErrorBody(upstream.Body) {

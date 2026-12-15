@@ -1,5 +1,9 @@
 # 7x-agent
 
+## Claude 5.5 API 适配（2026-12-15）
+
+[Anthropic API 适配器](../../common/runtime/anthropic/README.md) 将 Opus、Sonnet、Haiku 5.5 无显式预算的思考请求转换为 adaptive。已通过本机 JSON、流式和 Gateway 隧道模拟测试。生产尚未验收。需要更新承载 API 的 Agent，订阅 CLI 的身份、计费及隐私处理没有变动。
+
 ## macOS Claude 订阅登录（2026-12-15）
 
 在同一 LaunchAgent 会话中复现 Claude Code 2.1.347 缺少 `USER` 时无法识别已有订阅。改为根据运行 Agent 的系统账户设置 `USER`，仍过滤调用方身份。登录检查失败日志增加原因与缓存到期时间。已在一个 macOS 节点验证修复，Claude 从未就绪恢复为健康，发现 4 个模型，额度查询返回 `ready`，Codex 保持健康。此验证覆盖登录、目录与额度，不涵盖原始用户回合。

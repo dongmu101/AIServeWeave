@@ -1,5 +1,9 @@
 # aiserveweave-gateway
 
+## Harness 订阅隔离（2026-12-15）
+
+[选路规则](README.md#deepseek-harness-使用-claude-api) 已通过模拟隧道测试，覆盖标题、流式工具调用、API 离线、账号权限、续接、计数和原生 CLI 对照。仅能使用订阅时，Harness 会收到明确的 API 路由配置提示。真实生产 API 请求和计费尚未验收。
+
 ## Messages 节点不可用日志（2026-12-15）
 
 原生 Messages 无可用节点时增加 `stage=gateway_schedule` 和 `code=node_unavailable`。能力等待与 Chat 兼容路径的派发错误也记录请求编号和模型。已通过模拟无节点的 503、404 响应和脱敏测试，未部署此日志变更。见[订阅请求排查](README.md#claude-code-订阅请求排查)。

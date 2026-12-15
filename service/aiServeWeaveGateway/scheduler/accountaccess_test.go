@@ -224,3 +224,49 @@ func TestAgentDefaultPrivateSharedAndPinnedDispatch(t *testing.T) {
 		t.Fatal("explicitly shared Agent did not serve tenant", response, err)
 	}
 }
+
+func TestHarnessSubscriptionExclusion(t *testing.T) {
+	const model = "claude-opus-5-5"
+	h := gatewaytest.NewHarness(t, tunnelserver.Config{})
+	snap := chatCapableSnapshot("subscription", model)
+	snap.Descriptor.Kind = runtime.KindClaude
+	for _, cap := range []runtime.Capability{runtime.CapabilityMessages, runtime.CapabilityMessagesNative, runtime.CapabilityMessagesTokenCount} {
+		snap.Discovery.Models[0].Capabilities[cap] = runtime.CapabilityEvidence{Level: runtime.SupportSupported}
+	}
+	connectNode(t, h, "cli", "subscription", snap)
+	sched := scheduler.New(h.Srv, scheduler.Config{Clock: h.Clock, UnavailableWait: -1})
+	ctx := scheduler.WithoutClaudeSubscription(t.Context())
+	req := runtime.MessagesRequest{Model: model}
+	pinned := scheduler.Candidate{NodeID: "cli", RuntimeID: "subscription", Kind: runtime.KindClaude, Model: model}
+	if _, err := sched.MessagesContinue(ctx, pinned, req); !errors.Is(err, scheduler.ErrClaudeAPIRequired) {
+		t.Fatalf("pinned subscription: %v", err)
+	}
+	legacy := pinned
+	legacy.Kind = ""
+	if _, err := sched.MessagesContinue(ctx, legacy, req); !errors.Is(err, scheduler.ErrClaudeAPIRequired) {
+		t.Fatalf("pinned subscription without kind: %v", err)
+	}
+	if _, err := sched.CountMessagesTokens(ctx, req); !errors.Is(err, scheduler.ErrClaudeAPIRequired) {
+		t.Fatalf("token count: %v", err)
+	}
+	if _, _, err := sched.MessagesStart(ctx, req); !errors.Is(err, scheduler.ErrClaudeAPIRequired) {
+		t.Fatalf("new session: %v", err)
+	}
+	hidden := scheduler.WithAccountAccess(ctx, accountaccess.Policy{Only: true})
+	if _, err := sched.AwaitModelCapability(hidden, model, runtime.CapabilityMessages); err != nil {
+		t.Fatalf("disclosed hidden subscription: %v", err)
+	}
+	if _, err := sched.MessagesContinue(hidden, pinned, req); !errors.Is(err, scheduler.ErrNodeNotAllowed) {
+		t.Fatalf("pinned access: %v", err)
+	}
+	api := chatCapableSnapshot("api", model)
+	api.Descriptor.Kind = runtime.KindAnthropic
+	api.State = runtime.StateUnhealthy
+	connectNode(t, h, "api-node", "api", api)
+	if err := sched.AwaitModel(ctx, model, runtime.CapabilityMessagesNative, runtime.CapabilityChatStream); !errors.Is(err, scheduler.ErrModelUnavailable) {
+		t.Fatalf("API offline: %v", err)
+	}
+	if c, err := sched.AwaitModelCapability(t.Context(), model, runtime.CapabilityMessagesNative); err != nil || c != runtime.CapabilityMessagesNative {
+		t.Fatalf("subscription should remain usable: %s %v", c, err)
+	}
+}

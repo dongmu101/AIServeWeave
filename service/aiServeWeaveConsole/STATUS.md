@@ -1,4 +1,8 @@
 
+## Harness 客户端接入说明（2026-12-15）
+
+八种语言的客户端指南说明了 Claude API 路由要求，移除了强制安装第三方插件的步骤。实际选路由 [Gateway](../aiServeWeaveGateway/README.md#deepseek-harness-使用-claude-api) 控制。
+
 ## 运维邮件发送页与注册验证码开关（2026-12-13）
 
 新增运维页面 `/operator/email`，导航项为「邮件发送」。页面提供：

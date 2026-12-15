@@ -81,6 +81,8 @@ claude --bare --print --model claude-sonnet-4-6 --tools Read,Edit --allowedTools
 
 客户端工具权限由调用方管理。上述 `--bare` 用于连接 Gateway 的客户端；Agent 后端采用 `--restricted`，保留原生订阅登录读取能力。客户端若继续使用本机订阅或其他认证配置，应先隔离客户端配置，避免与 Gateway Key 混用。原生直通无需用户设置 `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1` 或关闭思考、缓存。2.1.346、2.1.347 的默认客户端配置已通过模拟上游的上下文编辑和重试测试。此前真实编程任务使用了关闭实验功能等兼容设置。原生 Messages 的多轮追问目前只有离线测试（假 CLI 进程经真实 mTLS 隧道）覆盖，原版客户端的交互式多轮聊天和完整客户端功能尚未实机验收。
 
+DeepSeek Harness 接入 Claude 请配置 [Gateway 的 API 路由](../../aiServeWeaveGateway/README.md#deepseek-harness-使用-claude-api)。Gateway 识别 Harness 后会从本次候选中排除订阅运行时。本文的 CLI 登录和订阅参数适用于原生 Claude Code 路径。
+
 ## CLI 版本与工具隔离
 
 原生 Messages 的 `tools` 由调用方提供，工具始终由调用方执行，权限提示也由调用方负责。Agent 按 [Claude Code 官方工具清单](https://code.claude.com/docs/en/tools-reference) 的拼写向 CLI 提交有明确对应项的工具。具体规则见[名称映射](messages_tool_names.go)。

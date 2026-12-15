@@ -18,6 +18,22 @@ import (
 // ErrClaudeCacheBodyTooLarge 表示应用缓存策略后请求体过大，无法派发给 Claude。
 var ErrClaudeCacheBodyTooLarge = errors.New("scheduler: Messages body exceeds the size limit with the configured Claude prompt cache")
 
+// ErrClaudeAPIRequired applies only if an otherwise authorized subscription
+// was excluded and no other route for this request was advertised.
+var ErrClaudeAPIRequired = errors.New("scheduler: Claude API route required")
+
+type withoutClaudeSubscriptionKey struct{}
+
+// WithoutClaudeSubscription excludes subscription inference for this request
+// across capability selection, queue retries and pinned tool continuations.
+func WithoutClaudeSubscription(ctx context.Context) context.Context {
+	return context.WithValue(ctx, withoutClaudeSubscriptionKey{}, true)
+}
+
+func excludedSubscription(ctx context.Context, kind runtime.Kind) bool {
+	return kind == runtime.KindClaude && ctx.Value(withoutClaudeSubscriptionKey{}) != nil
+}
+
 // CountMessagesTokens routes only to a counter advertised by the selected model.
 func (s *Scheduler) CountMessagesTokens(ctx context.Context, req runtime.MessagesRequest) (runtime.MessagesTokenCount, error) {
 	ctx, admitted := admitModel(ctx, req.Model)
@@ -136,10 +152,25 @@ func (s *Scheduler) Messages(ctx context.Context, c Candidate, req runtime.Messa
 	if !s.candidateAllowed(ctx, c) {
 		return nil, ErrNodeNotAllowed
 	}
+	if excludedSubscription(ctx, c.Kind) {
+		return nil, ErrClaudeAPIRequired
+	}
 	// A continuation can bypass candidate selection via its pinned runtime.
 	// 续接可以绑定旧运行时，绕过候选筛选。
-	if node, ok := s.server.SchedNode(c.NodeID); ok && claudeRestricted(node.CLIUsage, c.RuntimeID) {
-		return nil, ErrModelUnavailable
+	if node, ok := s.server.SchedNode(c.NodeID); ok {
+		// An older stored candidate can lack Kind. Check the current inventory
+		// before resuming a pinned tool round on a reused runtime ID.
+		if ctx.Value(withoutClaudeSubscriptionKey{}) != nil {
+			for i := range node.Runtimes {
+				desc := node.Runtimes[i].Descriptor
+				if desc.ID == c.RuntimeID && desc.Kind == runtime.KindClaude {
+					return nil, ErrClaudeAPIRequired
+				}
+			}
+		}
+		if claudeRestricted(node.CLIUsage, c.RuntimeID) {
+			return nil, ErrModelUnavailable
+		}
 	}
 	if c.Kind == runtime.KindClaude {
 		if ctx.Value(ambiguousMessagesKey{}) != nil {
@@ -175,11 +206,11 @@ func (s *Scheduler) Messages(ctx context.Context, c Candidate, req runtime.Messa
 // 给出的 rate_limited 答复，而不必再花一次真实请求重新得知。
 func (s *Scheduler) MessagesContinue(ctx context.Context, c Candidate, req runtime.MessagesRequest) (runtime.Stream[runtime.MessagesEvent], error) {
 	var cooled cooledCandidates
-	if s.skipCooling(c, &cooled) {
+	if !excludedSubscription(ctx, c.Kind) && s.skipCooling(c, &cooled) {
 		return nil, cooled.earliest
 	}
 	stream, err := s.Messages(ctx, c, req)
-	if errors.Is(err, ErrModelNotAllowed) || errors.Is(err, ErrNodeNotAllowed) {
+	if errors.Is(err, ErrModelNotAllowed) || errors.Is(err, ErrNodeNotAllowed) || errors.Is(err, ErrClaudeAPIRequired) {
 		return nil, err
 	}
 	if err == nil {

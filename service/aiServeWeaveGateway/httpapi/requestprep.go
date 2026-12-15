@@ -92,7 +92,26 @@ func prepareRequest(r *http.Request, raw json.RawMessage, dialect suffixDialect)
 
 func (probe requestProbe) attach(r *http.Request) *http.Request {
 	noteRequestModel(r.Context(), probe.Model)
-	return r.WithContext(scheduler.WithSessionKey(r.Context(), sessionKey(r, probe)))
+	ctx := scheduler.WithSessionKey(r.Context(), sessionKey(r, probe))
+	if isDeepSeekHarness(r.Header) {
+		ctx = scheduler.WithoutClaudeSubscription(ctx)
+	}
+	return r.WithContext(ctx)
+}
+
+// The Claude plugin can put Harness attribution in a separate header.
+// This routing hint can only exclude a backend. Never infer identity from a prompt.
+func isDeepSeekHarness(headers http.Header) bool {
+	for _, name := range []string{"User-Agent", "X-DSH-Attribution"} {
+		for _, value := range headers.Values(name) {
+			product, _, _ := strings.Cut(strings.TrimSpace(value), " ")
+			product, _, _ = strings.Cut(product, "/")
+			if strings.EqualFold(product, "deepseek-harness") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // A nil replacement keeps the original bytes and the already decoded request.

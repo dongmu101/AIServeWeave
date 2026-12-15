@@ -47,13 +47,14 @@ const unavailablePollInterval = 500 * time.Millisecond
 // noCandidatesFor 是 model 以 cap 找不到候选时的错误：调用方可用的节点最近提供过它时为
 // ErrModelUnavailable，否则为 noCandidates。
 func (s *Scheduler) noCandidatesFor(ctx context.Context, model string, cap runtime.Capability) error {
-	if s.servedRecently(ctx, model, cap) {
-		return ErrModelUnavailable
+	if err := s.recentRouteError(ctx, model, cap); err != nil {
+		return err
 	}
 	return noCandidates(ctx)
 }
 
-// servedRecently reports whether a node ctx's caller may use advertises model
+// recentRouteError distinguishes unavailable routes from an excluded subscription.
+// It checks whether a node the caller may use advertises model
 // with cap, ignoring everything that only makes it unusable for now:
 // liveness, draining, runtime health and the circuit breaker. Nodes that left
 // this replica within tunnelserver's DepartedRetention count too, so the
@@ -62,19 +63,19 @@ func (s *Scheduler) noCandidatesFor(ctx context.Context, model string, cap runti
 // the target's node selector and capacity — still apply, and maintenance
 // nodes are excluded, since an operator took them out on purpose.
 //
-// servedRecently 报告 ctx 上的调用方可用的某个节点是否以 cap 声明了 model，忽略一切只让
+// recentRouteError 报告 ctx 上的调用方可用的某个节点是否以 cap 声明了 model，忽略一切只让
 // 它暂时不可用的因素：存活、draining、运行时健康与熔断。在 tunnelserver 的
 // DepartedRetention 内离开本副本的节点也计入，使 Agent 重连的那几秒读作暂时不可用，而不是
 // 不存在。决定谁能用什么的过滤——节点与模型授权、账户、target 的节点选择器与容量——仍然
 // 生效；维护中的节点被排除，因为那是运维有意摘下的。
-func (s *Scheduler) servedRecently(ctx context.Context, model string, cap runtime.Capability) bool {
+func (s *Scheduler) recentRouteError(ctx context.Context, model string, caps ...runtime.Capability) error {
 	targets, routed := s.routes.Load().Resolve(model)
 	if !routed {
 		targets = []routing.Target{{RuntimeModel: model}}
 	}
 	nodes := s.server.AppendRecentSchedNodes(nil)
+	var excluded error
 	for _, target := range targets {
-		eligible := modelEligible(target, cap)
 		for i := range nodes {
 			node := &nodes[i]
 			if node.Maintenance || !target.MatchesNode(node.Labels) || !nodeAllowed(ctx, node.NodeID) ||
@@ -83,17 +84,27 @@ func (s *Scheduler) servedRecently(ctx context.Context, model string, cap runtim
 			}
 			for r := range node.Runtimes {
 				snap := &node.Runtimes[r]
-				if s.accountAllowed(ctx, node.NodeID, snap.Descriptor.ID) && eligible(snap) {
-					return true
+				if !s.accountAllowed(ctx, node.NodeID, snap.Descriptor.ID) {
+					continue
+				}
+				for _, cap := range caps {
+					if !modelEligible(target, cap)(snap) {
+						continue
+					}
+					if excludedSubscription(ctx, snap.Descriptor.Kind) {
+						excluded = ErrClaudeAPIRequired
+						break
+					}
+					return ErrModelUnavailable
 				}
 			}
 		}
 	}
-	return false
+	return excluded
 }
 
 // AwaitModel holds a request whose model has no candidate for any of caps
-// right now, but was served recently (see servedRecently), until a candidate
+// right now, but was served recently (see recentRouteError), until a candidate
 // appears or Config.UnavailableWait runs out; it then returns
 // ErrModelUnavailable. It returns nil at once when a candidate exists, when
 // the model is unknown or not admitted — the dispatch that follows reports
@@ -104,7 +115,7 @@ func (s *Scheduler) servedRecently(ctx context.Context, model string, cap runtim
 // node coming back mid-wait is chosen on the path it would have been chosen
 // on had it never left.
 //
-// AwaitModel 让一个此刻对任一 caps 都没有候选、但最近有人提供过（见 servedRecently）的
+// AwaitModel 让一个此刻对任一 caps 都没有候选、但最近有人提供过（见 recentRouteError）的
 // 模型的请求等待，直到出现候选或 Config.UnavailableWait 用尽，届时返回
 // ErrModelUnavailable。存在候选、模型未知或未被准入（随后的派发会与以前完全一样地报告
 // 这些情况）、以及 ctx 结束（已无人可答复）时立即返回 nil。
@@ -128,15 +139,8 @@ func (s *Scheduler) AwaitModelCapability(ctx context.Context, model string, caps
 	if cap := s.firstAvailableCapability(ctx, model, caps); cap != "" {
 		return cap, nil
 	}
-	recent := false
-	for _, cap := range caps {
-		if s.servedRecently(ctx, model, cap) {
-			recent = true
-			break
-		}
-	}
-	if !recent {
-		return "", nil
+	if err := s.recentRouteError(ctx, model, caps...); err != ErrModelUnavailable {
+		return "", err
 	}
 	if s.unavailableWait <= 0 {
 		return "", ErrModelUnavailable
