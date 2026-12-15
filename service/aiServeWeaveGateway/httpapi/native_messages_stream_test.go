@@ -832,6 +832,51 @@ func (w *countingWriter) Flush()                      {}
 
 var _ http.Flusher = (*countingWriter)(nil)
 
+func TestMessagesMissingNodeLog(t *testing.T) {
+	for _, tc := range []struct {
+		name, extra, msg string
+		status           int
+	}{
+		{"guarded", `"safeguards":[{"type":"dangerous_tool_use","classifier_context":{}}],`, "dispatch failed", 503},
+		{"chat", "", "no node can serve this request", 404},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs strings.Builder
+			srv, _ := newServer(t, httpapi.Config{Verifier: acceptingVerifier(), Logger: slog.New(slog.NewJSONHandler(&logs, nil))})
+			doc := `{"model":"claude-x","max_tokens":32,"stream":true,` + tc.extra + `"messages":[{"role":"user","content":"private-marker"}]}`
+			req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/messages", strings.NewReader(doc))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("X-API-Key", goodKey)
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res.Body.Close()
+			srv.Close()
+			id := res.Header.Get("X-Request-Id")
+			if id == "" || res.StatusCode != tc.status {
+				t.Fatalf("unexpected response status=%d, id=%q", res.StatusCode, id)
+			}
+			if strings.Contains(logs.String(), "private-marker") || strings.Contains(logs.String(), goodKey) {
+				t.Fatal("request data in logs")
+			}
+			for line := range strings.SplitSeq(logs.String(), "\n") {
+				var record map[string]any
+				if json.Unmarshal([]byte(line), &record) != nil || record["msg"] != tc.msg || record["request_id"] != id || record["model"] != "claude-x" {
+					continue
+				}
+				if tc.status == 503 && (record["stage"] != "gateway_schedule" || record["code"] != "node_unavailable" || record["guarded"] != true) {
+					t.Fatal("missing native routing diagnostics")
+				}
+				return
+			}
+			t.Fatal("missing request-correlated diagnostic")
+		})
+	}
+}
+
 func TestClaudeFilterLogCorrelatesWithHTTPResponse(t *testing.T) {
 	var logs strings.Builder
 	srv, h := newServer(t, httpapi.Config{Verifier: acceptingVerifier(), Logger: slog.New(slog.NewJSONHandler(&logs, nil))})

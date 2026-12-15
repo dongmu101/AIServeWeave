@@ -504,6 +504,9 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		// 调用方不能使用的模型与其他前门一样落到 dispatchError 的 not-found；只有缺少
 		// 原生节点才算故障。
 		if errors.Is(err, scheduler.ErrNoCapableNode) && !errors.Is(err, scheduler.ErrModelNotAllowed) {
+			h.logger.Warn("dispatch failed", "request_id", requestIDFrom(r.Context()), "model", req.Model,
+				"stage", "gateway_schedule", "status", 503, "code", "node_unavailable",
+				"native", nativeProtocol, "guarded", len(req.Safeguards) > 0)
 			fail(503, "api_error", "node_unavailable", "native Messages node unavailable")
 			return
 		}

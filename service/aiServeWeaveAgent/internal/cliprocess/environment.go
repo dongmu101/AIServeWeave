@@ -1,6 +1,7 @@
 package cliprocess
 
 import (
+	"os/user"
 	"runtime"
 	"strings"
 )
@@ -64,6 +65,14 @@ func claudeEnv(source []string, terminal, enableTelemetry bool) []string {
 		key, _, ok := strings.Cut(entry, "=")
 		if ok && AllowedKey(key, allowed) {
 			env = append(env, entry)
+		}
+	}
+	// On macOS Claude needs USER to find its subscription. Resolve the Agent's
+	// local account, never the caller-supplied environment.
+	// macOS 上 Claude 依赖 USER 查找订阅。只取 Agent 的本机账户，不继承调用方的值。
+	if runtime.GOOS == "darwin" {
+		if local, err := user.Current(); err == nil && local.Username != "" {
+			env = append(env, "USER="+local.Username)
 		}
 	}
 	// Leave TZ unset so the CLI reads the host's system zone, independent of

@@ -18,6 +18,11 @@ Agent 本地 `kind: claude`，标准库实现，无新增第三方依赖。使�
 
 登录缓存仅在 Agent 内存中保留检查时间、结果和额度身份摘要，不保存邮箱、组织或凭据原文。取消的检查不写入缓存。明确的 401 会使缓存失效，暂停期间不再探测，403 只暂停相关模型。账号停用保护优先。手动切换账号或重新登录后，缓存可能在下次到期前仍反映上一次登录状态，需要立即生效时可重启 Agent。
 
+实际登录检查失败并写入缓存时，`Claude Code login check failed` 会记录 `runtime_id`、`reason` 和 `cache_expires_at`。命中缓存不会重复记录。到期时间表示此后可以重新检查，实际检查由探测或额度查询触发。
+
+- `not_logged_in` 表示 CLI 在 Agent 运行环境中未识别到登录，`wrong_auth_method` 表示已登录但未使用 claude.ai 订阅。用运行 Agent 的系统用户和相同的登录目录执行 `claude auth status`。macOS 上需同时确认桌面会话的登录状态。
+- `probe_setup_failed` 表示无法创建隔离临时目录，`auth_check_failed` 表示检查进程或响应异常。日志不记录原始 CLI 输出、邮箱、目录或凭据。
+
 ## 程序化调用与重试
 
 Agent 使用 [Claude Code 程序化模式](https://code.claude.com/docs/en/headless)。首次启动和目录刷新都通过 `initialize` 实测流式协议、隔离选项和 `--permission-prompts none`，不发送用户回合。只有 CLI 明确报告不认识该可选参数才去掉它并重新初始化一次。成功后才对新推理进程使用协商结果。所有服务端回合使用 `dontAsk` 并隔离本机工具。订阅登录路径不加 `--bare`。
@@ -231,6 +236,7 @@ Agent 发送 `get_usage` 时沿用 Claude CLI 的默认行为。CLI 可能扫描
 
 Agent 通过[子进程环境](../internal/cliprocess/environment.go)设置 [Claude Code 环境变量](https://code.claude.com/docs/en/env-vars)，不写用户的全局配置。
 
+- macOS 下，Agent 根据自身系统账户设置 Claude 子进程的 `USER`，供 CLI 识别本机订阅。后台任务与本地终端都不继承调用方提供的 `USER`、`LOGNAME` 或 SSH 会话信息。
 - 后台推理、认证检查和模型发现默认设置 `DISABLE_TELEMETRY=1` 与 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`。独立额度查询的认证与 `get_usage`、本机 `-pty claude` 始终设置这两项。登录、推理和额度查询仍需联网。
 - 这些进程都设置 `DISABLE_ERROR_REPORTING=1`、`DISABLE_FEEDBACK_COMMAND=1` 和 `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1`，关闭 CLI 错误上报、反馈命令与调查。Agent 自己的运行日志和指标不受影响。
 - 关闭遥测会停止拉取功能开关。Agent 设置 `CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF=1`，让支持此变量的版本沿用已有磁盘缓存。额度查询不再刷新缓存，旧值可能过期，依赖远程功能开关的能力可能不可用。

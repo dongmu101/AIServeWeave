@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"os/user"
+	goruntime "runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -169,7 +172,14 @@ func TestProbeEnvSetsCLIDefaults(t *testing.T) {
 		"DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_OAUTH_401_WAIT_MS=30000",
 		"CLAUDE_CODE_MAX_RETRIES=0", "CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE=1",
 		"CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1", "CLAUDE_CODE_STARTUP_FAILURE_RESULTS=1"}
-	if strings.Join(env, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("env=%q, want %q", env, want)
+	if goruntime.GOOS == "darwin" {
+		local, err := user.Current()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want = slices.Insert(want, 1, "USER="+local.Username)
+	}
+	if !slices.Equal(env, want) {
+		t.Fatal("unexpected Claude CLI probe environment")
 	}
 }

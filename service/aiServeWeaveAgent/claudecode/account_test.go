@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -307,6 +308,8 @@ func TestClaudeAccountAuthPause(t *testing.T) {
 func TestLoginCacheExpiryAndInvalidation(t *testing.T) {
 	now := time.Now()
 	a := &accountGuard{}
+	var logs strings.Builder
+	a.bindLogger(slog.New(slog.NewJSONHandler(&logs, nil)), "claude-local")
 	env := append(probeEnv(os.Environ()), "AISW_CLAUDE_USAGE_FIXTURE=1")
 	in := append(env, "TEST_LOGIN=fixture")
 	out := append(slices.Clone(env), "TEST_LOGIN=logout")
@@ -323,6 +326,16 @@ func TestLoginCacheExpiryAndInvalidation(t *testing.T) {
 	}
 	if _, err := a.checkLogin(t.Context(), os.Args[0], in, now.Add(61*time.Minute)); !errors.Is(err, errLoginRequired) {
 		t.Fatalf("repeated negative login check: %v", err)
+	}
+	var failure struct {
+		Runtime string    `json:"runtime_id"`
+		Reason  string    `json:"reason"`
+		Expires time.Time `json:"cache_expires_at"`
+	}
+	if json.Unmarshal([]byte(logs.String()), &failure) != nil || failure.Runtime != "claude-local" ||
+		failure.Reason != "not_logged_in" || !failure.Expires.Equal(now.Add(2*time.Hour)) ||
+		strings.Contains(logs.String(), "SECRET_ORG") || strings.Contains(logs.String(), "logout") {
+		t.Fatal("expected a single redacted login failure with the negative cache expiry")
 	}
 	other := &accountGuard{}
 	if _, err := other.checkLogin(t.Context(), os.Args[0], in, now); err != nil {

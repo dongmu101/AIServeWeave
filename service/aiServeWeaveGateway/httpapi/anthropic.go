@@ -902,7 +902,7 @@ func (h *handlers) anthropicMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	capability, err := h.awaitAnthropicMessagesCapability(r.Context(), req)
 	if err != nil {
-		handleAnthropicDispatchError(w, h.logger, err)
+		handleAnthropicDispatchError(w, h.logger.With("request_id", requestIDFrom(r.Context()), "model", req.Model), err)
 		return
 	}
 	if capability == runtime.CapabilityMessages || capability == runtime.CapabilityMessagesNative {
@@ -926,7 +926,7 @@ func (h *handlers) anthropicMessages(w http.ResponseWriter, r *http.Request) {
 func (h *handlers) anthropicMessagesOnce(w http.ResponseWriter, r *http.Request, canonical runtime.ChatRequest, start time.Time) {
 	resp, candidate, err := h.sched.Chat(r.Context(), canonical)
 	if err != nil {
-		handleAnthropicDispatchError(w, h.logger, err)
+		handleAnthropicDispatchError(w, h.logger.With("request_id", requestIDFrom(r.Context()), "model", canonical.Model), err)
 		return
 	}
 	writeChatLimitWarning(w, candidate, canonical, "max_tokens")
@@ -1075,7 +1075,7 @@ func writeAnthropicSSE(w io.Writer, event string, v any) error {
 func (h *handlers) anthropicMessagesStream(w http.ResponseWriter, r *http.Request, canonical runtime.ChatRequest, start time.Time) {
 	stream, candidate, err := h.sched.ChatStream(r.Context(), canonical)
 	if err != nil {
-		handleAnthropicDispatchError(w, h.logger, err)
+		handleAnthropicDispatchError(w, h.logger.With("request_id", requestIDFrom(r.Context()), "model", canonical.Model), err)
 		return
 	}
 	defer stream.Close()

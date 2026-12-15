@@ -1,5 +1,9 @@
 # aiserveweave-gateway
 
+## Messages 节点不可用日志（2026-12-15）
+
+原生 Messages 无可用节点时增加 `stage=gateway_schedule` 和 `code=node_unavailable`。能力等待与 Chat 兼容路径的派发错误也记录请求编号和模型。已通过模拟无节点的 503、404 响应和脱敏测试，未部署此日志变更。见[订阅请求排查](README.md#claude-code-订阅请求排查)。
+
 ## 对话违规检查（2026-12-15）
 
 [默认策略](README.md#对话违规检查)使用 go-swd 和 Expr。覆盖 Messages、Chat、Responses 和 Gemini，使用空配置启动时默认拦截。模拟 Agent 测试确认拒绝发生在隧道派发前。修正启动时空控制面校验器覆盖静态鉴权的问题。已在回环地址启动 Gateway 二进制，验证无 YAML 和部分配置时错误密钥返回 401，正确密钥的违规请求返回 403。Gateway 离线测试、针对性竞态测试和临时 Redis 跨副本计数、过期设置验证通过。未在生产环境验收，不能覆盖所有上游政策或推断实际训练用途。

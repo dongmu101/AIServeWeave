@@ -32,6 +32,8 @@ type accountGuard struct {
 	usage    usageCache // serialized by beginCheck / 由 beginCheck 串行保护
 }
 
+const loginCacheTTL = time.Hour
+
 // Cache the quota identity digest only. Never retain raw auth status or credentials.
 type loginCheck struct {
 	checked time.Time
@@ -52,7 +54,7 @@ func (a *accountGuard) checkLogin(ctx context.Context, program string, env []str
 	if paused {
 		return "", errAuthCheck
 	}
-	if age := now.Sub(login.checked); !login.checked.IsZero() && age >= 0 && age < time.Hour {
+	if age := now.Sub(login.checked); !login.checked.IsZero() && age >= 0 && age < loginCacheTTL {
 		return login.digest, login.err
 	}
 	var status authStatus
@@ -73,11 +75,25 @@ func (a *accountGuard) checkLogin(ctx context.Context, program string, env []str
 	}
 	a.mu.Lock()
 	// A concurrent 401 takes precedence over a probe that started earlier.
-	defer a.mu.Unlock()
 	if a.denied[""].After(now) || !a.since.IsZero() {
+		a.mu.Unlock()
 		return "", errAuthCheck
 	}
 	a.login = login
+	logger := a.logger
+	a.mu.Unlock()
+	if err != nil && logger != nil {
+		reason := "auth_check_failed"
+		switch {
+		case errors.Is(err, errLoginRequired) && !status.LoggedIn:
+			reason = "not_logged_in"
+		case errors.Is(err, errLoginRequired):
+			reason = "wrong_auth_method"
+		case errors.Is(err, errProbeSetup):
+			reason = "probe_setup_failed"
+		}
+		logger.Warn("Claude Code login check failed", "reason", reason, "cache_expires_at", now.Add(loginCacheTTL))
+	}
 	return login.digest, err
 }
 
