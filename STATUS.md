@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Claude Code 订阅 429（2026-12-15）
+
+[Agent](service/aiServeWeaveAgent/README.md#额度耗尽与限流) 对无有效重置时间的拒绝采用 5 至 30 秒退避，恢复成功后清除该模型的计数。[Gateway](service/aiServeWeaveGateway/README.md#claude-code-订阅请求排查) 区分上游限流、暂停派发和容量不足，并返回等待秒数。需要更新 Agent 和 Gateway。相关包回归与针对性竞态测试通过，本次修复尚未部署或生产验收。
+
 ## Gateway 对话违规检查（2026-12-15）
 
 四类对话入口默认执行[文本规则检查](service/aiServeWeaveGateway/README.md#对话违规检查)。无需添加 YAML 或启动 Redis。已修复未接控制面时的静态密钥鉴权。公网运行需配置控制面或静态密钥，两者都省略会允许匿名访问。Gateway 离线测试、针对性竞态测试和临时 Redis 跨副本验证通过。未使用真实用户流量评估误判率和漏判率。

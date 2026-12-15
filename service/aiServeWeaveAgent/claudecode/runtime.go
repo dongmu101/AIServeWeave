@@ -311,11 +311,16 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 	if parsed.validate(req.Model) != nil {
 		return nil, r.rejectMessages(parent, runtime.ErrorCapability, "unsupported_request_config", nil)
 	}
-	if wait, held := r.quota.QuotaHold(r.cfg.ID, req.Model); held {
-		return nil, r.quotaHeld(parent, req.Model, wait)
+	started := r.bridge.clock.Now()
+	recovery, _ := r.quota.Quota.(runtime.QuotaRecovery)
+	if recovery != nil {
+		if wait, reason := recovery.HoldDetails(r.cfg.ID, req.Model); wait > 0 {
+			return nil, r.quotaHeld(parent, req.Model, wait, reason)
+		}
+	} else if wait, held := r.quota.QuotaHold(r.cfg.ID, req.Model); held {
+		return nil, r.quotaHeld(parent, req.Model, wait, "quota_hold")
 	}
 	parsed.cliModel = req.Model
-	started := r.bridge.clock.Now()
 	s, err := r.bridge.acquire(principal{req.TenantID, req.KeyID}, parsed)
 	if err != nil {
 		if _, ok := err.(*runtime.RuntimeError); ok {
@@ -359,6 +364,9 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 		logger.Info("Claude Messages round started", "runtime_id", r.cfg.ID, "request_bytes", len(req.JSON))
 		writer := &nativeWriter{stream: out, header: make(http.Header), status: 200, diagnostics: diagnostics}
 		err := r.bridge.respond(ctx, writer, s, true)
+		if err == nil && ctx.Err() == nil && recovery != nil {
+			recovery.Succeeded(r.cfg.ID, req.Model, started)
+		}
 		outcome := "completed"
 		if err != nil {
 			outcome = "failed"
@@ -447,8 +455,6 @@ func (r *Runtime) roundError(err error, fields ...any) error {
 		reason = "missing_result"
 	case errors.Is(err, errUnsafeTools):
 		reason = "unsafe_tools"
-	case errors.Is(err, errQuotaExhausted):
-		reason = "quota_exhausted"
 	case errors.Is(err, errLoginRefreshBusy):
 		reason = "login_refresh_busy"
 	case errors.Is(err, errCLIStart):
@@ -462,7 +468,7 @@ func (r *Runtime) roundError(err error, fields ...any) error {
 	case errors.Is(err, context.DeadlineExceeded):
 		reason = "deadline_exceeded"
 	}
-	attrs := []any{"runtime_id", r.cfg.ID, "reason", reason}
+	attrs := []any{"runtime_id", r.cfg.ID}
 	var eventFailure *cliEventError
 	if errors.As(err, &eventFailure) {
 		attrs = append(attrs, "cli_event_line", eventFailure.line, "cli_event_error", eventFailure.reason)
@@ -476,10 +482,26 @@ func (r *Runtime) roundError(err error, fields ...any) error {
 		attrs = append(attrs, "cli_stderr", stderr.category)
 	}
 	var quota *quotaError
+	var wait time.Duration
+	limit := runtime.ClaudeTemporaryLimit
 	if errors.As(err, &quota) {
+		reason = "temporary_rate_limit"
+		wait = quota.resetsAt.Sub(r.bridge.clock.Now())
+		if wait > 0 {
+			limit, reason = runtime.ClaudeResetLimit, "upstream_rate_limit"
+		} else {
+			// The guard already recorded this refusal. Return its actual delay
+			// so the scheduler does not start a second independent backoff.
+			// 传回守卫的实际等待时间，防止 Gateway 再独立翻倍。
+			wait, _ = r.quota.QuotaHold(r.cfg.ID, quota.scope)
+			if wait <= 0 {
+				wait = runtime.ClaudeInitialBackoff
+			}
+		}
 		attrs = append(attrs, quota.logAttrs()...)
+		attrs = append(attrs, "retry_after_ms", wait.Milliseconds())
 	}
-	logger.Warn("Claude Messages round failed", attrs...)
+	logger.Warn("Claude Messages round failed", append(attrs, "reason", reason)...)
 	if errors.Is(err, context.DeadlineExceeded) {
 		return &runtime.RuntimeError{Code: runtime.ErrorTimeout, RuntimeID: r.cfg.ID, Kind: runtime.KindClaude, Operation: "messages",
 			Message: "Claude Messages operation failed: " + string(runtime.ErrorTimeout)}
@@ -499,12 +521,8 @@ func (r *Runtime) roundError(err error, fields ...any) error {
 	if quota == nil {
 		return claudeError(runtime.ErrorProtocol)
 	}
-	rtErr := &runtime.RuntimeError{Code: runtime.ErrorRateLimited, RuntimeID: r.cfg.ID, Kind: runtime.KindClaude, Operation: "messages",
-		Message: "Claude Messages operation failed: " + string(runtime.ErrorRateLimited), Retryable: true}
-	if !quota.resetsAt.IsZero() {
-		rtErr.RetryAfter = max(quota.resetsAt.Sub(r.bridge.clock.Now()), 0)
-	}
-	return rtErr
+	return &runtime.RuntimeError{Code: runtime.ErrorRateLimited, RuntimeID: r.cfg.ID, Kind: runtime.KindClaude, Operation: "messages",
+		Message: limit, Retryable: true, RetryAfter: wait}
 }
 
 // quotaHeld answers a turn the account is known to refuse until its quota
@@ -514,12 +532,12 @@ func (r *Runtime) roundError(err error, fields ...any) error {
 //
 // quotaHeld 回答一个已知会被账户拒绝的回合（额度可能在 wait 之后恢复），方式与 CLI 自己
 // 的拒绝相同（一个可重试、RetryAfter 指向重置时刻的 rate_limited），而不启动 CLI。
-func (r *Runtime) quotaHeld(ctx context.Context, model string, wait time.Duration) error {
-	r.logger.Info("Claude Messages turn held: the account's quota is spent; not starting the CLI",
-		"runtime_id", r.cfg.ID, "request_id", reqid.FromContext(ctx), "model", model, "reason", "quota_hold",
+func (r *Runtime) quotaHeld(ctx context.Context, model string, wait time.Duration, reason runtime.QuotaHoldReason) error {
+	r.logger.Info("Claude Messages turn held; not starting the CLI",
+		"runtime_id", r.cfg.ID, "request_id", reqid.FromContext(ctx), "model", model, "reason", reason,
 		"retry_after", wait, "retry_after_ms", wait.Milliseconds())
 	return &runtime.RuntimeError{Code: runtime.ErrorRateLimited, RuntimeID: r.cfg.ID, Kind: runtime.KindClaude, Operation: "messages",
-		Message: "Claude Messages operation failed: " + string(runtime.ErrorRateLimited), Retryable: true, RetryAfter: wait}
+		Message: string(reason), Retryable: true, RetryAfter: wait}
 }
 
 // Recv returns one native event with no prefetch queue.

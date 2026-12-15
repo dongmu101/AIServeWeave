@@ -81,15 +81,42 @@ func setRetryAfter(w http.ResponseWriter, err error) {
 	if !errors.As(err, &rtErr) {
 		return
 	}
+	if seconds := retryAfterSeconds(rtErr); seconds != "" {
+		w.Header().Set("Retry-After", seconds)
+	}
+}
+
+func retryAfterSeconds(rtErr *runtime.RuntimeError) string {
 	if rtErr.Code == runtime.ErrorBackpressure {
-		w.Header().Set("Retry-After", backpressureRetryAfter)
-		return
+		return backpressureRetryAfter
 	}
 	if rtErr.Code != runtime.ErrorRateLimited || rtErr.RetryAfter <= 0 {
-		return
+		return ""
 	}
-	seconds := int64((rtErr.RetryAfter + time.Second - 1) / time.Second)
-	w.Header().Set("Retry-After", strconv.FormatInt(seconds, 10))
+	return strconv.FormatInt(int64((rtErr.RetryAfter-1)/time.Second)+1, 10)
+}
+
+// Only fixed tunnel tags can select a public response. Do not echo the
+// Agent's message, including when talking to older versions.
+// 仅按固定分类生成响应，不回显旧版或未知 Agent 的错误原文。
+func claudeLimitDetails(e *runtime.RuntimeError) (stage, reason, message string) {
+	if e.Operation == "schedule" {
+		return "gateway_cooldown", "cooldown", "gateway cooldown after a rate limit"
+	}
+	switch e.Message {
+	case runtime.ClaudeTemporaryLimit:
+		return "agent", "temporary_rate_limit", "Claude is temporarily rate limited"
+	case runtime.ClaudeResetLimit:
+		return "agent", "upstream_rate_limit", "Claude upstream rate limit reached"
+	case string(runtime.QuotaBackoff):
+		return "agent", "quota_backoff", "agent backoff after a temporary rate limit"
+	case string(runtime.QuotaReset):
+		return "agent", "quota_reset", "agent is waiting for the upstream reset"
+	case string(runtime.QuotaSpent):
+		return "agent", "quota_spent", "Claude subscription quota exhausted"
+	default:
+		return "agent", "rate_limited", "Claude is rate limited"
+	}
 }
 
 // dispatchErrorDetails classifies a scheduler/runtime dispatch failure into
@@ -127,12 +154,13 @@ func dispatchErrorDetails(logger *slog.Logger, err error) (status int, errType, 
 		attrs = append(attrs, "stage", "gateway_filter", "filter_reason", filter)
 	case rejection != "":
 		attrs = append(attrs, "stage", "claude_cli", "rejection", rejection, "status", rtErr.StatusCode)
+	case rtErr.Code == runtime.ErrorBackpressure:
+		attrs = append(attrs, "reason", "capacity")
+		message = "no node has capacity for this request"
 	case rtErr.Kind == runtime.KindClaude && rtErr.Code == runtime.ErrorRateLimited:
-		stage := "agent"
-		if rtErr.Operation == "schedule" {
-			stage = "gateway_cooldown"
-		}
-		attrs = append(attrs, "stage", stage)
+		stage, reason, detail := claudeLimitDetails(rtErr)
+		attrs = append(attrs, "stage", stage, "reason", reason)
+		message = detail
 		if rtErr.RetryAfter > 0 {
 			attrs = append(attrs, "retry_after_ms", rtErr.RetryAfter.Milliseconds())
 		}
@@ -142,6 +170,12 @@ func dispatchErrorDetails(logger *slog.Logger, err error) (status int, errType, 
 		attrs = append(attrs, "error", rtErr)
 	}
 	logger.Error("dispatch failed", attrs...)
+	if message != "" {
+		if seconds := retryAfterSeconds(rtErr); seconds != "" {
+			message += "; retry in " + seconds + "s"
+		}
+		return http.StatusTooManyRequests, "rate_limit_error", string(rtErr.Code), message
+	}
 	if message := runtime.MessagesRejectionMessage(rtErr); message != "" {
 		status := http.StatusBadRequest
 		if rtErr.StatusCode == http.StatusRequestEntityTooLarge || rtErr.StatusCode == http.StatusUnprocessableEntity {

@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"errors"
 	"log/slog"
 	"time"
 
@@ -64,8 +65,20 @@ func (s *Scheduler) record(c Candidate, err error) {
 	now := s.clock.Now()
 	s.breakers.record(c, err, now)
 	if retryAfter, ok := rateLimitedError(err); ok {
-		s.afterRateLimited(c, retryAfter, now)
+		s.afterRateLimited(c, quotaResetHint(err, retryAfter), now)
 	}
+}
+
+// A local backoff is useful for this candidate, but cannot identify an
+// account window. Only a spent snapshot may then cool sibling models.
+// 本地退避时长不能用来匹配账户重置时间，只有已满的额度快照能影响其他模型。
+func quotaResetHint(err error, wait time.Duration) time.Duration {
+	var e *runtime.RuntimeError
+	if errors.As(err, &e) && e.Kind == runtime.KindClaude &&
+		(e.Message == runtime.ClaudeTemporaryLimit || e.Message == string(runtime.QuotaBackoff)) {
+		return 0
+	}
+	return wait
 }
 
 // afterRateLimited counts a CLI account's refusal by the quota tier its

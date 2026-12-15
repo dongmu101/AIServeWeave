@@ -62,6 +62,34 @@ type QuotaGuard interface {
 	Hold(runtimeID, model string) (time.Duration, bool)
 }
 
+// QuotaRecovery is optional for guards that distinguish an estimated pause
+// from an upstream reset or a verified spent window. Succeeded receives the
+// start time so a stale in-flight turn cannot reset a newer refusal.
+// 可选扩展区分临时退避、上游重置及已耗尽窗口。成功回合按开始时间排除较早的并发请求。
+type QuotaRecovery interface {
+	QuotaGuard
+	HoldDetails(runtimeID, model string) (time.Duration, QuotaHoldReason)
+	Succeeded(runtimeID, model string, started time.Time)
+}
+
+type QuotaHoldReason string
+
+const (
+	QuotaBackoff QuotaHoldReason = "quota_backoff"
+	QuotaReset   QuotaHoldReason = "quota_reset"
+	QuotaSpent   QuotaHoldReason = "quota_spent"
+)
+
+// Claude CLI may reject a turn without a concrete reset time. These two
+// fixed messages distinguish an upstream refusal from an Agent hold across
+// the existing tunnel. Never forward arbitrary CLI error text.
+// 只传固定分类，便于 Gateway 区分上游拒绝和本地暂停。
+const (
+	ClaudeInitialBackoff = 5 * time.Second
+	ClaudeTemporaryLimit = "claude_temporary_limit"
+	ClaudeResetLimit     = "claude_limit_with_reset"
+)
+
 // NoticeQuota calls deps.Quota.Notice for runtimeID when a guard is set.
 //
 // NoticeQuota 在设置了守卫时以 runtimeID 调用 deps.Quota.Notice。

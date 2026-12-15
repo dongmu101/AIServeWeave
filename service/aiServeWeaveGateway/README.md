@@ -42,6 +42,8 @@ Gateway 选中 `kind: claude` 后，在发送隧道请求前移除客户端元�
 | 503，`stage=gateway_schedule`、`code=node_unavailable` | 原生 Messages 没有符合条件的节点。按 `model`、`guarded` 和时间检查节点发布的模型、能力以及 Agent 的 `Claude Code login check failed`。隧道连接正常时，Claude 运行时仍可能未就绪。这类请求没有派发到 Agent。 |
 | 404，`no node can serve this request` | 按 `request_id` 和 `model` 核对模型可见性及路由。无可用节点时，同一客户端发出的其他模型请求可能走 Chat 兼容路径并返回 404。 |
 
+Claude 的 429 响应保留 `rate_limit_error`。有等待时间时，错误消息和 `Retry-After` 使用相同的向上取整秒数。日志的 `reason` 区分上游临时限流（`temporary_rate_limit`）、上游指定重置（`upstream_rate_limit`）、Agent 暂停（`quota_backoff`、`quota_reset`、`quota_spent`）、网关冷却（`cooldown`）和容量不足（`capacity`）。旧版 Agent 缺少细分原因时只提示限流。Agent 估算的暂停时间不用于推断其他模型的额度重置窗口。
+
 新增字段不包含原始请求体、目录、密钥或 beta 参数值。两端分别升级重启后可查看完整诊断，详见 [Agent 订阅诊断](../aiServeWeaveAgent/claudecode/README.md#订阅请求的关联日志)。
 
 ## Claude Code 订阅工具调用

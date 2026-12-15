@@ -2,15 +2,18 @@ package claudecode
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"AIServeWeave/common/reqid"
 	"AIServeWeave/common/runtime"
+	"AIServeWeave/service/aiServeWeaveAgent/cliusage"
 )
 
 // TestMessagesRoundDiagnostics checks delivered results and bounded, non-secret logs together.
@@ -141,11 +144,84 @@ func TestMessagesQuotaDiagnostics(t *testing.T) {
 		_, cause := bridgeEvents(strings.NewReader(tc.event+"\n"+`{"type":"result","is_error":true}`+"\n"), s)
 		public := r.roundError(cause)
 		r.Close()
+		wantReason := "temporary_rate_limit"
+		if tc.reset {
+			wantReason = "upstream_rate_limit"
+		}
+		var failure *runtime.RuntimeError
+		if !errors.As(public, &failure) || failure.RetryAfter <= 0 || (!tc.reset && failure.RetryAfter != 5*time.Second) {
+			t.Fatalf("missing retry delay: %+v", failure)
+		}
 		var log map[string]any
 		if !errors.Is(public, &runtime.RuntimeError{Code: runtime.ErrorRateLimited}) || json.Unmarshal(logs.Bytes(), &log) != nil ||
-			log["reason"] != "quota_exhausted" || log["limit_source"] != tc.source || log["limit_window"] != tc.window ||
+			log["reason"] != wantReason || log["limit_source"] != tc.source || log["limit_window"] != tc.window ||
 			log["hold_scope"] != tc.scope || log["reset_known"] != tc.reset || (log["resets_at"] != nil) != tc.reset || strings.Contains(logs.String(), "private-marker") {
 			t.Fatalf("quota diagnostic=%s, error=%v", &logs, public)
 		}
 	}
+}
+
+type quotaTurnClock struct {
+	runtime.Clock
+	now time.Time
+}
+
+func (c *quotaTurnClock) Now() time.Time { return c.now }
+
+func TestClaudeTurnBackoffAndRecovery(t *testing.T) {
+	clock := &quotaTurnClock{runtime.NewSystemClock(), time.Unix(1800000000, 0)}
+	guard := cliusage.NewMonitor(clock, []cliusage.Provider{{RuntimeID: "local", Kind: runtime.KindClaude, Read: func(context.Context) (cliusage.Account, error) { return cliusage.Account{}, nil }}})
+	rt, err := NewFactory("unused")(runtime.Config{ID: "local", Kind: runtime.KindClaude}, runtime.Dependencies{Clock: clock, Quota: guard, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := rt.(*Runtime)
+	defer r.Close()
+	req := testMessagesRequest()
+	body, _ := json.Marshal(req)
+	r.models = map[string]struct{}{req.Model: {}}
+	call := func() error {
+		stream, err := r.Messages(t.Context(), runtime.MessagesRequest{Model: req.Model, JSON: body, TenantID: "tenant", KeyID: "key", Native: true})
+		if err != nil {
+			return err
+		}
+		defer stream.Close()
+		for {
+			_, err = stream.Recv()
+			if err == io.EOF {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+		}
+	}
+	check := func(err error, want string, wait time.Duration) {
+		t.Helper()
+		var e *runtime.RuntimeError
+		if !errors.As(err, &e) || e.Code != runtime.ErrorRateLimited || e.Message != want || e.RetryAfter != wait {
+			t.Fatalf("got %+v, want %s %s", err, want, wait)
+		}
+	}
+	reject := func(s *messagesSession) {
+		_, err := bridgeEvents(strings.NewReader(`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected"}}`+"\n"+`{"type":"result","is_error":true}`+"\n"), s)
+		_ = s.send(nil, err)
+	}
+	r.bridge.start = reject
+	check(call(), runtime.ClaudeTemporaryLimit, 5*time.Second)
+	clock.now = clock.now.Add(time.Second)
+	check(call(), string(runtime.QuotaBackoff), 4*time.Second)
+	clock.now = clock.now.Add(4 * time.Second)
+	check(call(), runtime.ClaudeTemporaryLimit, 10*time.Second)
+	clock.now = clock.now.Add(10 * time.Second)
+	r.bridge.start = func(s *messagesSession) {
+		_ = s.send(json.RawMessage(`{"type":"message_start","message":{"role":"assistant","content":[],"usage":{}}}`), nil)
+		_ = s.send(json.RawMessage(`{"type":"message_delta","delta":{"stop_reason":"end_turn"}}`), nil)
+		_ = s.send(json.RawMessage(`{"type":"message_stop"}`), nil)
+	}
+	if err := call(); err != nil {
+		t.Fatal(err)
+	}
+	r.bridge.start = reject
+	check(call(), runtime.ClaudeTemporaryLimit, 5*time.Second)
 }

@@ -336,8 +336,8 @@ jq -c --arg id '替换为响应头 X-Request-Id 的值' 'select(.request_id == $
 
 - `Claude Messages request rejected` 保留原来的 `reason`。请求经过隐私过滤被拒时另记 `filter_reason`，不记录实际字段值或客户端目录。
 - `reason=capability_rejected` 会记录 `rejection` 和 `status`。若为 `context_management`，`context_management_provided` 表示进入 Agent 的原生文档是否已带该字段，不能据此推断 CLI 最终发送的完整内容。
-- `reason=quota_exhausted` 的 `limit_source` 区分 CLI 拒绝事件 `rate_limit_event` 和仅收到的错误回复 `assistant_rate_limit`。已识别的窗口见 `limit_window`，其余标记为 `unknown`。`hold_scope` 是本地暂停派发的范围（`account` 或 `model`）。仅当 CLI 提供重置时间时才有 `resets_at`（UTC）。`reset_known=false` 时本地可能采用退避，无法推断上游何时恢复。
-- `reason=quota_hold` 表示 Agent 在启动 CLI 前直接返回了限流，`retry_after_ms` 是本地剩余等待毫秒数。
+- `reason=temporary_rate_limit` 表示本轮遭到限流，CLI 没有提供可用的未来重置时间。`reason=upstream_rate_limit` 表示上游提供了未来重置时间。`limit_source` 区分 `rate_limit_event` 和 `assistant_rate_limit`，`limit_window` 未识别时记为 `unknown`。`resets_at` 使用 UTC。旧版的 `quota_exhausted` 可能包括临时限流。
+- Agent 在启动 CLI 前拒绝请求时，`quota_backoff` 表示临时退避，`quota_reset` 表示等待上游重置，`quota_spent` 表示相关用量窗口已达 100%。`retry_after_ms` 为本次建议等待的毫秒数。限流策略见[额度耗尽与限流](../README.md#额度耗尽与限流)。
 
 ## 生命周期与限额
 

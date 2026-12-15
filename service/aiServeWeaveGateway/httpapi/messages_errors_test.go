@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -47,9 +49,40 @@ func TestMessagesCooldownLogs(t *testing.T) {
 		var logs strings.Builder
 		err := &runtime.RuntimeError{Kind: runtime.KindClaude, Operation: op, Code: runtime.ErrorRateLimited, RetryAfter: 1500 * time.Millisecond, Message: "private-marker"}
 		status, _, _, message := dispatchErrorDetails(slog.New(slog.NewTextHandler(&logs, nil)), err)
-		if status != 429 || message != "no node had capacity for this request; retry shortly" ||
+		if status != 429 || !strings.Contains(message, "retry in 2s") || strings.Contains(message, "private-marker") ||
 			!strings.Contains(logs.String(), "stage="+stage) || !strings.Contains(logs.String(), "retry_after_ms=1500") || strings.Contains(logs.String(), "private-marker") {
 			t.Fatalf("status=%d log=%s", status, &logs)
 		}
+	}
+}
+
+func TestClaudeLimitAcrossTunnel(t *testing.T) {
+	for _, tc := range []struct {
+		name, op, tag, want string
+		code                runtime.ErrorCode
+		wait                time.Duration
+		seconds             string
+	}{
+		{"no reset", "messages", runtime.ClaudeTemporaryLimit, "temporarily rate limited", runtime.ErrorRateLimited, 5 * time.Second, "5"},
+		{"reset", "messages", runtime.ClaudeResetLimit, "upstream rate limit", runtime.ErrorRateLimited, time.Minute, "60"},
+		{"agent backoff", "messages", string(runtime.QuotaBackoff), "agent backoff", runtime.ErrorRateLimited, 4200 * time.Millisecond, "5"},
+		{"agent reset", "messages", string(runtime.QuotaReset), "waiting for the upstream reset", runtime.ErrorRateLimited, time.Minute, "60"},
+		{"spent", "messages", string(runtime.QuotaSpent), "quota exhausted", runtime.ErrorRateLimited, time.Hour, "3600"},
+		{"gateway", "schedule", "private-marker", "gateway cooldown", runtime.ErrorRateLimited, time.Millisecond, "1"},
+		{"capacity", "messages", "private-marker", "capacity", runtime.ErrorBackpressure, 0, "1"},
+		{"old agent", "messages", "private-marker", "rate limited", runtime.ErrorRateLimited, 0, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tunnelwire.ErrorFromProto(tunnelwire.ErrorToProto(&runtime.RuntimeError{Code: tc.code, Kind: runtime.KindClaude, Operation: tc.op, Message: tc.tag, RetryAfter: tc.wait}))
+			for _, write := range []func(http.ResponseWriter, *slog.Logger, error){handleAnthropicDispatchError, handleDispatchError} {
+				var logs strings.Builder
+				w := httptest.NewRecorder()
+				write(w, slog.New(slog.NewTextHandler(&logs, nil)), err)
+				body := w.Body.String()
+				if w.Code != 429 || w.Header().Get("Retry-After") != tc.seconds || !strings.Contains(body, tc.want) || !strings.Contains(body, "rate_limit_error") || strings.Contains(body+logs.String(), "private-marker") || tc.seconds != "" && !strings.Contains(body, "retry in "+tc.seconds+"s") {
+					t.Errorf("status %d, retry %q, body %s", w.Code, w.Header().Get("Retry-After"), body)
+				}
+			}
+		})
 	}
 }

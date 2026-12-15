@@ -14,7 +14,7 @@ import (
 // request after request that the upstream can only refuse, which looks like
 // abuse from the provider's side and gains nothing.
 //
-// Two things are known to refuse, and either holds the account until its
+// Three kinds of evidence can hold the account until its
 // quota may be back:
 //
 //   - A usage reading (the last ready one, kept across failed queries) with a
@@ -24,12 +24,10 @@ import (
 //   - A refusal the CLI reported with the upstream's reset time (Refused).
 //     It covers the gap until the next reading shows the spent window, and
 //     accounts whose usage cannot be read at all. A reading taken at least
-//     quotaHoldSettle after the refusal that no longer shows the refusing
-//     scope spent ends it early: the quota came back (a plan change, an early
-//     reset) and the usage query, which runs no inference, found out.
+//     quotaHoldSettle after the refusal may end it early for other CLIs.
+//     Claude's usage snapshot can omit the refusing window.
 //   - A refusal without a usable reset (none given, or one already past).
-//     It holds for a backoff that doubles with each repeat, from
-//     unknownResetHold up to maxUnknownResetHold, and only expiry ends it.
+//     Only expiry ends this pause. Claude uses a shorter bounded backoff.
 //
 // The Gateway learns of a hold the same way it learns of a real refusal: a
 // rate_limited answer whose RetryAfter runs to the reset, so it sets the
@@ -40,22 +38,21 @@ import (
 // 上限的订阅账户不应被一个接一个地发送上游只能拒绝的请求：在服务商看来这像滥用，而且
 // 毫无收获。
 //
-// 有两种情况已知会拒绝，任一种都会把账户搁置到额度可能恢复为止：
+// 以下三种情况会暂时停止派发：
 //
 //   - 一份用量读数（最近一次 ready 的读数，查询失败时保留），其中适用于该模型的窗口已到
 //     100% 且重置尚未到来。用量在重置之前只增不减，因此这样的读数无论多旧，在重置之前都
 //     成立。
 //   - CLI 报告的、带上游重置时间的一次拒绝（Refused）。它覆盖下一份读数显示该窗口用完
-//     之前的空档，以及完全读不到用量的账户。在拒绝之后至少 quotaHoldSettle 才获取、且
-//     不再显示拒绝范围用完的读数会提前结束它：额度已经恢复（套餐变化、提前重置），发现
-//     这一点的是不运行推理的用量查询。
+//     之前的空档，以及完全读不到用量的账户。其他 CLI 可按延迟查询的结果提前恢复。
+//     Claude 快照可能缺少拒绝请求的窗口，保留明确的重置时间。
 //   - 没有可用重置时刻的拒绝（没有给出，或给出的已经过去）。它搁置一段退避时长，每次重复
-//     加倍，从 unknownResetHold 到至多 maxUnknownResetHold，只有到期才会结束。
+//     加倍，只有到期才结束。Claude 使用较短的退避上限。
 //
 // Gateway 得知搁置的方式与得知真实拒绝相同：一个 RetryAfter 指向重置时刻的 rate_limited
 // 应答，于是它把该账户放到一边，不再询问。
 
-var _ runtime.QuotaGuard = (*Monitor)(nil)
+var _ runtime.QuotaRecovery = (*Monitor)(nil)
 
 // quotaHoldSettle is how long after a refusal a usage reading has to be taken
 // before it may end the hold: the usage figures can trail the limiter that
@@ -159,13 +156,17 @@ func (m *Monitor) Refused(runtimeID, model string, resetsAt time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	source := ""
+	initial, ceiling := unknownResetHold, maxUnknownResetHold
 	if i := m.providerLocked(runtimeID); i >= 0 {
 		source = m.providers[i].Source
+		if m.providers[i].Kind == runtime.KindClaude {
+			initial, ceiling = runtime.ClaudeInitialBackoff, 30*time.Second
+		}
 	}
 	key := holdKey{runtimeID, source, model}
 	guessed := !resetsAt.After(now)
 	if guessed {
-		resetsAt = m.backoffLocked(key, now)
+		resetsAt = m.backoffLocked(key, now, initial, ceiling)
 	} else if limit := now.Add(maxQuotaHold); resetsAt.After(limit) {
 		resetsAt = limit
 	}
@@ -183,24 +184,24 @@ func (m *Monitor) Refused(runtimeID, model string, resetsAt time.Time) {
 // backoffLocked returns until when a refusal of key without a usable reset
 // holds it. A refusal while the previous guessed hold still runs came from a
 // turn started before it and changes nothing; one within unknownResetMemory
-// after it ended doubles it; any other starts again at unknownResetHold.
+// after it ended doubles it; any other starts again at the initial delay.
 // Callers hold m.mu.
 //
 // backoffLocked 返回 key 的一次没有可用重置时刻的拒绝把它搁置到何时。上一次推测搁置仍在
 // 进行时到来的拒绝来自搁置之前已开始的回合，不改变任何东西；在其结束后 unknownResetMemory
-// 之内到来的拒绝使其加倍；其余情况从 unknownResetHold 重新开始。调用方持有 m.mu。
-func (m *Monitor) backoffLocked(key holdKey, now time.Time) time.Time {
+// 之内到来的拒绝使其加倍；其余情况从初始延迟重新开始。调用方持有 m.mu。
+func (m *Monitor) backoffLocked(key holdKey, now time.Time, initial, ceiling time.Duration) time.Time {
 	for k, b := range m.backoffs {
 		if !now.Before(b.until.Add(unknownResetMemory)) {
 			delete(m.backoffs, k)
 		}
 	}
-	hold := unknownResetHold
+	hold := initial
 	if previous, ok := m.backoffs[key]; ok {
 		if now.Before(previous.until) {
 			return previous.until
 		}
-		hold = min(2*previous.hold, maxUnknownResetHold)
+		hold = min(2*previous.hold, ceiling)
 	}
 	if m.backoffs == nil {
 		m.backoffs = make(map[holdKey]quotaBackoff)
@@ -210,14 +211,38 @@ func (m *Monitor) backoffLocked(key holdKey, now time.Time) time.Time {
 	return until
 }
 
+// Succeeded only forgets a streak that ended before this turn began.
+// Never remove live holds, even when a concurrent turn completes successfully.
+// 只清除本轮开始前已到期的退避计数。并发成功不能撤销仍然生效的限流。
+func (m *Monitor) Succeeded(runtimeID, model string, started time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := m.providerLocked(runtimeID)
+	if i < 0 || model == "" {
+		return
+	}
+	key := holdKey{runtimeID, m.providers[i].Source, model}
+	if previous, ok := m.backoffs[key]; ok && !started.Before(previous.until) {
+		delete(m.backoffs, key)
+	}
+}
+
 // Hold implements runtime.QuotaGuard.
 //
 // Hold 实现 runtime.QuotaGuard。
 func (m *Monitor) Hold(runtimeID, model string) (time.Duration, bool) {
+	wait, _ := m.HoldDetails(runtimeID, model)
+	return wait, wait > 0
+}
+
+// HoldDetails reports the evidence for the longest applicable pause.
+// 多个窗口重叠时，返回最晚结束的暂停及其依据。
+func (m *Monitor) HoldDetails(runtimeID, model string) (time.Duration, runtime.QuotaHoldReason) {
 	now := m.clock.Now()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var until time.Time
+	var reason runtime.QuotaHoldReason
 	kept := m.holds[:0]
 	for _, h := range m.holds {
 		if !now.Before(h.until) || (!h.guessed && m.releasedLocked(h, now)) {
@@ -225,20 +250,25 @@ func (m *Monitor) Hold(runtimeID, model string) (time.Duration, bool) {
 		}
 		kept = append(kept, h)
 		if h.runtimeID == runtimeID && (h.model == "" || h.model == model) {
-			until = later(until, h.until)
+			if h.until.After(until) || (h.until.Equal(until) && !h.guessed) {
+				until, reason = h.until, runtime.QuotaReset
+				if h.guessed {
+					reason = runtime.QuotaBackoff
+				}
+			}
 		}
 	}
 	clear(m.holds[len(kept):])
 	m.holds = kept
 	if account := m.readyLocked(runtimeID); account != nil {
-		if spent, ok := spentUntil(account, model, now); ok {
-			until = later(until, spent)
+		if spent, ok := spentUntil(account, model, now); ok && !spent.Before(until) {
+			until, reason = spent, runtime.QuotaSpent
 		}
 	}
 	if until.IsZero() {
-		return 0, false
+		return 0, ""
 	}
-	return until.Sub(now), true
+	return until.Sub(now), reason
 }
 
 // releasedLocked reports whether a reading taken quotaHoldSettle or more
@@ -248,7 +278,7 @@ func (m *Monitor) Hold(runtimeID, model string) (time.Duration, bool) {
 // 用完。调用方持有 m.mu。
 func (m *Monitor) releasedLocked(h quotaHold, now time.Time) bool {
 	account := m.readyLocked(h.runtimeID)
-	if account == nil || account.CheckedAt.Before(h.since.Add(quotaHoldSettle)) {
+	if account == nil || account.Kind == runtime.KindClaude || account.CheckedAt.Before(h.since.Add(quotaHoldSettle)) {
 		return false
 	}
 	_, spent := spentUntil(account, h.model, now)

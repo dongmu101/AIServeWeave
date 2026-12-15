@@ -852,7 +852,7 @@ Gateway 在当前请求的首个模型事件前遇到上游额度拒绝时会换
 
 ## 后端限流冷却
 
-后端答复 `rate_limited` 时（本地 CLI 账户订阅额度耗尽、OpenAI 兼容后端返回 429），熔断器把该候选（`(node_id, runtime_id, 模型)`）**搁置**到额度恢复：时长取错误携带的 `RetryAfter`（Agent 经隧道 `TunnelError.retry_after` 上报，来源见 [Agent README「额度耗尽与限流」](../aiServeWeaveAgent/README.md#额度耗尽与限流)），没有时用 `-rate-limit-cooldown`（默认 30s），且不超过 `-max-rate-limit-cooldown`（默认 1h）。CLI 订阅账户（Claude Code、Codex）连续被拒且都不带重置时间时，冷却逐次翻倍（30s、1m、2m……至多 1h），一次成功后复位（2026-11-26 起）：这类拒绝多半是读不到重置时间的额度耗尽，固定每 30 秒再试一次会持续给服务商发去只能被拒绝的请求。其他后端的 429 通常只是一时负载，仍用固定时长。两个 flag 留 `0` 表示沿用默认值。
+后端答复 `rate_limited` 时（本地 CLI 账户订阅额度耗尽、OpenAI 兼容后端返回 429），熔断器把该候选（`(node_id, runtime_id, 模型)`）**搁置**到额度恢复：时长取错误携带的 `RetryAfter`（Agent 经隧道 `TunnelError.retry_after` 上报，来源见 [Agent README「额度耗尽与限流」](../aiServeWeaveAgent/README.md#额度耗尽与限流)），没有时用 `-rate-limit-cooldown`（默认 30s），且不超过 `-max-rate-limit-cooldown`（默认 1h）。新版 Claude Agent 会传递估算的短暂等待时间，Gateway 不用它匹配其他模型的窗口。CLI 订阅账户连续被拒且每次都没有传递 `RetryAfter` 时，冷却逐次翻倍（30s、1m、2m……至多 1h），一次成功后复位（2026-11-26 起）：这类拒绝多半是读不到重置时间的额度耗尽，固定每 30 秒再试一次会持续给服务商发去只能被拒绝的请求。其他后端的 429 通常只是一时负载，仍用固定时长。两个 flag 留 `0` 表示沿用默认值。
 
 - 冷却与熔断相互独立：`rate_limited` 说明节点能正常应答，它照旧不计入连续失败，并会复位失败连击、关闭已打开的熔断；之后任何一次成功都立即解除冷却。
 - 冷却中的候选在**派发时跳过**，而不是从候选集删除。同一模型的其他候选（另一个账户、另一个节点）照常服务；所有候选都在冷却时，请求得到合成的 `rate_limited`，`Retry-After` 取最早恢复的那个候选的剩余时间（向上取整到秒），而不是「没有节点能服务这个模型」。有候选实际派发失败时，返回的是真实失败。

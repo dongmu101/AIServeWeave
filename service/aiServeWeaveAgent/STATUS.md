@@ -161,7 +161,7 @@ APIMart 运行时固定官方地址与模型，支持基础图像调用和 Studi
 
 ### 关键模块状态机与约束
 
-- **`cliusage/` 限流守卫（2026-11-26）**：暂时性查询失败保留上次读数；[常规后台每 60 分钟刷新，窗口已用 80% 至不足 100% 或设置页可见时每 10 分钟刷新](README.md#本地-cli-账户额度)；CLI 额度事件经 `runtime.QuotaGuard` 触发立即刷新；已知耗尽（窗口 100% 或带重置时间的拒绝）由 `cliusage/guard.go` 本地直接答复 `rate_limited` + `retry_after`、不启动 CLI；无重置时间的拒绝按 1 分钟翻倍退避至多 1 小时。
+- **`cliusage/` 限流守卫（2026-11-26）**：暂时性查询失败保留上次读数；[常规后台每 60 分钟刷新，窗口已用 80% 至不足 100% 或设置页可见时每 10 分钟刷新](README.md#本地-cli-账户额度)；CLI 额度事件经 `runtime.QuotaGuard` 触发立即刷新；窗口已满或上游指定重置时间时由 Agent 暂停派发。Claude 无有效重置时间的限流按 [5 至 30 秒退避](README.md#额度耗尽与限流)，其他 CLI 仍为 1 分钟至 1 小时。
 - **`comfyuimanaged/` 约束**：一机一实例；镜像/GPU/挂载/自定义节点来源只读本地 `-comfyui-managed-*` flag，配置了 flag 但启动或校验失败会阻塞 Agent 启动；镜像须带非 `latest` 显式 tag，端口只绑 `127.0.0.1`；`WaitReady` 只检查 TCP 后接入 `manager.Add`；Control 流 `START`/`STOP`/`RESTART` 仅作用于本地实例，**RESTART 即 STOP+START，不检查在途 Job、不换镜像**（在途 Job 检查在 Gateway 按本副本 409、聚合在控制面 `/operator/comfyui-managed`）；自定义节点仅可按名字安装 `-comfyui-managed-custom-nodes`（`name=repourl@ref,...`）已声明项，经 `docker exec` git 克隆至 `-comfyui-managed-custom-nodes-dir`（默认 `/comfyui/custom_nodes`，需镜像自带 `git`、不装 pip 依赖、装完须另行 RESTART）。
 - **`modelpull/` 约束**：
   - **HTTP 条目**：SHA-256 校验、Range 续传到 `<TargetPath>.part`、边下边算哈希、`fsync` 后原子改名；旁写 `<TargetPath>.sha256cache` 缓存大小与 mtime（不改大小与 mtime 的文件篡改不会被启动检查发现，删 sidecar 可强制重算）；来源受 `-model-pull-allowlist` 约束（空即全拒）。
