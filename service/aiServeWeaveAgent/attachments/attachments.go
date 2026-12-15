@@ -201,5 +201,28 @@ func (p *Processor) Convert(ctx context.Context, part Part, toolResult bool) ([]
 	}
 	ctx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
+	if part.Type == "document" {
+		return p.convertDocument(ctx, part, data, toolResult)
+	}
 	return p.convertLocal(ctx, part, data, toolResult)
+}
+
+// Explicit converter paths retain the existing layout-preserving workflow.
+func (p *Processor) convertDocument(ctx context.Context, part Part, data []byte, tool bool) (parts []Part, err error) {
+	defer func() {
+		if recover() != nil {
+			parts, err = nil, ErrConversion
+		}
+		if ctx.Err() != nil {
+			parts, err = nil, ctx.Err()
+		}
+	}()
+	ext := officeExtension(part.Source.MediaType)
+	if ext != "" && p.cfg.LibreOfficePath == "" {
+		return p.readOffice(ctx, part.Title, ext, data)
+	}
+	if ext == "" && p.cfg.PDFToPPMPath == "" && p.cfg.PDFToTextPath == "" {
+		return p.convertPDF(ctx, part.Title, data, tool)
+	}
+	return p.convertLocal(ctx, part, data, tool)
 }

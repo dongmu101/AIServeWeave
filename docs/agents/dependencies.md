@@ -21,7 +21,13 @@
 
 ### Agent 附件转换程序
 
-`service/aiServeWeaveAgent/attachments` 不新增 Go 模块依赖。标准库无法解码视频、识别语音或保留 Office 渲染版式，因此仅在相应附件请求中调用 Agent 本地配置的 LibreOffice、Poppler（pdfinfo/pdftoppm/pdftotext）、FFprobe/FFmpeg、whisper.cpp 与其本地模型。程序及模型路径不得从推理请求或 Gateway 下发；不自动安装、下载模型或调用云端转录。进程组/Job、取消、临时目录和输出上限复用或遵守 Agent 的既有边界，配置与验收见 [附件说明](../../service/aiServeWeaveAgent/attachments/README.md)。跨平台构建不能替代这些程序的原生验收。
+仅 `service/aiServeWeaveAgent/attachments` 引入文档解析依赖。Go 标准库可以解压并读取 DOCX、PPTX 中的 XML，但不提供 PDF 渲染、Excel 格式解释或旧版复合文档读取。
+
+- `github.com/klippa-app/go-pdfium/webassembly` 内嵌 PDFium，`github.com/tetratelabs/wazero` 负责执行、内存上限、取消与文件系统隔离。PDFium 的 WebAssembly 文件约 5.7 MiB，首次渲染时编译。跨请求只复用编译缓存。
+- `github.com/xuri/excelize/v2` 读取 XLSX 格式化单元格。`github.com/richardlehane/mscfb` 解析 DOC、XLS、PPT 容器，附件包按记录类型提取内容。已有 `golang.org/x/text` 改为直接依赖，供旧版 Word 解码。
+- 根模块新增 4 个直接依赖、5 个间接依赖，间接依赖为 go-commons-pool、msoleps、go-deepcopy、efp、nfp。Agent 可关闭 CGO 构建。共享运行时、Registry 和 Gateway 服务二进制不引入这些解析器。
+
+保留显式配置的 LibreOffice、Poppler 兼容路径。视频与语音仍调用 FFprobe、FFmpeg、whisper.cpp 和本地模型。程序及模型路径只取 Agent 本地配置，运行时不自动下载安装。进程组、取消、临时目录和输出限制见[附件说明](../../service/aiServeWeaveAgent/attachments/README.md)。
 
 ### Agent 本地 YAML 配置例外
 

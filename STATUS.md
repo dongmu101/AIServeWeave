@@ -4,9 +4,17 @@
 
 ## DeepSeek 与 Claude Code Agent（2026-12-14）
 
+Agent 默认内置 PDFium WebAssembly、Excelize 与 Office 内容提取，无需安装外部文档转换软件。已在 macOS 上用两个 PDF（含三页扫描件）和 DOC、DOCX、XLS、XLSX、PPT、PPTX 文件经本机 Gateway、mTLS 与真实 Claude Code 容器验证模拟上游收到的文字和图片。未用真实 DeepSeek 复验这些文档，未部署到生产节点。
+
+API 版默认并发 8，支持主会话文本增量、内联图片和文档、无状态原生 Messages 及调用方自定义工具。本机通过真实 Docker、Gateway、mTLS 与模拟 HTTPS 上游验证了提前收到首段文本、PNG 和文本文件输入、工具参数分片与结果续接。
+
+本机经 Gateway、mTLS 和真实 DeepSeek Flash 验收，公开模型 ID 为 `7x-ops-Flash`。容器识别了 PNG 左右两侧的颜色和文本附件中的校验码，长答复收到 409 个文本增量，首段早于上游结束。Chat 和原生 Messages 完成了自定义工具调用与结果续接，Responses 收到了函数参数增量及完成事件。该次付费验收未包含内置 PDF 和 Office 解析。
+
+并发验收使用原生 Messages。无排队的测试隧道初始只有 2 个空闲槽，首次同时发起 8 个请求时 6 个收到 Gateway 429。将测试隧道调整到 Gateway 的 2–8 槽配置后，间隔 25 ms 发起的 8 个请求全部成功。启用临时 Redis 对话队列后，8 个同时发起的请求也全部成功。两次复测都观察到 8 个上游请求同时在途。
+
 Agent 支持 [model_aliases](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#模型别名) 指定发布名称。已有 Gateway 路由需同步更新目标。已通过本机容器与模拟上游验证。
 
-新增显式启用的 [Claude Code Agent](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md)。本机 Gateway 经 mTLS 连接 Agent，Claude Code 2.1.346 在临时容器执行 Bash，DeepSeek Flash 根据结果完成回复。生产环境未部署。需要升级 Agent 并构建镜像，Gateway 更新用于提示输出上限，隧道和数据库无需迁移。
+新增显式启用的 [Claude Code Agent](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md)。本机 Gateway 经 mTLS 连接 Agent，Claude Code 2.1.346 在临时容器执行 Bash，DeepSeek Flash 根据结果完成回复。生产环境未部署。需要升级 Agent 并构建镜像，Gateway 更新支持 Chat 文件输入和按路径提示输出上限，隧道和数据库无需迁移。
 
 ## 自助注册邮箱验证码与运维邮件发送（2026-12-13）
 

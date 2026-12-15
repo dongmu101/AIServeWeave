@@ -93,6 +93,11 @@ type errRequest string
 
 func (e errRequest) Error() string { return "anthropic: " + string(e) }
 
+// BuildStreamRequest translates a Chat turn for a separately authenticated Messages relay.
+func BuildStreamRequest(req runtime.ChatRequest) (map[string]json.RawMessage, error) {
+	return buildRequest(req, true)
+}
+
 // buildRequest converts a protocol-neutral chat request into a Messages
 // document: system and developer text become the top-level system prompt,
 // tool results become user tool_result blocks, and consecutive messages of

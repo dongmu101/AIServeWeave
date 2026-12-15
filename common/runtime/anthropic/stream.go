@@ -92,135 +92,148 @@ func startStream(base *oaibase.Base, resp *http.Response, cancel context.CancelF
 	if idleTimeout > 0 {
 		s.idle = time.AfterFunc(idleTimeout, cancel)
 	}
-	fail := func(code runtime.ErrorCode, message string, cause error) {
-		s.CloseWithError(&runtime.RuntimeError{Code: code, RuntimeID: base.Config().ID, Kind: base.Descriptor().Kind, Operation: "chat_stream",
-			Message: runtime.Redact(message, apiKey), Cause: cause})
-	}
 	go func() {
 		defer close(s.done)
 		defer resp.Body.Close()
-		decoder := openai.NewSSEDecoder(resp.Body, maxSSELineBytes, maxSSEEventBytes)
-		var id, model string
-		var input usage
-		tools := map[int]int{}    // content block index -> tool call ordinal / 内容块下标 -> 工具调用序号
-		hasArgs := map[int]bool{} // tool blocks that received input / 已收到参数的工具块
-		for {
-			_, data, err := decoder.Next()
+		err := DecodeChatStream(resp.Body, func() {
 			if s.idle != nil {
 				s.idle.Reset(idleTimeout)
 			}
-			if err != nil {
-				switch {
-				case errors.Is(err, openai.ErrSSEDone), errors.Is(err, io.EOF):
-					// Not wrapped: consumers test errors.Is(err, io.EOF) for a normal end.
-					// 不包装原错误：消费方用 errors.Is(err, io.EOF) 判断正常结束。
-					fail(runtime.ErrorProtocol, "stream ended before message_stop", io.ErrUnexpectedEOF)
-				case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-					fail(runtime.ErrorTimeout, "stream interrupted", err)
-				default:
-					fail(runtime.ErrorProtocol, "sse stream ended with an error", err)
-				}
-				return
+		}, func(event runtime.ChatEvent) error {
+			if !s.Send(event) {
+				return runtime.ErrStreamClosed
 			}
-			if data == "" {
-				continue
-			}
-			var ev streamEvent
-			if err := json.Unmarshal([]byte(data), &ev); err != nil {
-				fail(runtime.ErrorProtocol, "invalid stream event", err)
-				return
-			}
-			out := runtime.ChatEvent{ID: id, Model: model}
-			switch ev.Type {
-			case "message_start":
-				id, model, input = ev.Message.ID, ev.Message.Model, ev.Message.Usage
-				out = runtime.ChatEvent{ID: id, Model: model, Delta: runtime.ChatMessageDelta{Role: "assistant"}}
-			case "content_block_start":
-				switch ev.ContentBlock.Type {
-				case "text":
-					if ev.ContentBlock.Text == "" {
-						continue
-					}
-					out.Delta.Content = ev.ContentBlock.Text
-				case "thinking":
-					if ev.ContentBlock.Thinking == "" {
-						continue
-					}
-					out.Delta.ReasoningContent = ev.ContentBlock.Thinking
-				case "redacted_thinking":
-					if ev.ContentBlock.Data == "" {
-						continue
-					}
-					out.Delta.ReasoningBlock = &runtime.ReasoningBlock{Type: runtime.ReasoningBlockRedacted, Data: ev.ContentBlock.Data}
-				case "tool_use":
-					n := len(tools)
-					tools[ev.Index] = n
-					out.Delta.ToolCalls = []runtime.ToolCallDelta{{Index: n, ID: ev.ContentBlock.ID, Type: "function", Function: runtime.FunctionCallDelta{Name: ev.ContentBlock.Name}}}
-				default:
-					continue
-				}
-			case "content_block_delta":
-				switch ev.Delta.Type {
-				case "text_delta":
-					out.Delta.Content = ev.Delta.Text
-				case "thinking_delta":
-					if ev.Delta.Thinking == "" {
-						continue
-					}
-					out.Delta.ReasoningContent = ev.Delta.Thinking
-				case "signature_delta":
-					if ev.Delta.Signature == "" {
-						continue
-					}
-					out.Delta.ReasoningBlock = &runtime.ReasoningBlock{Type: runtime.ReasoningBlockThinking, Signature: ev.Delta.Signature}
-				case "input_json_delta":
-					n, ok := tools[ev.Index]
-					if !ok || ev.Delta.PartialJSON == "" {
-						continue // server-side tool blocks are not client tool calls / 服务端工具块不是客户端工具调用
-					}
-					hasArgs[ev.Index] = true
-					out.Delta.ToolCalls = []runtime.ToolCallDelta{{Index: n, Function: runtime.FunctionCallDelta{Arguments: ev.Delta.PartialJSON}}}
-				default:
-					continue
-				}
-			case "content_block_stop":
-				n, ok := tools[ev.Index]
-				if !ok || hasArgs[ev.Index] {
-					continue
-				}
-				// A tool called without input streams no delta; send "{}" so the
-				// arguments match the non-streaming response.
-				// 无参工具调用不会流式发送任何增量；补发 "{}"，使参数与非流式响应一致。
-				hasArgs[ev.Index] = true
-				out.Delta.ToolCalls = []runtime.ToolCallDelta{{Index: n, Function: runtime.FunctionCallDelta{Arguments: "{}"}}}
-			case "message_delta":
-				out.FinishReason = finishReason(ev.Delta.StopReason)
-				output := 0
-				if ev.Usage != nil {
-					output = ev.Usage.OutputTokens
-					if ev.Usage.prompt() > 0 {
-						input = *ev.Usage // cumulative counts supersede message_start / 累计值取代 message_start 中的值
-					}
-				}
-				counted := input.toRuntime(output)
-				out.Usage = &counted
-			case "message_stop":
-				s.CloseWithError(nil)
-				return
-			case "error":
-				message := "upstream stream error"
-				if ev.Error != nil && ev.Error.Message != "" {
-					message = ev.Error.Type + ": " + ev.Error.Message
-				}
-				fail(runtime.ErrorUpstream, message, nil)
-				return
-			default:
-				continue // ping and future types / ping 及未来新增类型
-			}
-			if !s.Send(out) {
-				return
-			}
+			return nil
+		})
+		if failure, ok := err.(*runtime.RuntimeError); ok {
+			failure.RuntimeID, failure.Kind = base.Config().ID, base.Descriptor().Kind
+			failure.Message = runtime.Redact(failure.Message, apiKey)
 		}
+		s.CloseWithError(err)
 	}()
 	return s
+}
+
+// DecodeChatStream synchronously translates Messages SSE with backpressure.
+// The caller owns transport cancellation and must redact upstream errors.
+func DecodeChatStream(reader io.Reader, touch func(), emit func(runtime.ChatEvent) error) error {
+	fail := func(code runtime.ErrorCode, message string, cause error) error {
+		return &runtime.RuntimeError{Code: code, Operation: "chat_stream", Message: message, Cause: cause}
+	}
+	decoder := openai.NewSSEDecoder(reader, maxSSELineBytes, maxSSEEventBytes)
+	var id, model string
+	var input usage
+	tools := map[int]int{}    // content block index -> tool call ordinal / 内容块下标 -> 工具调用序号
+	hasArgs := map[int]bool{} // tool blocks that received input / 已收到参数的工具块
+	for {
+		_, data, err := decoder.Next()
+		touch()
+		if err != nil {
+			switch {
+			case errors.Is(err, openai.ErrSSEDone), errors.Is(err, io.EOF):
+				// Not wrapped: consumers test errors.Is(err, io.EOF) for a normal end.
+				// 不包装原错误：消费方用 errors.Is(err, io.EOF) 判断正常结束。
+				return fail(runtime.ErrorProtocol, "stream ended before message_stop", io.ErrUnexpectedEOF)
+			case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+				return fail(runtime.ErrorTimeout, "stream interrupted", err)
+			default:
+				return fail(runtime.ErrorProtocol, "sse stream ended with an error", err)
+			}
+		}
+		if data == "" {
+			continue
+		}
+		var ev streamEvent
+		if err := json.Unmarshal([]byte(data), &ev); err != nil {
+			return fail(runtime.ErrorProtocol, "invalid stream event", err)
+		}
+		out := runtime.ChatEvent{ID: id, Model: model}
+		switch ev.Type {
+		case "message_start":
+			id, model, input = ev.Message.ID, ev.Message.Model, ev.Message.Usage
+			out = runtime.ChatEvent{ID: id, Model: model, Delta: runtime.ChatMessageDelta{Role: "assistant"}}
+		case "content_block_start":
+			switch ev.ContentBlock.Type {
+			case "text":
+				if ev.ContentBlock.Text == "" {
+					continue
+				}
+				out.Delta.Content = ev.ContentBlock.Text
+			case "thinking":
+				if ev.ContentBlock.Thinking == "" {
+					continue
+				}
+				out.Delta.ReasoningContent = ev.ContentBlock.Thinking
+			case "redacted_thinking":
+				if ev.ContentBlock.Data == "" {
+					continue
+				}
+				out.Delta.ReasoningBlock = &runtime.ReasoningBlock{Type: runtime.ReasoningBlockRedacted, Data: ev.ContentBlock.Data}
+			case "tool_use":
+				n := len(tools)
+				tools[ev.Index] = n
+				out.Delta.ToolCalls = []runtime.ToolCallDelta{{Index: n, ID: ev.ContentBlock.ID, Type: "function", Function: runtime.FunctionCallDelta{Name: ev.ContentBlock.Name}}}
+			default:
+				continue
+			}
+		case "content_block_delta":
+			switch ev.Delta.Type {
+			case "text_delta":
+				out.Delta.Content = ev.Delta.Text
+			case "thinking_delta":
+				if ev.Delta.Thinking == "" {
+					continue
+				}
+				out.Delta.ReasoningContent = ev.Delta.Thinking
+			case "signature_delta":
+				if ev.Delta.Signature == "" {
+					continue
+				}
+				out.Delta.ReasoningBlock = &runtime.ReasoningBlock{Type: runtime.ReasoningBlockThinking, Signature: ev.Delta.Signature}
+			case "input_json_delta":
+				n, ok := tools[ev.Index]
+				if !ok || ev.Delta.PartialJSON == "" {
+					continue // server-side tool blocks are not client tool calls / 服务端工具块不是客户端工具调用
+				}
+				hasArgs[ev.Index] = true
+				out.Delta.ToolCalls = []runtime.ToolCallDelta{{Index: n, Function: runtime.FunctionCallDelta{Arguments: ev.Delta.PartialJSON}}}
+			default:
+				continue
+			}
+		case "content_block_stop":
+			n, ok := tools[ev.Index]
+			if !ok || hasArgs[ev.Index] {
+				continue
+			}
+			// A tool called without input streams no delta; send "{}" so the
+			// arguments match the non-streaming response.
+			// 无参工具调用不会流式发送任何增量；补发 "{}"，使参数与非流式响应一致。
+			hasArgs[ev.Index] = true
+			out.Delta.ToolCalls = []runtime.ToolCallDelta{{Index: n, Function: runtime.FunctionCallDelta{Arguments: "{}"}}}
+		case "message_delta":
+			out.FinishReason = finishReason(ev.Delta.StopReason)
+			output := 0
+			if ev.Usage != nil {
+				output = ev.Usage.OutputTokens
+				if ev.Usage.prompt() > 0 {
+					input = *ev.Usage // cumulative counts supersede message_start / 累计值取代 message_start 中的值
+				}
+			}
+			counted := input.toRuntime(output)
+			out.Usage = &counted
+		case "message_stop":
+			return nil
+		case "error":
+			message := "upstream stream error"
+			if ev.Error != nil && ev.Error.Message != "" {
+				message = ev.Error.Type + ": " + ev.Error.Message
+			}
+			return fail(runtime.ErrorUpstream, message, nil)
+		default:
+			continue // ping and future types / ping 及未来新增类型
+		}
+		if err := emit(out); err != nil {
+			return err
+		}
+	}
 }

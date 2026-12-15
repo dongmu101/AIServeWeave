@@ -35,7 +35,7 @@ type chatMessageJSON struct {
 }
 
 // chatContentJSON accepts OpenAI's "content" as either a plain string or an
-// array of content parts (text, image_url, and input_audio) — the same
+// array of content parts (text, image_url, file, and input_audio) — the same
 // string-or-array pattern stopField below uses for "stop". A pure-text
 // array collapses to Text with Parts left nil, so the overwhelmingly common
 // text-only case produces the exact runtime.ChatMessage.Content behavior
@@ -45,7 +45,7 @@ type chatMessageJSON struct {
 // no backend adapter emits image content back.
 //
 // chatContentJSON 把 OpenAI 的 "content" 接受为裸字符串或内容片段数组（文本、
-// image_url 与 input_audio）——与下方 stopField 处理 "stop" 的字符串-或-数组
+// image_url、file 与 input_audio）——与下方 stopField 处理 "stop" 的字符串-或-数组
 // 模式相同。纯文本数组会收敛为 Text，Parts 留空，因此绝大多数的纯文本情形与
 // 本类型加入 ContentParts 之前的 runtime.ChatMessage.Content 行为完全一致
 // （STATUS.md 的 P2 ChatMessage.Content 结构化改造）。MarshalJSON 是镜像操作：
@@ -57,9 +57,14 @@ type chatContentJSON struct {
 }
 
 type chatContentPartJSON struct {
-	Type       string              `json:"type"`
-	Text       string              `json:"text,omitempty"`
-	ImageURL   *chatImageURLJSON   `json:"image_url,omitempty"`
+	Type     string            `json:"type"`
+	Text     string            `json:"text,omitempty"`
+	ImageURL *chatImageURLJSON `json:"image_url,omitempty"`
+	File     *struct {
+		FileData string `json:"file_data"`
+		Filename string `json:"filename"`
+		FileID   string `json:"file_id"`
+	} `json:"file,omitempty"`
 	InputAudio *chatInputAudioJSON `json:"input_audio,omitempty"`
 }
 
@@ -112,14 +117,8 @@ func (c chatContentJSON) MarshalJSON() ([]byte, error) {
 	return json.Marshal(c.Parts)
 }
 
-// toRuntimeContentParts converts content parts already known to contain
-// something other than pure text (chatContentJSON.UnmarshalJSON only
-// leaves Parts set in that case) into runtime.ContentPart, rejecting any
-// part type this Gateway does not carry through to a backend — an
-// OpenAI-shaped "input_file" part, for instance, has nowhere to go on this
-// endpoint (Chat Completions itself defines no such block; see responses.go
-// for the front door that does), and silently dropping it would answer a
-// request the caller never sent.
+// Chat accepts inline file.file_data. Responses uses input_file instead.
+// Chat 使用内联 file.file_data，Responses 使用 input_file。
 func toRuntimeContentParts(parts []chatContentPartJSON) ([]runtime.ContentPart, error) {
 	if len(parts) == 0 {
 		return nil, nil
@@ -137,6 +136,11 @@ func toRuntimeContentParts(parts []chatContentPartJSON) ([]runtime.ContentPart, 
 				Type:     "image_url",
 				ImageURL: &runtime.ContentImageURL{URL: p.ImageURL.URL, Detail: p.ImageURL.Detail},
 			}
+		case "file":
+			if p.File == nil || p.File.FileID != "" || !strings.HasPrefix(p.File.FileData, "data:") {
+				return nil, fmt.Errorf("messages content part %d requires inline file.file_data", i)
+			}
+			out[i] = runtime.ContentPart{Type: "file", File: &runtime.ContentFile{URL: p.File.FileData, Filename: p.File.Filename}}
 		case "input_audio":
 			if p.InputAudio == nil || p.InputAudio.Data == "" {
 				return nil, fmt.Errorf(`messages content part %d of type "input_audio" requires "input_audio.data"`, i)
@@ -466,7 +470,7 @@ func (h *handlers) chatNonStream(w http.ResponseWriter, r *http.Request, canonic
 		handleDispatchError(w, h.logger, err)
 		return
 	}
-	writeOutputLimitWarning(w, candidate, limitParameters...)
+	writeChatLimitWarning(w, candidate, canonical, limitParameters...)
 
 	body := chatCompletionResponse{
 		ID:      resp.ID,
@@ -505,7 +509,7 @@ func (h *handlers) chatStream(w http.ResponseWriter, r *http.Request, canonical 
 		return
 	}
 	defer stream.Close()
-	writeOutputLimitWarning(w, candidate, limitParameters...)
+	writeChatLimitWarning(w, candidate, canonical, limitParameters...)
 
 	flusher, ok := w.(http.Flusher)
 	if !ok {

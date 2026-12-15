@@ -24,6 +24,14 @@ var advisoryOutputLimit = map[runtime.Kind]string{
 	runtime.KindAntigravity:     "Antigravity",
 }
 
+// The direct Messages relay forwards the requested limit to the provider.
+func writeChatLimitWarning(w http.ResponseWriter, candidate scheduler.Candidate, req runtime.ChatRequest, parameters ...string) {
+	if candidate.Kind == runtime.KindClaudeCodeAgent && req.ClaudeAgentDirect() {
+		return
+	}
+	writeOutputLimitWarning(w, candidate, parameters...)
+}
+
 // writeOutputLimitWarning reports advisory limits only for the backend that actually served the request.
 // writeOutputLimitWarning 仅在实际服务请求的后端采用建议性输出上限时给出明确提示。
 func writeOutputLimitWarning(w http.ResponseWriter, candidate scheduler.Candidate, parameters ...string) {

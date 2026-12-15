@@ -150,7 +150,7 @@ func (h *handlers) responsesOnce(w http.ResponseWriter, r *http.Request, req res
 		return
 	}
 	if req.MaxOutputTokens != nil {
-		writeOutputLimitWarning(w, candidate, "max_output_tokens")
+		writeChatLimitWarning(w, candidate, canonical, "max_output_tokens")
 	}
 
 	body := req.render(responseID, resp.Model, h.clock.Now())
@@ -323,7 +323,7 @@ func (h *handlers) responsesStream(w http.ResponseWriter, r *http.Request, req r
 	}
 	defer stream.Close()
 	if req.MaxOutputTokens != nil {
-		writeOutputLimitWarning(w, candidate, "max_output_tokens")
+		writeChatLimitWarning(w, candidate, canonical, "max_output_tokens")
 	}
 
 	flusher, ok := w.(http.Flusher)

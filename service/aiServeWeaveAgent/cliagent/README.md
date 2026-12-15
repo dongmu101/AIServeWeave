@@ -1,6 +1,6 @@
 # 编程智能体 CLI 运行时
 
-[Claude Code Agent](CLAUDE_AGENT.md) 使用本机临时容器和独立的上游 API Key，允许在容器内执行工具。以下登录、工具限制和命令行说明适用于其余 CLI。
+[Claude Code Agent](CLAUDE_AGENT.md) 使用本机临时容器和独立的上游 API Key，允许在容器内执行工具，支持图片、文档和文本增量。原生 Messages 和调用方工具使用独立的直连路径。以下登录、工具限制和命令行说明适用于其余 CLI。
 
 [Antigravity CLI 官方文档与适配代码](../../../docs/cli-reference.md#antigravity-cli)
 

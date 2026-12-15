@@ -25,6 +25,7 @@ import (
 
 	"AIServeWeave/common/idgen"
 	"AIServeWeave/common/runtime"
+	"AIServeWeave/service/aiServeWeaveAgent/attachments"
 	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
 
@@ -40,14 +41,15 @@ var errConsumerGone = errors.New("cliagent: stream consumer closed")
 // Runtime serves remote inference using an isolated local CLI process per call.
 // Runtime 为每次远程推理创建独立的本地 CLI 进程。
 type Runtime struct {
-	spec       *cliSpec
-	cfg        runtime.Config
-	deps       runtime.Dependencies
-	executable string
-	env        []string
-	root       context.Context
-	cancel     context.CancelFunc
-	limiter    *runtime.Limiter
+	spec        *cliSpec
+	cfg         runtime.Config
+	deps        runtime.Dependencies
+	executable  string
+	env         []string
+	root        context.Context
+	cancel      context.CancelFunc
+	limiter     *runtime.Limiter
+	attachments *attachments.Processor
 
 	mu     sync.Mutex
 	closed bool
@@ -86,6 +88,14 @@ func New(cfg runtime.Config, deps runtime.Dependencies) (runtime.Runtime, error)
 // 时使用 cliSpec 自带的候选名称，每次启动进程时先在 Agent 的 PATH 中查找，再查找
 // $HOME 下 cliSpec 声明的安装目录。
 func NewFactory(executable string) runtime.Factory {
+	return NewFactoryWithAttachments(executable, nil)
+}
+
+// NewFactoryWithAttachments shares the node's bounded document converter.
+func NewFactoryWithAttachments(executable string, processor *attachments.Processor) runtime.Factory {
+	if processor == nil {
+		processor, _ = attachments.New(attachments.Config{})
+	}
 	return func(cfg runtime.Config, deps runtime.Dependencies) (runtime.Runtime, error) {
 		spec, ok := specs[cfg.Kind]
 		if !ok || deps.Clock == nil {
@@ -113,7 +123,7 @@ func NewFactory(executable string) runtime.Factory {
 			cfg.MaxConcurrent = cliprocess.AccountConcurrency(cfg.MaxConcurrent)
 		}
 		root, cancel := context.WithCancel(context.Background())
-		return &Runtime{spec: spec, cfg: cfg, upstreams: upstreams, deps: deps, executable: executable, env: os.Environ(), root: root, cancel: cancel,
+		return &Runtime{spec: spec, attachments: processor, cfg: cfg, upstreams: upstreams, deps: deps, executable: executable, env: os.Environ(), root: root, cancel: cancel,
 			limiter: runtime.NewLimiter(cfg.MaxConcurrent)}, nil
 	}
 }
@@ -236,7 +246,15 @@ func (r *Runtime) wrap(operation string, err error) error {
 		code = runtime.ErrorUnauthorized
 	case errors.Is(err, ErrProcess):
 		code = runtime.ErrorConnection
-	case errors.Is(err, ErrRequest):
+	case errors.Is(err, attachments.ErrBusy):
+		code = runtime.ErrorBackpressure
+	case errors.Is(err, attachments.ErrLimit):
+		code = runtime.ErrorResponseTooLarge
+	case errors.Is(err, attachments.ErrDependency):
+		code = runtime.ErrorCapability
+	case errors.Is(err, attachments.ErrConversion):
+		code = runtime.ErrorUpstream
+	case errors.Is(err, ErrRequest), errors.Is(err, attachments.ErrInvalid):
 		code = runtime.ErrorInvalidConfig
 	case errors.Is(err, errUnsupported):
 		code = runtime.ErrorCapability
@@ -431,6 +449,11 @@ func capabilities(spec *cliSpec) runtime.CapabilitySet {
 		runtime.CapabilityVision, runtime.CapabilityEmbeddings, runtime.CapabilityImageGeneration} {
 		result[c] = runtime.CapabilityEvidence{Capability: c, Level: runtime.SupportUnsupported, Source: runtime.SourceRuntimeProfile, Detail: spec.Label + " CLI headless adapter"}
 	}
+	if spec.Kind == runtime.KindClaudeCodeAgent {
+		for _, c := range []runtime.Capability{runtime.CapabilityMessagesNative, runtime.CapabilityMessagesProtocolHeaders, runtime.CapabilityTools, runtime.CapabilityParallelToolCalls, runtime.CapabilityVision, runtime.CapabilityDocumentInput} {
+			result[c] = runtime.CapabilityEvidence{Capability: c, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "Claude Code Agent Messages relay"}
+		}
+	}
 	if spec.Kind == runtime.KindAntigravity {
 		for _, c := range []runtime.Capability{runtime.CapabilityStructuredOutput, runtime.CapabilityTools} {
 			result[c] = runtime.CapabilityEvidence{Capability: c, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "Antigravity CLI JSON Schema output"}
@@ -476,13 +499,13 @@ func (r *Runtime) ListModels(ctx context.Context) ([]runtime.Model, error) { ret
 // chatStream adds process cancellation to ChanStream: Close stops the CLI and
 // waits for it to be reaped.
 // chatStream 在 ChanStream 之上加入进程取消：Close 会终止 CLI 并等待回收。
-type chatStream struct {
-	*runtime.ChanStream[runtime.ChatEvent]
+type chatStream[T any] struct {
+	*runtime.ChanStream[T]
 	cancel context.CancelCauseFunc
 	done   chan struct{}
 }
 
-func (s *chatStream) Close() error {
+func (s *chatStream[T]) Close() error {
 	s.cancel(runtime.ErrStreamClosed)
 	_ = s.ChanStream.Close()
 	<-s.done
@@ -497,6 +520,10 @@ func (s *chatStream) Close() error {
 // ChatStream 以同步背压流式发送回复与思考增量；最终事件只在 CLI 成功结束后发送。
 // req.Reasoning 是提示：cliSpec 有 ReasoningArgs 时转为该 CLI 的思考参数，否则丢弃。
 func (r *Runtime) ChatStream(parent context.Context, req runtime.ChatRequest) (runtime.Stream[runtime.ChatEvent], error) {
+	return r.chatStream(parent, req, true)
+}
+
+func (r *Runtime) chatStream(parent context.Context, req runtime.ChatRequest, live bool) (runtime.Stream[runtime.ChatEvent], error) {
 	var output antigravityOutput
 	if r.spec.Kind == runtime.KindAntigravity {
 		var err error
@@ -505,9 +532,19 @@ func (r *Runtime) ChatStream(parent context.Context, req runtime.ChatRequest) (r
 			return nil, r.wrap("chat_stream", err)
 		}
 	}
-	prompt, err := buildPrompt(r.spec, req, output)
-	if err != nil {
-		return nil, r.wrap("chat_stream", err)
+	var prompt string
+	agent := r.spec.Kind == runtime.KindClaudeCodeAgent
+	direct := agent && req.ClaudeAgentDirect()
+	if direct {
+		if err := validateCallerTools(req); err != nil {
+			return nil, r.wrap("chat_stream", err)
+		}
+	} else if !agent {
+		var err error
+		prompt, err = buildPrompt(r.spec, req, output)
+		if err != nil {
+			return nil, r.wrap("chat_stream", err)
+		}
 	}
 	if !r.knownModel(req.Model) {
 		return nil, r.wrap("chat_stream", ErrRequest)
@@ -518,26 +555,11 @@ func (r *Runtime) ChatStream(parent context.Context, req runtime.ChatRequest) (r
 			return nil, r.antigravityQuotaError(wait)
 		}
 	}
-	if req.MaxTokens != nil && r.deps.Logger != nil {
+	if !direct && req.MaxTokens != nil && r.deps.Logger != nil {
 		r.deps.Logger.Warn(r.spec.Label + " compatibility mode: output token limit is not enforced / 兼容模式：输出 token 上限不生效")
 	}
-	release, err := r.limiter.Acquire()
-	if err != nil {
-		return nil, err
-	}
-	parent, cancel := context.WithCancelCause(parent)
-	ctx, finish, touch, err := r.operation(parent, r.cfg.RequestTimeout, r.cfg.StreamIdleTimeout)
-	if err != nil {
-		release()
-		cancel(err)
-		return nil, err
-	}
-	s := &chatStream{ChanStream: runtime.NewChanStream[runtime.ChatEvent](0), cancel: cancel, done: make(chan struct{})}
 	id := string(r.spec.Kind) + "-" + randomHex()
-	go func() {
-		defer close(s.done)
-		defer release()
-		defer finish()
+	return startCLIStream(r, parent, "chat_stream", model, func(ctx context.Context, touch func(), s *chatStream[runtime.ChatEvent]) error {
 		first := true
 		emit := func(event runtime.ChatEvent) error {
 			event.ID, event.Model = id, req.Model
@@ -557,13 +579,49 @@ func (r *Runtime) ChatStream(parent context.Context, req runtime.ChatRequest) (r
 			}
 			return nil
 		}
-		err := withHome(r.spec, r.executable, r.env, func(c *call) error {
+		var input agentInput
+		if agent {
+			prepared, err := r.prepareMedia(ctx, req)
+			if err != nil {
+				return err
+			}
+			if direct {
+				return r.callerChat(ctx, model, prepared, touch, emit)
+			}
+			input, err = r.agentPrompt(prepared, live)
+			if err != nil {
+				return err
+			}
+		}
+		return withHome(r.spec, r.executable, r.env, func(c *call) error {
 			c.ctx, c.touch = ctx, touch
 			if r.spec.Kind == runtime.KindClaudeCodeAgent {
-				return r.runAgent(c, model, prompt, emit)
+				return r.runAgent(c, model, input, emit)
 			}
 			return runTurn(c, model, prompt, req.Reasoning, output, emit)
 		})
+	})
+}
+
+func startCLIStream[T any](r *Runtime, parent context.Context, operation, model string, run func(context.Context, func(), *chatStream[T]) error) (runtime.Stream[T], error) {
+	release, err := r.limiter.Acquire()
+	if err != nil {
+		return nil, err
+	}
+	parent, cancel := context.WithCancelCause(parent)
+	ctx, finish, touch, err := r.operation(parent, r.cfg.RequestTimeout, r.cfg.StreamIdleTimeout)
+	if err != nil {
+		release()
+		cancel(err)
+		return nil, err
+	}
+	s := &chatStream[T]{ChanStream: runtime.NewChanStream[T](0), cancel: cancel, done: make(chan struct{})}
+	go func() {
+		defer close(s.done)
+		defer release()
+		defer finish()
+		defer cancel(errFinished)
+		err := run(ctx, touch, s)
 		if cause := context.Cause(ctx); err != nil && cause != nil && !errors.Is(cause, errFinished) {
 			err = cause
 		}
@@ -576,7 +634,7 @@ func (r *Runtime) ChatStream(parent context.Context, req runtime.ChatRequest) (r
 			s.CloseWithError(r.antigravityQuotaError(wait))
 			return
 		}
-		s.CloseWithError(r.wrap("chat_stream", err))
+		s.CloseWithError(r.wrap(operation, err))
 	}()
 	return s, nil
 }
@@ -593,28 +651,61 @@ func (r *Runtime) antigravityQuotaError(wait time.Duration) error {
 // Chat 使用相同进程驱动收集有大小限制的非流式响应；思考增量与回复分开，聚合进
 // ReasoningContent，同样受每回合 maxTextBytes 上限约束。
 func (r *Runtime) Chat(ctx context.Context, req runtime.ChatRequest) (runtime.ChatResponse, error) {
-	s, err := r.ChatStream(ctx, req)
+	s, err := r.chatStream(ctx, req, false)
 	if err != nil {
 		return runtime.ChatResponse{}, err
 	}
 	defer s.Close()
+	var content, reasoning, thinking strings.Builder
+	var args []*strings.Builder
+	slots := map[int]int{} // stream tool-call index -> response slot / 流中工具调用序号 -> 响应位置
 	response := runtime.ChatResponse{Message: runtime.ChatMessage{Role: "assistant"}, CreatedAt: r.deps.Clock.Now()}
 	for {
 		event, err := s.Recv()
 		if err == io.EOF {
+			response.Message.Content = content.String()
+			response.Message.ReasoningContent = reasoning.String()
+			for i := range args {
+				response.Message.ToolCalls[i].Function.Arguments = args[i].String()
+			}
 			return response, nil
 		}
 		if err != nil {
 			return runtime.ChatResponse{}, err
 		}
 		response.ID, response.Model = event.ID, event.Model
-		response.Message.Content += event.Delta.Content
-		response.Message.ReasoningContent += event.Delta.ReasoningContent
+		content.WriteString(event.Delta.Content)
+		reasoning.WriteString(event.Delta.ReasoningContent)
+		thinking.WriteString(event.Delta.ReasoningContent)
+		if src := event.Delta.ReasoningBlock; src != nil {
+			block := *src
+			if block.Type == runtime.ReasoningBlockThinking && block.Thinking == "" {
+				block.Thinking = thinking.String()
+			}
+			response.Message.ReasoningBlocks = append(response.Message.ReasoningBlocks, block)
+			thinking.Reset()
+		}
 		for _, call := range event.Delta.ToolCalls {
-			response.Message.ToolCalls = append(response.Message.ToolCalls, runtime.ToolCall{
-				ID: call.ID, Type: call.Type,
-				Function: runtime.FunctionCall{Name: call.Function.Name, Arguments: call.Function.Arguments},
-			})
+			if call.Index < 0 {
+				return runtime.ChatResponse{}, r.wrap("chat", ErrProtocol)
+			}
+			// A delta carrying an ID opens a new call; later deltas with the
+			// same stream index extend it. Emitters that send each complete
+			// call at index 0 (Antigravity) therefore still yield separate calls.
+			// 带 ID 的增量开启新调用，之后同一流序号的增量追加到该调用。逐条以序号 0
+			// 发送完整调用的方言（Antigravity）因此仍得到各自独立的调用。
+			slot, ok := slots[call.Index]
+			if call.ID != "" || !ok {
+				slot = len(response.Message.ToolCalls)
+				slots[call.Index] = slot
+				response.Message.ToolCalls = append(response.Message.ToolCalls, runtime.ToolCall{})
+				args = append(args, &strings.Builder{})
+			}
+			dst := &response.Message.ToolCalls[slot]
+			dst.ID += call.ID
+			dst.Type += call.Type
+			dst.Function.Name += call.Function.Name
+			args[slot].WriteString(call.Function.Arguments)
 		}
 		if event.FinishReason != "" {
 			response.FinishReason = event.FinishReason

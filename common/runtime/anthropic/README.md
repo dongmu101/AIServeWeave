@@ -4,7 +4,7 @@
 
 ## 为什么经 Chat 适配
 
-Gateway 的原生 `/v1/messages` 通道与 Claude Code CLI 会话绑定，依赖 Redis 续接定位。
+Gateway 支持无状态原生 Messages 和依赖 Redis 定位的 CLI 会话。`claude_code_agent` 使用独立的原生转发路径。在其调用方工具路径，`BuildStreamRequest` 与 `DecodeChatStream` 负责 Chat 协议转换，Agent 负责认证、限流和取消。
 
 本包不走那条通道，而是实现 `Chat` / `ChatStream`：先把协议无关的 `ChatRequest` 转换为 `POST /v1/messages`，再把响应和 SSE 转换回 OpenAI 形状。这样一来，Claude API 的服务路径与其他托管供应商完全相同：
 

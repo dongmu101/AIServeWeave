@@ -34,7 +34,7 @@ const server = http.createServer(async (req, res) => {
   } catch { fail() }
 })
 
-function start({ model, turns, prompt }) {
+function start({ model, turns, prompt, images }) {
   const home = process.env.HOME
   const cwd = home + '/project'
   fs.mkdirSync(cwd, { recursive: true })
@@ -52,7 +52,8 @@ function start({ model, turns, prompt }) {
     DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1'
   }
   const cli = spawn('claude', [
-    '--print', '--model', model, '--output-format', 'json',
+    '--print', '--model', model, '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+    '--input-format', 'stream-json',
     '--permission-mode', 'dontAsk', '--tools', tools, '--allowedTools', tools,
     '--max-turns', String(turns), '--no-session-persistence',
     '--setting-sources', 'user,project', '--strict-mcp-config',
@@ -60,18 +61,42 @@ function start({ model, turns, prompt }) {
   ], { cwd, env, stdio: ['pipe', 'pipe', 'ignore'] })
   cli.on('error', fail)
   cli.stdin.on('error', fail)
-  cli.stdin.end(prompt)
-  let result = ''
-  cli.stdout.setEncoding('utf8')
+  const content = [...(images || []), { type: 'text', text: prompt }]
+  cli.stdin.end(JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n')
+  // Bound one CLI line before readline buffers it in full: tool results and
+  // whole assistant messages arrive as single lines.
+  let lineBytes = 0
   cli.stdout.on('data', chunk => {
-    result += chunk
-    if (result.length > 4 * 1024 * 1024) fail()
+    const end = chunk.lastIndexOf(10)
+    lineBytes = end < 0 ? lineBytes + chunk.length : chunk.length - end - 1
+    if (lineBytes > 32 * 1024 * 1024) fail()
+  })
+  let result
+  // Text of the main agent's assistant messages, in order. A new message
+  // after earlier text is separated by a blank line, so the stream reads the
+  // same as the non-stream reply the host builds from these frames.
+  let wrote = false
+  let fresh = false
+  const output = createInterface({ input: cli.stdout })
+  output.on('line', line => {
+    let frame
+    try { frame = JSON.parse(line) } catch { fail() }
+    if (frame?.type === 'result') result = frame
+    if (frame?.type !== 'stream_event' || frame.parent_tool_use_id) return
+    // Only public assistant text. Never forward tool arguments, reasoning,
+    // child agent output, hook transcripts or other CLI diagnostics.
+    const event = frame.event
+    if (event?.type === 'message_start') fresh = true
+    if (event?.type === 'content_block_delta' && event.delta?.type === 'text_delta' && event.delta.text) {
+      const text = (fresh && wrote ? '\n\n' : '') + event.delta.text
+      fresh = false
+      wrote = true
+      send({ text })
+    }
   })
   cli.on('close', code => {
-    if (code !== 0) fail()
-    const event = JSON.parse(result)
-    if (event.type !== 'result') fail()
-    send({ result: event })
+    if (code !== 0 || !result) fail()
+    send({ result })
     input.close()
     server.close()
     process.stdin.unref()
@@ -79,7 +104,8 @@ function start({ model, turns, prompt }) {
 }
 
 input.on('line', line => {
-  const frame = JSON.parse(line)
+  let frame
+  try { frame = JSON.parse(line) } catch { fail() }
   if (!started) {
     started = true
     server.listen(0, '127.0.0.1', () => start(frame))

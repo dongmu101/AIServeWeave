@@ -238,7 +238,7 @@ Agent 通过[子进程环境](../internal/cliprocess/environment.go)设置 [Clau
 
 ### Messages 文件与视频输入
 
-文件和视频只在原生 `/v1/messages` 路径接入，覆盖首轮、历史、工具结果和孤立回合恢复。支持 UTF-8 文本/代码、PDF、DOC/DOCX、XLS/XLSX、PPT/PPTX、MP4/MOV/WebM。PDF 以 `document` 输入，Office 通过 LibreOffice 转 PDF，视频通过 FFmpeg 采样画面并由本地 whisper.cpp 转录音轨。工具返回的文档使用 Poppler 转为页图和文字。完整请求示例、本地 YAML、限额与未验收范围见 [附件说明](../attachments/README.md)。这不代表 OpenAI Chat/Responses 兼容层或原版客户端 UI 已开放这些格式。
+文件和视频只在原生 `/v1/messages` 路径接入，覆盖首轮、历史、工具结果和孤立回合恢复。支持 UTF-8 文本/代码、PDF、DOC/DOCX、XLS/XLSX、PPT/PPTX、MP4/MOV/WebM。PDF 以 `document` 输入，工具返回的 PDF 需要页图和文字时默认使用内嵌 PDFium。Office 默认提取正文、表格或幻灯片内容，也可配置 LibreOffice 转 PDF。视频通过 FFmpeg 采样画面并由本地 whisper.cpp 转录音轨。完整请求示例、本地 YAML、限额与未验收范围见 [附件说明](../attachments/README.md)。这不代表 OpenAI Chat/Responses 兼容层或原版客户端 UI 已开放这些格式。
 
 ### Messages 图片输入
 

@@ -56,7 +56,7 @@ func cleanupSandbox(c *call, name string) {
 	_, _ = runCLI(ctx, c.exe, c.env, c.dir, []string{"rm", "--force", name}, nil, false, func([]byte) (bool, error) { return false, nil })
 }
 
-func (r *Runtime) runAgent(c *call, model, prompt string, emit func(runtime.ChatEvent) error) error {
+func (r *Runtime) runAgent(c *call, model string, input agentInput, emit func(runtime.ChatEvent) error) error {
 	name := "aisw-agent-" + randomHex()
 	args := append(sandboxArgs(name), "--interactive", "--entrypoint=node", r.cfg.AgentImage, "-e", agentRunner)
 	cmd := exec.CommandContext(c.ctx, c.exe, args...)
@@ -81,20 +81,47 @@ func (r *Runtime) runAgent(c *call, model, prompt string, emit func(runtime.Chat
 		_ = cmd.Wait()
 		cleanupSandbox(c, name)
 	}()
-	return r.agentExchange(c, model, prompt, in, out, emit)
+	return r.agentExchange(c, model, input, in, out, emit, func() { _ = cmd.Cancel() })
 }
 
 // The untrusted runner may only request bounded Messages calls on this one
 // model. Its stdin carries response chunks, never upstream headers or keys.
-func (r *Runtime) agentExchange(c *call, model, prompt string, in io.Writer, out io.Reader, emit func(runtime.ChatEvent) error) error {
+func (r *Runtime) agentExchange(c *call, model string, input agentInput, in io.Writer, out io.Reader, emit func(runtime.ChatEvent) error, abort func()) error {
 	enc := json.NewEncoder(in)
-	if enc.Encode(map[string]any{"model": model, "turns": r.cfg.AgentMaxTurns, "prompt": prompt}) != nil {
+	if enc.Encode(map[string]any{"model": model, "turns": r.cfg.AgentMaxTurns, "prompt": input.prompt, "images": input.images}) != nil {
 		return ErrProcess
 	}
 	scan := bufio.NewScanner(out)
 	scan.Buffer(make([]byte, 64<<10), 33<<20)
 	var usage runtime.Usage
-	calls, total := 0, 0
+	// Drain CLI deltas while the HTTPS request is still in flight. The
+	// runner serializes upstream calls. Join before reusing enc or usage.
+	ctx, cancel := context.WithCancel(c.ctx)
+	relay := *c
+	relay.ctx = ctx
+	var pending chan error
+	join := func() error {
+		if pending == nil {
+			return nil
+		}
+		err := <-pending
+		pending = nil
+		return err
+	}
+	defer func() {
+		cancel()
+		if pending != nil {
+			abort()
+			_ = join()
+		}
+	}()
+	// Streamed text covers every main-agent message, intermediate ones
+	// included; the result frame repeats only the last. Chat replays the same
+	// text so the two modes never disagree.
+	// 增量文本包含主 Agent 的每条消息（含中间轮次）；result 帧只重复最后一条。
+	// 非流式回放同一份文本，两种模式的回复始终一致。
+	var buffered strings.Builder
+	calls, total, streamed := 0, 0, 0
 	for scan.Scan() {
 		c.touch()
 		total += len(scan.Bytes())
@@ -104,18 +131,41 @@ func (r *Runtime) agentExchange(c *call, model, prompt string, in io.Writer, out
 		var frame struct {
 			Request map[string]json.RawMessage
 			Result  json.RawMessage
+			Text    string
 		}
 		if json.Unmarshal(scan.Bytes(), &frame) != nil {
 			return ErrProtocol
+		}
+		if frame.Text != "" {
+			streamed += len(frame.Text)
+			if calls == 0 || frame.Request != nil || frame.Result != nil || streamed > maxTextBytes {
+				return ErrProtocol
+			}
+			if !input.live {
+				buffered.WriteString(frame.Text)
+				continue
+			}
+			if err := emit(runtime.ChatEvent{Delta: runtime.ChatMessageDelta{Content: frame.Text}}); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := join(); err != nil {
+			return err
 		}
 		if frame.Request != nil && frame.Result == nil {
 			calls++
 			if calls > r.cfg.AgentMaxTurns+4 {
 				return ErrTurn
 			}
-			if err := r.relayMessages(c, model, frame.Request, enc, &usage); err != nil {
-				return err
-			}
+			pending = make(chan error, 1)
+			go func(done chan error) {
+				err := r.relayMessages(&relay, model, frame.Request, enc, &usage)
+				if err != nil {
+					abort()
+				}
+				done <- err
+			}(pending)
 			continue
 		}
 		result := object(frame.Result)
@@ -129,44 +179,34 @@ func (r *Runtime) agentExchange(c *call, model, prompt string, in io.Writer, out
 		if text == "" || len(text) > maxTextBytes || usage.TotalTokens == 0 {
 			return ErrProtocol
 		}
-		if err := emit(runtime.ChatEvent{Delta: runtime.ChatMessageDelta{Content: text}}); err != nil {
-			return err
+		switch {
+		case streamed == 0:
+			// No partial messages reached the runner; fall back to the result.
+		case input.live:
+			text = ""
+		default:
+			text = buffered.String()
+		}
+		if text != "" {
+			if err := emit(runtime.ChatEvent{Delta: runtime.ChatMessageDelta{Content: text}}); err != nil {
+				return err
+			}
 		}
 		return emit(runtime.ChatEvent{FinishReason: "stop", Usage: &usage})
+	}
+	cancel()
+	if err := join(); err != nil {
+		return err
 	}
 	return ErrTurn
 }
 
 func (r *Runtime) relayMessages(c *call, model string, body map[string]json.RawMessage, enc *json.Encoder, total *runtime.Usage) error {
-	body["model"], _ = json.Marshal(model)
-	data, err := json.Marshal(body)
-	if err != nil || len(data) > 32<<20 {
-		return ErrProtocol
-	}
-	endpoint, err := url.JoinPath(r.cfg.BaseURL, "v1/messages")
+	resp, err := r.postMessages(c.ctx, model, body, runtime.MessagesRequest{})
 	if err != nil {
-		return ErrRequest
-	}
-	req, err := http.NewRequestWithContext(c.ctx, http.MethodPost, endpoint, bytes.NewReader(data))
-	if err != nil {
-		return ErrRequest
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("anthropic-version", "2023-06-01")
-	req.Header.Set("Authorization", "Bearer "+r.cfg.APIKey)
-	client := *r.deps.HTTPClient
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	resp, err := client.Do(req)
-	if err != nil {
-		return ErrTurn
+		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == 401 || resp.StatusCode == 403 {
-		return ErrAuthentication
-	}
-	if resp.StatusCode != http.StatusOK {
-		return ErrTurn
-	}
 	sse := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream")
 	if enc.Encode(map[string]any{"status": resp.StatusCode, "sse": sse}) != nil {
 		return ErrProcess
@@ -251,4 +291,48 @@ func agentUsage(r io.Reader, sse bool) (*runtime.Usage, error) {
 			return nil, ErrTurn
 		}
 	}
+}
+
+func (r *Runtime) postMessages(ctx context.Context, model string, body map[string]json.RawMessage, protocol runtime.MessagesRequest) (*http.Response, error) {
+	body["model"], _ = json.Marshal(model)
+	data, err := json.Marshal(body)
+	if err != nil || len(data) > 32<<20 {
+		return nil, ErrProtocol
+	}
+	endpoint, err := url.JoinPath(r.cfg.BaseURL, "v1/messages")
+	if err != nil {
+		return nil, ErrRequest
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(data))
+	if err != nil {
+		return nil, ErrRequest
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if protocol.APIVersion == "" {
+		protocol.APIVersion = "2023-06-01"
+	}
+	req.Header.Set("anthropic-version", protocol.APIVersion)
+	if protocol.BetaFeatures != "" {
+		req.Header.Set("anthropic-beta", protocol.BetaFeatures)
+	}
+	for k, values := range protocol.Headers {
+		for _, v := range values {
+			req.Header.Add(k, v)
+		}
+	}
+	req.Header.Set("Authorization", "Bearer "+r.cfg.APIKey)
+	client := *r.deps.HTTPClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, ErrTurn
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		if resp.StatusCode == 401 || resp.StatusCode == 403 {
+			return nil, ErrAuthentication
+		}
+		return nil, ErrTurn
+	}
+	return resp, nil
 }

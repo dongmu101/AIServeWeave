@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveAgent/cliagent"
@@ -171,5 +172,140 @@ func TestClaudeAgentAliasThroughTunnel(t *testing.T) {
 	msg, reason := postAgentChat(t, server.URL, "fixture", public, []claudeChatMessage{{Role: "user", Content: "check"}}, nil, false, 200, false)
 	if msg.Content != "alias confirmed" || reason != "stop" {
 		t.Fatalf("unexpected reply: %+v", msg)
+	}
+}
+
+// TestClaudeAgentAPIRoutes verifies early CLI delivery, the two client tool
+// protocols and their ownership across a real Gateway and Agent tunnel.
+func TestClaudeAgentAPIRoutes(t *testing.T) {
+	if os.Getenv("AISW_CLAUDE_AGENT_TEST") != "1" {
+		t.Skip("requires local Claude Code container image")
+	}
+	first := make(chan struct{})
+	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		b, _ := io.ReadAll(req.Body)
+		var body struct {
+			Model  string
+			Stream bool
+			Tools  []struct{ Name string }
+		}
+		if json.Unmarshal(b, &body) != nil || body.Model != "deepseek-flash" || !body.Stream {
+			t.Error("wrong upstream model or stream")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		send := func(kind, fields string) { fmt.Fprintf(w, "event: %s\ndata: {\"type\":%q%s}\n\n", kind, kind, fields) }
+		send("message_start", `,"message":{"id":"msg_stream","type":"message","role":"assistant","model":"deepseek-flash","content":[],"stop_reason":null,"usage":{"input_tokens":8,"output_tokens":0}}`)
+		stop := "end_turn"
+		switch {
+		case bytes.Contains(b, []byte("inline-test")):
+			for _, want := range []string{`"type":"image"`, `image/png`, "hello-doc", "workspace-check"} {
+				if !bytes.Contains(b, []byte(want)) {
+					t.Errorf("missing %s in CLI request", want)
+				}
+			}
+			send("content_block_start", `,"index":0,"content_block":{"type":"text","text":""}`)
+			send("content_block_delta", `,"index":0,"delta":{"type":"text_delta","text":"first-token"}`)
+			w.(http.Flusher).Flush()
+			select {
+			case <-first:
+			case <-time.After(8 * time.Second):
+				t.Error("CLI held the first delta until the end")
+			}
+			send("content_block_delta", `,"index":0,"delta":{"type":"text_delta","text":"second-token"}`)
+		case bytes.Contains(b, []byte("client-value")):
+			if !bytes.Contains(b, []byte(`"tool_use_id":"tool_1"`)) || bytes.Contains(b, []byte("workspace-check")) {
+				t.Error("invalid tool result continuation")
+			}
+			send("content_block_start", `,"index":0,"content_block":{"type":"text","text":""}`)
+			send("content_block_delta", `,"index":0,"delta":{"type":"text_delta","text":"accepted"}`)
+		default:
+			if len(body.Tools) != 1 || body.Tools[0].Name != "Bash" || bytes.Contains(b, []byte("workspace-check")) {
+				t.Error("caller tools mixed with local tools")
+			}
+			if bytes.Contains(b, []byte("native-check")) && (req.Header.Get("Anthropic-Beta") != "test-beta" || !bytes.Contains(b, []byte("native-doc"))) {
+				t.Error("native selectors or document lost")
+			}
+			stop = "tool_use"
+			send("content_block_start", `,"index":0,"content_block":{"type":"tool_use","name":"Bash","id":"tool_1","input":{}}`)
+			send("content_block_delta", `,"index":0,"delta":{"type":"input_json_delta","partial_json":"{\"x\":"}`)
+			send("content_block_delta", `,"index":0,"delta":{"type":"input_json_delta","partial_json":"1}"}`)
+		}
+		send("content_block_stop", `,"index":0`)
+		send("message_delta", fmt.Sprintf(`,"delta":{"stop_reason":%q},"usage":{"output_tokens":2}`, stop))
+		send("message_stop", "")
+	}))
+	defer provider.Close()
+	f := newFleetWithBackend(t, 1, runtime.KindClaudeCodeAgent, func(cfg runtime.Config, deps runtime.Dependencies) (runtime.Runtime, error) {
+		cfg.BaseURL = provider.URL
+		cfg.ModelAliases = map[string]string{"deepseek-flash": "7x-ops-Flash"}
+		deps.HTTPClient = provider.Client()
+		return cliagent.New(cfg, deps)
+	})
+	f.awaitReady(f.replicas...)
+	api := httpapi.New(scheduler.New(f.replicas[0].server, scheduler.Config{}), httpapi.Config{Verifier: claudeLiveVerifier{}})
+	defer api.Close()
+	server := httptest.NewServer(api)
+	defer server.Close()
+	post := func(path, body string) string {
+		t.Helper()
+		req, _ := http.NewRequestWithContext(t.Context(), "POST", server.URL+"/v1/"+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer claude-live-first")
+		req.Header.Set("Content-Type", "application/json")
+		if path == "messages" {
+			req.Header.Set("Anthropic-Beta", "test-beta")
+			req.Header.Set("Anthropic-Version", "2023-06-01")
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out strings.Builder
+		scan := bufio.NewScanner(resp.Body)
+		for scan.Scan() {
+			line := scan.Text()
+			if strings.Contains(line, "first-token") {
+				select {
+				case <-first:
+				default:
+					close(first)
+				}
+			}
+			out.WriteString(line)
+		}
+		if scan.Err() != nil || resp.StatusCode != 200 || strings.Contains(out.String(), "deepseek-flash") {
+			t.Fatalf("%s HTTP %d %s %v", path, resp.StatusCode, out.String(), scan.Err())
+		}
+		return out.String()
+	}
+	chat := post("chat/completions", `{"model":"7x-ops-Flash","stream":true,"messages":[{"role":"user","content":[{"type":"text","text":"inline-test"},{"type":"image_url","image_url":{"url":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}},{"type":"file","file":{"filename":"a.txt","file_data":"data:text/plain;base64,aGVsbG8tZG9j"}}]}]}`)
+	if strings.Count(chat, "first-token") != 1 || strings.Count(chat, "second-token") != 1 || !strings.Contains(chat, "[DONE]") {
+		t.Fatal(chat)
+	}
+	tools := post("chat/completions", `{"model":"7x-ops-Flash","messages":[{"role":"user","content":"client-tool"}],"tools":[{"type":"function","function":{"name":"Bash","parameters":{"type":"object"}}}],"tool_choice":"required"}`)
+	for _, want := range []string{"tool_calls", "tool_1", `"arguments":"{\"x\":1}"`} {
+		if !strings.Contains(tools, want) {
+			t.Fatal(tools)
+		}
+	}
+	result := post("chat/completions", `{"model":"7x-ops-Flash","messages":[{"role":"user","content":"go"},{"role":"assistant","tool_calls":[{"id":"tool_1","type":"function","function":{"name":"Bash","arguments":"{\"x\":1}"}}]},{"role":"tool","tool_call_id":"tool_1","content":"client-value"}]}`)
+	if !strings.Contains(result, "accepted") {
+		t.Fatal(result)
+	}
+	responses := post("responses", `{"model":"7x-ops-Flash","store":false,"stream":true,"input":[{"role":"user","content":[{"type":"input_file","filename":"info.txt","file_data":"data:text/plain;base64,aGVsbG8tZG9j"}]}],"tools":[{"type":"function","name":"Bash","parameters":{"type":"object"}}]}`)
+	for _, want := range []string{"response.function_call_arguments.delta", "tool_1", "response.completed"} {
+		if !strings.Contains(responses, want) {
+			t.Fatal(responses)
+		}
+	}
+	native := post("messages", `{"model":"7x-ops-Flash","max_tokens":100,"system":"native-check","messages":[{"role":"user","content":[{"type":"document","source":{"type":"text","media_type":"text/plain","data":"native-doc"}}]}],"tools":[{"name":"Bash","input_schema":{"type":"object"}}]}`)
+	for _, want := range []string{"7x-ops-Flash", "tool_use", "tool_1", `"x":1`} {
+		if !strings.Contains(native, want) {
+			t.Fatal(native)
+		}
+	}
+	streamed := post("messages", `{"model":"7x-ops-Flash","max_tokens":100,"stream":true,"messages":[{"role":"user","content":"go"},{"role":"assistant","content":[{"type":"tool_use","id":"tool_1","name":"Bash","input":{"x":1}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool_1","content":"client-value"}]}]}`)
+	if !strings.Contains(streamed, "accepted") || !strings.Contains(streamed, "message_stop") {
+		t.Fatal(streamed)
 	}
 }

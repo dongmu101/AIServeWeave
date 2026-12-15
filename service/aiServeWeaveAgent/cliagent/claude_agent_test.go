@@ -54,7 +54,7 @@ func TestAgentRelay(t *testing.T) {
 `)
 	var buf bytes.Buffer
 	var events []runtime.ChatEvent
-	err = r.agentExchange(&call{ctx: t.Context(), touch: func() {}}, r.cliModel("7x-ops-Flash", nil), prompt, &buf, input, func(e runtime.ChatEvent) error { events = append(events, e); return nil })
+	err = r.agentExchange(&call{ctx: t.Context(), touch: func() {}}, r.cliModel("7x-ops-Flash", nil), agentInput{prompt: prompt}, &buf, input, func(e runtime.ChatEvent) error { events = append(events, e); return nil }, func() {})
 	if err != nil || calls.Load() != 2 || len(events) != 2 || events[0].Delta.Content != "answer" || events[1].Usage.TotalTokens != 12 {
 		t.Fatalf("events %v: %v", events, err)
 	}
@@ -174,6 +174,13 @@ func TestAgentContainerCancel(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("missing request")
 	}
+	for i := 1; i < 8; i++ {
+		free, err := r.limiter.Acquire()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer free()
+	}
 	if _, err := r.ChatStream(ctx, chatRequest(models[0].ID, "busy")); !errors.Is(err, runtime.ErrConcurrencyLimit) {
 		t.Fatal("expected backpressure")
 	}
@@ -197,5 +204,43 @@ data: {"type":"message_delta","usage":{"output_tokens":6}}
 	usage, err := agentUsage(strings.NewReader(data+"data: {\"type\":\"message_stop\"}\n\n"), true)
 	if err != nil || usage == nil || usage.PromptTokens != 10 || usage.CompletionTokens != 6 || usage.TotalTokens != 16 {
 		t.Fatalf("usage %+v, err %v", usage, err)
+	}
+}
+
+// Streamed text spans every main-agent message; Chat must return the same
+// text rather than only the final result.
+// 增量文本覆盖主 Agent 的每条消息；非流式必须返回同一份文本，而不只是最终结果。
+func TestAgentStreamedTextMatchesChat(t *testing.T) {
+	r := agentRuntime(t, func(w http.ResponseWriter, req *http.Request) {
+		fmt.Fprint(w, `{"usage":{"input_tokens":4,"output_tokens":2}}`)
+	})
+	run := func(live bool, frames string) string {
+		var text strings.Builder
+		finished := false
+		err := r.agentExchange(&call{ctx: t.Context(), touch: func() {}}, "deepseek-flash", agentInput{prompt: "p", live: live}, io.Discard, strings.NewReader(frames), func(e runtime.ChatEvent) error {
+			text.WriteString(e.Delta.Content)
+			finished = finished || e.FinishReason == "stop"
+			return nil
+		}, func() {})
+		if err != nil || !finished {
+			t.Fatalf("live=%v: %v", live, err)
+		}
+		return text.String()
+	}
+	result := `{"result":{"type":"result","subtype":"success","result":"Done."}}` + "\n"
+	streamed := `{"request":{"messages":[]}}
+{"text":"Checking."}
+{"request":{"messages":[]}}
+{"text":"\n\nDone."}
+` + result
+	want := "Checking.\n\nDone."
+	if got := run(true, streamed); got != want {
+		t.Fatalf("stream %q", got)
+	}
+	if got := run(false, streamed); got != want {
+		t.Fatalf("chat %q", got)
+	}
+	if got := run(true, `{"request":{"messages":[]}}`+"\n"+result); got != "Done." {
+		t.Fatalf("result fallback %q", got)
 	}
 }

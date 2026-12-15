@@ -1,0 +1,166 @@
+package cliagent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"AIServeWeave/common/runtime"
+)
+
+const agentAlias = "7x-ops-Flash"
+
+func TestAgentNativeMessages(t *testing.T) {
+	r := agentRuntime(t, func(w http.ResponseWriter, req *http.Request) {
+		raw, _ := io.ReadAll(req.Body)
+		doc := object(raw)
+		if str(doc, "model") != "deepseek-flash" || string(doc["stream"]) != "true" || req.Header.Get("Anthropic-Version") != "2023-06-01" || req.Header.Get("Anthropic-Beta") != "test" || req.Header.Get("Anthropic-Client") != "sample" {
+			t.Error("selectors, stream or model not forwarded")
+		}
+		if !strings.Contains(string(doc["messages"]), "toolu_check") || str(doc, "system") != "test instructions" {
+			t.Error("native history changed")
+		}
+		w.Header().Set("Set-Cookie", "secret")
+		w.Header().Set("Request-Id", "req-x")
+		w.Header().Set("X-Secret", "test-private-key")
+		writeAgentSSE(w, 3)
+	})
+	r.models = map[string]bool{agentAlias: true}
+	req := runtime.MessagesRequest{TenantID: "tenant", KeyID: "key", Model: agentAlias, Native: true, BetaFeatures: "test", Headers: http.Header{"Anthropic-Client": {"sample"}}, JSON: json.RawMessage(`{"model":"other","max_tokens":20,"system":"test instructions","messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_check","content":"response"}]}]}`)}
+	stream, err := r.Messages(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	first, err := stream.Recv()
+	if err != nil || first.Header.Get("Request-Id") != "req-x" || len(first.Header) != 1 || str(object(object(first.JSON)["message"]), "model") != agentAlias {
+		t.Fatalf("bad first event %v %v", first, err)
+	}
+	for {
+		ev, err := stream.Recv()
+		if err == io.EOF {
+			break
+		}
+		if err != nil || len(ev.Header) > 0 {
+			t.Fatalf("later event %v: %v", ev, err)
+		}
+	}
+	for _, change := range []func(*runtime.MessagesRequest){
+		func(q *runtime.MessagesRequest) { q.Native = false },
+		func(q *runtime.MessagesRequest) { q.KeyID = "" },
+		func(q *runtime.MessagesRequest) { q.Model = "deepseek-flash" },
+		func(q *runtime.MessagesRequest) { q.Headers = http.Header{"Authorization": {"Bearer other"}} },
+		func(q *runtime.MessagesRequest) {
+			q.JSON = json.RawMessage(`{"messages":[{}],"max_tokens":1,"base_url":"https://other"}`)
+		},
+	} {
+		bad := req
+		change(&bad)
+		if s, err := r.Messages(t.Context(), bad); err == nil {
+			_ = s.Close()
+			t.Fatal("accepted invalid native request")
+		}
+	}
+}
+
+func TestAgentCallerTools(t *testing.T) {
+	r := agentRuntime(t, func(w http.ResponseWriter, req *http.Request) {
+		raw, _ := io.ReadAll(req.Body)
+		body := object(raw)
+		if str(object(body["tool_choice"]), "name") != "Bash" || str(object(body["tool_choice"]), "type") != "tool" || string(body["max_tokens"]) != "200" || !strings.Contains(string(raw), "doc.txt") {
+			t.Error("tool choice, limit or file lost")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, ev := range []string{
+			`{"type":"message_start","message":{"id":"msg","model":"deepseek-flash","usage":{"input_tokens":5}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","name":"Bash","id":"t1","input":{}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"id\":"}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"1}"}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","name":"Bash","id":"t2","input":{}}}`,
+			`{"type":"content_block_stop","index":1}`,
+			`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":2}}`,
+			`{"type":"message_stop"}`,
+		} {
+			fmt.Fprintf(w, "data: %s\n\n", ev)
+		}
+	})
+	r.models = map[string]bool{agentAlias: true}
+	maxTokens := 200
+	req := runtime.ChatRequest{Model: agentAlias, MaxTokens: &maxTokens, Tools: []runtime.Tool{{Type: "function", Function: runtime.FunctionDefinition{Name: "Bash"}}}, ToolChoice: `{"type":"function","function":{"name":"Bash"}}`, Messages: []runtime.ChatMessage{{Role: "user", ContentParts: []runtime.ContentPart{{Type: "file", File: &runtime.ContentFile{URL: "data:text/plain;base64,aGk=", Filename: "doc.txt"}}}}}}
+	res, err := r.Chat(t.Context(), req)
+	calls := res.Message.ToolCalls
+	if err != nil || res.Usage.TotalTokens != 7 || res.Model != agentAlias || res.FinishReason != "tool_calls" || len(calls) != 2 || calls[0].ID != "t1" || calls[0].Function.Arguments != `{"id":1}` || calls[1].ID != "t2" || calls[1].Function.Arguments != "{}" {
+		t.Fatalf("bad response %+v, error %v", res, err)
+	}
+	if req.Messages[0].ContentParts[0].Type != "file" {
+		t.Error("mutated input")
+	}
+}
+
+func TestAgentSharedAdmission(t *testing.T) {
+	r := agentRuntime(t, func(w http.ResponseWriter, req *http.Request) { t.Error("unexpected upstream call") })
+	r.models = map[string]bool{agentAlias: true}
+	if r.Descriptor().MaxConcurrent != 8 {
+		t.Fatal("wrong default")
+	}
+	for range 8 {
+		free, err := r.limiter.Acquire()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer free()
+	}
+	req := runtime.MessagesRequest{TenantID: "t", KeyID: "k", Model: agentAlias, Native: true, JSON: json.RawMessage(`{"messages":[{"role":"user","content":"go"}],"max_tokens":10}`)}
+	if _, err := r.Messages(t.Context(), req); !errors.Is(err, runtime.ErrConcurrencyLimit) {
+		t.Fatal(err)
+	}
+	chat := chatRequest(agentAlias, "go")
+	chat.ToolChoice = "none"
+	if _, err := r.ChatStream(t.Context(), chat); !errors.Is(err, runtime.ErrConcurrencyLimit) {
+		t.Fatal(err)
+	}
+}
+
+func TestAgentDocumentBlocks(t *testing.T) {
+	r := agentRuntime(t, func(http.ResponseWriter, *http.Request) { t.Error("unexpected upstream call") })
+	r.cfg.BaseURL = runtime.DefaultBaseURL(runtime.KindClaudeCodeAgent)
+	doc := map[string]json.RawMessage{}
+	msg := json.RawMessage(`{"role":"user","content":[{"type":"tool_result","tool_use_id":"id1","content":[{"type":"document","source":{"type":"base64","media_type":"text/plain","data":"aGk="},"cache_control":{"type":"ephemeral"}}]},{"type":"image","source":{"type":"file","file_id":"img"}}]}`)
+	if err := r.nativeDocuments(context.Background(), []json.RawMessage{msg}, doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"id1", "ephemeral", "hi", "file_id"} {
+		if !strings.Contains(string(doc["messages"]), want) {
+			t.Fatalf("missing %s", want)
+		}
+	}
+	for _, bad := range []string{"data:image/png;base64,?", "data:text/plain;base64,aGk=", "file:///etc/hosts"} {
+		if _, err := imageBlock(bad); err == nil {
+			t.Error("accepted invalid image")
+		}
+	}
+}
+
+func TestAgentCallerToolsUpstreamError(t *testing.T) {
+	r := agentRuntime(t, func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg\",\"usage\":{\"input_tokens\":5}}}\n\n")
+		fmt.Fprint(w, "data: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"busy test-private-key\"}}\n\n")
+	})
+	r.models = map[string]bool{agentAlias: true}
+	req := runtime.ChatRequest{Model: agentAlias, Tools: []runtime.Tool{{Type: "function", Function: runtime.FunctionDefinition{Name: "Bash"}}}, Messages: []runtime.ChatMessage{{Role: "user", Content: "hi"}}}
+	_, err := r.Chat(t.Context(), req)
+	var failure *runtime.RuntimeError
+	if !errors.As(err, &failure) || failure.Code != runtime.ErrorUpstream || !errors.Is(err, ErrTurn) {
+		t.Fatalf("error %v", err)
+	}
+	if detail := errors.Unwrap(err).Error(); !strings.Contains(detail, "overloaded_error") || strings.Contains(detail, "test-private-key") || strings.Contains(err.Error(), "overloaded") {
+		t.Fatalf("detail %q", detail)
+	}
+}

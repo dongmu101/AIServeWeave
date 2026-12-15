@@ -65,7 +65,7 @@
 
 ## Agent
 
-[Claude Code Agent](../service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md) 使用本地声明的 `claude_code_agent`，支持 `agent_image`、`agent_max_turns`、`models`、`model_aliases` 和上游地址及 Key。
+[Claude Code Agent](../service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md) 使用本地声明的 `claude_code_agent`，支持 `agent_image`、`agent_max_turns`、`models`、`model_aliases` 和上游地址及 Key。运行时默认并发 8。[PDF 和 Office](../service/aiServeWeaveAgent/attachments/README.md#内置文档解析) 默认使用 Agent 内置解析器。要改用外部程序，可在 `attachments` 中明确配置路径。
 
 [本机交互终端](../service/aiServeWeaveAgent/README.md#本机交互终端)使用独立命令 `7x-agent -pty claude`、`-pty codex` 或 `-pty antigravity`。该入口不加载服务配置，没有对应的 YAML 字段。
 

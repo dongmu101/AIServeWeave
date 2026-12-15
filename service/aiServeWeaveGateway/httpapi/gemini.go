@@ -1080,7 +1080,7 @@ func (h *handlers) geminiGenerateOnce(w http.ResponseWriter, r *http.Request, co
 		return
 	}
 	if canonical.MaxTokens != nil {
-		writeOutputLimitWarning(w, candidate, "generationConfig.maxOutputTokens")
+		writeChatLimitWarning(w, candidate, canonical, "generationConfig.maxOutputTokens")
 	}
 	modelVersion := resp.Model
 	if modelVersion == "" {
@@ -1161,7 +1161,7 @@ func (h *handlers) geminiGenerateStream(w http.ResponseWriter, r *http.Request, 
 	}
 	defer stream.Close()
 	if canonical.MaxTokens != nil {
-		writeOutputLimitWarning(w, candidate, "generationConfig.maxOutputTokens")
+		writeChatLimitWarning(w, candidate, canonical, "generationConfig.maxOutputTokens")
 	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {

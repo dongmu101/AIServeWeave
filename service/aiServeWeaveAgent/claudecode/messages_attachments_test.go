@@ -93,7 +93,7 @@ func TestMCPAttachmentFailureStopsRound(t *testing.T) {
 	}
 	select {
 	case event := <-s.events:
-		if !errors.Is(event.err, attachments.ErrDependency) {
+		if !errors.Is(event.err, attachments.ErrInvalid) {
 			t.Fatal(event.err)
 		}
 	default:

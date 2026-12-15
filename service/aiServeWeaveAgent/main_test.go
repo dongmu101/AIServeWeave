@@ -528,7 +528,7 @@ func TestClaudeCodeAgentLocalPolicy(t *testing.T) {
 		ID: "local-agent", Kind: "claude_code_agent", APIKeyEnv: "AISW_TEST_UPSTREAM", Models: "deepseek-flash", ModelAliases: map[string]string{"deepseek-flash": "7x-ops-Flash"}, AgentImage: "custom:local", AgentMaxTurns: 4,
 	}})
 	cfg := local[0].Normalize()
-	if cfg.ModelAliases["deepseek-flash"] != "7x-ops-Flash" || cfg.BaseURL != "https://api.deepseek.com/anthropic" || cfg.APIKey != "fake-local-key" || cfg.AgentMaxTurns != 4 || cfg.AgentImage != "custom:local" || cfg.MaxConcurrent != 1 || cfg.Validate() != nil {
+	if cfg.ModelAliases["deepseek-flash"] != "7x-ops-Flash" || cfg.BaseURL != "https://api.deepseek.com/anthropic" || cfg.APIKey != "fake-local-key" || cfg.AgentMaxTurns != 4 || cfg.AgentImage != "custom:local" || cfg.MaxConcurrent != 8 || cfg.Validate() != nil {
 		t.Fatal("invalid local defaults")
 	}
 	deps := newDependencies(slog.New(slog.DiscardHandler), metrics.New())
@@ -549,7 +549,7 @@ func TestClaudeCodeAgentLocalPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rt.Close()
-	if rt.Descriptor().MaxConcurrent != 1 {
+	if rt.Descriptor().MaxConcurrent != 8 {
 		t.Error("remote limits replaced local policy")
 	}
 }

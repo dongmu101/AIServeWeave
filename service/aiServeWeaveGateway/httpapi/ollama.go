@@ -295,7 +295,7 @@ func (h *handlers) ollamaChatOnce(w http.ResponseWriter, r *http.Request, canoni
 		return
 	}
 	if canonical.MaxTokens != nil {
-		writeOutputLimitWarning(w, candidate, "options.num_predict")
+		writeChatLimitWarning(w, candidate, canonical, "options.num_predict")
 	}
 
 	role := resp.Message.Role
@@ -332,7 +332,7 @@ func (h *handlers) ollamaChatStream(w http.ResponseWriter, r *http.Request, cano
 	}
 	defer stream.Close()
 	if canonical.MaxTokens != nil {
-		writeOutputLimitWarning(w, candidate, "options.num_predict")
+		writeChatLimitWarning(w, candidate, canonical, "options.num_predict")
 	}
 
 	flusher, ok := w.(http.Flusher)
@@ -525,7 +525,7 @@ func (h *handlers) ollamaGenerateOnce(w http.ResponseWriter, r *http.Request, ca
 		return
 	}
 	if canonical.MaxTokens != nil {
-		writeOutputLimitWarning(w, candidate, "options.num_predict")
+		writeChatLimitWarning(w, candidate, canonical, "options.num_predict")
 	}
 
 	body := ollamaGenerateResponse{
@@ -553,7 +553,7 @@ func (h *handlers) ollamaGenerateStream(w http.ResponseWriter, r *http.Request, 
 	}
 	defer stream.Close()
 	if canonical.MaxTokens != nil {
-		writeOutputLimitWarning(w, candidate, "options.num_predict")
+		writeChatLimitWarning(w, candidate, canonical, "options.num_predict")
 	}
 
 	flusher, ok := w.(http.Flusher)

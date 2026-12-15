@@ -65,20 +65,8 @@ type contentPartDTO struct {
 	Text       string           `json:"text,omitempty"`
 	ImageURL   *imageURLPartDTO `json:"image_url,omitempty"`
 	InputAudio *inputAudioDTO   `json:"input_audio,omitempty"`
-	// File carries a "file" part's source (STATUS.md's P2 multimodal
-	// input). Unlike image_url/input_audio, this is not a literal OpenAI
-	// Chat Completions wire shape — OpenAI defines no chat-completions file
-	// block, only the Responses API's differently-shaped "input_file". This
-	// repository's own convention stands in, same as Rerank's non-OpenAI
-	// endpoint; no adapter today actually sends it, since nothing publishes
-	// CapabilityDocumentInput yet.
-	//
-	// File 承载一个 "file" 部件的来源（STATUS.md 的 P2 多模态输入）。与
-	// image_url/input_audio 不同，这不是 OpenAI Chat Completions 的字面 wire
-	// 形状——OpenAI 未定义 chat completions 的文件块，只有形状不同的
-	// Responses API "input_file"。本仓库自己的约定在此代为承载，与 Rerank
-	// 那个非 OpenAI 端点同一先例；今天没有任何适配器会真的发出它，因为还
-	// 没有谁发布 CapabilityDocumentInput。
+	// File is this adapter's outgoing file DTO. The Claude Code Agent
+	// consumes runtime.ContentFile directly through its own converter.
 	File *filePartDTO `json:"file,omitempty"`
 }
 

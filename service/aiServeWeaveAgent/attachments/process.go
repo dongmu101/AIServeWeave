@@ -205,6 +205,9 @@ func (p *Processor) convertLocal(ctx context.Context, part Part, data []byte, to
 	if !bytes.HasPrefix(data, []byte("%PDF-")) {
 		return nil, ErrInvalid
 	}
+	if !tool && p.cfg.PDFInfoPath == "" || tool && p.cfg.PDFToPPMPath == "" && p.cfg.PDFToTextPath == "" {
+		return p.convertPDF(ctx, part.Title, data, tool)
+	}
 	if !tool {
 		info, err := p.run(ctx, dir, p.cfg.PDFInfoPath, "-isodates", input)
 		if err != nil {

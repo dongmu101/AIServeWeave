@@ -74,7 +74,7 @@ func (c Config) Normalize() Config {
 			n.AgentMaxTurns = 12
 		}
 		if n.MaxConcurrent == 0 {
-			n.MaxConcurrent = 1
+			n.MaxConcurrent = 8
 		}
 	}
 	if n.ProbeTimeout == 0 {
@@ -139,6 +139,26 @@ func normalizeBaseURL(raw string) string {
 const CLIModelIDPattern = `^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]{0,255}$`
 
 var cliModelID = regexp.MustCompile(CLIModelIDPattern)
+
+// ClaudeAgentDirect selects the single-round Messages relay for caller tools
+// and remote images. Caller tools, including a result-only continuation, must never enter the
+// workspace. A caller's "Bash" belongs to that caller, even on a name collision.
+func (req ChatRequest) ClaudeAgentDirect() bool {
+	if len(req.Tools) > 0 || req.ToolChoice != "" && req.ToolChoice != "auto" {
+		return true
+	}
+	for _, m := range req.Messages {
+		for _, part := range m.ContentParts {
+			if part.Type == "image_url" && part.ImageURL != nil && !strings.HasPrefix(part.ImageURL.URL, "data:") {
+				return true
+			}
+		}
+		if m.Role == "tool" || m.ToolCallID != "" || len(m.ToolCalls) > 0 {
+			return true
+		}
+	}
+	return false
+}
 
 // ClaudeAgentModels builds the advertised catalogue and its inverse together.
 // 别名按原样发布。未指定别名的模型保留原来的 -agent 后缀。

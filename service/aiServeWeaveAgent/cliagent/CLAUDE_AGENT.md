@@ -1,6 +1,6 @@
 # DeepSeek 与 Claude Code Agent
 
-`claude_code_agent` 供文本客户端使用。Gateway 把请求交给 Agent，本机一次性容器中的 Claude Code 选择和执行工具，再把执行结果发给 DeepSeek。调用方收到最终答复。直接调用 DeepSeek API 可继续用 `deepseek`，现有 Claude 订阅和调用方工具流程继续用 `claude`。
+`claude_code_agent` 使用本机配置的 API Key。普通 Chat 和 Responses 请求由容器里的 Claude Code 执行工作区任务。自定义工具请求和原生 Messages 由 Agent 直接向同一上游发起单轮请求，工具留给调用方执行。订阅登录使用独立的 `kind: claude`。
 
 ## 启用
 
@@ -23,10 +23,12 @@ runtimes:
     api_key_env: AISW_DEEPSEEK_KEY
     base_url: https://api.deepseek.com/anthropic
     agent_image: aisw-claude-code:local
-    agent_max_turns: 12
+    agent_max_turns: 64
 ```
 
-最后三项是默认值，镜像名和回合数通过 YAML 调整。运行时只接受本地声明。自定义上游需支持 HTTPS、Bearer 认证、Anthropic Messages 的工具调用和用量字段。Agent 在根地址后追加 `/v1/messages`，不跟随重定向。探测只验证本机镜像、CLI 与配置，不验证 Key 余额或模型可用性。
+`base_url` 和 `agent_image` 使用默认值。示例把 `agent_max_turns` 从默认的 12 调到 24。它限制单次容器任务的 Claude Code 回合数，可设为 1–64，直连请求不受此项影响。文档转换限制见[附件可选配置](#附件可选配置)。
+
+运行时只接受本地声明。自定义上游需支持 HTTPS、Bearer 认证、Anthropic Messages 的工具调用和用量字段。Agent 在根地址后追加 `/v1/messages`，不跟随重定向。探测只验证本机镜像、CLI 与配置，不验证 Key 余额或模型可用性。
 
 4. 用控制面签发的 Gateway 调用凭据测试。未启用 Gateway 路由表时，上例在 `/v1/models` 中显示 `7x-ops-Flash`，请求和回复也使用这个名称。
 
@@ -35,6 +37,62 @@ curl "$GATEWAY_URL/v1/chat/completions" \
   -H "Authorization: Bearer $GATEWAY_KEY" -H 'Content-Type: application/json' \
   -d '{"model":"7x-ops-Flash","messages":[{"role":"user","content":"调用 workspace-check 技能检查示例工作区。"}]}'
 ```
+
+## 接口和工具执行位置
+
+| 请求 | 执行位置 | 调用方收到的内容 |
+| --- | --- | --- |
+| Chat Completions 或 Responses，使用文本、内联图片或文档 | 临时容器里的 Claude Code，可调用预置工具和技能 | 返回主会话每轮的公开文本，含工具调用前的说明，轮次之间以空行分隔。`stream: true` 逐段返回，普通请求一次返回同一份文本 |
+| 请求声明 `tools`、指定 `tool_choice: "none"` 或历史含工具调用、结果 | Agent 直连上游，调用方执行自己的工具 | Chat 返回 `tool_calls`，Responses 返回 `function_call`。流式参数按调用序号拼接 |
+| `/v1/messages` | Agent 原生转发，调用方执行 `tool_use` | 保留内容块顺序、工具 ID、扩展字段及用量。按 `stream` 返回 SSE 或聚合后的 JSON |
+| Chat 或 Responses 使用远程图片 URL | Agent 转发给上游解析 URL | 不启动容器，Agent 不下载远程图片 |
+
+容器使用 Claude Code 的 `stream-json` 和 `--include-partial-messages`。文本增量按 CLI 到达的粒度转发，一条 SSE 可以包含多个 token。工具参数、执行记录、思考和 Hooks 输出不作为容器文本增量转发。任务成功后汇总用量，不重复发送最终文本。CLI 未产生增量时，回退为最终结果文本。runner 拒绝非 JSON 输出行和超过 32 MiB 的单行。
+
+调用方工具与本地工作区互斥。即使外部函数取名 `Bash`，Agent 也不会把参数交给容器。下一轮需带上原调用和匹配的结果。Chat 使用 `role: "tool"` 和 `tool_call_id`，Responses 使用 `function_call_output` 和 `call_id`，Messages 使用用户消息中的 `tool_result` 和 `tool_use_id`。原生 Messages 每轮传入完整历史，无需 Redis 会话。上游必须支持 Messages SSE。API 版未声明 `count_tokens` 或 `safeguards`。
+
+例如通过原生 Messages 请求调用方工具。请使用带租户和密钥身份的 Gateway 凭据。
+
+```sh
+curl -N "$GATEWAY_URL/v1/messages" \
+  -H "Authorization: Bearer $GATEWAY_KEY" -H "Content-Type: application/json" \
+  -H "anthropic-version: 2023-06-01" \
+  -d '{"model":"7x-ops-Flash","stream":true,"max_tokens":512,"messages":[{"role":"user","content":"查询订单 42"}],"tools":[{"name":"lookup_order","input_schema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}}]}'
+```
+
+## 图片与文档
+
+- Chat 的用户消息示例见下方。Responses 使用 `input_image.image_url` 和 `input_file.file_data`。内联数据使用带 MIME 类型的 base64 data URL。图片支持 PNG、JPEG、GIF、WebP。请选用具备视觉能力的上游模型。
+- 文本按 UTF-8 读取。**PDF 和 Office 默认由 Agent 内置解析，不需安装转换软件。** PDF 提取文字并生成页图，扫描件依赖视觉模型。Word、Excel 和 PowerPoint 提供正文、单元格或幻灯片文字，DOCX、PPTX 还会提取支持的内嵌图片。需要 Office 打印版式时可选配 LibreOffice。见[内置文档解析](../attachments/README.md#内置文档解析)。文件转换槽默认 1，与推理并发独立。
+- 原生 Messages 可传 `image`、`document` 块。默认 `api.deepseek.com` 的 base64 文档也使用上述转换器，包括工具结果中的文档。其他上游收到原生文档块。上游具体支持的格式、工具选择、协议头和限额以供应商为准。
+- Chat 和 Responses 的文件输入仅接受内联数据。Agent 不打开用户提交的宿主机文件路径。单个转换文件默认上限 20 MiB，默认最多 30 页。上游请求总量限制为 32 MiB，还受 Gateway、隧道及模型上下文限制。
+
+```json
+{"model":"7x-ops-Flash","stream":true,"messages":[{"role":"user","content":[{"type":"text","text":"读取附件并复述内容"},{"type":"file","file":{"filename":"sample.txt","file_data":"data:text/plain;base64,SGVsbG8="}}]}]}
+```
+
+### 附件可选配置
+
+PDF 和 Office 解析默认启用。只有需要调整限制时，才需要在 Agent 的 `agent.yaml` 中添加 `attachments`。它与 `runtimes` **同级**，整台 Agent 共用一份。已有该段时直接修改对应字段，保存后重启 Agent。
+
+下例把同时转换的附件数从 1 提高到 2，其余三项沿用默认值。只改并发时可以省略其余三项。
+
+```yaml
+attachments:
+  max_file_bytes: 20971520
+  max_document_pages: 30
+  max_concurrent: 2
+  timeout: 180s
+```
+
+| 字段 | 默认值 | 取值和作用 |
+| --- | --- | --- |
+| `max_file_bytes` | `20971520`（20 MiB） | 单个文档解码后的字节数上限，可设为 1–33554432（32 MiB） |
+| `max_document_pages` | `30` | 可设为 1–100。PDF 按页、演示文稿按幻灯片、工作簿按工作表计数，Word 按分页标记估算。内嵌图片数量也受此限制 |
+| `max_concurrent` | `1` | 同时执行的附件转换任务数，可设为 1–32。名额占满时返回 `backpressure`，不排队 |
+| `timeout` | `180s` | 单次附件转换的超时时间，须大于 0 且不超过 1 小时，例如 `90s` 或 `5m` |
+
+`attachments.max_concurrent` 只控制附件转换。每个 `claude_code_agent` 运行时的推理并发仍默认为 **8**。纯文本和无需转换的原生 PDF 不占转换名额。外部转换程序的可选路径见[附件配置说明](../attachments/README.md#agent-本地配置)。
 
 ## 模型别名
 
@@ -54,9 +112,9 @@ curl "$GATEWAY_URL/v1/chat/completions" \
 | `profile/settings.json` | 管理员提供的可信 Hooks，示例为 SessionStart |
 | `profile/memory/MEMORY.md` | 预置 Memory。CLI 开启自动记忆，运行中的写入只在本次容器内有效 |
 
-- 允许 `Read`、`Glob`、`Grep`、`Edit`、`Write`、`Bash`、`Skill`。不接收调用方工具，不启用外部 MCP。容器内允许执行命令。每请求创建新的工作区，结束后清理，不修改宿主机项目、不跨请求共享写入。需要保留改动时，请让模型在最终答复中给出补丁。
+- 允许 `Read`、`Glob`、`Grep`、`Edit`、`Write`、`Bash`、`Skill`。容器只使用预置工具，不启用外部 MCP。容器内允许执行命令。每请求创建新的工作区，结束后清理，不修改宿主机项目、不跨请求共享写入。需要保留改动时，请让模型在最终答复中给出补丁。
 - 容器使用非 root 用户、只读根文件系统、512 MiB 临时目录、2 CPU、1536 MiB 内存、128 个进程上限。没有宿主机挂载、Docker 套接字或外部网络。容器内 HTTP 请求通过标准输入输出中继，只有 Agent 负责添加真实 Key、固定目标模型和访问上游。
-- 默认每个运行时并发 1，另受整机 CLI 准入控制。每次请求默认 5 分钟，空闲 60 秒。回合数可设 1–64，Agent 对额外上游调用再留 4 次余量。文本上限及采样参数限制沿用[其他 CLI 的 Chat 输入](README.md)。`max_tokens` 不强制执行。SSE 在任务完成后发送最终答复及结束事件，不转发中间工具记录或逐词增量。
+- 每个运行时默认 **8 个并发请求**，所有接口共享，另受整机准入与资源限制。每次请求默认 5 分钟，空闲 60 秒。容器回合数可设 1–64，Agent 对额外上游调用再留 4 次余量。容器模式沿用[其他 CLI 的文本和采样限制](README.md)，`max_tokens` 仅作提示。直连模式会把输出上限交给上游。
 - 成功请求汇总多次上游 Messages 响应的用量，包含上游报告的缓存明细。失败或取消前的请求仍可能产生上游费用。请为本运行时单独设定供应商预算。
 
 ## 验证
@@ -64,6 +122,6 @@ curl "$GATEWAY_URL/v1/chat/completions" \
 构建示例镜像后，在仓库根目录执行以下测试。第一条使用模拟上游，不消耗真实额度。第二条在 macOS 或 Linux 使用临时 `AISW_DEEPSEEK_KEY` 访问真实 DeepSeek，产生费用。测试启动本地 Gateway 和 mTLS 隧道，核对 Bash 生成的随机 UUID 与最后答复。
 
 ```sh
-AISW_CLAUDE_AGENT_TEST=1 go test -count=1 ./service/aiServeWeaveAgent/cliagent ./service/aiServeWeaveGateway/e2e -run 'TestAgent|TestClaudeAgentAliasThroughTunnel'
+AISW_CLAUDE_AGENT_TEST=1 go test -count=1 ./service/aiServeWeaveAgent/cliagent ./service/aiServeWeaveGateway/e2e -run 'TestAgent|TestClaudeAgent'
 AISW_DEEPSEEK_LIVE=1 go test -count=1 ./service/aiServeWeaveGateway/e2e -run TestLiveClaudeCodeAgentThroughTunnel -v
 ```

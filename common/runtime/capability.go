@@ -60,16 +60,12 @@ const (
 	// CapabilityDocumentInput gates a chat request whose message content
 	// includes a "file" content part (STATUS.md's P2 multimodal input: an
 	// inline document such as a PDF, mirroring Anthropic's "document"
-	// content block and the OpenAI Responses "input_file" part). No adapter
-	// in this repository publishes it yet — see CapabilityRerank's note on
-	// shipping a capability's protocol plumbing ahead of any backend that
-	// grants it.
+	// content block and the OpenAI Responses "input_file" part).
 	//
 	// CapabilityDocumentInput 为一次聊天请求内容中含有 "file" 内容片段的情形
 	// 门禁（STATUS.md 的 P2 多模态输入：内联附带一份 PDF 等文档，对应
 	// Anthropic 的 "document" 内容块与 OpenAI Responses 的 "input_file"
-	// 部件）。本仓库目前没有任何适配器发布这项能力——协议先于任何授予它的
-	// 后端交付的先例见 CapabilityRerank 的说明。
+	// 部件）。
 	CapabilityDocumentInput Capability = "document_input"
 	// CapabilityAudioInput gates a chat request whose message content
 	// includes an "input_audio" content part (STATUS.md's P2 multimodal

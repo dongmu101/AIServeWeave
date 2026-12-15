@@ -2,9 +2,17 @@
 
 ## DeepSeek 与 Claude Code Agent（2026-12-14）
 
+Agent 默认内置 PDFium WebAssembly、Excelize 与 Office 内容提取，无需安装外部文档转换软件。已在 macOS 上用两个 PDF（含三页扫描件）和 DOC、DOCX、XLS、XLSX、PPT、PPTX 文件经本机 Gateway、mTLS 与真实 Claude Code 容器验证模拟上游收到的文字和图片。未用真实 DeepSeek 复验这些文档，未部署到生产节点。
+
+API 版默认并发 8，支持主会话文本增量、内联图片和文档、无状态原生 Messages 及调用方自定义工具。本机通过真实 Docker、Gateway、mTLS 与模拟 HTTPS 上游验证了提前收到首段文本、PNG 和文本文件输入、工具参数分片与结果续接。
+
+本机经 Gateway、mTLS 和真实 DeepSeek Flash 验收，公开模型 ID 为 `7x-ops-Flash`。容器识别了 PNG 左右两侧的颜色和文本附件中的校验码，长答复收到 409 个文本增量，首段早于上游结束。Chat 和原生 Messages 完成了自定义工具调用与结果续接，Responses 收到了函数参数增量及完成事件。该次付费验收未包含内置 PDF 和 Office 解析。
+
+并发验收使用原生 Messages。无排队的测试隧道初始只有 2 个空闲槽，首次同时发起 8 个请求时 6 个收到 Gateway 429。将测试隧道调整到 Gateway 的 2–8 槽配置后，间隔 25 ms 发起的 8 个请求全部成功。启用临时 Redis 对话队列后，8 个同时发起的请求也全部成功。两次复测都观察到 8 个上游请求同时在途。
+
 本地 YAML 支持 [model_aliases](cliagent/CLAUDE_AGENT.md#模型别名)。本机 Gateway 和真实容器通过 mTLS 验证了模型目录与聊天响应中的自定义 ID，模拟上游收到真实模型名。别名功能未在生产环境验收。
 
-新增 [claude_code_agent](cliagent/CLAUDE_AGENT.md)。本地设置页支持上游、Key 和模型，YAML 可指定镜像及回合数。默认关闭。单次请求使用独立容器，读取预置技能、钩子及记忆，不持久化用户修改。
+新增 [claude_code_agent](cliagent/CLAUDE_AGENT.md)。本地设置页支持上游、Key 和模型，YAML 可指定镜像及回合数。默认关闭。本地工具请求使用独立容器，读取预置技能、钩子及记忆，不持久化用户修改。
 
 本机真实 DeepSeek Flash 经 Gateway、mTLS 和 Claude Code 2.1.346 完成两次上游调用，回复匹配容器 Bash 生成的随机 UUID。此后将用量汇总移至 Agent 的 HTTPS 响应读取处，用模拟上游和真实容器复验。Agent 全包、Gateway HTTP 与端到端测试通过。未部署到生产节点。
 

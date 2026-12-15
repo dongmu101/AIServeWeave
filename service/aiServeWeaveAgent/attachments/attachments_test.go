@@ -217,8 +217,8 @@ func TestConversionFailures(t *testing.T) {
 	}
 	p, _ := New(Config{})
 	_, err := p.Convert(t.Context(), document("application/msword", "office"), false)
-	if !errors.Is(err, ErrDependency) {
-		t.Fatal("missing converter must fail explicitly")
+	if !errors.Is(err, ErrInvalid) {
+		t.Fatal("malformed Office data must fail explicitly")
 	}
 	p, _ = New(Config{MaxFileBytes: 3})
 	_, err = p.Convert(t.Context(), document("text/plain", "too long"), false)
