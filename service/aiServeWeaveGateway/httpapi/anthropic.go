@@ -40,6 +40,7 @@ import (
 	"time"
 
 	"AIServeWeave/common/runtime"
+	"AIServeWeave/service/aiServeWeaveGateway/scheduler"
 )
 
 // -----------------------------------------------------------------------
@@ -814,6 +815,7 @@ func (h *handlers) anthropicMessages(w http.ResponseWriter, r *http.Request) {
 		writeMessagesJSONError(w, r, err)
 		return
 	}
+	original := raw
 	r, raw, err = prepareRequest(r, raw, dialectAnthropic)
 	if err != nil {
 		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
@@ -842,6 +844,7 @@ func (h *handlers) anthropicMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if capability == runtime.CapabilityMessages || capability == runtime.CapabilityMessagesNative {
+		r = r.WithContext(scheduler.WithMessagesJSONValidation(r.Context(), original))
 		h.nativeMessages(w, r, req, raw, start, capability == runtime.CapabilityMessagesNative)
 		return
 	}

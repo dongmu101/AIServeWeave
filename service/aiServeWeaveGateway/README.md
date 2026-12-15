@@ -2,7 +2,7 @@
 
 ## Claude Code 客户端隐私
 
-Gateway 选中 `kind: claude` 后，在发送隧道请求前移除客户端元数据、IP、时区、搜索定位及扩展请求头。只向 Claude 传递经过校验的版本和 beta 选择。识别到安全策略含客户端隐私字段，或遇到未经审核的顶层扩展时返回 HTTP 400。其他后端继续按各自的协议处理请求。详见 [Agent 客户端信息隔离](../aiServeWeaveAgent/claudecode/README.md#客户端信息隔离)。
+Gateway 选中 `kind: claude` 后，在发送隧道请求前移除客户端元数据、IP、时区、搜索定位及扩展请求头。只向 Claude 传递经过校验的版本和 beta 选择。若原始 Messages 文档存在重复键、安全策略含识别出的客户端隐私字段，或出现未经审核的顶层扩展，Gateway 返回 HTTP 400。其他后端继续按各自的协议处理请求。详见 [Agent 客户端信息隔离](../aiServeWeaveAgent/claudecode/README.md#客户端信息隔离)。
 
 ## Claude Code 订阅工具调用
 

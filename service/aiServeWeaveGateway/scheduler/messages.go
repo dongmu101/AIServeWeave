@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"io"
 	"math/rand"
@@ -104,6 +105,20 @@ func messagesCapability(req runtime.MessagesRequest) runtime.Capability {
 	return runtime.CapabilityMessages
 }
 
+type ambiguousMessagesKey struct{}
+
+// WithMessagesJSONValidation records only whether the original document was
+// ambiguous. Model suffix and cache rewrites can otherwise collapse duplicate
+// keys before the selected Claude runtime applies its privacy checks.
+// WithMessagesJSONValidation 仅记录原始文档是否有歧义，避免后缀或缓存改写
+// 合并重复键，导致 Claude 派发前无法检测。上下文中不保留原始请求体。
+func WithMessagesJSONValidation(ctx context.Context, original json.RawMessage) context.Context {
+	if jsontext.Value(original).IsValid() {
+		return ctx
+	}
+	return context.WithValue(ctx, ambiguousMessagesKey{}, true)
+}
+
 // Messages dispatches once to the selected node. Tool continuations use it
 // because they must return to the node holding their CLI; a new session
 // starts through MessagesStart instead.
@@ -124,6 +139,9 @@ func (s *Scheduler) Messages(ctx context.Context, c Candidate, req runtime.Messa
 		return nil, ErrModelUnavailable
 	}
 	if c.Kind == runtime.KindClaude {
+		if ctx.Value(ambiguousMessagesKey{}) != nil {
+			return nil, &runtime.RuntimeError{Code: runtime.ErrorCapability, Message: "invalid Claude Messages document"}
+		}
 		var err error
 		req, err = req.ForClaudeCLI()
 		if err != nil {

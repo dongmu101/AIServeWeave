@@ -176,23 +176,39 @@ func claudeInferenceField(key string) bool {
 
 func clientContextField(name string) bool {
 	key := strings.ToLower(claudeKeySeparators.Replace(name))
+	if key == "xff" {
+		return true
+	}
+	// Proxy attributes can also appear as JSON keys, including in classifier
+	// context. Match the entire client metadata family for common edge proxies.
+	// 代理附带的客户端属性也可能出现在 JSON 及策略中，统一处理这些字段。
+	for _, prefix := range []string{"http", "anthropic", "x", "original"} {
+		key = strings.TrimPrefix(key, prefix)
+	}
+	for _, prefix := range []string{"cfip", "cfconnectingip", "cloudfrontviewer", "vercelip", "envoyexternal"} {
+		if strings.HasPrefix(key, prefix) {
+			return true
+		}
+	}
 	switch key {
 	case "user", "client", "device", "userid", "useragent", "clientid", "deviceid", "usercontext", "clientcontext", "devicecontext",
 		"promptcachekey", "session", "clientenv", "userenv", "clientenvironment", "userenvironment", "sessioncontext",
-		"clientinfo", "deviceinfo", "userinfo", "requestheaders", "clientheaders", "forwardedfor", "xforwardedfor",
-		"cfconnectingip", "cfipcountry", "trueclientip", "fastlyclientip", "xclusterclientip", "xff":
+		"clientinfo", "deviceinfo", "userinfo", "requestheaders", "clientheaders", "forwardedfor",
+		"trueclientip", "fastlyclientip", "clusterclientip", "cfvisitor":
 		return true
 	}
-	for _, prefix := range []string{"http", "anthropic", "x", "original", "forwarded", "end", "user", "client", "request", "device", "remote", "source", "real", "geoip", "geo"} {
+	for _, prefix := range []string{"cf", "forwarded", "end", "user", "client", "request", "device", "remote", "source", "real", "origin", "public", "external", "geoip", "geo"} {
 		if strings.HasPrefix(key, prefix) && key != prefix {
 			key = strings.TrimPrefix(key, prefix)
 		}
 	}
 	switch key {
 	case "metadata", "ip", "ipaddress", "ipv4", "ipv6", "addr", "address", "forwarded", "forwardedfor",
-		"timezone", "timezoneid", "timezoneoffset", "tz", "tzoffset", "utcoffset", "locale", "acceptlanguage",
+		"timezone", "timezoneid", "timezoneoffset", "tz", "tzoffset", "utcoffset", "locale", "locales", "acceptlanguage",
+		"lang", "language", "languages", "languagecode", "preferredlanguage", "preferredlanguages",
 		"location", "geolocation", "geo", "geoip", "coordinates", "gps", "latitude", "longitude",
-		"lat", "lon", "lng", "city", "country", "countrycode", "region", "regioncode", "postalcode", "zipcode",
+		"lat", "lon", "lng", "city", "cityname", "country", "countrycode", "countryname", "countryisocode",
+		"region", "regionname", "regioncode", "postalcode", "zipcode",
 		"sessionid", "accountid", "fingerprint":
 		return true
 	}

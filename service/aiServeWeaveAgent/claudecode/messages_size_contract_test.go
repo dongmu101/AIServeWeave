@@ -169,6 +169,9 @@ func TestNativeCLILostReplyContract(t *testing.T) {
 			bytes.Contains(body, []byte("Asia/Taipei")) || bytes.Contains(body, []byte("203.0.113.25")) {
 			t.Error("missing search tool or exposed client information")
 		}
+		if r.Header.Get("Forwarded") != "" || r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Real-IP") != "" || bytes.Contains(body, []byte("private-attribute")) {
+			t.Error("client network or locale information reached the loopback API")
+		}
 		if r.Header.Get("Anthropic-Version") != "2023-06-01" || r.Header.Get("Anthropic-Test-Extension") != "" || r.Header.Get("Anthropic-Client-Ip") != "" {
 			t.Error("CLI forwarded caller headers or lost the API version")
 		}
@@ -192,7 +195,7 @@ func TestNativeCLILostReplyContract(t *testing.T) {
 	req.Headers = http.Header{"Anthropic-Test-Extension": {"fixture"}, "Anthropic-Client-Ip": {"203.0.113.25"}}
 	req.Model = "claude-sonnet-4-6"
 	req.JSON = json.RawMessage(`{"model":"claude-sonnet-4-6","max_tokens":16,
-        "messages":[{"role":"user","content":"lost-reply-marker"}],
+        "messages":[{"role":"user","content":"lost-reply-marker","X-Envoy-External-Address":"203.0.113.25","client_language":"private-attribute"}],
         "metadata":{"user_id":"203.0.113.25"},
         "tools":[{"type":"web_search_20250305","name":"web_search",
             "user_location":{"type":"approximate","timezone":"Asia/Taipei","city":"private-location"}}]}`)

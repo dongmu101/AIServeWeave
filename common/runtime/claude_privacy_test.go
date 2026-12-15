@@ -15,7 +15,7 @@ func TestClaudeClientPrivacy(t *testing.T) {
         "clientIp":"private","X-Forwarded-For":"private","remote_addr":"private","userAgent":"private",
         "timeZone":"private","geo_location":{"latitude":"private"},"device_id":"private",
         "messages":[{"role":"user","content":[{"type":"text","text":"<ip>","client_context":{"id":"private"},"geoip_city":"private","CF-Connecting-IP":"private","input":{"ip":"private"}}]},
-            {"role":"assistant","content":[{"input":{"country":"business","ip":9876543210123456789},"type":"tool_use"}]}],
+            {"role":"assistant","content":[{"input":{"language":"business","country":"business","ip":9876543210123456789},"type":"tool_use"}]}],
         "tools":[{"type":"web_search_20250305","name":"web_search","user_\u006cocation":{"city":"private","timezone":"private"}},
                  {"name":"weather","input_schema":{"properties":{"location":{"type":"string"},"timezone":{"type":"string"}}}}],
         "output_config":{"format":{"schema":{"properties":{"ip":{"type":"string"}}}}},
@@ -32,7 +32,7 @@ func TestClaudeClientPrivacy(t *testing.T) {
 		bytes.Contains(got.JSON, []byte("private")) || bytes.Contains(got.JSON, []byte("metadata")) {
 		t.Fatal("unexpected caller context or protocol change")
 	}
-	for _, keep := range []string{`"text":"<ip>"`, `"country":"business","ip":9876543210123456789`,
+	for _, keep := range []string{`"text":"<ip>"`, `"language":"business","country":"business","ip":9876543210123456789`,
 		`"location":{"type":"string"}`, `"timezone":{"type":"string"}`, `"ip":{"type":"string"}`,
 		`"inference_geo":"us"`, `"opaque":"keep"`, `"name":"web_search"`} {
 		if !bytes.Contains(got.JSON, []byte(keep)) {
@@ -45,6 +45,29 @@ func TestClaudeClientPrivacy(t *testing.T) {
 	again, err := got.ForClaudeCLI()
 	if err != nil || !bytes.Equal(again.JSON, got.JSON) {
 		t.Fatal("filter is not idempotent")
+	}
+}
+
+func TestClaudePrivacyNetworkAndLocaleFields(t *testing.T) {
+	for _, name := range []string{
+		"X-Envoy-External-Address", "X-Original-Forwarded-For", "X-Client-IP", "X-Forwarded-For",
+		"CF-Connecting-IPv6", "cf-timezone", "CF-IPCity", "CF-IPCountry", "CloudFront-Viewer-Address",
+		"CloudFront-Viewer-Country-Region", "X-Vercel-IP-Country", "X-Vercel-IP-Timezone",
+		"origin_ip", "publicIp", "ip_address", "x-real-ip", "client_language", "language", "lang",
+		"userLanguages", "preferred_language", "country_name", "regionName", "country_iso_code", "client_locale",
+	} {
+		t.Run(name, func(t *testing.T) {
+			field := `"` + name + `":"private-marker"`
+			req := runtime.MessagesRequest{Native: true, JSON: []byte(`{"messages":[{"role":"user","content":[{"type":"text","text":"hello",` + field + `}]}]}`)}
+			got, err := req.ForClaudeCLI()
+			if err != nil || bytes.Contains(got.JSON, []byte("private-marker")) || !bytes.Contains(got.JSON, []byte("hello")) {
+				t.Error("client field was not removed from message metadata")
+			}
+			req.JSON = []byte(`{"messages":[],"safeguards":[{"type":"dangerous_tool_use","classifier_context":{` + field + `}}]}`)
+			if _, err := req.ForClaudeCLI(); err == nil || strings.Contains(err.Error(), "private-marker") {
+				t.Error("expected a generic rejection for a policy containing client attributes")
+			}
+		})
 	}
 }
 

@@ -4,7 +4,7 @@
 
 ## Claude Code 客户端信息隔离（2026-12-15）
 
-Gateway 与 Agent 分别过滤传给 `kind: claude` 的客户端元数据、IP、时区和定位信息。后台进程与本机 PTY 使用宿主机系统时区。共享运行时、Agent、Gateway 离线测试和 Claude Code 2.1.346 本机回环测试通过。尚未部署或使用生产账户验收。先升级并重启 Agent，再升级 Gateway。详见 [Agent 隐私设置](service/aiServeWeaveAgent/README.md#claude-code-隐私设置)。
+Gateway 与 Agent 分别过滤传给 `kind: claude` 的客户端元数据、IP、时区、语言和地区信息。复查覆盖了 JSON 中嵌套的代理来源地址，Gateway 在 Claude 派发前按原始请求校验重复键。后台进程与本机 PTY 使用宿主机系统时区。共享运行时、Agent、Gateway 离线测试和 Claude Code 2.1.346 本机回环测试通过。尚未部署或使用生产账户验收。先升级并重启 Agent，再升级 Gateway。详见 [Agent 隐私设置](service/aiServeWeaveAgent/README.md#claude-code-隐私设置)。
 
 ## Claude Code 订阅直连（2026-12-15）
 

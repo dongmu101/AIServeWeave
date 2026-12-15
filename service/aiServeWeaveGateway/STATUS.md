@@ -2,7 +2,7 @@
 
 ## Claude Code 客户端隐私（2026-12-15）
 
-选择 `kind: claude` 后，Gateway 在创建隧道请求前过滤客户端身份、IP、时区、定位和扩展请求头。原生 Messages 测试覆盖隧道载荷、派发前拒绝和其他上游的兼容性。Gateway 离线测试通过，未部署至生产环境。先升级 Agent，再升级 Gateway。见[客户端隐私说明](README.md#claude-code-客户端隐私)。
+选择 `kind: claude` 后，Gateway 在创建隧道请求前过滤客户端身份、IP、时区、定位和扩展请求头。原生 Messages 测试覆盖隧道载荷、嵌套代理及语言字段、缓存和模型名改写前的重复键检查，以及其他上游的兼容性。Gateway 离线测试通过，未部署至生产环境。先升级 Agent，再升级 Gateway。见[客户端隐私说明](README.md#claude-code-客户端隐私)。
 
 ## Claude Code 订阅工具调用（2026-12-15）
 

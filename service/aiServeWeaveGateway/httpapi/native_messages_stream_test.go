@@ -272,7 +272,10 @@ func TestNativeMessagesWithBrowserAccessHeader(t *testing.T) {
 }
 
 func TestClaudePrivacyRejectsBeforeTunnel(t *testing.T) {
-	srv, h := newServer(t, httpapi.Config{Verifier: acceptingVerifier()})
+	verifier := &fakeVerifier{answer: func(string) (httpapi.Identity, error) {
+		return httpapi.Identity{TenantID: "tenant", KeyID: "key", ClaudePromptCacheTTL: pricing.PromptCacheTTL1h}, nil
+	}}
+	srv, h := newServer(t, httpapi.Config{Verifier: verifier})
 	snapshot := nativeSnapshot("backend-1", "claude-x", true)
 	snapshot.Descriptor.Kind = rt.KindClaude
 	connectNode(t, h, "node-a", "backend-1", snapshot, func(*tunnelv1.RequestHeaders, [][]byte, func(*tunnelv1.AgentFrame) error) error {
@@ -281,6 +284,10 @@ func TestClaudePrivacyRejectsBeforeTunnel(t *testing.T) {
 	})
 	for _, field := range []string{
 		`"safeguards":[{"type":"dangerous_tool_use","classifier_context":{"client_ip":"private-client-marker"}}]`,
+		`"safeguards":[{"type":"dangerous_tool_use","classifier_context":{"X-Envoy-External-Address":"private-client-marker"}}]`,
+		`"safeguards":[{"type":"dangerous_tool_use","classifier_context":{"client_language":"private-client-marker"}}]`,
+		`"metadata":{"user_id":"private-client-marker"},"metadata":{}`,
+		`"model":"claude-x(high)"`,
 		`"unreviewed_extension":{"client":"private-client-marker"}`,
 	} {
 		doc := `{"model":"claude-x","max_tokens":32,"messages":[{"role":"user","content":"hello"}],` + field + `}`

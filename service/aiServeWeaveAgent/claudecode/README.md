@@ -124,7 +124,7 @@ Agent 为后台 CLI 设置 `CLAUDE_CODE_MAX_RETRIES=0`、`CLAUDE_CODE_DISABLE_NO
 
 - 客户端协议头只保留日期格式的 `anthropic-version` 和符合名称规则的 `anthropic-beta` 列表。其他 `anthropic-*` 扩展头不写入 `ANTHROPIC_CUSTOM_HEADERS`。
 - 不传调用方 `metadata`、会话或设备标识、IP、时区、定位和 [web_search 的 user_location](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool)。兼容桥接只读取内部布尔标记 `aisw_chat_completions`，不会写入 CLI 设置。CLI 可生成自己的账户或会话元数据。保留指定推理处理区域的 `inference_geo`。
-- 未列入允许列表的顶层字段、重复 JSON 键、无效协议选择以及 `safeguards` 中识别出的客户端信息会导致请求在派发或启动进程前被拒绝。拒绝信息不回显字段值。新增上游选项时同步检查允许列表及测试。
+- Gateway 根据原始 Messages 文档校验重复键，避免模型后缀和缓存改写掩盖重复字段。普通结构化字段中的代理来源地址、语言和地区信息会被移除，包括 `X-Envoy-External-Address`、`CF-Timezone` 和 `client_language` 等。未列入允许列表的顶层字段、重复 JSON 键、无效协议选择以及 `safeguards` 中识别出的客户端信息会导致请求在派发或启动进程前被拒绝。拒绝信息不回显字段值。新增上游选项时同步检查允许列表及测试。
 - 提示词、工具输入、工具定义中的 JSON Schema 和附件属于推理内容，系统不扫描或替换其中的地址、地名和时间。部署边界及宿主机时区见 [Agent 隐私设置](../README.md#claude-code-隐私设置)。
 
 ## Claude Code auto 服务端安全检查
@@ -190,7 +190,7 @@ Agent 只读取 Claude Code 已有的标准输出。Gateway 将普通输入、�
 
 ## 上游响应头与错误透传
 
-自 2026-12-15 起，Agent 不再创建 HTTPS 代理、生成证书或解密 CLI 流量。原生回合也不再监听本机 MCP 端口。用户配置的代理与受信 CA 环境变量保留。经校验的版本和扩展头通过 `ANTHROPIC_CUSTOM_HEADERS` 交给 CLI，beta 通过请求设置传入。
+自 2026-12-15 起，Agent 不再创建 HTTPS 代理、生成证书或解密 CLI 流量。原生回合也不再监听本机 MCP 端口。Agent 宿主机配置的代理与受信 CA 环境变量保留。`ANTHROPIC_CUSTOM_HEADERS` 只携带校验过的 `anthropic-version`，beta 通过请求设置传入。客户端的扩展头不会转发。
 
 Agent 仅根据 CLI 事件和进程结果判断状态，无法返回原始 HTTP 响应头、错误文档或网络阶段计时。CLI 明确报告 401 时暂停该登录的推理 1 分钟，403 暂停对应模型 1 分钟。明确的账号限制仍会触发持久停用。
 
