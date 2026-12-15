@@ -226,6 +226,33 @@ func TestToolNameConflictsAndProtocolTools(t *testing.T) {
 	}
 }
 
+func TestNativeContextToolExclusions(t *testing.T) {
+	req := messagesRequest{native: true, Tools: []bridgeTool{
+		{Name: "read_file"}, {Name: "fetch_webpage", Type: "custom"},
+		{Name: "edit"}, {Name: "edit_file"}, {Name: "web_search", Type: "web_search_20250305"},
+	}}
+	const edits = `{"other":"read_file","edits":[
+		{"type":"clear_thinking_20251015","keep":"all"},
+		{"type":"clear_tool_uses_20250919","keep":{"type":"tool_uses","value":2},
+		 "exclude_tools":%s},
+		{"type":"future_edit","exclude_tools":["read_file"]}
+	]}`
+	raw := json.RawMessage(fmt.Sprintf(edits, `["read_file","fetch_webpage","edit","edit_file","web_search","bash","read_file"]`))
+	want := json.RawMessage(fmt.Sprintf(edits, `["Read","WebFetch","edit","edit_file","web_search","bash","Read"]`))
+	extra := map[string]any{"context_management": raw}
+	req.toolAliases().native(extra)
+	if got := extra["context_management"]; canonical(got) != canonical(want) {
+		t.Fatalf("unexpected context edits: %s", mustMarshal(got))
+	}
+
+	req.Safeguards = guardedRequest().Safeguards
+	extra["context_management"] = raw
+	req.toolAliases().native(extra)
+	if canonical(extra["context_management"]) != canonical(raw) {
+		t.Fatal("changed guarded context edits")
+	}
+}
+
 func TestNativeCallerNamesScope(t *testing.T) {
 	req := messagesRequest{native: true, Tools: []bridgeTool{
 		{Name: "fetch_webpage"}, {Name: "Read"}, {Name: "grep_search"}, {Name: "Grep"},
