@@ -1,5 +1,9 @@
 # aiserveweave-gateway
 
+## Claude Code 客户端隐私（2026-12-15）
+
+选择 `kind: claude` 后，Gateway 在创建隧道请求前过滤客户端身份、IP、时区、定位和扩展请求头。原生 Messages 测试覆盖隧道载荷、派发前拒绝和其他上游的兼容性。Gateway 离线测试通过，未部署至生产环境。先升级 Agent，再升级 Gateway。见[客户端隐私说明](README.md#claude-code-客户端隐私)。
+
 ## Claude Code 订阅工具调用（2026-12-15）
 
 Chat、Responses、Gemini 共用 Messages 事件解析和工具参数分片转换，修复带空格的空对象与后续分片拼接错误。Gemini 流式转换拒绝把截断参数当成空对象。HTTP API 包、Gateway 离线端到端及针对性竞态测试通过。尚未部署或进行真实订阅验收。详见[工具调用说明](README.md#claude-code-订阅工具调用)。
@@ -1316,7 +1320,7 @@ Gateway 在原生 Messages 和 token 计数请求中忽略 pi-ai 等客户端附
 ### 原生协议扩展和 token 计数（2026-12-09）
 
 - 原生 SSE 保留上游新增的事件和 `ping`，JSON 聚合跳过未知事件，已知事件和结束帧仍按原规则校验。上游 `Retry-After` 的 HTTP 日期按剩余时间向上取整为秒。
-- 原生请求 JSON 保留 `inference_geo` 及后续新增推理字段，由上游校验。追加的 `anthropic-*` 推理头随请求派给声明 `anthropic_messages_protocol_headers` 的 Agent，保留调用方 beta 和 Agent 登录所需的 beta。URL、鉴权和 CLI 控制由平台配置，扩展字段和头不能改写这些配置。
+- `kind: claude` 自 2026-12-15 起按[客户端隐私规则](README.md#claude-code-客户端隐私)限制扩展字段和头。其他原生后端保留 `inference_geo` 及后续新增推理字段，由上游校验。追加的 `anthropic-*` 推理头随请求派给声明 `anthropic_messages_protocol_headers` 的 Agent，保留调用方 beta 和 Agent 登录所需的 beta。URL、鉴权和 CLI 控制由平台配置，扩展字段和头不能改写这些配置。
 - `POST /v1/messages/count_tokens` 支持 `Authorization: Bearer` 和 `x-api-key`，也接受 `/v1/v1/messages/count_tokens`。请求需要 `model` 和 `messages`，遵循模型、节点和账户访问权限，只派给声明 `anthropic_messages_count_tokens` 的运行时。成功返回上游 `{"input_tokens": N}`。计数使用独立操作，按请求执行限流，不生成模型回复或写入生成 token 账本。模型没有计数后端时返回 404，Claude Code 可继续使用本地估算。
 - 升级顺序为 Agent、Gateway。回归覆盖真 mTLS 隧道上的计数、原生 SSE 和 Claude Code `2.1.340` 经模拟上游的计数。生产部署及真实订阅账户的计数资格待验收。参见 [Claude Agent 的计数说明](../aiServeWeaveAgent/claudecode/README.md#上游-token-计数) 和 [Anthropic 计数 API](https://platform.claude.com/docs/en/api/messages/count_tokens)。
 

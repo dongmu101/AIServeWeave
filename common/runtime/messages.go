@@ -53,13 +53,13 @@ type MessagesRequest struct {
 	BetaFeatures string
 	// Headers carries additional Anthropic inference headers on native calls.
 	Headers http.Header
-	// Native asks the adapter to forward the document unchanged instead of
+	// Native asks the adapter to forward the document after privacy filtering instead of
 	// through its compatibility bridge: no history folding, thinking rewrite
 	// or tool renaming, and every round is stateless. Callers set it only for
 	// runtimes advertising CapabilityMessagesNative. Safeguarded documents are
 	// always native, whether or not this is set.
 	//
-	// Native 要求适配器原样转发文档，而不经过兼容桥接：不折叠历史、不改写思考、不改工具名，
+	// Native 要求适配器转发通过隐私过滤的文档，跳过兼容桥接。不折叠历史、不改写思考、不改工具名，
 	// 每一回合都无状态。调用方只对声明 CapabilityMessagesNative 的运行时设置它。带
 	// safeguards 的文档无论是否设置都按原生处理。
 	Native bool

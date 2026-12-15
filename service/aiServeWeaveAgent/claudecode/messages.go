@@ -66,11 +66,10 @@ type bridgeTool struct {
 }
 
 type messagesRequest struct {
-	cliModel        string
-	apiVersion      string
-	betaFeatures    string
-	protocolHeaders http.Header
-	nativeDocument  map[string]json.RawMessage
+	cliModel       string
+	apiVersion     string
+	betaFeatures   string
+	nativeDocument map[string]json.RawMessage
 	// native is set for a structured CLI document (see
 	// decodeMessagesRequest): safeguarded, or marked native by the Gateway.
 	// native 表示通过 CLI 设置提交的结构化文档（见 decodeMessagesRequest）：带 safeguards，或由 Gateway 标记为原生。
@@ -543,17 +542,19 @@ func (b *messagesBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		messagesError(w, 413, "request size limit exceeded")
 		return
 	}
+	filtered, err := (runtime.MessagesRequest{
+		JSON: data, APIVersion: r.Header.Get("Anthropic-Version"), BetaFeatures: r.Header.Get("Anthropic-Beta"),
+	}).ForClaudeCLI()
+	if err != nil {
+		messagesError(w, 400, "invalid or unsupported Claude Messages request")
+		return
+	}
 	var req messagesRequest
-	if decodeMessagesRequest(data, false, &req) != nil || req.validate(b.model) != nil {
+	if decodeMessagesRequest(filtered.JSON, false, &req) != nil || req.validate(b.model) != nil {
 		messagesError(w, 400, "unsupported Messages shape or extension: thinking must be disabled or enabled with budget_tokens (the Gateway rewrites adaptive thinking), and prompt caching and output formats are not supported")
 		return
 	}
-	req.apiVersion = r.Header.Get("Anthropic-Version")
-	req.betaFeatures = r.Header.Get("Anthropic-Beta")
-	if (runtime.MessagesRequest{APIVersion: req.apiVersion, BetaFeatures: req.betaFeatures}).ValidateProtocol() != nil {
-		messagesError(w, 400, "invalid Messages protocol selectors")
-		return
-	}
+	req.apiVersion, req.betaFeatures = filtered.APIVersion, filtered.BetaFeatures
 	s, err := b.acquire(owner, req)
 	if err != nil {
 		messagesError(w, 409, "session unavailable, history changed, or capacity exceeded")

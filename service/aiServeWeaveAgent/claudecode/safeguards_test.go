@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"reflect"
@@ -110,7 +111,7 @@ func safeguardsProcessFixture() {
 	if json.Unmarshal([]byte(settings.Env["CLAUDE_CODE_EXTRA_BODY"]), &extra) != nil || len(extra.Safeguards) != 1 || len(extra.Tools) != 1 || extra.Tools[0].Name != "read_file" || !slices.Contains(extra.Betas, "dangerous-tool-use-2026-09-03") || !slices.Contains(extra.Betas, "future-feature-2099-01-01") || extra.Temperature == nil || *extra.Temperature != .25 {
 		os.Exit(3)
 	}
-	if !strings.Contains(os.Getenv("ANTHROPIC_CUSTOM_HEADERS"), "anthropic-version: 2023-06-01") || !slices.Contains(os.Args, "dontAsk") || slices.Contains(os.Args, "auto") {
+	if strings.Contains(settings.Env["CLAUDE_CODE_EXTRA_BODY"], "private-client-marker") || os.Getenv("ANTHROPIC_CUSTOM_HEADERS") != "anthropic-version: 2023-06-01" || !slices.Contains(os.Args, "dontAsk") || slices.Contains(os.Args, "auto") {
 		os.Exit(3)
 	}
 	stdin, _ := io.ReadAll(os.Stdin)
@@ -153,6 +154,7 @@ func TestSafeguardsSkipsCompatibilityPreparation(t *testing.T) {
 		req.OutputConfig = &bridgeOutputConfig{Effort: "high"}
 		req.Thinking = json.RawMessage(`{"type":"adaptive"}`)
 		req.Messages[0].Content = json.RawMessage(content)
+		req.Metadata = json.RawMessage(`{"user_id":"private-client-marker","aisw_chat_completions":true}`)
 		req.apiVersion = "2023-06-01"
 		req.betaFeatures = "future-feature-2099-01-01"
 		body, _ := json.Marshal(req)
@@ -245,10 +247,11 @@ func TestSafeguardsFreshContext(t *testing.T) {
 	req := guardedRequest()
 	temperature := .25
 	req.Temperature = &temperature
+	req.Metadata = json.RawMessage(`{"user_id":"private-client-marker"}`)
 	round := func(req messagesRequest) []byte {
 		t.Helper()
 		data, _ := json.Marshal(req)
-		stream, err := r.Messages(ctx, runtime.MessagesRequest{Model: "claude-opus-5-5", TenantID: "tenant", KeyID: "key", JSON: data, APIVersion: "2023-06-01", BetaFeatures: "future-feature-2099-01-01"})
+		stream, err := r.Messages(ctx, runtime.MessagesRequest{Model: "claude-opus-5-5", TenantID: "tenant", KeyID: "key", JSON: data, Headers: http.Header{"Anthropic-Client-Ip": {"private-client-marker"}}, APIVersion: "2023-06-01", BetaFeatures: "future-feature-2099-01-01"})
 		if err != nil {
 			t.Fatal(err)
 		}

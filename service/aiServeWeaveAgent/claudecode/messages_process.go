@@ -291,6 +291,7 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 		for key, value := range s.request.nativeDocument {
 			extra[key] = value
 		}
+		delete(extra, "metadata") // The compatibility marker never belongs in CLI settings.
 		extra["model"], extra["stream"] = model, true
 		if nativeMessages != nil {
 			extra["messages"] = nativeMessages
@@ -318,16 +319,8 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 	if len(betas) > 0 {
 		extra["betas"] = betas
 	}
-	var headers []string
 	if s.request.apiVersion != "" {
-		headers = append(headers, "anthropic-version: "+s.request.apiVersion)
-	}
-	// ValidateProtocol limits names and values and rejects newlines.
-	for name, values := range s.request.protocolHeaders {
-		headers = append(headers, name+": "+strings.Join(values, ", "))
-	}
-	if len(headers) > 0 {
-		cmd.Env = append(cmd.Env, "ANTHROPIC_CUSTOM_HEADERS="+strings.Join(headers, "\n"))
+		cmd.Env = append(cmd.Env, "ANTHROPIC_CUSTOM_HEADERS=anthropic-version: "+s.request.apiVersion)
 	}
 	if len(extra) > 0 {
 		if native {

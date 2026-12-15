@@ -2,7 +2,6 @@ package cliprocess
 
 import (
 	"runtime"
-	"slices"
 	"strings"
 )
 
@@ -36,33 +35,45 @@ func AllowedKey(key string, allowed map[string]bool) bool {
 	return false
 }
 
-// ClaudePrivacyEnv sets the Agent's Claude defaults on an owned child environment.
-// Only the runtime bridge can opt in to telemetry. Usage probes and PTYs cannot.
-// ClaudePrivacyEnv 修改子进程专用的环境。仅运行时桥接可开启遥测，额度查询和本机终端始终关闭。
-func ClaudePrivacyEnv(env []string, enableTelemetry bool) []string {
-	keys := []string{"DISABLE_ERROR_REPORTING", "DISABLE_FEEDBACK_COMMAND", "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY"}
-	if !enableTelemetry {
-		// Keep existing feature flags if available. Usage probes no longer refresh them.
-		// 有磁盘缓存时沿用已有功能开关，额度查询不再刷新它们。
-		keys = append(keys, "DISABLE_TELEMETRY", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF")
+// ClaudeBackgroundEnv applies the same caller isolation to inference, auth and probes.
+// ClaudeBackgroundEnv 为推理、登录检查与探测进程统一隔离调用方信息。
+func ClaudeBackgroundEnv(source []string, enableTelemetry bool) []string {
+	return claudeEnv(source, false, enableTelemetry)
+}
+
+// ClaudeTerminalEnv additionally allows the local terminal and login settings.
+// ClaudeTerminalEnv 额外保留本机终端和登录配置。
+func ClaudeTerminalEnv(source []string) []string {
+	return claudeEnv(source, true, false)
+}
+
+func claudeEnv(source []string, terminal, enableTelemetry bool) []string {
+	allowed := map[string]bool{
+		"PATH": true, "HOME": true, "TMPDIR": true, "CLAUDE_CONFIG_DIR": true,
+		"HTTP_PROXY": true, "HTTPS_PROXY": true, "ALL_PROXY": true, "NO_PROXY": true,
+		"http_proxy": true, "https_proxy": true, "all_proxy": true, "no_proxy": true,
+		"SSL_CERT_FILE": true, "SSL_CERT_DIR": true, "NODE_EXTRA_CA_CERTS": true,
 	}
-	// PTYs inherit the operator's environment. Remove overrides before starting
-	// the child, including on Windows where key comparison ignores case.
-	// 交互终端继承操作者环境。先删除冲突项，Windows 上按不区分大小写的规则比较。
-	env = slices.DeleteFunc(env, func(entry string) bool {
-		name, _, _ := strings.Cut(entry, "=")
-		if KeyEqual(name, "CLAUDE_CODE_ENABLE_FEEDBACK_SURVEY_FOR_OTEL") {
-			return true
+	if terminal {
+		for _, key := range []string{"TERM", "COLORTERM", "SHELL", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"} {
+			allowed[key] = true
 		}
-		for _, key := range keys {
-			if KeyEqual(name, key) {
-				return true
-			}
+	}
+	var env []string
+	for _, entry := range source {
+		key, _, ok := strings.Cut(entry, "=")
+		if ok && AllowedKey(key, allowed) {
+			env = append(env, entry)
 		}
-		return false
-	})
-	for _, key := range keys {
-		env = append(env, key+"=1")
+	}
+	// Leave TZ unset so the CLI reads the host's system zone, independent of
+	// the requesting client or an SSH session's environment.
+	// 不传 TZ，由 CLI 使用宿主机系统时区，避免继承请求或 SSH 会话的时区。
+	env = append(env, "LANG=C.UTF-8", "LC_ALL=C.UTF-8",
+		"DISABLE_ERROR_REPORTING=1", "DISABLE_FEEDBACK_COMMAND=1", "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1")
+	if !enableTelemetry {
+		env = append(env, "DISABLE_TELEMETRY=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
+			"CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF=1")
 	}
 	return env
 }

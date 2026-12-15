@@ -1,0 +1,200 @@
+package runtime
+
+import (
+	"bytes"
+	"encoding/json"
+	"encoding/json/jsontext"
+	"errors"
+	"io"
+	"regexp"
+	"strings"
+	"time"
+)
+
+var errClaudeContext = errors.New("unsupported Claude context")
+var claudeKeySeparators = strings.NewReplacer("_", "", "-", "", ".", "", " ", "")
+var claudeBetaName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,127}$`)
+
+// ForClaudeCLI removes caller context before dispatch and again at the process
+// boundary. The original request remains available for other runtime kinds.
+// ForClaudeCLI 在隧道发送前和进程启动前分别隔离调用方信息，不修改其他候选使用的原始请求。
+func (r MessagesRequest) ForClaudeCLI() (MessagesRequest, error) {
+	reject := &RuntimeError{Code: ErrorCapability, Message: "capability_rejected: unsupported Claude Messages request"}
+	r.Headers = nil // No arbitrary Anthropic-* extensions, including newly introduced ones.
+	if r.ValidateProtocol() != nil {
+		return MessagesRequest{}, reject
+	}
+	if r.APIVersion != "" {
+		if _, err := time.Parse(time.DateOnly, r.APIVersion); err != nil {
+			return MessagesRequest{}, reject
+		}
+	}
+	for feature := range strings.SplitSeq(r.BetaFeatures, ",") {
+		if r.BetaFeatures != "" && !claudeBetaName.MatchString(strings.TrimSpace(feature)) {
+			return MessagesRequest{}, reject
+		}
+	}
+	// jsontext rejects duplicate (including escaped) names and avoids decoding
+	// numbers to float64. Reuse the original bytes if no member was removed.
+	d := jsontext.NewDecoder(bytes.NewBuffer(r.JSON))
+	var buf bytes.Buffer
+	f := claudeDocumentFilter{raw: r.JSON, in: d, out: jsontext.NewEncoder(&buf), native: r.Native}
+	if d.PeekKind() != '{' || f.copyValue("", false) != nil || d.SkipValue() != io.EOF {
+		return MessagesRequest{}, reject
+	}
+	if f.changed {
+		r.JSON = bytes.TrimSpace(buf.Bytes())
+	}
+	return r, nil
+}
+
+type claudeDocumentFilter struct {
+	raw             []byte
+	in              *jsontext.Decoder
+	out             *jsontext.Encoder
+	native, changed bool
+}
+
+func (f *claudeDocumentFilter) copyToken() error {
+	tok, err := f.in.ReadToken()
+	if err != nil {
+		return err
+	}
+	return f.out.WriteToken(tok)
+}
+
+func (f *claudeDocumentFilter) copyValue(parent string, policy bool) error {
+	kind := f.in.PeekKind()
+	if kind != '[' && kind != '{' {
+		return f.copyToken()
+	}
+	root := f.in.StackDepth() == 0
+	if err := f.copyToken(); err != nil {
+		return err
+	}
+	if kind == '[' {
+		for f.in.PeekKind() != ']' {
+			if err := f.copyValue(parent, policy); err != nil {
+				return err
+			}
+		}
+	} else {
+		objectStart := f.in.InputOffset() - 1
+		for f.in.PeekKind() != '}' {
+			if err := f.copyMember(parent, objectStart, root, policy); err != nil {
+				return err
+			}
+		}
+	}
+	return f.copyToken()
+}
+
+func (f *claudeDocumentFilter) copyMember(parent string, objectStart int64, root, policy bool) error {
+	name, err := f.in.ReadToken()
+	if err != nil {
+		return err
+	}
+	key := name.String()
+	if clientContextField(key) {
+		// Never silently rewrite an opaque safety policy.
+		if policy {
+			return errClaudeContext
+		}
+		f.changed = true
+		if root && !f.native && key == "metadata" {
+			return f.copyChatMarker()
+		}
+		return f.in.SkipValue()
+	}
+	if root && !claudeInferenceField(key) {
+		return errClaudeContext
+	}
+	if err := f.out.WriteToken(name); err != nil {
+		return err
+	}
+
+	// Treat only tool payloads and JSON schemas as application data. A property
+	// called "location" in a weather tool's schema must survive unchanged.
+	if !policy && (parent == "content" && key == "input" && isToolUseObject(f.raw[objectStart:]) ||
+		parent == "tools" && (key == "input_schema" || key == "input_examples") ||
+		(parent == "format" || parent == "output_format") && key == "schema") {
+		value, err := f.in.ReadValue()
+		if err != nil {
+			return err
+		}
+		return f.out.WriteValue(value)
+	}
+	return f.copyValue(key, policy || key == "safeguards")
+}
+
+// The block type can come after input. Read only the enclosing object, and
+// only when we encounter an input field in message content.
+func isToolUseObject(raw []byte) bool {
+	var block struct {
+		Type string `json:"type"`
+	}
+	if json.NewDecoder(bytes.NewReader(raw)).Decode(&block) != nil {
+		return false
+	}
+	switch block.Type {
+	case "tool_use", "server_tool_use", "mcp_tool_use":
+		return true
+	}
+	return false
+}
+
+// Only the compatibility bridge uses this boolean for tool continuation.
+func (f *claudeDocumentFilter) copyChatMarker() error {
+	value, err := f.in.ReadValue()
+	if err != nil {
+		return err
+	}
+	var marker struct {
+		Chat bool `json:"aisw_chat_completions"`
+	}
+	if json.Unmarshal(value, &marker) != nil || !marker.Chat {
+		return nil
+	}
+	if err := f.out.WriteToken(jsontext.String("metadata")); err != nil {
+		return err
+	}
+	return f.out.WriteValue([]byte(`{"aisw_chat_completions":true}`))
+}
+
+// Only reviewed inference fields may enter CLAUDE_CODE_EXTRA_BODY. inference_geo
+// selects the processing region, not the caller's location.
+func claudeInferenceField(key string) bool {
+	switch key {
+	case "model", "messages", "system", "max_tokens", "stream", "stop_sequences",
+		"temperature", "top_p", "top_k", "tools", "tool_choice", "thinking",
+		"output_config", "output_format", "cache_control", "container", "context_management",
+		"inference_geo", "mcp_servers", "service_tier", "speed", "safeguards", "compaction":
+		return true
+	}
+	return false
+}
+
+func clientContextField(name string) bool {
+	key := strings.ToLower(claudeKeySeparators.Replace(name))
+	switch key {
+	case "user", "client", "device", "userid", "useragent", "clientid", "deviceid", "usercontext", "clientcontext", "devicecontext",
+		"promptcachekey", "session", "clientenv", "userenv", "clientenvironment", "userenvironment", "sessioncontext",
+		"clientinfo", "deviceinfo", "userinfo", "requestheaders", "clientheaders", "forwardedfor", "xforwardedfor",
+		"cfconnectingip", "cfipcountry", "trueclientip", "fastlyclientip", "xclusterclientip", "xff":
+		return true
+	}
+	for _, prefix := range []string{"http", "anthropic", "x", "original", "forwarded", "end", "user", "client", "request", "device", "remote", "source", "real", "geoip", "geo"} {
+		if strings.HasPrefix(key, prefix) && key != prefix {
+			key = strings.TrimPrefix(key, prefix)
+		}
+	}
+	switch key {
+	case "metadata", "ip", "ipaddress", "ipv4", "ipv6", "addr", "address", "forwarded", "forwardedfor",
+		"timezone", "timezoneid", "timezoneoffset", "tz", "tzoffset", "utcoffset", "locale", "acceptlanguage",
+		"location", "geolocation", "geo", "geoip", "coordinates", "gps", "latitude", "longitude",
+		"lat", "lon", "lng", "city", "country", "countrycode", "region", "regioncode", "postalcode", "zipcode",
+		"sessionid", "accountid", "fingerprint":
+		return true
+	}
+	return false
+}

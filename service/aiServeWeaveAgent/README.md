@@ -44,6 +44,12 @@ Claude Code 每次优先查询实时额度。Agent 重启后，如果登录验�
 
 ## Claude Code 隐私设置
 
+`kind: claude` 在 Gateway 选路后和 Agent 启动 CLI 前各过滤一次客户端信息。调用方的 `metadata`、搜索工具的 `user_location`、IP、时区、定位和自定义请求头不会作为客户端元数据传入 CLI。额外的协议字段需经审核才能加入[允许列表](../../common/runtime/claude_privacy.go)。详细规则见[客户端信息隔离](claudecode/README.md#客户端信息隔离)。
+
+后台进程和本机 `7x-agent -pty claude` 使用宿主机系统时区。Agent 不设置 `TZ`，不继承 SSH 连接信息，也不使用客户端时区。语言环境统一为 `C.UTF-8`。这项隔离始终生效，即使节点开启了遥测。
+
+保护范围限于平台转交的客户端信息。正文、系统提示、工具参数与结果、附件内容及其中的 EXIF 数据仍可能包含位置或身份信息。客户端应在提交前清理这些内容。CLI 可访问运行它的主机允许的资源，上游能看到 Agent 的网络出口 IP。若客户端与 Agent 共享出口，上游看到的地址可能相同。
+
 升级并重启 Agent 后，后台 Claude Code 默认关闭遥测、错误报告、反馈调查和非必要流量。额度查询始终关闭遥测。已有节点如设置了 `cli_telemetry: true`，请删除该行或改成 `false`，让推理进程也使用默认设置。详见 [CLI 遥测](claudecode/README.md#cli-遥测默认关闭)。
 
 后台使用非交互模式。本机 `7x-agent -pty claude` 关闭非必要流量和加载提示。Claude Code 没有公开的好友邀请或全部推广提示总开关，仍可能出现内置提示。直接启动的 `claude` 和 IDE 扩展不受影响。

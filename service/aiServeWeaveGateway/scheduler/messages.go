@@ -37,6 +37,13 @@ func (s *Scheduler) CountMessagesTokens(ctx context.Context, req runtime.Message
 		}
 		target := req
 		target.Model = c.Model
+		if c.Kind == runtime.KindClaude {
+			var err error
+			target, err = target.ForClaudeCLI()
+			if err != nil {
+				return runtime.MessagesTokenCount{}, err
+			}
+		}
 		result, err := s.server.Runtime(c.NodeID, c.RuntimeID).CountMessagesTokens(ctx, target)
 		s.metrics.Dispatch(c, err)
 		s.logDispatchDecision(ctx, "messages_count_tokens", c, err)
@@ -115,6 +122,13 @@ func (s *Scheduler) Messages(ctx context.Context, c Candidate, req runtime.Messa
 	// 续接可以绑定旧运行时，绕过候选筛选。
 	if node, ok := s.server.SchedNode(c.NodeID); ok && claudeRestricted(node.CLIUsage, c.RuntimeID) {
 		return nil, ErrModelUnavailable
+	}
+	if c.Kind == runtime.KindClaude {
+		var err error
+		req, err = req.ForClaudeCLI()
+		if err != nil {
+			return nil, err
+		}
 	}
 	req.Model = c.Model
 	return s.server.Runtime(c.NodeID, c.RuntimeID).Messages(ctx, req)

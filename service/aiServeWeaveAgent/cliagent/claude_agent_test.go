@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -80,6 +81,27 @@ func TestAgentRelayRejectsRedirect(t *testing.T) {
 	err := r.relayMessages(&call{ctx: t.Context()}, "deepseek-flash", map[string]json.RawMessage{}, json.NewEncoder(io.Discard), &runtime.Usage{})
 	if !errors.Is(err, ErrTurn) {
 		t.Fatalf("unexpected error %v", err)
+	}
+}
+
+func TestClaudeContainerPrivacy(t *testing.T) {
+	t.Setenv("TZ", "private-client-marker")
+	args := sandboxArgs("test")
+	if slices.Contains(args, "TZ=private-client-marker") {
+		t.Fatal("container inherited client time zone")
+	}
+	if zone := hostZoneName(); zone != "" && !slices.Contains(args, "TZ="+zone) {
+		t.Fatal("container lost the host zone")
+	}
+	for _, want := range []string{"--network=none", "LANG=C.UTF-8", "LC_ALL=C.UTF-8"} {
+		if !slices.Contains(args, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	for i, arg := range args {
+		if arg == "--env" && !strings.Contains(args[i+1], "=") {
+			t.Error("container inherits a host variable")
+		}
 	}
 }
 

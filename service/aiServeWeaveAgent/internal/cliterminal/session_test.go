@@ -186,9 +186,26 @@ func TestEscapeKey(t *testing.T) {
 }
 
 func TestClaudePrivacy(t *testing.T) {
+	for _, key := range []string{"SSH_CLIENT", "SSH_CONNECTION", "CLIENT_IP", "LC_TIME", "GEOIP_CITY", "HTTP_X_FORWARDED_FOR", "ANTHROPIC_CUSTOM_HEADERS", "CLAUDE_CODE_EXTRA_BODY"} {
+		t.Setenv(key, "private-client-marker")
+	}
+	hostClock := exec.Command("date", "+%z")
+	hostClock.Env = []string{"PATH=/bin:/usr/bin"}
+	offset, err := hostClock.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TZ", "Pacific/Chatham")
+	t.Setenv("LANG", "zh_TW.UTF-8")
+	t.Setenv("TERM", "xterm-256color")
 	t.Setenv("DISABLE_ERROR_REPORTING", "")
 	t.Setenv("CLAUDE_CODE_ENABLE_FEEDBACK_SURVEY_FOR_OTEL", "1")
 	fakeCLI(t, "claude", `
+if env | grep -q private-client-marker; then exit 1; fi
+test -z "${TZ+x}"
+test "$LC_ALL" = C.UTF-8
+test "$LANG" = C.UTF-8
+test "$TERM" = xterm-256color
 test "$DISABLE_ERROR_REPORTING" = 1
 test "$DISABLE_TELEMETRY" = 1
 test "$CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" = 1
@@ -196,11 +213,13 @@ test "$CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY" = 1
 test -z "${CLAUDE_CODE_ENABLE_FEEDBACK_SURVEY_FOR_OTEL:-}"
 test "$1" = --settings
 test "$2" = '{"spinnerTipsEnabled":false}'
-printf private
+printf 'private %s' "$(date +%z)"
 `)
-	waitScreen(t, session(t, "claude"), "private")
+	waitScreen(t, session(t, "claude"), "private "+strings.TrimSpace(string(offset)))
 	fakeCLI(t, "codex", `
 test "$#" = 0
+test "$TZ" = Pacific/Chatham
+test "$SSH_CLIENT" = private-client-marker
 test "$DISABLE_ERROR_REPORTING" = ""
 test "$CLAUDE_CODE_ENABLE_FEEDBACK_SURVEY_FOR_OTEL" = 1
 printf unchanged

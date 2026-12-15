@@ -161,6 +161,7 @@ func TestNativeCLISafeguardsContract(t *testing.T) {
 		}
 		var expected map[string]json.RawMessage
 		_ = json.Unmarshal(data, &expected)
+		delete(expected, "metadata")
 		expected["stream"] = json.RawMessage(`true`)
 		for key, value := range expected {
 			if canonical(value) != canonical(actual.document[key]) {
@@ -172,6 +173,9 @@ func TestNativeCLISafeguardsContract(t *testing.T) {
 			return
 		}
 		encoded, _ := json.Marshal(actual.document)
+		if bytes.Contains(encoded, []byte("caller-metadata")) {
+			t.Fatal("CLI forwarded caller metadata")
+		}
 		if bytes.Contains(encoded, []byte("AGENT_LOCAL_INSTRUCTIONS_MUST_NOT_LEAK")) || bytes.Contains(encoded, []byte("Continue the supplied native Messages request.")) {
 			t.Fatal("local instructions or compatibility input reached the native document")
 		}

@@ -165,8 +165,12 @@ func TestNativeCLILostReplyContract(t *testing.T) {
 		if err != nil || !bytes.Contains(body, []byte("lost-reply-marker")) {
 			t.Error("incomplete request")
 		}
-		if r.Header.Get("Anthropic-Version") != "2023-06-01" || r.Header.Get("Anthropic-Test-Extension") != "fixture" {
-			t.Error("CLI lost validated protocol headers")
+		if !bytes.Contains(body, []byte("web_search_20250305")) || bytes.Contains(body, []byte("private-location")) ||
+			bytes.Contains(body, []byte("Asia/Taipei")) || bytes.Contains(body, []byte("203.0.113.25")) {
+			t.Error("missing search tool or exposed client information")
+		}
+		if r.Header.Get("Anthropic-Version") != "2023-06-01" || r.Header.Get("Anthropic-Test-Extension") != "" || r.Header.Get("Anthropic-Client-Ip") != "" {
+			t.Error("CLI forwarded caller headers or lost the API version")
 		}
 		calls.Add(1)
 		conn, _, err := http.NewResponseController(w).Hijack()
@@ -185,9 +189,13 @@ func TestNativeCLILostReplyContract(t *testing.T) {
 	r.bridge.env = env
 	req := accountRequest()
 	req.APIVersion = "2023-06-01"
-	req.Headers = http.Header{"Anthropic-Test-Extension": {"fixture"}}
+	req.Headers = http.Header{"Anthropic-Test-Extension": {"fixture"}, "Anthropic-Client-Ip": {"203.0.113.25"}}
 	req.Model = "claude-sonnet-4-6"
-	req.JSON = bytes.ReplaceAll(req.JSON, []byte("fixture"), []byte("lost-reply-marker"))
+	req.JSON = json.RawMessage(`{"model":"claude-sonnet-4-6","max_tokens":16,
+        "messages":[{"role":"user","content":"lost-reply-marker"}],
+        "metadata":{"user_id":"203.0.113.25"},
+        "tools":[{"type":"web_search_20250305","name":"web_search",
+            "user_location":{"type":"approximate","timezone":"Asia/Taipei","city":"private-location"}}]}`)
 	r.models = map[string]struct{}{req.Model: {}}
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()

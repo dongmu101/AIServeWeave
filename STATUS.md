@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Claude Code 客户端信息隔离（2026-12-15）
+
+Gateway 与 Agent 分别过滤传给 `kind: claude` 的客户端元数据、IP、时区和定位信息。后台进程与本机 PTY 使用宿主机系统时区。共享运行时、Agent、Gateway 离线测试和 Claude Code 2.1.346 本机回环测试通过。尚未部署或使用生产账户验收。先升级并重启 Agent，再升级 Gateway。详见 [Agent 隐私设置](service/aiServeWeaveAgent/README.md#claude-code-隐私设置)。
+
 ## Claude Code 订阅直连（2026-12-15）
 
 订阅推理仍统计实际用量。Agent 从已有 CLI 输出中补齐单回合缺失的 [Token 用量](service/aiServeWeaveAgent/claudecode/README.md#推理-token-用量)，无需额外请求。补计已通过离线测试，未做真实订阅验收。
@@ -89,7 +93,7 @@ Gateway 忽略浏览器访问头，使 DeepSeek Harness 的 Claude Messages 工�
 
 ## Claude Code 原生协议扩展与计数（2026-12-09）
 
-Gateway 的原生 Messages 支持 SSE 新事件、扩展推理字段与 `anthropic-*` 推理头。`/v1/messages/count_tokens` 使用支持该能力的 Claude CLI 或 Anthropic API 上游计数，返回 `input_tokens`。需先更新 Agent，再更新 Gateway。Claude Code `2.1.340` 加模拟上游及本地隧道回归通过，生产计数待验收。详见 [Gateway](service/aiServeWeaveGateway/STATUS.md#原生协议扩展和-token-计数2026-12-09)。
+Gateway 的原生 Messages 支持 SSE 新事件、扩展推理字段与 `anthropic-*` 推理头。`kind: claude` 的当前限制见[客户端信息隔离](#claude-code-客户端信息隔离2026-12-15)。`/v1/messages/count_tokens` 使用支持该能力的 Claude CLI 或 Anthropic API 上游计数，返回 `input_tokens`。需先更新 Agent，再更新 Gateway。Claude Code `2.1.340` 加模拟上游及本地隧道回归通过，生产计数待验收。详见 [Gateway](service/aiServeWeaveGateway/STATUS.md#原生协议扩展和-token-计数2026-12-09)。
 
 ## Agent 重连期间的模型可用性（2026-12-08）
 

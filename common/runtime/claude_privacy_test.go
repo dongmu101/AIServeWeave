@@ -1,0 +1,81 @@
+package runtime_test
+
+import (
+	"bytes"
+	"net/http"
+	"strings"
+	"testing"
+
+	"AIServeWeave/common/runtime"
+)
+
+func TestClaudeClientPrivacy(t *testing.T) {
+	const raw = `{
+        "metadata":{"user_id":"private","aisw_chat_completions":true},"prompt_cache_key":"private",
+        "clientIp":"private","X-Forwarded-For":"private","remote_addr":"private","userAgent":"private",
+        "timeZone":"private","geo_location":{"latitude":"private"},"device_id":"private",
+        "messages":[{"role":"user","content":[{"type":"text","text":"<ip>","client_context":{"id":"private"},"geoip_city":"private","CF-Connecting-IP":"private","input":{"ip":"private"}}]},
+            {"role":"assistant","content":[{"input":{"country":"business","ip":9876543210123456789},"type":"tool_use"}]}],
+        "tools":[{"type":"web_search_20250305","name":"web_search","user_\u006cocation":{"city":"private","timezone":"private"}},
+                 {"name":"weather","input_schema":{"properties":{"location":{"type":"string"},"timezone":{"type":"string"}}}}],
+        "output_config":{"format":{"schema":{"properties":{"ip":{"type":"string"}}}}},
+        "inference_geo":"us","safeguards":[{"type":"dangerous_tool_use","classifier_context":{"opaque":"keep"}}]
+    }`
+	req := runtime.MessagesRequest{JSON: []byte(raw), Native: true,
+		Headers:    http.Header{"Anthropic-Client-Ip": {"private"}, "Anthropic-Future": {"private"}},
+		APIVersion: "2023-06-01", BetaFeatures: "feature-a, feature-b-2026-01-01"}
+	got, err := req.ForClaudeCLI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Headers) != 0 || got.APIVersion != req.APIVersion || got.BetaFeatures != req.BetaFeatures ||
+		bytes.Contains(got.JSON, []byte("private")) || bytes.Contains(got.JSON, []byte("metadata")) {
+		t.Fatal("unexpected caller context or protocol change")
+	}
+	for _, keep := range []string{`"text":"<ip>"`, `"country":"business","ip":9876543210123456789`,
+		`"location":{"type":"string"}`, `"timezone":{"type":"string"}`, `"ip":{"type":"string"}`,
+		`"inference_geo":"us"`, `"opaque":"keep"`, `"name":"web_search"`} {
+		if !bytes.Contains(got.JSON, []byte(keep)) {
+			t.Errorf("lost inference field %s", keep)
+		}
+	}
+	if string(req.JSON) != raw || len(req.Headers) != 2 {
+		t.Fatal("changed original candidate request")
+	}
+	again, err := got.ForClaudeCLI()
+	if err != nil || !bytes.Equal(again.JSON, got.JSON) {
+		t.Fatal("filter is not idempotent")
+	}
+}
+
+func TestClaudePrivacyCompatibility(t *testing.T) {
+	for _, body := range []string{`{ "messages" : [ ] }`, `{"messages":[],"metadata":{"aisw_chat_completions":true}}`} {
+		req := runtime.MessagesRequest{JSON: []byte(body)}
+		got, err := req.ForClaudeCLI()
+		if err != nil || string(got.JSON) != body {
+			t.Fatal("lost chat marker or changed clean document")
+		}
+	}
+	req := runtime.MessagesRequest{JSON: []byte(`{"messages":[],"metadata":{"user_id":"private","aisw_chat_completions":true}}`)}
+	got, err := req.ForClaudeCLI()
+	if err != nil || string(got.JSON) != `{"messages":[],"metadata":{"aisw_chat_completions":true}}` {
+		t.Fatal("metadata was not reduced to the chat marker")
+	}
+}
+
+func TestClaudePrivacyRejectsAmbiguousContext(t *testing.T) {
+	for _, req := range []runtime.MessagesRequest{
+		{JSON: []byte(`{"messages":[],"safeguards":[{"classifier_context":{"user_location":"private"}}]}`)},
+		{JSON: []byte(`{"messages":[],"unreviewed_field":"private"}`)},
+		{JSON: []byte(`{"messages":[],"messages":"private"}`)},
+		{JSON: []byte(`{"messages":[]} "private"`)},
+		{JSON: []byte(`{"messages":[`)},
+		{JSON: []byte(`{"messages":[]}`), APIVersion: "private"},
+		{JSON: []byte(`{"messages":[]}`), BetaFeatures: "feature,Asia/Taipei"},
+		{JSON: []byte(`{"messages":[]}`), BetaFeatures: "203.0.113.25"},
+	} {
+		if got, err := req.ForClaudeCLI(); err == nil || strings.Contains(err.Error(), "private") || len(got.JSON) != 0 {
+			t.Fatal("unsafe request accepted or error disclosed input")
+		}
+	}
+}

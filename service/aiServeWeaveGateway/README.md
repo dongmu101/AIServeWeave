@@ -1,5 +1,9 @@
 # AIServeWeave Gateway
 
+## Claude Code 客户端隐私
+
+Gateway 选中 `kind: claude` 后，在发送隧道请求前移除客户端元数据、IP、时区、搜索定位及扩展请求头。只向 Claude 传递经过校验的版本和 beta 选择。识别到安全策略含客户端隐私字段，或遇到未经审核的顶层扩展时返回 HTTP 400。其他后端继续按各自的协议处理请求。详见 [Agent 客户端信息隔离](../aiServeWeaveAgent/claudecode/README.md#客户端信息隔离)。
+
 ## Claude Code 订阅工具调用
 
 Gateway 将 Messages 流转换为 OpenAI Chat、Responses 和 Gemini 时，按请求维护工具调用顺序和参数分片。空对象占位符（包括 `{ }`）不会拼入后续 JSON。无参数调用在块结束时补齐一次 `{}`，非流式聚合也保留空对象。Gemini 需要一次提交完整的参数对象，流式转换发现 JSON 截断或类型错误时返回上游协议错误，避免发出错误的空参数调用。原生 Messages SSE 仍保留原协议事件。

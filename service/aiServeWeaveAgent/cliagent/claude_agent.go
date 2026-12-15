@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -25,13 +26,37 @@ func init() {
 	register(&cliSpec{Kind: runtime.KindClaudeCodeAgent, Label: "Claude Code Agent", Executables: []string{"docker"}})
 }
 
+// An isolated container cannot read the host's /etc/localtime. Pass only a
+// verified zone name, never a client-supplied TZ, a path or a host mount.
+// 容器无法读取宿主机的 /etc/localtime。只传递已验证的时区名，不挂载宿主机目录。
+func hostZoneName() string {
+	target, _ := os.Readlink("/etc/localtime")
+	_, zone, found := strings.Cut(target, "zoneinfo/")
+	if !found {
+		data, _ := os.ReadFile("/etc/timezone")
+		zone = strings.TrimSpace(string(data))
+	}
+	if zone == "" || zone == "Local" {
+		return ""
+	}
+	if _, err := time.LoadLocation(zone); err != nil {
+		return ""
+	}
+	return zone
+}
+
 // No host bind mounts, Docker socket, credentials or external network.
 // 镜像只读，每个请求独享临时工作区和 HOME。容器不能直接访问上游。
 func sandboxArgs(name string) []string {
-	return []string{"run", "--rm", "--name", name, "--pull=never", "--network=none", "--read-only",
+	args := []string{"run", "--rm", "--name", name, "--pull=never", "--network=none", "--read-only",
 		"--cap-drop=ALL", "--security-opt=no-new-privileges", "--user=1000:1000", "--pids-limit=128",
 		"--memory=1536m", "--cpus=2", "--tmpfs", "/tmp:rw,nosuid,nodev,size=512m,mode=1777",
-		"--env", "HOME=/tmp/home", "--workdir=/tmp", "--log-driver=none"}
+		"--env", "HOME=/tmp/home", "--env", "LANG=C.UTF-8", "--env", "LC_ALL=C.UTF-8",
+		"--workdir=/tmp", "--log-driver=none"}
+	if zone := hostZoneName(); zone != "" {
+		args = append(args, "--env", "TZ="+zone)
+	}
+	return args
 }
 
 func discoverAgent(c *call, image string, ids []string) ([]string, error) {

@@ -190,8 +190,9 @@ func TestNativeMessagesWithBrowserAccessHeader(t *testing.T) {
 		"model":"claude-x",
 		"max_tokens":1024,
 		"stream":true,
-		"tools":[{"name":"read","input_schema":{"type":"object"}}],
-		"messages":[{"role":"user","content":"Read the file"}]
+		"metadata":{"user_id":"private-client-marker"},
+        "tools":[{"name":"web_search","type":"web_search_20250305","user_location":{"type":"approximate","timezone":"Asia/Taipei","city":"private-client-marker"}}],
+        "messages":[{"role":"user","content":"Read the file"}]
 	}`
 	const inferenceHeader = "Anthropic-Future-Inference"
 	events, wantStream, _, _ := nativeScenario(1)
@@ -199,11 +200,13 @@ func TestNativeMessagesWithBrowserAccessHeader(t *testing.T) {
 		name            string
 		supportsHeaders bool
 		addInference    bool
+		otherRuntime    bool
 		wantStatus      int
 	}{
 		{name: "existing native Agent", wantStatus: http.StatusOK},
 		{name: "inference header needs support", addInference: true, wantStatus: http.StatusServiceUnavailable},
-		{name: "inference header reaches updated Agent", supportsHeaders: true, addInference: true, wantStatus: http.StatusOK},
+		{name: "Claude filters client information before the tunnel", supportsHeaders: true, addInference: true, wantStatus: http.StatusOK},
+		{name: "other native runtimes still receive extensions", otherRuntime: true, supportsHeaders: true, addInference: true, wantStatus: http.StatusOK},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			h := gatewaytest.NewHarness(t, tunnelserver.Config{})
@@ -211,7 +214,9 @@ func TestNativeMessagesWithBrowserAccessHeader(t *testing.T) {
 			front := httpapi.New(sched, httpapi.Config{Verifier: acceptingVerifier(), Logger: slog.New(slog.DiscardHandler)})
 			t.Cleanup(front.Close)
 			snap := nativeSnapshot("backend-1", "claude-x", true)
-			snap.Descriptor.Kind = rt.KindClaude
+			if !tt.otherRuntime {
+				snap.Descriptor.Kind = rt.KindClaude
+			}
 			if tt.supportsHeaders {
 				snap.Discovery.Models[0].Capabilities[rt.CapabilityMessagesProtocolHeaders] = rt.CapabilityEvidence{Level: rt.SupportSupported}
 			}
@@ -222,7 +227,12 @@ func TestNativeMessagesWithBrowserAccessHeader(t *testing.T) {
 					return err
 				}
 				wantHeaders := make(http.Header)
-				if tt.addInference {
+				if strings.Contains(string(messages.JSON), "private-client-marker") != tt.otherRuntime ||
+					strings.Contains(string(messages.JSON), "Asia/Taipei") != tt.otherRuntime ||
+					!strings.Contains(string(messages.JSON), "web_search") {
+					return errors.New("unexpected native client context on the tunnel")
+				}
+				if tt.otherRuntime && tt.addInference {
 					wantHeaders.Set(inferenceHeader, "enabled")
 				}
 				if !messages.Native || messages.APIVersion != "2023-06-01" ||
@@ -239,7 +249,14 @@ func TestNativeMessagesWithBrowserAccessHeader(t *testing.T) {
 			req.Header.Set("Anthropic-Version", "2023-06-01")
 			req.Header.Set("Anthropic-Beta", "test-beta")
 			req.Header.Set("Anthropic-Dangerous-Direct-Browser-Access", "true")
+			req.Header.Set("X-Forwarded-For", "203.0.113.25")
+			req.Header.Set("X-Real-IP", "203.0.113.25")
+			req.Header.Set("X-Timezone", "Asia/Taipei")
 			if tt.addInference {
+				if !tt.otherRuntime {
+					req.Header.Set("Anthropic-Client-Ip", "203.0.113.25")
+					req.Header.Set("Anthropic-Timezone", "Asia/Taipei")
+				}
 				req.Header.Set(inferenceHeader, "enabled")
 			}
 			rec := httptest.NewRecorder()
@@ -251,6 +268,36 @@ func TestNativeMessagesWithBrowserAccessHeader(t *testing.T) {
 				t.Fatalf("unexpected SSE response: %s", clip(rec.Body.String()))
 			}
 		})
+	}
+}
+
+func TestClaudePrivacyRejectsBeforeTunnel(t *testing.T) {
+	srv, h := newServer(t, httpapi.Config{Verifier: acceptingVerifier()})
+	snapshot := nativeSnapshot("backend-1", "claude-x", true)
+	snapshot.Descriptor.Kind = rt.KindClaude
+	connectNode(t, h, "node-a", "backend-1", snapshot, func(*tunnelv1.RequestHeaders, [][]byte, func(*tunnelv1.AgentFrame) error) error {
+		t.Error("request with protected client context entered the tunnel")
+		return errors.New("unexpected dispatch")
+	})
+	for _, field := range []string{
+		`"safeguards":[{"type":"dangerous_tool_use","classifier_context":{"client_ip":"private-client-marker"}}]`,
+		`"unreviewed_extension":{"client":"private-client-marker"}`,
+	} {
+		doc := `{"model":"claude-x","max_tokens":32,"messages":[{"role":"user","content":"hello"}],` + field + `}`
+		req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/messages", strings.NewReader(doc))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+goodKey)
+		response, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(response.Body)
+		response.Body.Close()
+		if err != nil || response.StatusCode != http.StatusBadRequest || strings.Contains(string(data), "private-client-marker") {
+			t.Fatalf("expected generic rejection, got status %d, err=%v", response.StatusCode, err)
+		}
 	}
 }
 

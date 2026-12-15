@@ -189,7 +189,7 @@ func claudeCapabilities(cfg runtime.Config) runtime.CapabilitySet {
 	profile := runtime.CapabilitySet{
 		runtime.CapabilityMessages:                {Capability: runtime.CapabilityMessages, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "local Claude Code Messages sessions"},
 		runtime.CapabilityMessagesNative:          {Capability: runtime.CapabilityMessagesNative, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "structured Messages via Claude Code CLI settings"},
-		runtime.CapabilityMessagesProtocolHeaders: {Capability: runtime.CapabilityMessagesProtocolHeaders, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "additional Anthropic inference headers on native Messages requests"},
+		runtime.CapabilityMessagesProtocolHeaders: {Capability: runtime.CapabilityMessagesProtocolHeaders, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "accepts native protocol headers and strips extensions for Claude client privacy"},
 	}
 	overrides := make(runtime.CapabilitySet, len(cfg.CapabilityOverrides))
 	for capability, level := range cfg.CapabilityOverrides {
@@ -291,13 +291,16 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 	if !r.bridge.account.restrictedAt().IsZero() {
 		return nil, accountHeld()
 	}
+	req, err := req.ForClaudeCLI()
+	if err != nil {
+		return nil, r.rejectMessages(runtime.ErrorCapability, "unsupported_request_shape", nil)
+	}
 	var parsed messagesRequest
 	if decodeMessagesRequest(req.JSON, req.Native, &parsed) != nil {
 		return nil, r.rejectMessages(runtime.ErrorCapability, "unsupported_request_shape", nil)
 	}
 	parsed.Model = req.Model
 	parsed.apiVersion, parsed.betaFeatures = req.APIVersion, req.BetaFeatures
-	parsed.protocolHeaders = req.Headers.Clone()
 	r.modelsMu.RLock()
 	_, known := r.models[req.Model]
 	r.modelsMu.RUnlock()

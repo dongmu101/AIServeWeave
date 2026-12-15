@@ -388,6 +388,9 @@ func TestClaudeCapacityBound(t *testing.T) {
 }
 
 func TestRuntimeCLIPrivacy(t *testing.T) {
+	for _, key := range []string{"USER", "LOGNAME", "SSH_CLIENT", "SSH_CONNECTION", "LANG", "LC_ALL", "LC_TIME", "TZ", "GEOIP_CITY", "HTTP_X_FORWARDED_FOR", "ANTHROPIC_CUSTOM_HEADERS", "CLAUDE_CODE_EXTRA_BODY"} {
+		t.Setenv(key, "private-client-marker")
+	}
 	for _, optIn := range []bool{false, true} {
 		cfg := runtime.Config{ID: "local", Kind: runtime.KindClaude, EnableCLITelemetry: optIn}
 		rt, err := NewFactory("unused")(cfg, runtime.Dependencies{Clock: runtime.NewSystemClock()})
@@ -397,6 +400,9 @@ func TestRuntimeCLIPrivacy(t *testing.T) {
 		r := rt.(*Runtime)
 		env := r.bridge.cliEnv()
 		r.Close()
+		if strings.Contains(strings.Join(env, "\n"), "private-client-marker") || slices.ContainsFunc(env, func(s string) bool { return strings.HasPrefix(s, "TZ=") }) || !slices.Contains(env, "LANG=C.UTF-8") || !slices.Contains(env, "LC_ALL=C.UTF-8") {
+			t.Errorf("cli_telemetry=%t: unexpected client environment", optIn)
+		}
 		for _, key := range []string{"DISABLE_TELEMETRY", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF"} {
 			if slices.Contains(env, key+"=1") == optIn {
 				t.Errorf("cli_telemetry=%t: unexpected %s", optIn, key)

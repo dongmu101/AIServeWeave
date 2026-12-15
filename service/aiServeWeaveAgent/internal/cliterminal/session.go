@@ -59,9 +59,9 @@ func validSize(cols, rows int) bool {
 	return cols > 0 && rows > 0 && cols <= 1024 && rows <= 512 && cols*rows <= 128*1024
 }
 
-// Start uses the local operator's PATH, working directory and environment.
+// Start uses the local operator's PATH, working directory and, for Claude, a filtered environment.
 // With no attached terminal CVT answers terminal queries on the child's PTY.
-// Start 使用当前操作者的 PATH、工作目录和环境。没有外部终端时由 VT 应答终端查询。
+// Start 使用当前操作者的 PATH、工作目录，Claude 仅继承筛选过的环境变量。没有外部终端时由 VT 应答终端查询。
 func Start(ctx context.Context, kind string, cols, rows int) (*Session, error) {
 	return start(ctx, kind, cols, rows, nil)
 }
@@ -84,7 +84,7 @@ func start(ctx context.Context, kind string, cols, rows int, attached *os.File) 
 	}
 	cmd.Env = os.Environ()
 	if name == "claude" {
-		cmd.Env = cliprocess.ClaudePrivacyEnv(cmd.Env, false)
+		cmd.Env = cliprocess.ClaudeTerminalEnv(cmd.Env)
 		cmd.Args = append(cmd.Args, "--settings", `{"spinnerTipsEnabled":false}`)
 	}
 	pt, err := xpty.NewPty(cols, rows)

@@ -289,15 +289,5 @@ func probeEnv(source []string) []string {
 }
 
 func cliEnvironment(source []string, enableTelemetry bool) []string {
-	allowed := map[string]bool{"PATH": true, "HOME": true, "USER": true, "LOGNAME": true, "LANG": true, "LC_ALL": true, "TMPDIR": true, "CLAUDE_CONFIG_DIR": true,
-		"HTTP_PROXY": true, "HTTPS_PROXY": true, "ALL_PROXY": true, "NO_PROXY": true, "http_proxy": true, "https_proxy": true, "all_proxy": true, "no_proxy": true,
-		"SSL_CERT_FILE": true, "SSL_CERT_DIR": true, "NODE_EXTRA_CA_CERTS": true}
-	var out []string
-	for _, entry := range source {
-		key, _, ok := strings.Cut(entry, "=")
-		if ok && cliprocess.AllowedKey(key, allowed) {
-			out = append(out, entry)
-		}
-	}
-	return cliprocess.ClaudePrivacyEnv(append(out, cliDefaults...), enableTelemetry)
+	return append(cliprocess.ClaudeBackgroundEnv(source, enableTelemetry), cliDefaults...)
 }
