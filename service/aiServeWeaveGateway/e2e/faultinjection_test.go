@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -69,6 +70,8 @@ type chaosLink struct {
 
 	mu  sync.Mutex
 	cut bool
+	// Optional gate on a single large Gateway-to-Agent transfer.
+	stall func()
 
 	stop chan struct{}
 	wg   sync.WaitGroup
@@ -118,6 +121,8 @@ func (c *chaosLink) serve(front net.Conn) {
 // back instead of forwarding or discarding them.
 func (c *chaosLink) relay(dst, src net.Conn) {
 	buf := make([]byte, 32*1024)
+	downstream := src.RemoteAddr().String() == c.target
+	forwarded := 0
 	for {
 		c.mu.Lock()
 		cut := c.cut
@@ -133,6 +138,15 @@ func (c *chaosLink) relay(dst, src net.Conn) {
 		src.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
 		n, err := src.Read(buf)
 		if n > 0 {
+			if downstream && forwarded < 64<<10 && forwarded+n >= 64<<10 {
+				c.mu.Lock()
+				stall := c.stall
+				c.mu.Unlock()
+				if stall != nil {
+					stall()
+				}
+			}
+			forwarded += n
 			if _, werr := dst.Write(buf[:n]); werr != nil {
 				return
 			}
@@ -158,6 +172,68 @@ func (c *chaosLink) close() {
 	close(c.stop)
 	c.lis.Close()
 	c.wg.Wait()
+}
+
+// Hold only the TCP connection carrying a large inference request, longer
+// than the Agent's unanswered-heartbeat threshold. No TLS parsing required.
+func TestFaultInjectionInferenceDoesNotBlockControl(t *testing.T) {
+	requireFaultInjection(t)
+	p := newPKI(t)
+	r := newReplicaOn(t, p, "replica-0", "", 0)
+	t.Cleanup(r.stop)
+	link := newChaosLink(t, r.addr)
+	const beat = 200 * time.Millisecond
+	startFIAgent(t, p, fiAgentConfig{seeds: []string{link.addr()}, heartbeatInterval: beat})
+	awaitReplicaReady(t, r)
+
+	data := make([]byte, 900_000)
+	if _, err := rand.Read(data); err != nil {
+		t.Fatal(err)
+	}
+	prompt := base64.StdEncoding.EncodeToString(data)
+	stalled, release := make(chan struct{}), make(chan struct{})
+	resume := sync.OnceFunc(func() { close(release) })
+	defer resume()
+	link.mu.Lock()
+	link.stall = sync.OnceFunc(func() { close(stalled); <-release })
+	link.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(t.Context(), waitTimeout)
+	defer cancel()
+	calls := backend.chatCalls.Load()
+	done := make(chan error, 1)
+	go func() {
+		resp, err := r.server.Runtime("mac-mini-01", "backend-1").Chat(ctx, runtime.ChatRequest{
+			Model: "e2e-model", Messages: []runtime.ChatMessage{{Role: "user", Content: prompt}},
+		})
+		if err == nil && resp.Message.Content != "echo:"+prompt {
+			err = errors.New("incomplete echo")
+		}
+		done <- err
+	}()
+	select {
+	case <-stalled:
+	case err := <-done:
+		t.Fatalf("request finished before the stall: %v", err)
+	case <-ctx.Done():
+		t.Fatal("large inference request did not reach the relay")
+	}
+	start := time.Now()
+	select {
+	case err := <-done:
+		t.Fatalf("stalled inference lost its slot after %v: %v", time.Since(start), err)
+	case <-time.After(6 * beat):
+	}
+	if info, ok := r.server.Node("mac-mini-01"); !ok || !info.Live || !info.LastHeartbeat.After(start.Add(4*beat)) {
+		t.Fatal("heartbeats stopped while the inference connection was stalled")
+	}
+	resume()
+	if err := <-done; err != nil {
+		t.Fatalf("inference after recovery: %v", err)
+	}
+	if got := backend.chatCalls.Load() - calls; got != 1 {
+		t.Fatalf("backend calls = %d, want 1", got)
+	}
 }
 
 func TestFaultInjectionNetworkPartition(t *testing.T) {

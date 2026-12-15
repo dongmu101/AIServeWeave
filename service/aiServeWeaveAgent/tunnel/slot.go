@@ -458,10 +458,10 @@ func (s *slot) match(id string) *slotRequest {
 
 // openStream opens this slot's Serve stream: a bulk slot on the transport's
 // dedicated bulk connection when it has one (BulkTransport), every other slot
-// on the shared connection.
+// on the inference connection.
 //
 // openStream 打开本槽的 Serve 流：transport 有专用 bulk 连接时（BulkTransport），bulk
-// 槽开在它上面，其余槽开在共享连接上。
+// 槽开在它上面，其余槽开在推理连接上。
 func (s *slot) openStream(ctx context.Context) (ServeStream, error) {
 	if s.class == tunnelv1.SlotClass_SLOT_CLASS_BULK {
 		if bulk, ok := s.pool.transport.(BulkTransport); ok {

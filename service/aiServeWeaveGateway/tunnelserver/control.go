@@ -262,10 +262,18 @@ type controlRecv struct {
 // just refuse the next handshake.
 func (s *Server) serveControl(n *node, session *controlSession) error {
 	recvCh := make(chan controlRecv, 1)
+	// An ACK failure or revocation can end the handler with queued frames.
+	// Unblock delivery here. gRPC cancels a pending Recv on handler return.
+	done := make(chan struct{})
+	defer close(done)
 	go func() {
 		for {
 			frame, err := session.stream.Recv()
-			recvCh <- controlRecv{frame: frame, err: err}
+			select {
+			case recvCh <- controlRecv{frame: frame, err: err}:
+			case <-done:
+				return
+			}
 			if err != nil {
 				return
 			}

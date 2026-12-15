@@ -117,7 +117,11 @@
 └─────────────────────────────┘
 ```
 
-每条隧道是完全独立的连接、独立的槽池、独立的状态机。它们唯一的交汇点是下方的 `runtime.Manager` 与各 Runtime 的 limiter——那里才是节点真实并发能力的仲裁者。
+每个 Gateway 副本对应一条逻辑隧道，各有独立的连接组、槽池和状态机。所有副本共享节点的 `runtime.Manager` 与各 Runtime 的并发限制。
+
+生产 Agent 对每个副本最多使用三条 mTLS TCP 连接。控制连接承载 `Control`、心跳和应答，推理连接承载推理槽，bulk 连接承载大文件槽。后两条按需建立。三条连接使用同一节点身份和端口，必须到达同一个 Gateway 副本。若入口有负载均衡，请为每个副本配置可独立寻址的端点。
+
+推理连接发生 TCP 重传时，心跳应答可以通过控制连接继续到达。三条连接仍共享物理带宽，整条链路中断时仍会触发原有重连流程。控制会话失效后旧槽会被回收。可用 `TestFaultInjectionInferenceDoesNotBlockControl` 验证单独暂停推理连接、恢复传输和后端执行次数。
 
 一次流式推理的完整路径：
 
@@ -329,7 +333,7 @@ payload 统一使用 protobuf 消息，与 `runtime` 包的 Go 类型一一对�
 
 ### HTTP/2 流控窗口
 
-Agent 拨号时为 Gateway 发来的数据通告固定的 HTTP/2 窗口（`client.go` 的 `tunnelStreamWindow` / `tunnelConnWindow`）：每个流的窗口等于 `MaxTunnelMessageBytes`，连接窗口为它的两倍，主连接与 bulk 连接相同。gRPC 默认起始窗口只有 64 KiB，Gateway 每发完 64 KiB 就要等一个往返的 `WINDOW_UPDATE`，跨地域时大请求要多付好几个往返才能送到 Agent。
+Agent 拨号时为 Gateway 发来的数据通告固定的 HTTP/2 窗口（`client.go` 的 `tunnelStreamWindow` / `tunnelConnWindow`）：每个流的窗口等于 `MaxTunnelMessageBytes`，连接窗口为它的两倍，三类连接使用相同的窗口设置。gRPC 默认起始窗口只有 64 KiB，Gateway 每发完 64 KiB 就要等一个往返的 `WINDOW_UPDATE`，跨地域时大请求要多付好几个往返才能送到 Agent。
 
 - **实测（2026-11-27）。** 日本的 Agent 节点到 Gateway 往返约 350 ms，未压缩的请求 payload 超过 64 KiB 后，从 Gateway 派发到 Agent 开始处理的 p50 从 0.36 s 升到 0.8–1.0 s，2–4 MB 时到 1.7 s，4 MB 以上到 3.2 s，与连接是否空闲无关。在每个方向加 50 ms 延迟的回环链路上，默认窗口送达 1 MiB 要 7 个往返、4 MiB 要 13 个；固定窗口下 1 KiB 到 32 MiB 都在一个往返左右完成。
 - **窗口是额度，不是缓冲。** 只有 Gateway 实际发来的字节才占内存，gRPC 本就要攒齐整条消息才交付，单条消息的内存峰值不变。固定窗口会关闭 gRPC 的 BDP 估算，它的上限（16 MiB）本就低于这里的值。
@@ -570,7 +574,7 @@ per_replica_max = max(min_slots, ceil(node_total_slots / active_replica_count))
 - 单槽连续服务 200 个请求或存活超过 1h 后主动重建，避免长连接上的隐性状态累积。
 - 一个请求异常（panic、协议错误、解码失败）只作废该槽，不影响同一 TCP 连接上的其他槽。
 
-**为什么不是单流多路复用？** 把所有请求塞进一条 `Control` 式的双向流，需要自研 `stream_id`、分片调度和应用层窗口；更致命的是一条 gRPC 流内的消息严格有序，一次 500MB 的产物下载会把后面排队的 SSE token 全部阻塞。一槽一请求让每个请求各自占据一条 HTTP/2 stream，天然获得独立流控窗口，帧在 TCP 连接上按 HTTP/2 的调度交错发送，互不阻塞。代价是需要维护槽池水位——这比自研流控便宜得多。
+**为什么不是单流多路复用？** 把所有请求塞进一条 `Control` 式的双向流，需要自研 `stream_id`、分片调度和应用层窗口；更致命的是一条 gRPC 流内的消息严格有序，一次 500MB 的产物下载会把后面排队的 SSE token 全部阻塞。一槽一请求让每个请求各自占据一条 HTTP/2 stream，获得独立的流控窗口。同一连接内的流仍共享连接窗口，TCP 丢包时可能一起等待重传。代价是需要维护槽池水位——这比自研流控便宜得多。
 
 ## Agent 侧请求分发
 
@@ -1075,7 +1079,7 @@ go test -race ./service/aiServeWeaveAgent/...
 | --- | --- | --- | --- |
 | 槽复用导致迟到 `Cancel` 误杀新请求 | 用户请求被无故中断 | 每帧携带 `request_id`，不匹配即丢弃 | 已缓解 |
 | 大产物传输挤占推理槽 | TTFT 劣化 | `SLOT_CLASS_BULK` 物理隔离 + 独立配额 | 已缓解 |
-| 单 TCP 连接丢包引发该副本全部槽卡顿 | 到该副本的请求延迟抖动 | 多副本天然分散：其他副本的隧道是独立 TCP 连接，不受影响；同一副本内 bulk 槽另用一条 TCP 连接，大产物传输的重传不阻塞推理流 | 已缓解 |
+| 推理连接丢包 | 同一副本的推理槽可能一起卡顿 | 控制、推理和 bulk 各自建连，心跳应答无需等待推理数据重传 | 已缓解 |
 | 隧道连接数随副本数线性增长 | 家用 Mac 的 FD 与内存压力 | 每副本 `min_slots=2`；`max_gateways=16` 兜底；副本数 ≤ 10 时总流数在 30 条量级 | 已缓解 |
 | 槽位软配额总和超过节点真实并发 | 多副本同时派活触碰 limiter 上限 | 有意为之：limiter 返回背压，Gateway 换节点且不计入熔断 | 已接受 |
 | 名册被污染或配置错误 | Agent 向非预期地址发起连接 | 名册经 mTLS 信道下发；endpoint 格式校验 + `max_gateways` 截断 | 已缓解 |
@@ -1101,7 +1105,7 @@ go test -race ./service/aiServeWeaveAgent/...
 
 1. **独立 Tunnel Hub。** 触发条件：Gateway 副本数超过 10、节点数超过 200，或 Agent 侧出现维持多条隧道的 FD/内存压力。届时把隧道终结从 Gateway 剥离到 Hub 集群，Gateway 按一致性哈希 `node_id` 找到持有隧道的 Hub。代价是每个请求多一跳内网转发，因此不到触发条件不做。
 2. **跨副本的精确并发协调**，用共享计数替代当前的"软配额 + limiter 兜底"。只有在 `tunnel_limiter_rejections_total` 高到影响调度效率时才值得做。
-3. **单副本多 TCP 连接分散推理槽**，进一步规避单连接的 TCP 层队头阻塞。bulk 槽已经独立成第二条连接（`BulkTransport`）；推理槽之间仍共用一条，多副本已经提供了一层天然分散，优先级不高。
+3. **单副本多 TCP 连接分散推理槽**，进一步规避单连接的 TCP 层队头阻塞。控制与 bulk 已各自独立建连，同一副本的推理槽之间仍共用一条连接。
 4. **QUIC 传输**，在弱网和移动网络下改善丢包恢复；需评估 gRPC-over-QUIC 的生态成熟度。
 5. **跨地域副本的就近连接**，Agent 优先连接同地域副本，远端副本作为备份。需要名册携带地域标签。
 6. **在途请求续传**，为非流式和尚未 `Committed` 的流式请求提供跨连接恢复——多副本下还可以尝试跨副本恢复。

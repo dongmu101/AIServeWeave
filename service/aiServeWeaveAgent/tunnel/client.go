@@ -1019,21 +1019,18 @@ func setDefaultDuration(d *time.Duration, def time.Duration) {
 // gRPC transport
 // -----------------------------------------------------------------------
 
-// grpcTransport is the production Transport: gRPC connections to one
-// replica, always mTLS, with HTTP/2 keepalive tuned for home routers. conn
-// carries Control and inference slots; bulkConn is a second TCP connection
-// for bulk slots only (see BulkTransport).
-//
-// grpcTransport 是生产用的 Transport：到一个副本的 gRPC 连接，始终 mTLS，HTTP/2
-// keepalive 按家用路由器调校。conn 承载 Control 与推理槽；bulkConn 是只给 bulk 槽用的
-// 第二条 TCP 连接（见 BulkTransport）。
+// Each replica uses independent mTLS connections for control, inference and
+// bulk. TCP retransmissions on a data connection cannot block heartbeat ACKs.
+// 每个副本的控制、推理和大文件传输独立建连，数据连接的 TCP 重传不会挡住心跳应答。
 type grpcTransport struct {
-	conn       *grpc.ClientConn
-	client     tunnelv1.TunnelClient
-	bulkConn   *grpc.ClientConn
-	bulkClient tunnelv1.TunnelClient
-	timing     *grpcConnectTiming
-	path       string
+	controlConn     *grpc.ClientConn
+	controlClient   tunnelv1.TunnelClient
+	inferenceConn   *grpc.ClientConn
+	inferenceClient tunnelv1.TunnelClient
+	bulkConn        *grpc.ClientConn
+	bulkClient      tunnelv1.TunnelClient
+	timing          *grpcConnectTiming
+	path            string
 }
 
 // NewGRPCTransport dials one Gateway replica with the node identity. The
@@ -1073,34 +1070,41 @@ func newGRPCTransport(endpoint string, id *Identity, keepaliveInterval, keepaliv
 		}
 	}
 	controlCreds := &timedTunnelCredentials{TransportCredentials: creds, timing: timing}
-	conn, err := newClientConn(endpoint, controlDial, tunnelDialOptions(controlCreds, keepaliveInterval, keepaliveTimeout)...)
+	controlConn, err := newClientConn(endpoint, controlDial, tunnelDialOptions(controlCreds, keepaliveInterval, keepaliveTimeout)...)
 	if err != nil {
 		return nil, connError(err)
 	}
-	// Each ClientConn owns its own TCP connection, so this one keeps bulk
-	// transfers' retransmissions off the inference streams. Both are lazy:
-	// the bulk connection is dialled when the first bulk slot opens.
-	// 每个 ClientConn 拥有自己的 TCP 连接，因此这一条让 bulk 传输的重传不落在推理流上。
-	// 两者都是惰性的：bulk 连接在第一个 bulk 槽打开时才拨号。
-	bulkConn, err := newClientConn(endpoint, dial, tunnelDialOptions(creds, keepaliveInterval, keepaliveTimeout)...)
+	// Data connections dial lazily when their first slot opens. Only control
+	// records connect timings, including when using the direct network path.
+	// 数据连接在各自首个槽打开时拨号。默认和直连路径都只对控制连接计时。
+	openData := func() (*grpc.ClientConn, error) {
+		return newClientConn(endpoint, dial, tunnelDialOptions(creds, keepaliveInterval, keepaliveTimeout)...)
+	}
+	inferenceConn, err := openData()
 	if err != nil {
-		_ = conn.Close()
+		_ = controlConn.Close()
+		return nil, connError(err)
+	}
+	bulkConn, err := openData()
+	if err != nil {
+		_ = inferenceConn.Close()
+		_ = controlConn.Close()
 		return nil, connError(err)
 	}
 	return &grpcTransport{
-		conn:       conn,
-		client:     tunnelv1.NewTunnelClient(conn),
-		bulkConn:   bulkConn,
-		bulkClient: tunnelv1.NewTunnelClient(bulkConn),
-		timing:     timing,
-		path:       path,
+		controlConn:     controlConn,
+		controlClient:   tunnelv1.NewTunnelClient(controlConn),
+		inferenceConn:   inferenceConn,
+		inferenceClient: tunnelv1.NewTunnelClient(inferenceConn),
+		bulkConn:        bulkConn,
+		bulkClient:      tunnelv1.NewTunnelClient(bulkConn),
+		timing:          timing,
+		path:            path,
 	}, nil
 }
 
-// tunnelDialOptions are the options both of a transport's connections dial
-// with; only the credentials differ between production and tests.
-//
-// tunnelDialOptions 是 transport 两条连接共用的拨号选项；生产与测试之间只有凭据不同。
+// tunnelDialOptions applies the same transport settings to all three connections.
+// tunnelDialOptions 为三条连接应用相同的传输设置。
 func tunnelDialOptions(creds credentials.TransportCredentials, keepaliveInterval, keepaliveTimeout time.Duration) []grpc.DialOption {
 	return []grpc.DialOption{
 		grpc.WithTransportCredentials(creds),
@@ -1126,11 +1130,11 @@ func tunnelDialOptions(creds credentials.TransportCredentials, keepaliveInterval
 func (t *grpcTransport) Control(ctx context.Context) (ControlStream, error) {
 	timing, ok := ctx.Value(connectTimingKey{}).(*connectTiming)
 	if !ok {
-		return t.client.Control(ctx)
+		return t.controlClient.Control(ctx)
 	}
-	state := t.conn.GetState()
+	state := t.controlConn.GetState()
 	start := time.Now()
-	stream, err := t.client.Control(ctx)
+	stream, err := t.controlClient.Control(ctx)
 	end := time.Now()
 	timing.attrs = append(timing.attrs, slog.String("path", t.path), slog.String("grpc_state_at_start", state.String()))
 	timing.attrs = append(timing.attrs, t.timing.attrs(start, end, err == nil)...)
@@ -1138,7 +1142,7 @@ func (t *grpcTransport) Control(ctx context.Context) (ControlStream, error) {
 }
 
 func (t *grpcTransport) Serve(ctx context.Context) (ServeStream, error) {
-	return t.client.Serve(ctx)
+	return t.inferenceClient.Serve(ctx)
 }
 
 // ServeBulk implements BulkTransport.
@@ -1147,5 +1151,5 @@ func (t *grpcTransport) ServeBulk(ctx context.Context) (ServeStream, error) {
 }
 
 func (t *grpcTransport) Close() error {
-	return errors.Join(t.conn.Close(), t.bulkConn.Close())
+	return errors.Join(t.controlConn.Close(), t.inferenceConn.Close(), t.bulkConn.Close())
 }

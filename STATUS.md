@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## 隧道心跳与推理分开建连（2026-12-15）
+
+更新 [Agent](service/aiServeWeaveAgent/README.md#隧道连接) 即可拆分控制和推理连接。Gateway 另修复控制会话退出时的接收协程泄漏。已通过本机 mTLS 故障注入，未部署，生产 VS Code 多图请求待验收。
+
 ## Agent 隧道控制流无应答（2026-12-15）
 
 修复启用[网络直连兜底](service/aiServeWeaveAgent/README.md#网络直连兜底)后，心跳或 HelloAck 超时仍反复使用原路径的问题。仅需更新 Agent。已本地验证重连行为，生产大请求传输尚未验收。

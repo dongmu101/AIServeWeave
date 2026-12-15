@@ -68,8 +68,8 @@ func (p transportPhase) completedDuring(start, end time.Time) bool {
 	return !p.end.IsZero() && !p.end.Before(start) && !p.end.After(end)
 }
 
-// grpcConnectTiming observes the control/inference ClientConn. Bulk uses a
-// separate connection, so its handshakes cannot appear in these logs.
+// grpcConnectTiming observes only the control ClientConn. Inference and bulk
+// handshakes run on separate connections and never appear in these logs.
 type grpcConnectTiming struct {
 	mu         sync.Mutex
 	directDial transportPhase
