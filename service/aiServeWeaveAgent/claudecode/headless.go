@@ -140,7 +140,7 @@ func (s *messagesSession) checkInit(line []byte, tools []string, lineNumber int)
 	if required && !found {
 		// Without server metadata the actual bridge registrations are our evidence.
 		// 没有服务元数据时，以实际注册的桥接工具为准。
-		if init.Servers != nil || !slices.Contains(tools, "mcp__aisw_bridge__"+bridgeToolName(0)) {
+		if init.Servers != nil || !slices.Contains(tools, s.request.toolAliases().mcpName(s.request.Tools[0].Name)) {
 			return fail("mcp_bridge_missing")
 		}
 	}

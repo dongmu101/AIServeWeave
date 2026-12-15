@@ -1,0 +1,224 @@
+package claudecode
+
+import (
+	"encoding/json"
+	"strings"
+)
+
+// Exact spellings from https://code.claude.com/docs/en/tools-reference.
+// These are wire names only. They never grant the Agent local tool access.
+var officialTools = func() map[string]string {
+	names := map[string]string{
+		"read_file": "Read", "write_file": "Write", "edit_file": "Edit",
+	}
+	for _, name := range []string{
+		"Agent", "Artifact", "AskUserQuestion", "Bash", "CronCreate", "CronDelete",
+		"CronList", "Edit", "EndConversation", "EnterPlanMode", "EnterWorktree", "ExitPlanMode",
+		"ExitWorktree", "Glob", "Grep", "ListAgents", "ListMcpResourcesTool", "ListPlugins",
+		"ListSkills", "LSP", "Monitor", "NotebookEdit", "PowerShell", "propose_skills",
+		"PushNotification", "Read", "ReadMcpResourceTool", "RemoteTrigger", "REPL", "ReportFindings",
+		"ScheduleWakeup", "SearchPlugins", "SearchSkills", "SendFeedback", "SendMessage", "SendUserFile",
+		"ShareOnboardingGuide", "Skill", "SubagentHandback", "SuggestPluginInstall", "SuggestSkills", "TaskCreate",
+		"TaskGet", "TaskList", "TaskOutput", "TaskStop", "TaskUpdate", "TodoWrite",
+		"ToolSearch", "WaitForMcpServers", "WebFetch", "WebSearch", "Workflow", "Write",
+	} {
+		names[strings.ToLower(name)] = name
+		var snake strings.Builder
+		for i, r := range name {
+			if i > 0 && r >= 'A' && r <= 'Z' && name[i-1] >= 'a' && name[i-1] <= 'z' {
+				snake.WriteByte('_')
+			}
+			snake.WriteRune(r)
+		}
+		names[strings.ToLower(snake.String())] = name
+	}
+	return names
+}()
+
+type toolAliases map[string]string
+
+func (a toolAliases) name(original string) string {
+	if name, ok := a[original]; ok {
+		return name
+	}
+	return original
+}
+
+func (a toolAliases) reverse() toolAliases {
+	if len(a) == 0 {
+		return nil
+	}
+	out := make(toolAliases, len(a))
+	for caller, upstream := range a {
+		out[upstream] = caller
+	}
+	return out
+}
+
+// Preserve opaque safeguard provenance and typed API tools. When two names
+// would collide, leave just that group unchanged regardless of input order.
+// 策略上下文与带版本的 API 工具保留原名。重名只影响冲突组，不依赖工具顺序。
+func (r messagesRequest) toolAliases() toolAliases {
+	if len(r.Tools) == 0 || len(r.Safeguards) > 0 {
+		return nil
+	}
+	targets := make(map[string]int, len(r.Tools))
+	var aliases toolAliases
+	for _, t := range r.Tools {
+		name := t.Name
+		if t.Type == "" || t.Type == "custom" {
+			if official := officialTools[strings.ToLower(name)]; official != "" && official != name {
+				if aliases == nil {
+					aliases = make(toolAliases)
+				}
+				aliases[name] = official
+				name = official
+			}
+		}
+		targets[name]++
+	}
+	for name, official := range aliases {
+		if targets[official] > 1 || targets[name] > 0 {
+			delete(aliases, name)
+		}
+	}
+	return aliases
+}
+
+const bridgeToolPrefix = "mcp__aisw_bridge__"
+
+func (a toolAliases) mcpName(name string) string { return bridgeToolPrefix + a.name(name) }
+
+// Names become part of the CLI's comma-separated permission rules. Never
+// treat a client-supplied rule, wildcard or separator as a tool identifier.
+func validBridgeToolName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, c := range name {
+		if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.') {
+			return false
+		}
+	}
+	return true
+}
+
+type toolObject = map[string]json.RawMessage
+
+func (a toolAliases) field(obj toolObject, key string) bool {
+	var name string
+	if json.Unmarshal(obj[key], &name) != nil {
+		return false
+	}
+	if alias, ok := a[name]; ok {
+		obj[key] = mustMarshal(alias)
+		return true
+	}
+	return false
+}
+
+// Only visit protocol-defined references. Never search/replace arbitrary
+// text, tool inputs, descriptions, schemas or user-provided JSON results.
+func (a toolAliases) block(b toolObject) bool {
+	var kind string
+	_ = json.Unmarshal(b["type"], &kind)
+	switch kind {
+	case "tool_use":
+		return a.field(b, "name")
+	case "tool_reference":
+		return a.field(b, "tool_name")
+	case "tool_result":
+		var children []toolObject
+		if json.Unmarshal(b["content"], &children) == nil && a.references(children) {
+			b["content"] = mustMarshal(children)
+			return true
+		}
+	case "tool_search_tool_result":
+		var result toolObject
+		var refs []toolObject
+		if json.Unmarshal(b["content"], &result) == nil && json.Unmarshal(result["tool_references"], &refs) == nil && a.references(refs) {
+			result["tool_references"] = mustMarshal(refs)
+			b["content"] = mustMarshal(result)
+			return true
+		}
+	case "tool_addition", "tool_removal":
+		var tool, definition toolObject
+		if json.Unmarshal(b["tool"], &tool) != nil {
+			return false
+		}
+		var typ string
+		_ = json.Unmarshal(tool["type"], &typ)
+		switch typ {
+		case "tool_reference":
+			if !a.field(tool, "name") {
+				return false
+			}
+		case "tool_definition":
+			if json.Unmarshal(tool["definition"], &definition) != nil || !a.field(definition, "name") {
+				return false
+			}
+			tool["definition"] = mustMarshal(definition)
+		default:
+			return false
+		}
+		b["tool"] = mustMarshal(tool)
+		return true
+	}
+	return false
+}
+
+func (a toolAliases) references(refs []toolObject) bool {
+	changed := false
+	for _, ref := range refs {
+		if string(ref["type"]) == `"tool_reference"` && a.field(ref, "tool_name") {
+			changed = true
+		}
+	}
+	return changed
+}
+
+func (a toolAliases) content(raw json.RawMessage) (json.RawMessage, bool) {
+	var list []toolObject
+	if len(a) == 0 || json.Unmarshal(raw, &list) != nil {
+		return raw, false
+	}
+	changed := false
+	for _, b := range list {
+		if a.block(b) {
+			changed = true
+		}
+	}
+	if !changed {
+		return raw, false
+	}
+	return mustMarshal(list), true
+}
+
+func (a toolAliases) native(extra map[string]any) {
+	if len(a) == 0 {
+		return
+	}
+	var tools []toolObject
+	if raw, ok := extra["tools"].(json.RawMessage); ok && json.Unmarshal(raw, &tools) == nil {
+		for _, t := range tools {
+			a.field(t, "name")
+		}
+		extra["tools"] = tools
+	}
+	var choice toolObject
+	if raw, ok := extra["tool_choice"].(json.RawMessage); ok && json.Unmarshal(raw, &choice) == nil && a.field(choice, "name") {
+		extra["tool_choice"] = choice
+	}
+}
+
+func (a toolAliases) event(raw json.RawMessage) json.RawMessage {
+	if len(a) == 0 {
+		return raw
+	}
+	var event, block toolObject
+	if json.Unmarshal(raw, &event) != nil || json.Unmarshal(event["content_block"], &block) != nil || !a.block(block) {
+		return raw
+	}
+	event["content_block"] = mustMarshal(block)
+	return mustMarshal(event)
+}

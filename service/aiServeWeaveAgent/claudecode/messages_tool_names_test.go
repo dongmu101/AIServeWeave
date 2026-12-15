@@ -6,15 +6,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"AIServeWeave/common/runtime"
 )
 
-const harnessTools = `[{"name":"read","input_schema":{"type":"object"}},{"name":"bash","input_schema":{"type":"object"}},{"name":"web_fetch","input_schema":{"type":"object"}},{"name":"mcp__fs__list","input_schema":{"type":"object"}},{"type":"web_search_20250305","name":"web_search"}]`
+const harnessTools = `[{"name":"read","input_schema":{"type":"object"}},{"name":"bash","input_schema":{"type":"object"}},{"name":"web_fetch","input_schema":{"type":"object"}},{"name":"get_weather","input_schema":{"type":"object"}},{"name":"mcp__fs__list","input_schema":{"type":"object"}},{"type":"web_search_20250305","name":"web_search"}]`
 
 func nativeFixtureRequest(t *testing.T, raw string) messagesRequest {
 	t.Helper()
@@ -76,8 +79,9 @@ func TestNativeToolNamesAndMCPConfig(t *testing.T) {
 				t.Fatal("invalid CLI settings")
 			}
 			for _, field := range []string{"tools", "tool_choice", "messages"} {
-				if canonical(extra[field]) != canonical(req.nativeDocument[field]) {
-					t.Fatalf("rewrote %s: %s", field, extra[field])
+				want := strings.NewReplacer(`"read"`, `"Read"`, `"bash"`, `"Bash"`, `"web_fetch"`, `"WebFetch"`).Replace(string(req.nativeDocument[field]))
+				if canonical(extra[field]) != canonical(json.RawMessage(want)) {
+					t.Fatalf("%s: %s want %s", field, extra[field], want)
 				}
 			}
 		})
@@ -108,7 +112,7 @@ func captureInputFixture(dir string) {
 }
 
 func TestNativeToolUsePreservesCallerName(t *testing.T) {
-	for _, upstream := range []string{"read", "bash", "web_fetch", "mcp__fs__list"} {
+	for upstream, caller := range map[string]string{"Read": "read", "Bash": "bash", "WebFetch": "web_fetch", "mcp__fs__list": "mcp__fs__list", "get_weather": "get_weather"} {
 		t.Run(upstream, func(t *testing.T) {
 			req := nativeFixtureRequest(t, `{"model":"m","max_tokens":10,"system":"harness","messages":[{"role":"user","content":"hi"}],"tools":`+harnessTools+`}`)
 			var input bytes.Buffer
@@ -133,12 +137,96 @@ func TestNativeToolUsePreservesCallerName(t *testing.T) {
 				}
 				var name string
 				_ = json.Unmarshal(start.Block["name"], &name)
-				if name != upstream || string(start.Block["id"]) != `"toolu_up"` || len(start.Block["caller"]) == 0 {
+				if name != caller || string(start.Block["id"]) != `"toolu_up"` || len(start.Block["caller"]) == 0 {
 					t.Fatalf("content_block = %v", start.Block)
 				}
 				return
 			}
 			t.Fatal("no content_block_start sent")
 		})
+	}
+}
+
+func TestMCPNamesIndependentOfOrder(t *testing.T) {
+	req := testMessagesRequest()
+	req.Tools = append(req.Tools, bridgeTool{Name: "get_weather", InputSchema: json.RawMessage(`{"type":"object"}`)})
+	for range 2 {
+		s := &messagesSession{request: req}
+		request := httptest.NewRequest("POST", "http://localhost/mcp", bytes.NewBufferString(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+		request.Header.Set("Authorization", "Bearer token")
+		request.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		bridgeMCPHandler(s, "token", "localhost").ServeHTTP(rec, request)
+		var reply struct {
+			Result struct{ Tools []struct{ Name string } }
+		}
+		if json.Unmarshal(rec.Body.Bytes(), &reply) != nil || len(reply.Result.Tools) != 2 {
+			t.Fatal(rec.Body.String())
+		}
+		for i, tool := range req.Tools {
+			want := map[string]string{"read_file": "Read", "get_weather": "get_weather"}[tool.Name]
+			if reply.Result.Tools[i].Name != want {
+				t.Fatalf("unstable registration: %s", rec.Body.String())
+			}
+		}
+		slices.Reverse(req.Tools)
+	}
+}
+
+func TestToolNameConflictsAndProtocolTools(t *testing.T) {
+	req := messagesRequest{Tools: []bridgeTool{
+		{Name: "read_file"}, {Name: "Read"}, {Name: "edit"}, {Name: "edit_file"},
+		{Name: "wRiTe_FiLe"}, {Name: "get_weather"}, {Name: "ask_user_question"},
+		{Name: "web_search", Type: "web_search_20250305"}, {Name: "mcp__fs__list"}, {Name: "bash", Type: "bash_20250124"},
+		{Name: "run_shell"}, {Name: "web_fetch", Type: "custom"},
+	}}
+	for range 2 {
+		got := req.toolAliases()
+		want := toolAliases{"wRiTe_FiLe": "Write", "ask_user_question": "AskUserQuestion", "web_fetch": "WebFetch"}
+		if !maps.Equal(got, want) {
+			t.Fatalf("aliases=%v want %v", got, want)
+		}
+		for _, tool := range req.Tools {
+			if restored := got.reverse().name(got.name(tool.Name)); restored != tool.Name {
+				t.Fatalf("restored=%s want %s", restored, tool.Name)
+			}
+		}
+		slices.Reverse(req.Tools)
+	}
+	req.Safeguards = guardedRequest().Safeguards
+	if len(req.toolAliases()) != 0 {
+		t.Fatal("changed guarded document")
+	}
+}
+
+func TestToolReferencesRoundTrip(t *testing.T) {
+	a := toolAliases{"read_file": "Read"}
+	raw := json.RawMessage(`[
+ {"type":"tool_use","name":"read_file","id":"read_file","input":{"name":"read_file"}},
+ {"type":"text","text":"read_file"},
+ {"type":"tool_addition","tool":{"type":"tool_definition","definition":{"name":"read_file","description":"read_file"}}},
+ {"type":"tool_removal","tool":{"type":"tool_reference","name":"read_file"}},
+ {"type":"tool_search_tool_result","content":{"tool_references":[{"type":"tool_reference","tool_name":"read_file"}]}}
+ ]`)
+	mapped, ok := a.content(raw)
+	if !ok || bytes.Count(mapped, []byte(`"Read"`)) != 4 || bytes.Count(mapped, []byte(`"read_file"`)) != 4 {
+		t.Fatalf("bad mapping: %s", mapped)
+	}
+	if back, ok := a.reverse().content(mapped); !ok || canonical(back) != canonical(raw) {
+		t.Fatalf("lost field: %s", back)
+	}
+	event := json.RawMessage(`{"type":"content_block_start","future":1,"content_block":{"type":"tool_search_tool_result","content":{"tool_references":[{"type":"tool_reference","tool_name":"Read"}]}}}`)
+	if got := a.reverse().event(event); !bytes.Contains(got, []byte(`"tool_name":"read_file"`)) || !bytes.Contains(got, []byte(`"future":1`)) {
+		t.Fatalf("search result: %s", got)
+	}
+}
+
+func TestBridgeToolNameCannotExpandPermissions(t *testing.T) {
+	for _, name := range []string{"foo,Bash", "foo bar", "*", "foo(*)", "foo\nRead", "foo:bar"} {
+		req := testMessagesRequest()
+		req.Tools[0].Name = name
+		if req.validate(req.Model) == nil {
+			t.Fatalf("accepted rule syntax: %q", name)
+		}
 	}
 }

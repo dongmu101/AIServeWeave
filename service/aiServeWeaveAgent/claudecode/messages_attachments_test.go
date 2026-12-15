@@ -83,7 +83,7 @@ func TestMCPAttachmentFailureStopsRound(t *testing.T) {
 	result := make(chan toolResult, 1)
 	result <- toolResult{Content: []messageBlock{pdfTestBlock()}}
 	s := &messagesSession{processor: p, ctx: ctx, cancel: cancel, request: testMessagesRequest(), events: make(chan bridgeEvent, 1), pending: map[string]*pendingTool{"call": {block: messageBlock{Name: "read_file", Input: json.RawMessage(`{}`)}, result: result}}, changed: make(chan struct{})}
-	request := httptest.NewRequest("POST", "http://127.0.0.1/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"tool_0","arguments":{}}}`))
+	request := httptest.NewRequest("POST", "http://127.0.0.1/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"Read","arguments":{}}}`))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer fixture")
 	response := httptest.NewRecorder()

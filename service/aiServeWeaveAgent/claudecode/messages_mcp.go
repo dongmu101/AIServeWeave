@@ -48,6 +48,7 @@ func (s *messagesSession) callTool(ctx context.Context, name string, input json.
 }
 
 func bridgeMCPHandler(s *messagesSession, token, host string) http.Handler {
+	aliases := s.request.toolAliases()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != host || r.Header.Get("Origin") != "" {
 			http.Error(w, "origin or host rejected", 403)
@@ -94,7 +95,7 @@ func bridgeMCPHandler(s *messagesSession, token, host string) http.Handler {
 		case "tools/list":
 			tools := make([]any, len(s.request.Tools))
 			for i, t := range s.request.Tools {
-				tools[i] = map[string]any{"name": bridgeToolName(i), "description": t.Description, "inputSchema": t.InputSchema}
+				tools[i] = map[string]any{"name": aliases.name(t.Name), "description": t.Description, "inputSchema": t.InputSchema}
 			}
 			reply["result"] = map[string]any{"tools": tools}
 		case "tools/call":
@@ -108,8 +109,8 @@ func bridgeMCPHandler(s *messagesSession, token, host string) http.Handler {
 				break
 			}
 			name := ""
-			for i, t := range s.request.Tools {
-				if params.Name == bridgeToolName(i) {
+			for _, t := range s.request.Tools {
+				if params.Name == aliases.name(t.Name) {
 					name = t.Name
 				}
 			}

@@ -4,7 +4,7 @@
 
 推理结束后的 [Token 用量](claudecode/README.md#推理-token-用量) 直接取自 CLI 标准输出。单回合成功时可用 `result.usage` 和匹配的 `modelUsage` 补缺，跨回合工具续接跳过进程汇总。此次补计使用模拟 CLI 输出验证，未调用真实订阅。
 
-本机 Claude Code 配合临时配置和模拟 API 验证了 8 种工具名，均原样往返且未在 Agent 执行。模拟 API 读完请求后断开，收到的推理 POST 只有一次。登录缓存过期和登录失效、工具隔离、用量补计以及网关断线派发通过针对性竞态测试。
+本机 Claude Code 2.1.346 配合临时配置和模拟 API 验证了 10 种工具名，覆盖官方拼写、自定义名称和 MCP 工具，返回时均还原客户端名称且未在 Agent 执行。原版客户端经 Agent 的 12 次 MCP 读取和最终结果校验通过。模拟 API 读完请求后断开，收到的推理 POST 只有一次。登录缓存过期和登录失效、工具隔离、用量补计以及网关断线派发通过针对性竞态测试。
 
 `kind: claude` 的登录检查和模型发现改为启动时一次、随后默认每 60 分钟一轮。自动注册失败后也按小时重试。同一登录目录的多个运行时和额度查询共享 60 分钟登录缓存。已移除 Agent 的 HTTPS 代理、临时 CA、请求重放、共用连接池和启动请求缓存。旧 YAML 开关可保留。订阅节点不再提供精确 token 计数、原始上游响应头和错误文档。原生请求的最终设置文件超过 2 MiB 时返回 413。见 [直连限制](claudecode/README.md#原生大请求与-cli-设置文件上限)。
 
@@ -176,7 +176,7 @@ APIMart 运行时固定官方地址与模型，支持基础图像调用和 Studi
 
 ### 协议保真、工具隔离与诊断（当前生效规则）
 
-- **请求与响应**：CLI 直接提交结构化请求。调用方省略 `context_management` 时发送空编辑列表，Agent 不再补齐身份或计费块。原生请求和返回值保留工具名，只有带工具的兼容请求才监听回环 MCP 端口。错误与额度限制从 CLI 事件识别。见 [CLI 运行时](claudecode/README.md#未带-safeguards-的原生直通)。
+- **请求与响应**：CLI 直接提交结构化请求。调用方省略 `context_management` 时发送空编辑列表，Agent 不再补齐身份或计费块。[工具名映射](claudecode/README.md#cli-版本与工具隔离)对明确对应的工具使用官方拼写，其余保留原名，响应还原客户端名称。只有带工具的兼容请求才监听回环 MCP 端口。错误与额度限制从 CLI 事件识别。见 [CLI 运行时](claudecode/README.md#未带-safeguards-的原生直通)。
 - **工具隔离与未声明工具放行（2026-11-11）**：原生进程带 `--disallowedTools "*"` 与空内建工具/严格空 MCP/受限模式共同隔离（[契约记录](../../docs/acceptance/claude-cli-contract-2026-11-11/README.md)）。原生回合**原样转发**模型调用的未声明工具（如延迟工具 `Monitor`）交调用方答复「没有这个工具」，仍拒绝 `EndConversation`、`mcp__` 前缀等本机 CLI 自有工具；兼容桥接保持严格（已部署并经生产 Gateway 实机验证，见 [验证记录](../../docs/acceptance/claude-unsafe-tools-2026-11-11/README.md)）。
 - **终止、事件与并发登录刷新（2026-11-04 / 09 / 18）**：
   - `max_tokens`、`stop_sequence`、`refusal`、`model_context_window_exceeded` 保留为终止响应并回收 CLI；成功结果后的通知不入回复。

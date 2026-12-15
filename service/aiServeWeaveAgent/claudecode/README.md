@@ -84,12 +84,19 @@ claude --bare --print --model claude-sonnet-4-6 --tools Read,Edit --allowedTools
 
 ## CLI 版本与工具隔离
 
-原生 Messages 的 `tools` 是调用方的工具定义，不是 Agent 的本地执行权限。工具名不按 Claude 内建清单做白名单：`Bash`、`Read`、`Write`、`Agent`、`ToolSearch`、自定义名称及 MCP 名称都按本轮声明校验和原样转发；执行与权限提示由调用方负责。上游工具调用缺少 ID、或 CLI 初始化注册了不允许的本机工具时，仍明确失败。上游返回**未声明**的工具名时：原生回合（含带 `safeguards` 的）原样转发给调用方，由调用方答复「没有这个工具」，与直连 API 一致；但名称若是本机 CLI 自己能执行的工具（`EndConversation` 或 `mcp__` 前缀），仍拒绝。兼容桥接回合经本机 MCP 桥执行调用，未声明名称一律拒绝。模型调用尚未载入 schema 的延迟工具（例如 Claude Code 的 `Monitor`）就会出现未声明名称，2026-11-11 16:28–16:29 的连续 400 即由此引起。延迟工具与 `tool_reference` 同样需要完整定义出现在顶层 `tools` 中，见 [Tool search 协议](https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool)。
+原生 Messages 的 `tools` 由调用方提供，工具始终由调用方执行，权限提示也由调用方负责。Agent 按 [Claude Code 官方工具清单](https://code.claude.com/docs/en/tools-reference) 的拼写向 CLI 提交有明确对应项的工具。具体规则见[名称映射](messages_tool_names.go)。
+
+- 匹配官方名称的大小写和下划线写法，例如 `bash` 映射到 `Bash`，`web_fetch` 映射到 `WebFetch`。此外，Agent 将 `read_file`、`write_file`、`edit_file` 分别对应到 `Read`、`Write`、`Edit`。工具说明和参数结构由客户端提供。
+- 没有对应项时保留原名，包括 `get_weather` 和客户端已有的 MCP 工具名。多个名称映射到同一名称时，冲突组全部保留原名，其余工具照常映射。顺序变化不影响映射。
+- 原生回合同步处理工具定义、指定工具、历史调用和工具引用。返回工具调用和搜索引用时还原客户端名称，保留 ID、参数及扩展字段。带版本类型的 API 工具保留协议原名。带 `safeguards` 的请求保留原始名称，防止与策略上下文不一致。
+- 工具名称规则不读取身份提示词，不会新增工具、启用本地执行权限或发起额外请求。
+
+上游工具调用缺少 ID、或 CLI 初始化注册了不允许的本机工具时，仍明确失败。上游返回**未声明**的工具名时：原生回合（含带 `safeguards` 的）原样转发给调用方，由调用方答复「没有这个工具」，与直连 API 一致；但名称若是本机 CLI 自己能执行的工具（`EndConversation` 或 `mcp__` 前缀），仍拒绝。兼容桥接回合经本机 MCP 桥执行调用，未声明名称一律拒绝。模型调用尚未载入 schema 的延迟工具（例如 Claude Code 的 `Monitor`）就会出现未声明名称，2026-11-11 16:28–16:29 的连续 400 即由此引起。延迟工具与 `tool_reference` 同样需要完整定义出现在顶层 `tools` 中，见 [Tool search 协议](https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool)。
 
 Agent 的两条执行路径分别隔离：
 
 - 原生路径同时使用 `--tools ""`、`--disallowedTools "*"`、空 MCP 配置和 `--strict-mcp-config`，另保留 `--restricted`。通配拒绝用于防止新增本机工具进入执行清单；它不删除原生 API 文档中的调用方定义，也不影响调用方执行自己的工具。
-- 只有兼容桥接且请求声明工具时，Agent 才在回环地址启动 `aisw_bridge`，向 CLI 注册内部工具编号，向调用方返回声明的工具名。无工具的兼容请求和所有原生请求使用严格空 MCP 配置，不监听端口，拒绝意外注册的本地服务。
+- 只有兼容桥接且请求声明工具时，Agent 才在回环地址启动 `aisw_bridge`，向 MCP 注册稳定的工具名。CLI 内部仍有服务命名空间，例如 `mcp__aisw_bridge__Read`，调用方看到自己声明的名称。兼容桥接的名称会进入 CLI 权限参数，只接受英文字母、数字、下划线、连字符和点。无工具的兼容请求和所有原生请求使用严格空 MCP 配置，不监听端口，拒绝意外注册的本地服务。
 
 依据 [CLI reference](https://code.claude.com/docs/en/cli-reference)，`--allowedTools` 表示免询问规则，不能替代工具隔离；`--tools ""` 不影响 MCP。受限模式保留托管设置；存在 `managed-mcp.json` 时，官方规定它与 `--strict-mcp-config` 冲突并拒绝启动，见 [Managed MCP](https://code.claude.com/docs/en/managed-mcp)。这种主机策略冲突需要运维确认，Agent 不移除或绕过托管策略。
 
@@ -141,7 +148,7 @@ Agent 为后台 CLI 设置 `CLAUDE_CODE_MAX_RETRIES=0`、`CLAUDE_CODE_DISABLE_NO
 - 结构化历史、思考块与签名、上游工具 ID（不再改写成 `toolu_aisw_…`）原样往返；JSON 聚合保留内容块与 delta 扩展、`context_management` 结果。
 - 未提供 `context_management` 时，使用空 `edits` 数组，防止 CLI 自动添加的 `clear_thinking_20251015` 与关闭思考或 `between_tools` 冲突。调用方明确设置的策略优先。
 - 每轮独立：本地工具与 MCP 注册表为空，遇到 `tool_use` 即停止本轮 CLI，下一轮请求携带完整历史，可跨副本、可重试，不需要 Redis 续接记录，也没有每回合 64 个工具 ID 的限制。代价是每个工具回合都新开一次 CLI 进程。
-- 空 `safeguards` 不转发。没有 `tools` 时向上游发送空数组。工具定义、`tool_choice`、历史中的 `tool_use` 和 `tool_reference`，以及返回的工具调用，均保留原始名称和大小写。Agent 不根据身份提示词调整名称或添加 MCP 前缀。
+- 空 `safeguards` 不转发。没有 `tools` 时向上游发送空数组。工具定义、`tool_choice` 和历史工具引用遵循[工具名称规则](#cli-版本与工具隔离)，回复始终使用客户端声明的名称。
 - 本平台附件扩展仍可用：视频与 PDF 以外的 base64 文档（Office、文本文件）在发送前由 Agent 按「Messages 文件与视频输入」转换为上游接受的文本、图片或 PDF 内容块，转换只替换这些块本身，其他块保持原始字段；被替换块的 `cache_control` 移到转换结果最后一块上。原生 PDF、`text` 来源文档与图片不经转换。工具结果中的文档同样按顶层内容转换，因为上游接受工具结果里的文档。带 `safeguards` 的请求仍不做任何转换。
 
 以下情形继续走兼容桥接：模型的所有可用节点都没有该能力（旧版 Agent；运行时能力覆盖把 `anthropic_messages_native` 设为 `unsupported` 时同样不声明，但目前 Gateway 与控制面都没有下发能力覆盖的入口，只有测试使用，需要整节点回退时保留旧版 Agent）；最后一条消息是对桥接工具调用（`toolu_aisw_` ID）的结果，只有发起调用的 CLI 能接收它，同一对话的下一个提问会转为原生；OpenAI Chat/Responses 兼容层。混合版本的集群中，Gateway 只把原生请求派给声明能力的节点，旧节点继续接收桥接请求。

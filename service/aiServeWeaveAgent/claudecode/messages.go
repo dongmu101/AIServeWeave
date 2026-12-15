@@ -59,6 +59,7 @@ type bridgeMessage struct {
 }
 
 type bridgeTool struct {
+	Type        string          `json:"type,omitempty"`
 	Name        string          `json:"name"`
 	Description string          `json:"description,omitempty"`
 	InputSchema json.RawMessage `json:"input_schema"`
@@ -255,7 +256,7 @@ func (r messagesRequest) validate(model string) error {
 	names := make(map[string]bool)
 	for _, tool := range r.Tools {
 		var schema map[string]json.RawMessage
-		if tool.Name == "" || names[tool.Name] || json.Unmarshal(tool.InputSchema, &schema) != nil || schema == nil {
+		if tool.Type != "" || !validBridgeToolName(tool.Name) || names[tool.Name] || json.Unmarshal(tool.InputSchema, &schema) != nil || schema == nil {
 			return errMessages
 		}
 		names[tool.Name] = true

@@ -95,7 +95,7 @@ func fixtureRound(w io.Writer, toolID, text string) {
 	emitFixture(w, map[string]any{"type": "message_start", "message": map[string]any{"id": "msg_fixture", "type": "message", "role": "assistant", "model": "fixture", "content": []any{}, "usage": map[string]int{"input_tokens": 3, "output_tokens": 0}}})
 	block := messageBlock{Type: "text", Text: ""}
 	if toolID != "" {
-		block = messageBlock{Type: "tool_use", ID: toolID, Name: "mcp__aisw_bridge__tool_0", Input: json.RawMessage(`{}`)}
+		block = messageBlock{Type: "tool_use", ID: toolID, Name: "mcp__aisw_bridge__Read", Input: json.RawMessage(`{}`)}
 	}
 	emitFixture(w, map[string]any{"type": "content_block_start", "index": 0, "content_block": block})
 	delta := map[string]string{"type": "text_delta", "text": text}

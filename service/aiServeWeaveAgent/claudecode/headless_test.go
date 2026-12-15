@@ -123,7 +123,7 @@ func TestHeadlessInit(t *testing.T) {
 		{"broken", `"mcp_servers":[{"name":"aisw_bridge","status":"failed"}]`, "mcp_bridge_unavailable"},
 		{"skipped", `"mcp_server_errors":[{"name":"aisw_bridge","message":"PRIVATE"}]`, "mcp_bridge_invalid"},
 		{"unexpected", `"mcp_servers":[{"name":"PRIVATE","status":"pending"}]`, "unexpected_mcp_server"},
-		{"legacy", `"tools":["mcp__aisw_bridge__tool_0"]`, ""},
+		{"legacy", `"tools":["mcp__aisw_bridge__Read"]`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var input bytes.Buffer
@@ -304,7 +304,7 @@ func TestHeadlessMCPContract(t *testing.T) {
 		var wire bytes.Buffer
 		switch calls.Add(1) {
 		case 1:
-			if !bytes.Contains(raw, []byte("mcp__aisw_bridge__tool_0")) {
+			if !bytes.Contains(raw, []byte("mcp__aisw_bridge__Read")) {
 				t.Error("caller tool absent")
 			}
 			fixtureRound(&wire, "call-1", "")

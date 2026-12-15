@@ -198,6 +198,7 @@ func (s *messagesSession) nativeMessages(ctx context.Context) (json.RawMessage, 
 	if json.Unmarshal(s.request.nativeDocument["messages"], &messages) != nil {
 		return nil, errMessages
 	}
+	aliases := s.request.toolAliases()
 	changed := false
 	for _, message := range messages {
 		content, messageChanged, err := s.nativeBlocks(ctx, message["content"])
@@ -206,6 +207,9 @@ func (s *messagesSession) nativeMessages(ctx context.Context) (json.RawMessage, 
 		}
 		if messageChanged {
 			message["content"], changed = content, true
+		}
+		if renamed, ok := aliases.content(message["content"]); ok {
+			message["content"], changed = renamed, true
 		}
 	}
 	if !changed {

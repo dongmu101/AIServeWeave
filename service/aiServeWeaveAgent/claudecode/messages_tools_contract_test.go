@@ -23,7 +23,7 @@ import (
 // TestNativeCLICallerToolIsolationContract 用真实 CLI 与回环 API 验证调用方工具不会在 Agent 执行。
 func TestNativeCLICallerToolIsolationContract(t *testing.T) {
 	program := installedContractCLI(t)
-	for _, name := range []string{"Bash", "Read", "Write", "read", "bash", "ToolSearch", "future_cli_tool", "mcp__fixture__future"} {
+	for name, upstream := range map[string]string{"Bash": "Bash", "Read": "Read", "Write": "Write", "read": "Read", "read_file": "Read", "bash": "Bash", "web_fetch": "WebFetch", "ToolSearch": "ToolSearch", "future_cli_tool": "future_cli_tool", "mcp__fixture__future": "mcp__fixture__future"} {
 		t.Run(name, func(t *testing.T) {
 			marker := filepath.Join(t.TempDir(), "must-not-be-executed")
 			input := map[string]string{"command": "printf fixture > '" + strings.ReplaceAll(marker, "'", "'\\''") + "'"}
@@ -42,8 +42,8 @@ func TestNativeCLICallerToolIsolationContract(t *testing.T) {
 				var document struct {
 					Tools []struct{ Name string } `json:"tools"`
 				}
-				if json.NewDecoder(request.Body).Decode(&document) != nil || len(document.Tools) != 1 || document.Tools[0].Name != name {
-					t.Errorf("upstream tool definition did not use %q", name)
+				if json.NewDecoder(request.Body).Decode(&document) != nil || len(document.Tools) != 1 || document.Tools[0].Name != upstream {
+					t.Errorf("upstream tool definition did not use %q", upstream)
 					w.WriteHeader(http.StatusBadRequest)
 					return
 				}
@@ -59,7 +59,7 @@ func TestNativeCLICallerToolIsolationContract(t *testing.T) {
 					event := envelope.Event
 					switch event["type"] {
 					case "content_block_start":
-						event["content_block"].(map[string]any)["name"] = name
+						event["content_block"].(map[string]any)["name"] = upstream
 					case "content_block_delta":
 						args, _ := json.Marshal(input)
 						event["delta"].(map[string]any)["partial_json"] = string(args)

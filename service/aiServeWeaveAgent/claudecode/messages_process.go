@@ -23,8 +23,6 @@ import (
 	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
 
-func bridgeToolName(index int) string { return "tool_" + strconv.Itoa(index) }
-
 // cliEventError retains a fixed rejection category and position, not the event payload.
 // cliEventError 仅保留固定的拒绝分类和位置，不保留事件载荷。
 type cliEventError struct {
@@ -153,6 +151,7 @@ func (b *messagesBridge) runSession(s *messagesSession) {
 // 的 API 文档携带调用方思考配置。
 func (b *messagesBridge) runProcess(s *messagesSession) error {
 	native, guarded := s.request.isNative(), len(s.request.Safeguards) > 0
+	aliases := s.request.toolAliases()
 	// A native round sends the caller's document, never a rendered transcript.
 	// Policy provenance describes a guarded document exactly as sent, so only
 	// an unguarded one has its platform attachments converted (see
@@ -172,6 +171,11 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 		messages, err := s.prepareMessages(s.ctx)
 		if err != nil {
 			return err
+		}
+		for i, m := range messages {
+			if content, changed := aliases.content(m.Content); changed {
+				messages[i].Content = content
+			}
 		}
 		prompt, structured = sessionInput(messages)
 		if !structured && len(prompt) > maxPipedTextBytes {
@@ -227,8 +231,8 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 	}
 	var allowed []string
 	if !native {
-		for i := range s.request.Tools {
-			allowed = append(allowed, "mcp__aisw_bridge__"+bridgeToolName(i))
+		for _, tool := range s.request.Tools {
+			allowed = append(allowed, aliases.mcpName(tool.Name))
 		}
 	}
 	settingsPath := filepath.Join(dir, "settings.json")
@@ -301,6 +305,7 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 			extra["tools"] = []any{}
 		}
 		delete(extra, "safeguards")
+		aliases.native(extra)
 	}
 	if guarded {
 		// Keep dontAsk. Local auto mode replaces the supplied messages,
@@ -442,6 +447,8 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 	refreshBusy := false
 	finished, active, blockActive := false, false, false
 	native := s.request.isNative()
+	aliases := s.request.toolAliases()
+	callerNames := aliases.reverse()
 	showThinking := s.request.thinkingBudget() > 0 || (native && nativeThinkingEnabled(s.request.Thinking))
 	index, publicIndex := 0, 0
 	seenIDs := make(map[string]bool)
@@ -563,8 +570,8 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 			if envelope.Subtype == "init" {
 				for _, name := range envelope.Tools {
 					ok := name == "EndConversation"
-					for i := range s.request.Tools {
-						if !native && name == "mcp__aisw_bridge__"+bridgeToolName(i) {
+					for _, tool := range s.request.Tools {
+						if !native && name == aliases.mcpName(tool.Name) {
 							ok = true
 						}
 					}
@@ -665,10 +672,16 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 					return json.RawMessage(`{"type":"message_stop"}`), errStopSequence
 				}
 				current, arguments, blockActive = event.Block, "", true
+				if native && len(callerNames) > 0 {
+					envelope.Event = callerNames.event(envelope.Event)
+					if current.Type == "tool_use" {
+						current.Name = callerNames.name(current.Name)
+					}
+				}
 				if current.Type == "tool_use" {
 					found := false
-					for i, t := range s.request.Tools {
-						expected := "mcp__aisw_bridge__" + bridgeToolName(i)
+					for _, t := range s.request.Tools {
+						expected := aliases.mcpName(t.Name)
 						if native {
 							expected = t.Name
 						}

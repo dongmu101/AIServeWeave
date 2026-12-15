@@ -28,7 +28,7 @@ func guardedRequest() messagesRequest {
 func fixtureSafeguardRound(w io.Writer, toolID, text, outcome string) {
 	var input bytes.Buffer
 	fixtureRound(&input, toolID, text)
-	for _, line := range strings.Split(strings.ReplaceAll(strings.TrimSpace(input.String()), "mcp__aisw_bridge__tool_0", "read_file"), "\n") {
+	for _, line := range strings.Split(strings.ReplaceAll(strings.TrimSpace(input.String()), "mcp__aisw_bridge__Read", "read_file"), "\n") {
 		var envelope map[string]json.RawMessage
 		_ = json.Unmarshal([]byte(line), &envelope)
 		var event map[string]json.RawMessage
@@ -222,7 +222,7 @@ func TestSafeguardsKeepsTruncatedToolStream(t *testing.T) {
 }
 
 func TestSafeguardsRejectsLocalTools(t *testing.T) {
-	for _, name := range []string{"Bash", "mcp__aisw_bridge__tool_0"} {
+	for _, name := range []string{"Bash", "mcp__aisw_bridge__Read"} {
 		session := &messagesSession{ctx: context.Background(), request: guardedRequest(), events: make(chan bridgeEvent, 1)}
 		wire, _ := json.Marshal(map[string]any{"type": "system", "subtype": "init", "tools": []string{name}})
 		if _, err := bridgeEvents(bytes.NewReader(wire), session); !errors.Is(err, errUnsafeTools) {
@@ -443,7 +443,7 @@ func TestSafeguardsResultsFollowPublicToolIDs(t *testing.T) {
 			var input bytes.Buffer
 			fixtureRound(&input, "native-call", "")
 			var wire strings.Builder
-			for _, line := range strings.Split(strings.ReplaceAll(strings.TrimSpace(input.String()), "mcp__aisw_bridge__tool_0", "read_file"), "\n") {
+			for _, line := range strings.Split(strings.ReplaceAll(strings.TrimSpace(input.String()), "mcp__aisw_bridge__Read", "read_file"), "\n") {
 				var envelope map[string]json.RawMessage
 				_ = json.Unmarshal([]byte(line), &envelope)
 				var event map[string]json.RawMessage

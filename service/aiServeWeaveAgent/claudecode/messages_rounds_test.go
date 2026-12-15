@@ -142,7 +142,7 @@ func TestContinuationRequiresCompleteParallelResults(t *testing.T) {
 					defer w.Close()
 					emitFixture(w, map[string]any{"type": "message_start", "message": map[string]any{"usage": map[string]int{"input_tokens": 1}}})
 					for i := 0; i < 2; i++ {
-						emitFixture(w, map[string]any{"type": "content_block_start", "index": i, "content_block": messageBlock{Type: "tool_use", ID: fmt.Sprint(i), Name: "mcp__aisw_bridge__tool_0", Input: json.RawMessage(`{}`)}})
+						emitFixture(w, map[string]any{"type": "content_block_start", "index": i, "content_block": messageBlock{Type: "tool_use", ID: fmt.Sprint(i), Name: "mcp__aisw_bridge__Read", Input: json.RawMessage(`{}`)}})
 						emitFixture(w, map[string]any{"type": "content_block_delta", "index": i, "delta": map[string]string{"type": "input_json_delta", "partial_json": fmt.Sprintf(`{"path":"file-%d"}`, i)}})
 						emitFixture(w, map[string]any{"type": "content_block_stop", "index": i})
 					}

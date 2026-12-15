@@ -74,7 +74,7 @@ func TestUnsafeToolFailureLocation(t *testing.T) {
 		// A native round still refuses names the local CLI could run itself.
 		// 原生回合仍拒绝本机 CLI 自己能执行的名称。
 		{"undeclared local CLI tool in a native round", "undeclared_upstream_tool", guardedRequest(), upstreamCall("EndConversation"), 2},
-		{"undeclared bridge tool in a native round", "undeclared_upstream_tool", guardedRequest(), upstreamCall("mcp__aisw_bridge__tool_0"), 2},
+		{"undeclared bridge tool in a native round", "undeclared_upstream_tool", guardedRequest(), upstreamCall("mcp__aisw_bridge__Read"), 2},
 		{"missing upstream id", "missing_upstream_tool_id", guardedRequest(), "{\"type\":\"stream_event\",\"event\":{\"type\":\"message_start\"}}\n{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"name\":\"read_file\",\"input\":{}}}}\n", 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -213,7 +213,7 @@ func TestBridgeEventsInternalThinking(t *testing.T) {
 				block := messageBlock{Type: "text"}
 				delta := map[string]string{"type": "text_delta", "text": "OK"}
 				if tool {
-					block = messageBlock{Type: "tool_use", ID: "fixture-call", Name: "mcp__aisw_bridge__tool_0", Input: json.RawMessage(`{}`)}
+					block = messageBlock{Type: "tool_use", ID: "fixture-call", Name: "mcp__aisw_bridge__Read", Input: json.RawMessage(`{}`)}
 					delta = map[string]string{"type": "input_json_delta", "partial_json": `{"path":"fixture.txt"}`}
 				}
 				emitFixture(&input, map[string]any{"type": "content_block_start", "index": index, "content_block": block})

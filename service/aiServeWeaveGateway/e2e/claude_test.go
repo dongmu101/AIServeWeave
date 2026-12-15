@@ -154,7 +154,7 @@ func claudeProcessFixture() {
 		delta := map[string]any{"type": "text_delta", "text": text}
 		stop := "end_turn"
 		if tool {
-			block = map[string]any{"type": "tool_use", "id": "native-fixture-id", "name": "mcp__aisw_bridge__tool_0", "input": map[string]any{}}
+			block = map[string]any{"type": "tool_use", "id": "native-fixture-id", "name": "mcp__aisw_bridge__Read", "input": map[string]any{}}
 			input, _ := json.Marshal(map[string]string{"path": toolPath})
 			delta = map[string]any{"type": "input_json_delta", "partial_json": string(input)}
 			stop = "tool_use"
@@ -173,7 +173,7 @@ func claudeProcessFixture() {
 		toolPath = "next-only.txt"
 		round(true, "")
 		call := func(path string) string {
-			body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": path, "method": "tools/call", "params": map[string]any{"name": "tool_0", "arguments": map[string]string{"path": path}}})
+			body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": path, "method": "tools/call", "params": map[string]any{"name": "Read", "arguments": map[string]string{"path": path}}})
 			req, _ := http.NewRequest(http.MethodPost, mcp.URL, bytes.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Authorization", mcp.Headers["Authorization"])
@@ -196,7 +196,7 @@ func claudeProcessFixture() {
 		fmt.Println(`{"type":"result","subtype":"success"}`)
 		return
 	}
-	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"tool_0","arguments":{"path":"caller-only.txt"}}}`
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"Read","arguments":{"path":"caller-only.txt"}}}`
 	req, _ := http.NewRequest(http.MethodPost, mcp.URL, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", mcp.Headers["Authorization"])
