@@ -50,11 +50,14 @@ func (c *usageCache) clear() {
 	}
 }
 
-func (c *usageCache) record(status authStatus, result cliusage.Account, err error, now time.Time) (cliusage.Account, error) {
-	login := ""
-	if status.Email != "" && status.OrgID != "" {
-		login = fmt.Sprintf("%x", sha256.Sum256([]byte(c.path+"\x00"+status.Email+"\x00"+status.OrgID)))
+func (c *usageCache) loginDigest(status authStatus) string {
+	if status.Email == "" || status.OrgID == "" {
+		return ""
 	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(c.path+"\x00"+status.Email+"\x00"+status.OrgID)))
+}
+
+func (c *usageCache) record(login string, result cliusage.Account, err error, now time.Time) (cliusage.Account, error) {
 	if err != nil {
 		return cliusage.Account{}, &cliusage.VerifiedFailure{Cause: err, Previous: c.previous(login, now)}
 	}

@@ -119,14 +119,10 @@ func AccountUsageReader(accountDir string) func(context.Context) (cliusage.Accou
 }
 
 func (a *accountGuard) readUsage(ctx context.Context, program string, env []string) (cliusage.Account, error) {
-	var status authStatus
-	if err := checkAuthStatus(ctx, program, env, &status); err != nil {
+	login, err := a.checkLogin(ctx, program, env, time.Now())
+	if err != nil {
 		if errors.Is(err, errLoginRequired) {
-			a.usage.clear()
 			return cliusage.Account{}, cliusage.ErrUnauthorized
-		}
-		if errors.Is(err, errAccountRestricted) {
-			a.usage.clear()
 		}
 		return cliusage.Account{}, err
 	}
@@ -135,7 +131,7 @@ func (a *accountGuard) readUsage(ctx context.Context, program string, env []stri
 		a.usage.clear()
 		return cliusage.Account{}, err
 	}
-	return a.usage.record(status, result, err, time.Now().UTC())
+	return a.usage.record(login, result, err, time.Now().UTC())
 }
 
 func queryAccountUsage(ctx context.Context, program string, env []string) (cliusage.Account, error) {

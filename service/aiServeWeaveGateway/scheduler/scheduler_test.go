@@ -732,3 +732,39 @@ func TestRestrictedClaudeAccountStopsDispatchUntilCleared(t *testing.T) {
 		t.Fatal("held account not readmitted")
 	}
 }
+
+// Both candidates drop the tunnel after receiving the complete request.
+// Neither has returned its first event, but inference may already be running.
+func TestMessagesLostTunnelDispatchCount(t *testing.T) {
+	for _, tc := range []struct {
+		kind runtime.Kind
+		want int32
+	}{
+		{runtime.KindClaude, 1}, {runtime.KindAnthropic, 2},
+	} {
+		t.Run(string(tc.kind), func(t *testing.T) {
+			h := gatewaytest.NewHarness(t, tunnelserver.Config{})
+			var calls atomic.Int32
+			for _, node := range []string{"node-a", "node-b", "node-c"} {
+				snap := chatCapableSnapshot("backend", "sonnet")
+				snap.Descriptor.Kind = tc.kind
+				snap.Discovery.Models[0].Capabilities = runtime.CapabilitySet{runtime.CapabilityMessages: {Level: runtime.SupportSupported}}
+				connectNode(t, h, node, "backend", snap)
+				ready := make(chan *gatewaytest.AgentSlot, 1)
+				ready <- h.OpenSlot(node, tunnelv1.SlotClass_SLOT_CLASS_INFERENCE, node+"-slot", func(_ *tunnelv1.RequestHeaders, _ [][]byte, _ func(*tunnelv1.AgentFrame) error) error {
+					calls.Add(1)
+					(<-ready).Stream.Break(io.ErrUnexpectedEOF)
+					return nil
+				})
+				gatewaytest.WaitFor(t, "slot ready", func() bool { return gatewaytest.IdleCount(h, node) == 1 })
+			}
+			sched := scheduler.New(h.Srv, scheduler.Config{Clock: h.Clock})
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			_, _, err := sched.MessagesStart(ctx, runtime.MessagesRequest{Model: "sonnet", TenantID: "tenant", KeyID: "key", JSON: []byte("{\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}],\"max_tokens\":16}")})
+			if !errors.Is(err, tunnelserver.ErrSlotClosed) || calls.Load() != tc.want {
+				t.Fatalf("dispatches=%d want=%d error=%v", calls.Load(), tc.want, err)
+			}
+		})
+	}
+}

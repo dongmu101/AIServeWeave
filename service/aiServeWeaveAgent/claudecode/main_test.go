@@ -12,6 +12,10 @@ import (
 // TestMain 统一检查整个包的协程回收。
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && (os.Args[1] == "auth" || os.Args[1] == "--print") {
+		if dir := os.Getenv("AISW_CLAUDE_INPUT_FIXTURE"); dir != "" {
+			captureInputFixture(dir)
+			os.Exit(0)
+		}
 		if scenario := os.Getenv("AISW_HOLD_FIXTURE"); scenario != "" {
 			holdFixture(scenario)
 			os.Exit(1)

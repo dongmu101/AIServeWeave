@@ -14,7 +14,9 @@ Agent 本地 `kind: claude`，标准库实现，无新增第三方依赖。使�
 
 请求只能选择最近一次成功发现的真实模型 ID，传给 CLI 的 `--model` 与请求 ID 完全一致。`default`、`sonnet`、`opus`、`fable`、`haiku` 等简称不进入目录，也不能直接用于请求；同一真实模型经多个简称返回时只发布一次。工具续接保持原会话模型。不能据模型名称推断完整 API 兼容性；兼容桥接路径下，原版 Claude Code 客户端工具流程目前只验收过 `claude-sonnet-4-6`；Chat 兼容层已验证 `claude-sonnet-5-5` 的文本、流式、多轮历史和工具续接。
 
-注册时立即验证登录并发现模型，此后两项默认共用 60 分钟定时器，每轮共用一次 `auth status --json`。自动发现遇到已安装但登录或初始化失败的 Claude CLI，至少等待 60 分钟再尝试注册。其他 CLI 的扫描周期不变。额度查询单独验证登录，沿用[额度监视器的触发条件](../README.md#本地-cli-账户额度)。
+注册时立即验证登录并发现模型，此后两项默认共用 60 分钟定时器，同一登录目录的运行时、健康检查、目录发现与额度查询共享 60 分钟的 `auth status --json` 结果。自动发现遇到已安装但登录或初始化失败的 Claude CLI，至少等待 60 分钟再尝试注册。其他 CLI 的扫描周期不变。额度查询本身仍沿用[额度监视器的触发条件](../README.md#本地-cli-账户额度)。
+
+登录缓存仅在 Agent 内存中保留检查时间、结果和额度身份摘要，不保存邮箱、组织或凭据原文。取消的检查不写入缓存。明确的 401 会使缓存失效，暂停期间不再探测，403 只暂停相关模型。账号停用保护优先。手动切换账号或重新登录后，缓存可能在下次到期前仍反映上一次登录状态，需要立即生效时可重启 Agent。
 
 ## 程序化调用与重试
 
@@ -87,7 +89,7 @@ claude --bare --print --model claude-sonnet-4-6 --tools Read,Edit --allowedTools
 Agent 的两条执行路径分别隔离：
 
 - 原生路径同时使用 `--tools ""`、`--disallowedTools "*"`、空 MCP 配置和 `--strict-mcp-config`，另保留 `--restricted`。通配拒绝用于防止新增本机工具进入执行清单；它不删除原生 API 文档中的调用方定义，也不影响调用方执行自己的工具。
-- 兼容桥接只注册 `aisw_bridge`，允许它的确定工具名，保留初始化和回调校验；此路径需要本地执行桥接回调，因此不使用通配拒绝。
+- 只有兼容桥接且请求声明工具时，Agent 才在回环地址启动 `aisw_bridge`，向 CLI 注册内部工具编号，向调用方返回声明的工具名。无工具的兼容请求和所有原生请求使用严格空 MCP 配置，不监听端口，拒绝意外注册的本地服务。
 
 依据 [CLI reference](https://code.claude.com/docs/en/cli-reference)，`--allowedTools` 表示免询问规则，不能替代工具隔离；`--tools ""` 不影响 MCP。受限模式保留托管设置；存在 `managed-mcp.json` 时，官方规定它与 `--strict-mcp-config` 冲突并拒绝启动，见 [Managed MCP](https://code.claude.com/docs/en/managed-mcp)。这种主机策略冲突需要运维确认，Agent 不移除或绕过托管策略。
 
@@ -97,7 +99,7 @@ Agent 的两条执行路径分别隔离：
 AISW_CLAUDE_CONTRACT_TEST=1 go test ./service/aiServeWeaveAgent/claudecode -run '^TestNativeCLI' -count=1 -timeout=180s -v
 ```
 
-Agent 为后台 CLI 设置 `CLAUDE_CODE_MAX_RETRIES=0`、`CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1` 和 `CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE=1`。连接中断时，Agent 不重放推理 POST。客户端重新提交、网关的额度回退和不同版本 CLI 的内部行为仍可能产生额外请求。
+Agent 为后台 CLI 设置 `CLAUDE_CODE_MAX_RETRIES=0`、`CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1` 和 `CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE=1`。连接中断时，Agent 不重放推理 POST。Gateway 派发给订阅 Claude 的请求遇到隧道断线时直接返回错误，即使尚未收到首个事件也不改投其他节点。客户端重新提交、网关的额度回退和不同版本 CLI 的内部行为也可能产生额外请求。
 
 这些进程还都带 `DISABLE_AUTOUPDATER=1`（[官方环境变量](https://code.claude.com/docs/en/env-vars)），不会在仍有请求运行时自行替换已安装的版本。Agent 只向 CLI 传递白名单内的环境变量，用户自己设置的这类变量会被过滤掉，因此由 Agent 显式设置。它管不到同一系统账户下交互使用的 Claude Code（包括 IDE 扩展）：2026-11-18 在开发机上观察到，PATH 上的 CLI 在使用过程中被自动从 `2.1.326` 更新为 `2.1.327`。生产主机应让 Agent 使用固定版本的 CLI，做法见 [Agent README](../README.md#claude-code)，升级时先跑上面的门控测试。
 
@@ -139,8 +141,7 @@ Agent 为后台 CLI 设置 `CLAUDE_CODE_MAX_RETRIES=0`、`CLAUDE_CODE_DISABLE_NO
 - 结构化历史、思考块与签名、上游工具 ID（不再改写成 `toolu_aisw_…`）原样往返；JSON 聚合保留内容块与 delta 扩展、`context_management` 结果。
 - 未提供 `context_management` 时，使用空 `edits` 数组，防止 CLI 自动添加的 `clear_thinking_20251015` 与关闭思考或 `between_tools` 冲突。调用方明确设置的策略优先。
 - 每轮独立：本地工具与 MCP 注册表为空，遇到 `tool_use` 即停止本轮 CLI，下一轮请求携带完整历史，可跨副本、可重试，不需要 Redis 续接记录，也没有每回合 64 个工具 ID 的限制。代价是每个工具回合都新开一次 CLI 进程。
-- 空 `safeguards` 不转发。已有 Claude Code 身份块的请求保留工具名，其他请求沿用工具别名映射，返回时还原调用方名称。
-- 请求不带 `tools` 时向上游发送空数组。2026-11-05 修复前发送的是 `null`，上游以 `tools: Input should be a valid array` 拒绝，真实 CLI 下不带工具的原生请求因此失败。使用订阅登录时，上游要求 `system` 带 Claude Code 身份提示词，原版客户端总会携带；自行构造的原生请求缺少它时，上游返回 429 `rate_limit_error`。2026-11-15 起，Agent 在代理合并时补齐：调用方 `system` 中没有 Claude Code 身份块（`You are Claude Code, Anthropic's official CLI for Claude` 或 Agent SDK 身份行）时，把 CLI 自己请求里的计费头与身份块（去掉 `cache_control`，不占调用方缓存断点）放在调用方 system 之前；调用方 `metadata` 未给出 `user_id` 时补上 CLI 的值。调用方已带身份块（原版 Claude Code）或 CLI 未发送身份块时不做改动。为此 `system` 与 `metadata` 不再写入 `CLAUDE_CODE_EXTRA_BODY`，小请求也经每进程代理与 CLI 主流式请求合并（`messages_identity.go`）。同一类调用方（不带 `safeguards`）的自定义工具名也改成 Claude Code 的形式：`read`/`write`/`edit`/`bash`/`grep`/`glob` 改为 `Read` 等拼写，其余加 `mcp__caller__` 前缀；`mcp__` 开头的工具与 `web_search_20250305` 等带类型的工具不变。工具定义、强制 `tool_choice`、历史中的 `tool_use` 与 `tool_reference` 一并改写，上游返回的 `tool_use` 在发给调用方前改回原名，事件其他字段不变（`messages_tool_names.go`）。改名后会与其他工具重名时整轮不改名；加前缀后超过 64 字节的名称保持原样。DeepSeek Harness 等非 Claude Code 客户端因此可不依赖 `@huahao/dsh-llm-claude` 一类插件。离线单元测试覆盖，真实订阅尚未验收。
+- 空 `safeguards` 不转发。没有 `tools` 时向上游发送空数组。工具定义、`tool_choice`、历史中的 `tool_use` 和 `tool_reference`，以及返回的工具调用，均保留原始名称和大小写。Agent 不根据身份提示词调整名称或添加 MCP 前缀。
 - 本平台附件扩展仍可用：视频与 PDF 以外的 base64 文档（Office、文本文件）在发送前由 Agent 按「Messages 文件与视频输入」转换为上游接受的文本、图片或 PDF 内容块，转换只替换这些块本身，其他块保持原始字段；被替换块的 `cache_control` 移到转换结果最后一块上。原生 PDF、`text` 来源文档与图片不经转换。工具结果中的文档同样按顶层内容转换，因为上游接受工具结果里的文档。带 `safeguards` 的请求仍不做任何转换。
 
 以下情形继续走兼容桥接：模型的所有可用节点都没有该能力（旧版 Agent；运行时能力覆盖把 `anthropic_messages_native` 设为 `unsupported` 时同样不声明，但目前 Gateway 与控制面都没有下发能力覆盖的入口，只有测试使用，需要整节点回退时保留旧版 Agent）；最后一条消息是对桥接工具调用（`toolu_aisw_` ID）的结果，只有发起调用的 CLI 能接收它，同一对话的下一个提问会转为原生；OpenAI Chat/Responses 兼容层。混合版本的集群中，Gateway 只把原生请求派给声明能力的节点，旧节点继续接收桥接请求。
@@ -177,7 +178,7 @@ Agent 仅根据 CLI 事件和进程结果判断状态，无法返回原始 HTTP 
 
 ### 额度查询诊断
 
-在 `INFO` 级别下，Agent 额度监视器每次尝试读取 Claude 额度，都会在同批查询结束后记录一条 `Claude Code quota query finished`。按 `runtime_id` 和 `started_at` 可以核对查询频率。心跳读取快照、因限频合并的刷新和已经停用的账户不会产生这条日志。一次尝试包含本地并发检查和登录检查，可能在调用 `get_usage` 前结束。日志无法统计 CLI 实际发送的上游 HTTP 请求。
+在 `INFO` 级别下，Agent 额度监视器每次尝试读取 Claude 额度，都会在同批查询结束后记录一条 `Claude Code quota query finished`。按 `runtime_id` 和 `started_at` 可以核对查询频率。心跳读取快照、因限频合并的刷新和已经停用的账户不会产生这条日志。一次尝试检查本地并发及登录状态，登录结果在有效期内复用，可能在调用 `get_usage` 前结束。日志无法统计 CLI 实际发送的上游 HTTP 请求。
 
 | 字段 | 含义 |
 | --- | --- |

@@ -146,7 +146,7 @@ func TestModelDiscovery(t *testing.T) {
 	}
 }
 
-func TestPairedChecksShareOneLogin(t *testing.T) {
+func TestLoginSharedAcrossProbesAndUsage(t *testing.T) {
 	dir := t.TempDir()
 	r := accountRuntime(t, "paired", dir)
 	path := dir + "/calls"
@@ -163,7 +163,17 @@ func TestPairedChecksShareOneLogin(t *testing.T) {
 	if _, err := r.Discover(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := os.ReadFile(path); err != nil || string(got) != "aa" {
+	alias := accountRuntime(t, "alias", dir)
+	alias.bridge.env = append(alias.bridge.env, "AISW_AUTH_LOG="+path)
+	if _, err := alias.Probe(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// The quota fixture would explicitly reject a separate auth check.
+	env := append(probeEnv(os.Environ()), "AISW_CLAUDE_USAGE_FIXTURE=1", "TEST_LOGIN=logout")
+	if _, err := alias.bridge.account.readUsage(t.Context(), os.Args[0], env); err != nil {
+		t.Fatalf("quota did not reuse login: %v", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "a" {
 		t.Fatalf("auth status log=%q, err=%v", got, err)
 	}
 }

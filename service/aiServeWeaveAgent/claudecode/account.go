@@ -28,7 +28,57 @@ type accountGuard struct {
 	denied   map[string]time.Time
 	sessions map[*messagesSession]chan struct{} // closed after the process exits
 	check    context.CancelFunc
+	login    loginCheck
 	usage    usageCache // serialized by beginCheck / 由 beginCheck 串行保护
+}
+
+// Cache the quota identity digest only. Never retain raw auth status or credentials.
+type loginCheck struct {
+	checked time.Time
+	digest  string
+	err     error
+}
+
+// beginCheck serializes CLI probes across all runtimes and the quota reader.
+// Inference can invalidate a login concurrently, so never lock across a CLI call.
+func (a *accountGuard) checkLogin(ctx context.Context, program string, env []string, now time.Time) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	a.mu.Lock()
+	login := a.login
+	paused := a.denied[""].After(now)
+	a.mu.Unlock()
+	if paused {
+		return "", errAuthCheck
+	}
+	if age := now.Sub(login.checked); !login.checked.IsZero() && age >= 0 && age < time.Hour {
+		return login.digest, login.err
+	}
+	var status authStatus
+	err := checkAuthStatus(ctx, program, env, &status)
+	if errors.Is(err, errAccountRestricted) {
+		a.usage.clear()
+		return "", err
+	}
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if errors.Is(err, errLoginRequired) {
+		a.usage.clear()
+	}
+	login = loginCheck{checked: now, err: err}
+	if err == nil {
+		login.digest = a.usage.loginDigest(status)
+	}
+	a.mu.Lock()
+	// A concurrent 401 takes precedence over a probe that started earlier.
+	defer a.mu.Unlock()
+	if a.denied[""].After(now) || !a.since.IsZero() {
+		return "", errAuthCheck
+	}
+	a.login = login
+	return login.digest, err
 }
 
 func (a *accountGuard) bindLogger(logger *slog.Logger, runtimeID string) {
@@ -163,6 +213,9 @@ func (a *accountGuard) pauseAuth(status int, scope string) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if status == http.StatusUnauthorized {
+		a.login = loginCheck{}
+	}
 	now := time.Now()
 	if a.denied == nil {
 		a.denied = make(map[string]time.Time)
@@ -206,6 +259,7 @@ func (a *accountGuard) restrict() {
 		return
 	}
 	a.since = time.Now().UTC()
+	a.login = loginCheck{}
 	for s := range a.sessions {
 		s.cancelCause(errAccountRestricted)
 	}

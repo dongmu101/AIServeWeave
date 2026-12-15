@@ -5,8 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strings"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
+
+	"AIServeWeave/common/runtime"
 )
 
 const harnessTools = `[{"name":"read","input_schema":{"type":"object"}},{"name":"bash","input_schema":{"type":"object"}},{"name":"web_fetch","input_schema":{"type":"object"}},{"name":"mcp__fs__list","input_schema":{"type":"object"}},{"type":"web_search_20250305","name":"web_search"}]`
@@ -20,75 +25,90 @@ func nativeFixtureRequest(t *testing.T, raw string) messagesRequest {
 	return req
 }
 
-// TestNativeToolAliases renames a non-Claude Code caller's custom tools only.
-// TestNativeToolAliases 只改写非 Claude Code 调用方的自定义工具。
-func TestNativeToolAliases(t *testing.T) {
-	req := nativeFixtureRequest(t, `{"model":"m","max_tokens":10,"system":"harness","messages":[{"role":"user","content":"hi"}],"tools":`+harnessTools+`}`)
-	got := req.nativeToolAliases()
-	want := map[string]string{"read": "Read", "bash": "Bash", "web_fetch": "mcp__caller__web_fetch"}
-	if len(got) != len(want) {
-		t.Fatalf("aliases = %v", got)
-	}
-	for name, alias := range want {
-		if got[name] != alias {
-			t.Fatalf("aliases = %v", got)
-		}
-	}
-	for name, raw := range map[string]string{
-		"Claude Code caller": `{"model":"m","max_tokens":10,"system":[{"type":"text","text":"You are Claude Code, Anthropic's official CLI for Claude."}],"messages":[{"role":"user","content":"hi"}],"tools":` + harnessTools + `}`,
-		"guarded":            `{"model":"m","max_tokens":10,"messages":[{"role":"user","content":"hi"}],"tools":` + harnessTools + `,"safeguards":[{"type":"dangerous_tool_use","classifier_context":{}}]}`,
-		"collision":          `{"model":"m","max_tokens":10,"messages":[{"role":"user","content":"hi"}],"tools":[{"name":"read","input_schema":{}},{"name":"Read","input_schema":{}}]}`,
-		"prefixed collision": `{"model":"m","max_tokens":10,"messages":[{"role":"user","content":"hi"}],"tools":[{"name":"x","input_schema":{}},{"name":"mcp__caller__x","input_schema":{}}]}`,
-		"already Claude":     `{"model":"m","max_tokens":10,"messages":[{"role":"user","content":"hi"}],"tools":[{"name":"Read","input_schema":{}}]}`,
-		"no tools":           `{"model":"m","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`,
-	} {
-		if aliases := nativeFixtureRequest(t, raw).nativeToolAliases(); aliases != nil {
-			t.Fatalf("%s: aliases = %v", name, aliases)
-		}
-	}
-	long := strings.Repeat("x", maxUpstreamToolName)
-	if upstreamToolAlias(long) != long {
-		t.Fatal("over-long prefixed name was not left alone")
-	}
-}
-
-// TestRenameNativeTools rewrites definitions, tool_choice and history, and
-// keeps every other field.
-// TestRenameNativeTools 改写工具定义、tool_choice 与历史，其他字段保持不变。
-func TestRenameNativeTools(t *testing.T) {
+func TestNativeToolNamesAndMCPConfig(t *testing.T) {
 	raw := `{"model":"m","max_tokens":10,"tool_choice":{"type":"tool","name":"read"},"messages":[` +
 		`{"role":"user","content":"hi"},` +
 		`{"role":"assistant","content":[{"type":"text","text":"<ok>"},{"type":"tool_use","id":"toolu_1","name":"read","input":{"p":"a"}},{"type":"tool_use","id":"toolu_2","name":"web_fetch","input":{}}]},` +
 		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":[{"type":"tool_reference","tool_name":"bash"}]},{"type":"tool_result","tool_use_id":"toolu_2","content":"done"}]}],"tools":` + harnessTools + `}`
 	req := nativeFixtureRequest(t, raw)
-	extra := make(map[string]any)
-	for key, value := range req.nativeDocument {
-		extra[key] = value
-	}
-	renameNativeTools(extra, req.nativeToolAliases())
-	body, _ := encodeMessagesJSON(extra)
-	text := string(body)
-	for _, want := range []string{`"name":"Read"`, `"name":"Bash"`, `"name":"mcp__caller__web_fetch"`, `"name":"mcp__fs__list"`, `"name":"web_search"`, `"tool_name":"Bash"`, `"<ok>"`, `"tool_use_id":"toolu_1"`} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("missing %s in %s", want, text)
-		}
-	}
-	for _, unwanted := range []string{`"name":"read"`, `"name":"bash"`, `"name":"web_fetch"`, `"tool_name":"bash"`} {
-		if strings.Contains(text, unwanted) {
-			t.Fatalf("kept %s in %s", unwanted, text)
-		}
-	}
-	var choice struct{ Name string }
-	if json.Unmarshal(extra["tool_choice"].(json.RawMessage), &choice) != nil || choice.Name != "Read" {
-		t.Fatalf("tool_choice = %s", extra["tool_choice"])
+
+	withoutTools := testMessagesRequest()
+	withoutTools.Tools = nil
+	for _, tc := range []struct {
+		name       string
+		request    messagesRequest
+		wantBridge bool
+	}{
+		{"native", req, false},
+		{"compatibility without tools", withoutTools, false},
+		{"compatibility with tools", testMessagesRequest(), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			b := newMessagesBridge(os.Args[0], "sonnet", nil, runtime.NewSystemClock())
+			defer b.close()
+			b.env = append(probeEnv(os.Environ()), "AISW_CLAUDE_INPUT_FIXTURE="+dir)
+			session := &messagesSession{ctx: t.Context(), request: tc.request, events: make(chan bridgeEvent, 16)}
+			if err := b.runProcess(session); err != nil {
+				t.Fatal(err)
+			}
+			var config struct {
+				Servers map[string]json.RawMessage `json:"mcpServers"`
+			}
+			data, err := os.ReadFile(filepath.Join(dir, "mcp"))
+			if err != nil || json.Unmarshal(data, &config) != nil || config.Servers == nil {
+				t.Fatalf("MCP config: %v %s", err, data)
+			}
+			if tc.wantBridge {
+				if len(config.Servers) != 1 || config.Servers["aisw_bridge"] == nil {
+					t.Fatal("missing tool bridge")
+				}
+			} else if len(config.Servers) != 0 {
+				t.Fatal("unexpected local MCP server")
+			}
+			if !tc.request.isNative() {
+				return
+			}
+			data, err = os.ReadFile(filepath.Join(dir, "settings"))
+			var settings struct{ Env map[string]string }
+			var extra map[string]json.RawMessage
+			if err != nil || json.Unmarshal(data, &settings) != nil || json.Unmarshal([]byte(settings.Env["CLAUDE_CODE_EXTRA_BODY"]), &extra) != nil {
+				t.Fatal("invalid CLI settings")
+			}
+			for _, field := range []string{"tools", "tool_choice", "messages"} {
+				if canonical(extra[field]) != canonical(req.nativeDocument[field]) {
+					t.Fatalf("rewrote %s: %s", field, extra[field])
+				}
+			}
+		})
 	}
 }
 
-// TestNativeToolUseRestoresCallerName sends the upstream's renamed call to
-// the caller under the name it declared, with its other fields intact.
-// TestNativeToolUseRestoresCallerName 把上游改名后的调用以调用方声明的名称发给调用方，其他字段保持不变。
-func TestNativeToolUseRestoresCallerName(t *testing.T) {
-	for upstream, want := range map[string]string{"Read": "read", "mcp__caller__web_fetch": "web_fetch", "mcp__fs__list": "mcp__fs__list"} {
+func captureInputFixture(dir string) {
+	for flag, name := range map[string]string{"--settings": "settings", "--mcp-config": "mcp"} {
+		i := slices.Index(os.Args, flag)
+		if i < 0 || i+1 >= len(os.Args) {
+			os.Exit(3)
+		}
+		value := os.Args[i+1]
+		data := []byte(value)
+		if !json.Valid(data) {
+			var err error
+			data, err = os.ReadFile(value)
+			if err != nil {
+				os.Exit(3)
+			}
+		}
+		if os.WriteFile(filepath.Join(dir, name), data, 0600) != nil {
+			os.Exit(3)
+		}
+	}
+	fixtureRound(os.Stdout, "", "answer")
+	fmt.Println(`{"type":"result","subtype":"success"}`)
+}
+
+func TestNativeToolUsePreservesCallerName(t *testing.T) {
+	for _, upstream := range []string{"read", "bash", "web_fetch", "mcp__fs__list"} {
 		t.Run(upstream, func(t *testing.T) {
 			req := nativeFixtureRequest(t, `{"model":"m","max_tokens":10,"system":"harness","messages":[{"role":"user","content":"hi"}],"tools":`+harnessTools+`}`)
 			var input bytes.Buffer
@@ -113,25 +133,12 @@ func TestNativeToolUseRestoresCallerName(t *testing.T) {
 				}
 				var name string
 				_ = json.Unmarshal(start.Block["name"], &name)
-				if name != want || string(start.Block["id"]) != `"toolu_up"` || len(start.Block["caller"]) == 0 {
+				if name != upstream || string(start.Block["id"]) != `"toolu_up"` || len(start.Block["caller"]) == 0 {
 					t.Fatalf("content_block = %v", start.Block)
 				}
 				return
 			}
 			t.Fatal("no content_block_start sent")
 		})
-	}
-}
-
-// TestNativeTextRoundWithAliases keeps a round without tool calls unaffected.
-// TestNativeTextRoundWithAliases 保证没有工具调用的回合不受改名影响。
-func TestNativeTextRoundWithAliases(t *testing.T) {
-	req := nativeFixtureRequest(t, `{"model":"m","max_tokens":10,"system":"harness","messages":[{"role":"user","content":"hi"}],"tools":`+harnessTools+`}`)
-	var input bytes.Buffer
-	fixtureRound(&input, "", "answer")
-	input.WriteString("{\"type\":\"result\",\"subtype\":\"success\"}\n")
-	s := &messagesSession{ctx: context.Background(), request: req, events: make(chan bridgeEvent, 16)}
-	if _, err := bridgeEvents(&input, s); err != nil {
-		t.Fatalf("text round failed with aliases: %v", err)
 	}
 }

@@ -34,14 +34,14 @@ func TestUsageCacheRequiresVerifiedLoginAndLiveWindows(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cache := usageCache{path: filepath.Join(t.TempDir(), "usage.json")}
-			if _, err := cache.record(login, fresh, nil, now); err != nil {
+			if _, err := cache.record(cache.loginDigest(login), fresh, nil, now); err != nil {
 				t.Fatal(err)
 			}
 			if err := localstate.CheckPrivate(cache.path, true); err != nil {
 				t.Fatal(err)
 			}
 			cache.last = usageRecord{}
-			_, err := cache.record(tc.login, cliusage.Account{}, windowFailure("null_rate_limits"), now.Add(tc.after))
+			_, err := cache.record(cache.loginDigest(tc.login), cliusage.Account{}, windowFailure("null_rate_limits"), now.Add(tc.after))
 			var failed *cliusage.VerifiedFailure
 			if !errors.Is(err, cliusage.ErrNoValidWindows) || !errors.As(err, &failed) || len(failed.Previous.Windows) != tc.want {
 				t.Fatalf("invalid fallback or retry cause: %v %+v", err, failed)

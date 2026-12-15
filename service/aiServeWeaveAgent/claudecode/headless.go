@@ -121,8 +121,7 @@ func (s *messagesSession) checkInit(line []byte, tools []string, lineNumber int)
 	if init.PermissionMode == "bypassPermissions" || init.PermissionMode == "acceptEdits" {
 		return &cliEventError{line: lineNumber, reason: "unexpected_permission_mode", cause: errUnsafeTools}
 	}
-	native := s.request.isNative()
-	required := !native && len(s.request.Tools) > 0
+	required := s.request.needsMCPBridge()
 	for _, problem := range init.ServerErrors {
 		if required && problem.Name == "aisw_bridge" {
 			return fail("mcp_bridge_invalid")
@@ -130,11 +129,11 @@ func (s *messagesSession) checkInit(line []byte, tools []string, lineNumber int)
 	}
 	found := false
 	for _, server := range init.Servers {
-		if native || server.Name != "aisw_bridge" || found {
+		if !required || server.Name != "aisw_bridge" || found {
 			return &cliEventError{line: lineNumber, reason: "unexpected_mcp_server", cause: errUnsafeTools}
 		}
 		found = true
-		if required && server.Status != "connected" && server.Status != "pending" {
+		if server.Status != "connected" && server.Status != "pending" {
 			return fail("mcp_bridge_unavailable")
 		}
 	}

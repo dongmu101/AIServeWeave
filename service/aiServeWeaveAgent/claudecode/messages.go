@@ -192,7 +192,8 @@ func (r messagesRequest) thinkingBudget() int {
 // isNative reports whether the request uses CLI settings rather than
 // through the compatibility bridge: safeguarded, or marked native.
 // isNative 判断请求是否经 CLI 设置提交而不经过兼容桥接：带 safeguards，或被标记为原生。
-func (r messagesRequest) isNative() bool { return r.native || len(r.Safeguards) > 0 }
+func (r messagesRequest) isNative() bool       { return r.native || len(r.Safeguards) > 0 }
+func (r messagesRequest) needsMCPBridge() bool { return !r.isNative() && len(r.Tools) > 0 }
 
 func (r messagesRequest) validate(model string) error {
 	if r.Model != model || r.MaxTokens < 1 || len(r.Messages) == 0 {

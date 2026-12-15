@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -300,5 +301,43 @@ func TestClaudeAccountAuthPause(t *testing.T) {
 				stream.Close()
 			}
 		})
+	}
+}
+
+func TestLoginCacheExpiryAndInvalidation(t *testing.T) {
+	now := time.Now()
+	a := &accountGuard{}
+	env := append(probeEnv(os.Environ()), "AISW_CLAUDE_USAGE_FIXTURE=1")
+	in := append(env, "TEST_LOGIN=fixture")
+	out := append(slices.Clone(env), "TEST_LOGIN=logout")
+	digest, err := a.checkLogin(t.Context(), os.Args[0], in, now)
+	if err != nil || digest == "" {
+		t.Fatalf("initial login failed: %v", err)
+	}
+	a.pauseAuth(403, "other")
+	if got, err := a.checkLogin(t.Context(), os.Args[0], out, now.Add(time.Hour-time.Nanosecond)); err != nil || got != digest {
+		t.Fatalf("lost cached login before expiry: %v", err)
+	}
+	if _, err := a.checkLogin(t.Context(), os.Args[0], out, now.Add(time.Hour)); !errors.Is(err, errLoginRequired) {
+		t.Fatalf("did not detect logout at expiry: %v", err)
+	}
+	if _, err := a.checkLogin(t.Context(), os.Args[0], in, now.Add(61*time.Minute)); !errors.Is(err, errLoginRequired) {
+		t.Fatalf("repeated negative login check: %v", err)
+	}
+	other := &accountGuard{}
+	if _, err := other.checkLogin(t.Context(), os.Args[0], in, now); err != nil {
+		t.Fatal(err)
+	}
+	other.pauseAuth(401, "sonnet")
+	if _, err := other.checkLogin(t.Context(), os.Args[0], out, now.Add(2*time.Minute)); !errors.Is(err, errLoginRequired) {
+		t.Fatalf("401 left cached login active: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := a.checkLogin(ctx, os.Args[0], in, now.Add(2*time.Hour)); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if _, err := a.checkLogin(t.Context(), os.Args[0], in, now.Add(2*time.Hour)); err != nil {
+		t.Fatalf("cancellation cached: %v", err)
 	}
 }

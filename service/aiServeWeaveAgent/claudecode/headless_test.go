@@ -103,6 +103,16 @@ func TestHeadlessRejectsSubagentEvents(t *testing.T) {
 	}
 }
 
+func TestToolFreeInitRefusesLocalBridge(t *testing.T) {
+	s := &messagesSession{}
+	if err := s.checkInit([]byte(`{"mcp_servers":[]}`), nil, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.checkInit([]byte(`{"mcp_servers":[{"name":"aisw_bridge","status":"connected"}]}`), nil, 1); !errors.Is(err, errUnsafeTools) {
+		t.Fatalf("accepted unrequested server: %v", err)
+	}
+}
+
 func TestHeadlessInit(t *testing.T) {
 	for _, tc := range []struct{ name, fields, reason string }{
 		{"bypass", `"permissionMode":"bypassPermissions","mcp_servers":[{"name":"aisw_bridge","status":"connected"}]`, "unexpected_permission_mode"},

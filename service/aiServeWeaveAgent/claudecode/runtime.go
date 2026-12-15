@@ -31,10 +31,7 @@ type Runtime struct {
 	cancel   context.CancelFunc
 	modelsMu sync.RWMutex
 	models   map[string]struct{}
-	// A paired Probe/Health and Discover share one login check. Serialized by beginCheck.
-	loginChecked time.Time
-	loginErr     error
-	logger       *slog.Logger
+	logger   *slog.Logger
 	// metrics receives each native round's phase timings; nil records nothing.
 	// metrics 接收每个原生回合的阶段耗时；为 nil 时不记录。
 	metrics runtime.Metrics
@@ -141,16 +138,7 @@ func (r *Runtime) inspect(parent context.Context, discover bool) ([]string, erro
 		}
 	}()
 	defer func() { cancel(); stopRoot(); stopTimer(); <-done }()
-	// Consume the preceding login check once, including a failed check.
-	// A standalone discovery still verifies the login.
-	if !discover || r.loginChecked.IsZero() || r.bridge.clock.Now().Sub(r.loginChecked) >= time.Minute {
-		r.loginErr = checkAuth(ctx, r.bridge.program, r.bridge.cliEnv())
-		r.loginChecked = r.bridge.clock.Now()
-	}
-	if discover {
-		r.loginChecked = time.Time{}
-	}
-	if err := r.loginErr; err != nil {
+	if _, err := r.bridge.account.checkLogin(ctx, r.bridge.program, r.bridge.cliEnv(), r.bridge.clock.Now()); err != nil {
 		if errors.Is(err, errAccountRestricted) {
 			r.bridge.account.restrict()
 			return nil, loginRestricted()

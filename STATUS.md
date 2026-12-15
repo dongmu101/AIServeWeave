@@ -6,7 +6,7 @@
 
 订阅推理仍统计实际用量。Agent 从已有 CLI 输出中补齐单回合缺失的 [Token 用量](service/aiServeWeaveAgent/claudecode/README.md#推理-token-用量)，无需额外请求。补计已通过离线测试，未做真实订阅验收。
 
-Agent 的 `kind: claude` 默认每 60 分钟验证登录并刷新目录。已移除本地 HTTPS 截获和断线重发。订阅节点不再提供精确 token 计数或原始 HTTP 响应透传，原生 CLI 设置文件上限为 2 MiB。真实 CLI 与模拟上游、离线回归通过，生产未部署。需升级并重启 Agent。详见 [Agent 状态](service/aiServeWeaveAgent/STATUS.md#claude-code-订阅直连2026-12-15)。
+Agent 的 `kind: claude` 默认每 60 分钟验证登录并刷新目录。已移除本地 HTTPS 截获和断线重发。订阅节点不再提供精确 token 计数或原始 HTTP 响应透传，原生 CLI 设置文件上限为 2 MiB。真实 CLI 与模拟上游、离线回归通过，生产未部署。Agent 按登录目录复用 60 分钟的登录结果，原生工具名保持不变，只有带工具的兼容请求才启动本地 MCP 服务。Gateway 不再因隧道断开改投已派发的订阅请求。需升级 Gateway 并升级、重启 Agent。详见 [Agent 状态](service/aiServeWeaveAgent/STATUS.md#claude-code-订阅直连2026-12-15)。
 
 ## DeepSeek 与 Claude Code Agent（2026-12-14）
 

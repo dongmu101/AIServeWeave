@@ -9,7 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,14 +23,8 @@ import (
 // TestNativeCLICallerToolIsolationContract 用真实 CLI 与回环 API 验证调用方工具不会在 Agent 执行。
 func TestNativeCLICallerToolIsolationContract(t *testing.T) {
 	program := installedContractCLI(t)
-	for _, tc := range []struct{ caller, upstream string }{
-		{"Bash", "Bash"}, {"Read", "Read"}, {"Write", "Write"},
-		{"ToolSearch", "mcp__caller__ToolSearch"},
-		{"future_cli_tool", "mcp__caller__future_cli_tool"},
-		{"mcp__fixture__future", "mcp__fixture__future"},
-	} {
-		t.Run(tc.caller, func(t *testing.T) {
-			name := tc.caller
+	for _, name := range []string{"Bash", "Read", "Write", "read", "bash", "ToolSearch", "future_cli_tool", "mcp__fixture__future"} {
+		t.Run(name, func(t *testing.T) {
 			marker := filepath.Join(t.TempDir(), "must-not-be-executed")
 			input := map[string]string{"command": "printf fixture > '" + strings.ReplaceAll(marker, "'", "'\\''") + "'"}
 			if name == "Write" {
@@ -40,7 +33,7 @@ func TestNativeCLICallerToolIsolationContract(t *testing.T) {
 				input = map[string]string{"file_path": marker}
 			}
 			var calls atomic.Int32
-			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+			env := nativeFixtureEnvironment(t, http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 				if !strings.HasSuffix(request.URL.Path, "/messages") {
 					_, _ = io.WriteString(w, `{}`)
 					return
@@ -49,8 +42,8 @@ func TestNativeCLICallerToolIsolationContract(t *testing.T) {
 				var document struct {
 					Tools []struct{ Name string } `json:"tools"`
 				}
-				if json.NewDecoder(request.Body).Decode(&document) != nil || len(document.Tools) != 1 || document.Tools[0].Name != tc.upstream {
-					t.Errorf("upstream tool definition did not use %q", tc.upstream)
+				if json.NewDecoder(request.Body).Decode(&document) != nil || len(document.Tools) != 1 || document.Tools[0].Name != name {
+					t.Errorf("upstream tool definition did not use %q", name)
 					w.WriteHeader(http.StatusBadRequest)
 					return
 				}
@@ -66,7 +59,7 @@ func TestNativeCLICallerToolIsolationContract(t *testing.T) {
 					event := envelope.Event
 					switch event["type"] {
 					case "content_block_start":
-						event["content_block"].(map[string]any)["name"] = tc.upstream
+						event["content_block"].(map[string]any)["name"] = name
 					case "content_block_delta":
 						args, _ := json.Marshal(input)
 						event["delta"].(map[string]any)["partial_json"] = string(args)
@@ -75,8 +68,7 @@ func TestNativeCLICallerToolIsolationContract(t *testing.T) {
 					_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event["type"], encoded)
 				}
 			}))
-			t.Cleanup(api.Close)
-			rt, err := NewFactory(program)(runtime.Config{ID: "fixture", Kind: runtime.KindClaude}, runtime.Dependencies{
+			rt, err := NewFactory(program)(runtime.Config{ID: "fixture", Kind: runtime.KindClaude, AccountDir: t.TempDir()}, runtime.Dependencies{
 				Clock: runtime.NewSystemClock(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 			})
 			if err != nil {
@@ -85,8 +77,7 @@ func TestNativeCLICallerToolIsolationContract(t *testing.T) {
 			r := rt.(*Runtime)
 			t.Cleanup(func() { _ = r.Close() })
 			r.models = map[string]struct{}{"claude-opus-5-5": {}}
-			r.bridge.env = append(withAccountDir(probeEnv(os.Environ()), t.TempDir()), "ANTHROPIC_API_KEY=loopback-fixture-only", "ANTHROPIC_BASE_URL="+api.URL,
-				"DISABLE_TELEMETRY=1", "DISABLE_NON_ESSENTIAL_MODEL_CALLS=1")
+			r.bridge.env = env
 			document, _ := json.Marshal(map[string]any{
 				"model": "claude-opus-5-5", "max_tokens": 1024,
 				"messages": []any{map[string]string{"role": "user", "content": "fixture"}},
