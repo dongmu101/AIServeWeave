@@ -567,3 +567,49 @@ func TestManagerCloseHonorsCancellation(t *testing.T) {
 	close(release)
 	<-finished
 }
+
+func TestClaudeSubscriptionHourlyChecks(t *testing.T) {
+	clock := runtimetest.NewClock(time.Now())
+	var health, discovery atomic.Int32
+	rt := &runtimetest.Runtime{
+		HealthFunc: func(context.Context) (runtime.HealthReport, error) {
+			health.Add(1)
+			return runtime.HealthReport{State: runtime.StateHealthy}, nil
+		},
+		DiscoverFunc: func(context.Context) (runtime.Discovery, error) {
+			discovery.Add(1)
+			return healthyDiscovery(), nil
+		},
+	}
+	reg := runtime.NewRegistry()
+	if err := reg.Register(runtime.KindClaude, fakeFactory(rt)); err != nil {
+		t.Fatal(err)
+	}
+	m := runtime.NewManager(reg, testDeps(clock))
+	defer m.Close(context.Background())
+	if err := m.Add(t.Context(), runtime.Config{ID: "subscription", Kind: runtime.KindClaude}); err != nil {
+		t.Fatal(err)
+	}
+	waitScheduled := func() {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for clock.PendingTimers() == 0 {
+			if time.Now().After(deadline) {
+				t.Fatal("no periodic timer")
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	waitScheduled()
+	for hour := int32(1); hour <= 2; hour++ {
+		clock.Advance(59 * time.Minute)
+		if clock.PendingTimers() != 1 || health.Load() != hour-1 || discovery.Load() != hour {
+			t.Fatal("health or discovery ran before the hourly deadline")
+		}
+		clock.Advance(time.Minute)
+		waitScheduled()
+		if health.Load() != hour || discovery.Load() != hour+1 {
+			t.Fatalf("hour %d: health=%d discovery=%d", hour, health.Load(), discovery.Load())
+		}
+	}
+}

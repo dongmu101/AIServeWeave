@@ -20,6 +20,11 @@ import (
 	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
 
+const (
+	fixtureBilling  = `{"type":"text","text":"x-anthropic-billing-header: cc_version=fixture; cc_entrypoint=cli;"}`
+	fixtureIdentity = `{"type":"text","text":"You are Claude Code, Anthropic's official CLI for Claude.","cache_control":{"type":"ephemeral"}}`
+)
+
 type nativeContractRequest struct {
 	document map[string]json.RawMessage
 	header   http.Header

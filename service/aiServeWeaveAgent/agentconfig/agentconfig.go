@@ -346,29 +346,10 @@ type RuntimeConfig struct {
 	// 较慢时（例如其 sessions 目录变得很大）调大它；取值须在 (0, MaxProbeTimeout] 内。
 	// 设置页面没有这个字段；从页面保存时保留文件里已有的值。
 	ProbeTimeout string `yaml:"probe_timeout,omitempty"`
-	// ShareUpstreamConnections, for a claude runtime, controls whether its
-	// rounds share connections to api.anthropic.com; nil and true share,
-	// false gives every CLI process its own connections again. Other kinds
-	// ignore it. The setup page has no field for it; a save from the page
-	// keeps whatever the file already says.
-	//
-	// ShareUpstreamConnections 控制 claude 运行时的各回合是否共用到 api.anthropic.com 的
-	// 连接；nil 与 true 表示共用，false 使每个 CLI 进程重新各自建立连接。其他种类忽略它。
-	// 设置页面没有这个字段；从页面保存时保留文件里已有的值。
+	// Deprecated: preserve both options when rewriting legacy files. The
+	// subscription CLI now owns its connections and startup requests.
 	ShareUpstreamConnections *bool `yaml:"share_upstream_connections,omitempty"`
-	// CacheStartupRequests, for a claude runtime, controls whether the
-	// answers to the requests a CLI waits on before its model request
-	// (policy_limits and the feature-flag evaluation) are reused across
-	// rounds; nil and true reuse them, false sends every one upstream again.
-	// It needs shared connections, so share_upstream_connections: false also
-	// turns it off. Other kinds ignore it. The setup page has no field for it;
-	// a save from the page keeps whatever the file already says.
-	//
-	// CacheStartupRequests 控制 claude 运行时是否在各回合之间复用 CLI 发模型请求前
-	// 必须等待的那几个请求（policy_limits 与功能开关求值）的答复；nil 与 true 表示复用，
-	// false 使每个请求重新发往上游。它依赖共用连接，share_upstream_connections: false
-	// 也会关闭它。其他种类忽略它。设置页面没有这个字段；从页面保存时保留文件里已有的值。
-	CacheStartupRequests *bool `yaml:"cache_startup_requests,omitempty"`
+	CacheStartupRequests     *bool `yaml:"cache_startup_requests,omitempty"`
 	// CLITelemetry opts a Claude runtime into telemetry and feature-flag
 	// fetching. It never enables usage-probe telemetry or error reports.
 	// The setup page preserves this local-only setting.

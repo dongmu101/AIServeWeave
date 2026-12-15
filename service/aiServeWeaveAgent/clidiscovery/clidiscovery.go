@@ -152,7 +152,8 @@ type Config struct {
 //
 // Scanner 定期查找已登录的 CLI 并注册它们。零值不可用，用 New 构造。
 type Scanner struct {
-	cfg Config
+	cfg             Config
+	nextClaudeProbe time.Time
 }
 
 // New validates cfg and returns a Scanner ready to Run.
@@ -229,6 +230,10 @@ func (s *Scanner) register(ctx context.Context, t target) {
 	if len(s.cfg.AllowedRuntimes) > 0 && !slices.Contains(s.cfg.AllowedRuntimes, t.id) {
 		return
 	}
+	// An installed but logged-out CLI must not run auth status every scan.
+	if t.kind == runtime.KindClaude && s.cfg.Clock.Now().Before(s.nextClaudeProbe) {
+		return
+	}
 	if !s.found(t) {
 		return
 	}
@@ -240,6 +245,9 @@ func (s *Scanner) register(ctx context.Context, t target) {
 		// Installed but not logged in is the usual reason; the next scan
 		// retries once the owner has signed in.
 		// 通常是已安装但未登录；所有者登录后，下一轮扫描会重试。
+		if t.kind == runtime.KindClaude {
+			s.nextClaudeProbe = s.cfg.Clock.Now().Add(cfg.Normalize().HealthInterval)
+		}
 		s.cfg.Undeclare(t.id)
 		s.cfg.Logger.Debug("cli discovery: cli did not register",
 			slog.String("id", t.id), slog.String("kind", string(t.kind)), slog.String("error", err.Error()))

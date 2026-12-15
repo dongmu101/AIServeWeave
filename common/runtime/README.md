@@ -568,7 +568,7 @@ func (c Config) LogValue() slog.Value
 
 `Normalize` 必须在 `Validate` 之前调用，Registry 的 `Create` 内部按此顺序执行，调用方无需自行拼装。URL 拼接统一走 `url.URL.JoinPath`，保留配置中的路径前缀。
 
-`Config.Normalize` 将零值视为未设置。默认探测超时为 `3s`（本地 CLI 为 `60s`，托管 API 为 `10s`），普通请求超时为 `5m`，流空闲超时为 `60s`，健康检查间隔为 `10s`，发现间隔为 `5m`。单实例并发默认值为 `10`，Claude Code、Codex CLI 和 Antigravity CLI 为 `8`。负值可取消通用并发限制。这三种适配器仍各自限制同一个 Agent 进程内每个登录目录最多同时运行 8 个 CLI，详见[单账号并发](../../service/aiServeWeaveAgent/README.md#单账号并发)。
+`Config.Normalize` 将零值视为未设置。默认探测超时为 `3s`（本地 CLI 为 `60s`，托管 API 为 `10s`），普通请求超时为 `5m`，流空闲超时为 `60s`，健康检查间隔为 `10s`，发现间隔为 `5m`。`kind: claude` 的健康检查和发现间隔均默认为 `60m`。单实例并发默认值为 `10`，Claude Code、Codex CLI 和 Antigravity CLI 为 `8`。负值可取消通用并发限制。这三种适配器仍各自限制同一个 Agent 进程内每个登录目录最多同时运行 8 个 CLI，详见[单账号并发](../../service/aiServeWeaveAgent/README.md#单账号并发)。
 
 ## 后端接入矩阵
 
@@ -795,9 +795,10 @@ registering
 
 本地 `AllowUnavailable` 模式另有一条初始化路径：首次 Probe/Discover 失败 → `unhealthy`（尚未初始化）→ 完整 Probe + Discover 重试成功 → `healthy`。这条路径在身份与模型都确认前不会发布任何模型。
 
-- 健康检查默认每 `10s` 执行一次，并加入最多 `10%` 抖动，避免所有实例同时请求。
+- Claude 订阅运行时的两个周期相同时，使用一个无抖动的定时器。默认每 60 分钟先验证登录再刷新模型，初始化失败的实例每轮只尝试一次完整初始化。
+- 其他运行时的健康检查默认每 `10s` 执行一次，并加入最多 `10%` 抖动，避免所有实例同时请求。
 - 周期健康检查失败时，快照保留适配器本次返回的 `HealthReport.Latency`。适配器未提供耗时时仍为零。仅耗时改变不会推进快照版本。
-- Discover 默认每 `5m` 刷新；健康恢复后立即刷新一次。
+- 其他运行时的 Discover 默认每 `5m` 刷新；健康恢复后立即刷新一次。
 - 同一实例的周期检查串行执行，慢请求不会堆积。尚未初始化的本地实例先重试 Probe + Discover，不单靠 Health 成功判断就绪；关闭时取消重试并回收实例。
 - 配置替换采用“新实例 Probe 成功后原子替换，最后关闭旧实例”。
 - `Manager.Close` 先停止调度，再取消在途检查，最后关闭全部实例并汇总错误。

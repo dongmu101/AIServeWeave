@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"AIServeWeave/common/runtime"
 )
@@ -186,5 +187,34 @@ func TestDiscoveryKeepsRestrictedClaudeVisible(t *testing.T) {
 	scanner.scanOnce(t.Context())
 	if len(f.manager.added) != 1 || !f.manager.added[0].AllowUnavailable {
 		t.Fatalf("expected restricted login to remain visible as unhealthy, got %+v", f.manager.added)
+	}
+}
+
+type scanClock struct {
+	runtime.Clock
+	now time.Time
+}
+
+func (c *scanClock) Now() time.Time { return c.now }
+
+func TestClaudeFailedLoginRetriesHourly(t *testing.T) {
+	f := newFixture()
+	f.allowed = []string{ClaudeID}
+	f.manager.addErr = errors.New("not logged in")
+	s := f.scanner(t)
+	clock := &scanClock{now: time.Now()}
+	s.cfg.Clock = clock
+	s.cfg.LookPath = func(file string) (string, error) { return file, nil }
+	s.scanOnce(t.Context())
+	f.manager.addErr = nil
+	clock.now = clock.now.Add(59 * time.Minute)
+	s.scanOnce(t.Context())
+	if len(f.manager.added) != 1 {
+		t.Fatal("retried login early")
+	}
+	clock.now = clock.now.Add(time.Minute)
+	s.scanOnce(t.Context())
+	if _, ok := f.declared[ClaudeID]; !ok {
+		t.Fatal("did not retry Claude login after an hour")
 	}
 }

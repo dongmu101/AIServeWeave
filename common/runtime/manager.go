@@ -557,6 +557,32 @@ func (m *manager) scheduleLoop(id string, inst *managedInstance) {
 	defer close(inst.done)
 	defer m.wg.Done()
 
+	// Keep the subscription login and catalogue on one timer. A pending
+	// instance already performs both checks during retryInitialization.
+	if inst.cfg.Kind == KindClaude && inst.cfg.HealthInterval == inst.cfg.DiscoveryInterval {
+		if inst.cfg.HealthInterval <= 0 {
+			<-inst.ctx.Done()
+			return
+		}
+		for {
+			tick, stop := m.clock.NewTimer(inst.cfg.HealthInterval)
+			select {
+			case <-inst.ctx.Done():
+				stop()
+				return
+			case <-tick:
+				stop()
+				inst.mu.Lock()
+				pending := inst.pending
+				inst.mu.Unlock()
+				m.doHealthCheck(inst)
+				if !pending {
+					m.doDiscoverRefresh(inst)
+				}
+			}
+		}
+	}
+
 	healthCh, healthStop := m.clock.NewTimer(jitteredInterval(inst.cfg.HealthInterval))
 	discoverCh, discoverStop := m.clock.NewTimer(inst.cfg.DiscoveryInterval)
 	defer healthStop()

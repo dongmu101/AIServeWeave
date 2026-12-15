@@ -26,6 +26,8 @@ type headlessStats struct {
 	delay         time.Duration
 	pluginErrors  int
 	modelMismatch bool
+	usageFallback bool
+	usageMismatch bool
 }
 
 func (s *messagesSession) noteRetry(line []byte) {
@@ -76,6 +78,12 @@ func (stats headlessStats) report(sink runtime.Metrics, id string, attrs []any) 
 	}
 	if stats.modelMismatch {
 		attrs = append(attrs, "cli_model_mismatch", true)
+	}
+	if stats.usageFallback {
+		attrs = append(attrs, "cli_usage_fallback", true)
+	}
+	if stats.usageMismatch {
+		attrs = append(attrs, "cli_usage_mismatch", true)
 	}
 	if stats.count == 0 {
 		return attrs

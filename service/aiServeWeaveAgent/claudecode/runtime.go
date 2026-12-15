@@ -31,7 +31,10 @@ type Runtime struct {
 	cancel   context.CancelFunc
 	modelsMu sync.RWMutex
 	models   map[string]struct{}
-	logger   *slog.Logger
+	// A paired Probe/Health and Discover share one login check. Serialized by beginCheck.
+	loginChecked time.Time
+	loginErr     error
+	logger       *slog.Logger
 	// metrics receives each native round's phase timings; nil records nothing.
 	// metrics 接收每个原生回合的阶段耗时；为 nil 时不记录。
 	metrics runtime.Metrics
@@ -81,9 +84,6 @@ func NewFactoryWithAttachments(executable string, processor *attachments.Process
 			bridge.quotaRefused = func(model string, resetsAt time.Time) { deps.QuotaRefused(id, model, resetsAt) }
 		}
 		bridge.env = withAccountDir(cliEnvironment(os.Environ(), cfg.EnableCLITelemetry), cfg.AccountDir)
-		if !cfg.DisableSharedUpstream {
-			bridge.pool = newUpstreamPool(!cfg.DisableStartupCache)
-		}
 		logger := deps.Logger
 		if logger == nil {
 			logger = slog.Default()
@@ -141,7 +141,16 @@ func (r *Runtime) inspect(parent context.Context, discover bool) ([]string, erro
 		}
 	}()
 	defer func() { cancel(); stopRoot(); stopTimer(); <-done }()
-	if err := checkAuth(ctx, r.bridge.program, r.bridge.cliEnv()); err != nil {
+	// Consume the preceding login check once, including a failed check.
+	// A standalone discovery still verifies the login.
+	if !discover || r.loginChecked.IsZero() || r.bridge.clock.Now().Sub(r.loginChecked) >= time.Minute {
+		r.loginErr = checkAuth(ctx, r.bridge.program, r.bridge.cliEnv())
+		r.loginChecked = r.bridge.clock.Now()
+	}
+	if discover {
+		r.loginChecked = time.Time{}
+	}
+	if err := r.loginErr; err != nil {
 		if errors.Is(err, errAccountRestricted) {
 			r.bridge.account.restrict()
 			return nil, loginRestricted()
@@ -191,12 +200,14 @@ func (r *Runtime) inspect(parent context.Context, discover bool) ([]string, erro
 func claudeCapabilities(cfg runtime.Config) runtime.CapabilitySet {
 	profile := runtime.CapabilitySet{
 		runtime.CapabilityMessages:                {Capability: runtime.CapabilityMessages, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "local Claude Code Messages sessions"},
-		runtime.CapabilityMessagesNative:          {Capability: runtime.CapabilityMessagesNative, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "unchanged Messages documents sent through the local Claude Code login"},
-		runtime.CapabilityMessagesTokenCount:      {Capability: runtime.CapabilityMessagesTokenCount, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "upstream Messages token counting through the local Claude Code login"},
+		runtime.CapabilityMessagesNative:          {Capability: runtime.CapabilityMessagesNative, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "structured Messages via Claude Code CLI settings"},
 		runtime.CapabilityMessagesProtocolHeaders: {Capability: runtime.CapabilityMessagesProtocolHeaders, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "additional Anthropic inference headers on native Messages requests"},
 	}
 	overrides := make(runtime.CapabilitySet, len(cfg.CapabilityOverrides))
 	for capability, level := range cfg.CapabilityOverrides {
+		if capability == runtime.CapabilityMessagesTokenCount {
+			continue // The subscription CLI has no count-only operation.
+		}
 		overrides[capability] = runtime.CapabilityEvidence{Capability: capability, Level: level, Source: runtime.SourceConfigOverride, Detail: "declared by runtime configuration"}
 	}
 	return runtime.Merge(profile, overrides)
@@ -369,14 +380,6 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 		// Phase timings are recorded only for native rounds (see messagesSession.phases).
 		// 只有原生回合记录阶段耗时（见 messagesSession.phases）。
 		finished = append(finished, s.phases.LogAttrs()...)
-		if s.upstream != nil {
-			if hits := s.upstream.startupHits.Load(); hits > 0 {
-				finished = append(finished, "startup_cache_hits", hits)
-			}
-			if misses := s.upstream.startupMissLog(); misses != "" {
-				finished = append(finished, "startup_cache_misses", misses)
-			}
-		}
 		stats := s.takeStats()
 		finished = stats.report(r.metrics, r.cfg.ID, finished)
 		s.phases.Observe(r.metrics, r.cfg.ID, runtime.KindClaude)
@@ -395,7 +398,7 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 			ClaudeRetryDelay: stats.delay,
 		})
 		if err != nil {
-			failure := withUpstream(r.roundError(err), err, s.upstream)
+			failure := r.roundError(err)
 			if ctx.Err() == nil {
 				select {
 				case out.items <- nativeItem{err: failure}:
@@ -571,8 +574,8 @@ type nativeWriter struct {
 	header      http.Header
 	status      int
 	buffer      []byte
-	// forwarded is set once the first event, which carries the upstream headers, is out.
-	// forwarded 在携带上游响应头的首个事件发出后置位。
+	// forwarded is set once the first event is out.
+	// forwarded 在首个事件发出后置位。
 	forwarded bool
 }
 
@@ -602,9 +605,7 @@ func (w *nativeWriter) Write(data []byte) (int, error) {
 		}
 		frame := w.buffer[:end]
 		if bytes.HasPrefix(frame, []byte("event: error\n")) {
-			// The bridge's generic failure frame: the classified failure,
-			// with any upstream answer, follows as the stream's error.
-			// 桥接层的通用失败帧：带有上游应答的分类失败随后作为流错误送达。
+			// The classified failure follows as a stream error.
 			w.buffer = w.buffer[end+2:]
 			continue
 		}
@@ -616,7 +617,6 @@ func (w *nativeWriter) Write(data []byte) (int, error) {
 		item := nativeItem{event: runtime.MessagesEvent{JSON: event}}
 		if !w.forwarded {
 			w.forwarded = true
-			item.event.Header = w.stream.s.upstream.successHeader()
 			w.stream.s.phases.Mark(cliphase.FirstEvent)
 		}
 		select {

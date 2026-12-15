@@ -3,63 +3,30 @@ package claudecode
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"AIServeWeave/common/runtime"
 )
 
-// nativeFixtureEnvironment keeps the CLI's first-party API URL while routing all
-// Messages traffic to a TLS loopback server. No real credentials or inference are used.
-// nativeFixtureEnvironment 保留 CLI 官方 API 地址，通过 TLS 回环服务测试代理链路，
-// 不使用真实凭据或推理服务。
+// Use a private CLI home, a fixture key and a direct loopback endpoint.
 func nativeFixtureEnvironment(t *testing.T, handler http.Handler) []string {
 	t.Helper()
-	ca, leaf, err := upstreamCertificates()
-	if err != nil {
-		t.Fatal(err)
-	}
-	api := httptest.NewUnstartedServer(handler)
-	api.TLS = &tls.Config{Certificates: []tls.Certificate{leaf}}
-	api.StartTLS()
+	api := httptest.NewServer(handler)
 	t.Cleanup(api.Close)
-	dir := t.TempDir()
-	caFile := filepath.Join(dir, "fixture-ca.pem")
-	if err := os.WriteFile(caFile, ca, 0600); err != nil {
-		t.Fatal(err)
-	}
-	base := append(withAccountDir(probeEnv(os.Environ()), t.TempDir()), "ANTHROPIC_API_KEY=loopback-fixture-only", "NODE_EXTRA_CA_CERTS="+caFile,
-		"DISABLE_TELEMETRY=1", "DISABLE_NON_ESSENTIAL_MODEL_CALLS=1")
-	proxy, err := startUpstreamProxy(&upstreamCapture{}, base, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(proxy.close)
-	proxy.transport.Proxy = nil
-	dial := proxy.transport.DialContext
-	proxy.transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		if address != upstreamAPIHost+":443" {
-			return nil, errors.New("fixture refuses external destination")
-		}
-		return dial(ctx, network, api.Listener.Addr().String())
-	}
-	env, err := proxy.environ(dir, base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return env
+	env := withAccountDir(probeEnv(os.Environ()), t.TempDir())
+	return append(env, "ANTHROPIC_API_KEY=loopback-fixture-only", "ANTHROPIC_BASE_URL="+api.URL,
+		"NO_PROXY=127.0.0.1", "no_proxy=127.0.0.1", "DISABLE_TELEMETRY=1", "DISABLE_NON_ESSENTIAL_MODEL_CALLS=1")
 }
 
 // TestNativeCLIHistorySizeContract exercises growing history using the installed CLI and a loopback API.
@@ -154,14 +121,21 @@ func TestNativeCLIHistorySizeContract(t *testing.T) {
 				if err == io.EOF {
 					break
 				}
+				if tc.size >= maxCLISettingsBytes || tc.escaped {
+					var failure *runtime.RuntimeError
+					if !errors.As(err, &failure) || failure.StatusCode != 413 || len(captured) != 0 {
+						t.Fatalf("oversized settings should fail locally, got %v", err)
+					}
+					return
+				}
 				if err != nil {
 					t.Fatalf("native history %d bytes failed: %v; diagnostics=%s", tc.size, err, &logs)
 				}
 			}
 			select {
 			case document := <-captured:
-				if _, ok := document["context_management"]; ok {
-					t.Fatal("CLI context edits leaked into the caller's request")
+				if value, ok := document["context_management"]; ok && canonical(value) != canonical(json.RawMessage(`{"edits":[]}`)) {
+					t.Fatal("unexpected CLI context edits")
 				}
 				var expected map[string]json.RawMessage
 				_ = json.Unmarshal(body, &expected)
@@ -174,5 +148,59 @@ func TestNativeCLIHistorySizeContract(t *testing.T) {
 				t.Fatal("CLI never reached the loopback API")
 			}
 		})
+	}
+}
+
+// Drop the response only after reading the entire inference request. The
+// caller cannot tell whether it has been processed and must not resend it.
+func TestNativeCLILostReplyContract(t *testing.T) {
+	program := installedContractCLI(t)
+	var calls atomic.Int32
+	env := nativeFixtureEnvironment(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/messages") {
+			_, _ = io.WriteString(w, "{}")
+			return
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil || !bytes.Contains(body, []byte("lost-reply-marker")) {
+			t.Error("incomplete request")
+		}
+		if r.Header.Get("Anthropic-Version") != "2023-06-01" || r.Header.Get("Anthropic-Test-Extension") != "fixture" {
+			t.Error("CLI lost validated protocol headers")
+		}
+		calls.Add(1)
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		_ = conn.Close()
+	}))
+	rt, err := NewFactory(program)(runtime.Config{ID: "direct", Kind: runtime.KindClaude, AccountDir: t.TempDir()}, runtime.Dependencies{Clock: runtime.NewSystemClock()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := rt.(*Runtime)
+	defer r.Close()
+	r.bridge.env = env
+	req := accountRequest()
+	req.APIVersion = "2023-06-01"
+	req.Headers = http.Header{"Anthropic-Test-Extension": {"fixture"}}
+	req.Model = "claude-sonnet-4-6"
+	req.JSON = bytes.ReplaceAll(req.JSON, []byte("fixture"), []byte("lost-reply-marker"))
+	r.models = map[string]struct{}{req.Model: {}}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	stream, err := r.Messages(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	for err == nil {
+		_, err = stream.Recv()
+	}
+	var failure *runtime.RuntimeError
+	if !errors.As(err, &failure) || failure.Retryable || calls.Load() != 1 {
+		t.Fatalf("received %d POSTs, terminal error = %v", calls.Load(), err)
 	}
 }

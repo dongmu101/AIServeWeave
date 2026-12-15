@@ -4,18 +4,13 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -28,7 +23,7 @@ import (
 )
 
 // TestCLIStartupBenchmark runs native rounds through the installed CLI and
-// the Agent's own code path (temporary CA, per-process proxy, settings file)
+// the Agent's own code path (CLI settings file)
 // against a loopback stand-in for api.anthropic.com, and reports each phase
 // of the round (see cliphase) as p50/p95/max. It also lists the requests the
 // CLI sends before its model request: those are on every round's critical
@@ -41,7 +36,7 @@ import (
 // AISW_CLI_BENCH=1 enables it; AISW_CLI_BENCH_RUNS sets the number of runs
 // (default 20) and AISW_CLAUDE_PATH the CLI.
 //
-// TestCLIStartupBenchmark 使用已安装的 CLI 与 Agent 自己的代码路径（临时 CA、每进程代理、
+// TestCLIStartupBenchmark 使用已安装的 CLI 与 Agent 自己的代码路径（
 // 设置文件），对着本机冒充的 api.anthropic.com 运行原生回合，并以 p50/p95/最大值报告回合的
 // 各阶段（见 cliphase）。它还列出 CLI 在模型请求之前发出的请求：这些请求位于每个回合的关键
 // 路径上。没有任何数据离开本机，也不消耗额度：CLI 使用占位 Key 与临时配置目录，冒充的上游对
@@ -68,7 +63,7 @@ func TestCLIStartupBenchmark(t *testing.T) {
 	var mu sync.Mutex
 	before := map[string]int{} // requests seen before the model request, per run / 每次运行中模型请求之前出现的请求
 	modelSeen := false
-	env := benchFixtureEnvironment(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+	env := nativeFixtureEnvironment(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodPost || !strings.HasSuffix(req.URL.Path, "/v1/messages") {
 			mu.Lock()
 			if !modelSeen {
@@ -150,7 +145,7 @@ func TestCLIStartupBenchmark(t *testing.T) {
 		}
 	}
 	t.Logf("CLI %s: %d runs, %d completed", program, runs, completed)
-	for _, key := range []string{"process_started_ms", "cli_ready_ms", "request_sent_ms", "upstream_connect_ms", "upstream_headers_ms", "first_event_ms", "done_ms", "exited_ms", "cli_cpu_ms"} {
+	for _, key := range []string{"process_started_ms", "cli_ready_ms", "first_event_ms", "done_ms", "exited_ms", "cli_cpu_ms"} {
 		t.Logf("%-20s %s", key, percentiles(samples[key]))
 	}
 	if rss := samples["cli_max_rss_kb"]; len(rss) > 0 {
@@ -167,44 +162,6 @@ func TestCLIStartupBenchmark(t *testing.T) {
 		t.Logf("before the model request: %-50s %.1f per run", path, float64(before[path])/float64(runs))
 	}
 	mu.Unlock()
-}
-
-// benchFixtureEnvironment uses the production privacy defaults.
-// benchFixtureEnvironment 使用生产环境默认的隐私设置。
-func benchFixtureEnvironment(t *testing.T, handler http.Handler) []string {
-	t.Helper()
-	ca, leaf, err := upstreamCertificates()
-	if err != nil {
-		t.Fatal(err)
-	}
-	api := httptest.NewUnstartedServer(handler)
-	api.TLS = &tls.Config{Certificates: []tls.Certificate{leaf}}
-	api.StartTLS()
-	t.Cleanup(api.Close)
-	dir := t.TempDir()
-	caFile := filepath.Join(dir, "fixture-ca.pem")
-	if err := os.WriteFile(caFile, ca, 0600); err != nil {
-		t.Fatal(err)
-	}
-	base := append(withAccountDir(probeEnv(os.Environ()), t.TempDir()), "ANTHROPIC_API_KEY=loopback-fixture-only", "NODE_EXTRA_CA_CERTS="+caFile)
-	proxy, err := startUpstreamProxy(&upstreamCapture{}, base, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(proxy.close)
-	proxy.transport.Proxy = nil
-	dial := proxy.transport.DialContext
-	proxy.transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		if address != upstreamAPIHost+":443" {
-			return nil, errors.New("fixture refuses external destination")
-		}
-		return dial(ctx, network, api.Listener.Addr().String())
-	}
-	env, err := proxy.environ(dir, base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return env
 }
 
 // percentiles formats p50, p95 and max of samples.

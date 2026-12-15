@@ -34,8 +34,6 @@ runtimes:
     base_url: ""
     # account_dir: ~/.claude
     # probe_timeout: 60s
-    # share_upstream_connections: true
-    # cache_startup_requests: true
     # 仅影响 Claude 运行时。额度查询的遥测和 CLI 错误报告始终关闭。
     # cli_telemetry: false
   - id: codex-local

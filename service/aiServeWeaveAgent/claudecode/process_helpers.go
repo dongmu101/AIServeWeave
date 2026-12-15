@@ -264,9 +264,7 @@ func probeArgs(model, configPath string) []string {
 //     concurrent refresh while bounding the extra wait when a login has
 //     really expired.
 //   - CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK stops the CLI from retrying a
-//     failed stream as a non-streaming request. A native round's document
-//     reaches only the streamed request (see upstreamProxy), so the fallback
-//     would send the CLI's placeholder prompt, spend quota and still fail.
+//     failed stream as a non-streaming request.
 //   - CLAUDE_CODE_STARTUP_FAILURE_RESULTS makes a CLI that refuses to start
 //     say why in a result (startup_failure_reason) instead of on stderr only.
 //
@@ -280,11 +278,10 @@ func probeArgs(model, configPath string) []string {
 //     该变量不在官方文档中（Claude Code 2.1.326 会读取它），不认识它的 CLI 行为不变。30 秒
 //     足以覆盖并发刷新，同时限制登录确实过期时多出的等待。
 //   - CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK 阻止 CLI 把失败的流式请求改为非流式重试。
-//     原生回合的文档只进入流式请求（见 upstreamProxy），回退会发出 CLI 的占位提示词，消耗
-//     额度后仍然失败。
 //   - CLAUDE_CODE_STARTUP_FAILURE_RESULTS 让拒绝启动的 CLI 在结果中说明原因
 //     （startup_failure_reason），而不是只写到 stderr。
 var cliDefaults = []string{"DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_OAUTH_401_WAIT_MS=30000",
+	"CLAUDE_CODE_MAX_RETRIES=0", "CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE=1",
 	"CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1", "CLAUDE_CODE_STARTUP_FAILURE_RESULTS=1"}
 
 func probeEnv(source []string) []string {

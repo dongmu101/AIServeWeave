@@ -69,11 +69,10 @@ type messagesRequest struct {
 	apiVersion      string
 	betaFeatures    string
 	protocolHeaders http.Header
-	count           *upstreamTokenCount
 	nativeDocument  map[string]json.RawMessage
-	// native is set for a document forwarded unchanged (see
+	// native is set for a structured CLI document (see
 	// decodeMessagesRequest): safeguarded, or marked native by the Gateway.
-	// native 表示原样转发的文档（见 decodeMessagesRequest）：带 safeguards，或由 Gateway 标记为原生。
+	// native 表示通过 CLI 设置提交的结构化文档（见 decodeMessagesRequest）：带 safeguards，或由 Gateway 标记为原生。
 	native       bool
 	Model        string              `json:"model"`
 	MaxTokens    int                 `json:"max_tokens"`
@@ -190,9 +189,9 @@ func (r messagesRequest) thinkingBudget() int {
 //
 // 与 Messages API 一样，消息、工具、内容块与停止序列的数量都不设上限，只受请求大小约束。
 // 每个停止序列必须非空。
-// isNative reports whether the request is forwarded unchanged rather than
+// isNative reports whether the request uses CLI settings rather than
 // through the compatibility bridge: safeguarded, or marked native.
-// isNative 判断请求是否原样转发而不经过兼容桥接：带 safeguards，或被标记为原生。
+// isNative 判断请求是否经 CLI 设置提交而不经过兼容桥接：带 safeguards，或被标记为原生。
 func (r messagesRequest) isNative() bool { return r.native || len(r.Safeguards) > 0 }
 
 func (r messagesRequest) validate(model string) error {
@@ -203,7 +202,7 @@ func (r messagesRequest) validate(model string) error {
 		return errMessages
 	}
 	if r.isNative() {
-		return nil // the native provider validates the unchanged inference document / 原生提供方校验未改写的推理文档
+		return nil // the provider validates the structured document / 上游校验结构化文档
 	}
 	if _, err := textBlocks(r.System); err != nil {
 		return err
@@ -322,6 +321,7 @@ type pendingTool struct {
 }
 
 type messagesSession struct {
+	authStatus           int           // CLI synthetic error only, read after bridgeEvents returns
 	stats                headlessStats // guarded by mu, reset after each public round
 	processor            *attachments.Processor
 	cacheMu              sync.Mutex
@@ -351,10 +351,6 @@ type messagesSession struct {
 	// eviction picks the session idle the longest. Guarded by mu.
 	// idleSince 是会话最近一次开始等待工具结果的时间；淘汰时选择空闲最久的会话。受 mu 保护。
 	idleSince time.Time
-	// upstream records what the real upstream answered a native round, below
-	// the CLI (see upstreamProxy); nil for compatibility sessions.
-	// upstream 在 CLI 之下记录真实上游对原生回合的应答（见 upstreamProxy）；兼容会话为 nil。
-	upstream *upstreamCapture
 	// ignoredEvents counts top-level CLI events a native round skipped
 	// because this Agent does not know their type (see bridgeEvents).
 	// ignoredEvents 统计原生回合因本 Agent 不认识其类型而跳过的顶层 CLI 事件（见 bridgeEvents）。
@@ -389,11 +385,6 @@ type messagesBridge struct {
 	// env 是 CLI 的环境变量，运行时声明了 AccountDir 时带有 CLAUDE_CONFIG_DIR；
 	// 为 nil 时使用 Agent 自己的环境。
 	env []string
-	// pool is the runtime's shared connection pool to api.anthropic.com,
-	// released by close; nil gives every process its own connections.
-	// pool 是运行时共用的 api.anthropic.com 连接池，由 close 释放；为 nil 时每个进程使用
-	// 自己的连接。
-	pool *upstreamPool
 	// start is replaced by offline fixtures, never by HTTP input.
 	// start 仅由离线测试替换，从不取自 HTTP 输入。
 	start func(*messagesSession)
@@ -494,7 +485,6 @@ func (b *messagesBridge) close() {
 	}
 	b.mu.Unlock()
 	b.wg.Wait()
-	b.pool.close()
 }
 
 func (b *messagesBridge) authenticate(r *http.Request) (principal, bool) {
@@ -824,7 +814,7 @@ func (b *messagesBridge) acquire(owner principal, req messagesRequest) (*message
 	if b.incompatible != "" {
 		return nil, cliUnavailable(b.incompatible)
 	}
-	if b.liveLocked() >= b.capacity && (req.count != nil || !b.evictIdleLocked()) {
+	if b.liveLocked() >= b.capacity && !b.evictIdleLocked() {
 		return nil, errCapacity
 	}
 	ctx, cancelCause := context.WithCancelCause(context.Background())
@@ -832,7 +822,6 @@ func (b *messagesBridge) acquire(owner principal, req messagesRequest) (*message
 	s := &messagesSession{processor: b.processor, quotaNotice: b.quotaNotice, quotaRefused: b.quotaRefused, owner: owner, request: req, messages: req.Messages, ctx: ctx, cancel: cancel, cancelCause: cancelCause, done: make(chan struct{}), events: make(chan bridgeEvent), busy: true, pending: make(map[string]*pendingTool), changed: make(chan struct{}), activity: make(chan bool, 1)}
 	if req.isNative() {
 		s.phases = cliphase.New(b.clock)
-		s.upstream = &upstreamCapture{account: b.account, phases: s.phases, requestHeaders: req.protocolHeaders, apiVersion: req.apiVersion, betaFeatures: req.betaFeatures, count: req.count}
 	}
 	if err := b.account.acquire(s); err != nil {
 		cancel()
@@ -1035,6 +1024,13 @@ func (b *messagesBridge) respond(ctx context.Context, w http.ResponseWriter, s *
 			switch ev.Type {
 			case "message_start":
 				response = ev.Message
+				if response == nil {
+					return errCLIProtocol
+				}
+				// A CLI result can supply counters missing from message_start.
+				if response["usage"] == nil {
+					response["usage"] = map[string]any{}
+				}
 				response["model"] = s.request.Model
 			case "content_block_start":
 				if ev.Index != len(content) {

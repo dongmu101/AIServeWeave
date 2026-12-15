@@ -1,5 +1,13 @@
 # 7x-agent
 
+## Claude Code 订阅直连（2026-12-15）
+
+推理结束后的 [Token 用量](claudecode/README.md#推理-token-用量) 直接取自 CLI 标准输出。单回合成功时可用 `result.usage` 和匹配的 `modelUsage` 补缺，跨回合工具续接跳过进程汇总。此次补计使用模拟 CLI 输出验证，未调用真实订阅。
+
+`kind: claude` 的登录检查和模型发现改为启动时一次、随后默认每 60 分钟一轮。自动注册失败后也按小时重试。额度查询仍独立核实登录。已移除 Agent 的 HTTPS 代理、临时 CA、请求重放、共用连接池和启动请求缓存。旧 YAML 开关可保留。订阅节点不再提供精确 token 计数、原始上游响应头和错误文档。原生请求的最终设置文件超过 2 MiB 时返回 413。见 [直连限制](claudecode/README.md#原生大请求与-cli-设置文件上限)。
+
+共享运行时、Agent 全包及 Gateway 端到端离线测试通过。Claude Code 2.1.346 与本机模拟 API 通过 8 轮安全检查和 10 次断线回归，每次断线模拟均只收到一个完整推理请求。定时调度、登录复用与账号保护通过针对性竞态测试。未连接真实订阅或部署生产节点。已安装的 Agent 需升级并重启。
+
 ## DeepSeek 与 Claude Code Agent（2026-12-14）
 
 Agent 默认内置 PDFium WebAssembly、Excelize 与 Office 内容提取，无需安装外部文档转换软件。已在 macOS 上用两个 PDF（含三页扫描件）和 DOC、DOCX、XLS、XLSX、PPT、PPTX 文件经本机 Gateway、mTLS 与真实 Claude Code 容器验证模拟上游收到的文字和图片。未用真实 DeepSeek 复验这些文档，未部署到生产节点。
@@ -72,7 +80,7 @@ Agent 全包、共享运行时、24 项安装脚本测试和 Claude Code 2.1.346
 
 ## Claude Code 账号保护（2026-12-12）
 
-单 Agent 内同一登录目录的推理、计数、探测和额度查询共用 8 个 CLI 名额。Go 适配器可通过 `runtime.Config.MaxConcurrent` 调低会话并发。明确限制后取消该登录的并发任务并落盘停用，使用现有 `cli_usage` 上报 `restricted` 并在本地设置页提示申诉。整机 CLI 准入恢复文档规定的默认 8，显式 0 仍可关闭整机限制。模拟账号、重启与手动恢复、回环 HTTP/SSE、并发和竞态检查通过，真实受限账号未验收。详见[保护与恢复](README.md#claude-账号保护与恢复)。
+单 Agent 内同一登录目录的推理、探测和额度查询共用 8 个 CLI 名额。Go 适配器可通过 `runtime.Config.MaxConcurrent` 调低会话并发。明确限制后取消该登录的并发任务并落盘停用，使用现有 `cli_usage` 上报 `restricted` 并在本地设置页提示申诉。整机 CLI 准入恢复文档规定的默认 8，显式 0 仍可关闭整机限制。模拟账号、重启与手动恢复、回环 HTTP/SSE、并发和竞态检查通过，真实受限账号未验收。详见[保护与恢复](README.md#claude-账号保护与恢复)。
 
 ## Gemini Nano Banana 3（2026-12-12，代码已交付，未连接真实付费上游）
 
@@ -159,28 +167,23 @@ APIMart 运行时固定官方地址与模型，支持基础图像调用和 Studi
 
 | 路径 | 触发与适用场景 | 核心能力与限制 | 验收状态 |
 | --- | --- | --- | --- |
-| **原生直通** | 运行时声明 `anthropic_messages_native`，未带 `safeguards` 的 `/v1/messages` | 无状态、每轮独立调用真实上游；保留思考、缓存标记、`context_management`、延迟工具与工具 ID；Office/视频/文本附件转原生内容块（[原生直通说明](claudecode/README.md#未带-safeguards-的原生直通)） | 生产 Gateway 经真实链路完成 12 次工具读取（2026-11-05）；真实编程效果、自动压缩与上游错误透传未验收 |
+| **原生直通** | 运行时声明 `anthropic_messages_native`，未带 `safeguards` 的 `/v1/messages` | 无状态、每轮独立调用真实上游；保留思考、缓存标记、`context_management`、延迟工具与工具 ID；Office/视频/文本附件转原生内容块（[原生直通说明](claudecode/README.md#未带-safeguards-的原生直通)） | 生产 Gateway 经真实链路完成 12 次工具读取（2026-11-05）；旧路径历史验证，直连尚未生产验收 |
 | **原生 + auto 服务端安全检查** | 带 `safeguards`（`dangerous_tool_use`/`classifier_context`）的 `/v1/messages` | 传递 API 版本与 beta，原样返回 `safeguard_results`，不重写历史、不伪造判定；依赖调用方完整历史，可无状态跨副本重试；客户端须允许配套 beta 并新建会话（[兼容说明](claudecode/README.md#claude-code-auto-服务端安全检查)） | 原版客户端 + 真实 `claude-opus-5-5` 往返及生产受控长工具链通过（[2026-11-04 记录](../../docs/acceptance/claude-auto-safeguards-2026-11-04/README.md)）；实际编程效果待验收 |
-| **上游 token 计数** | 运行时声明 `anthropic_messages_count_tokens`，`POST /v1/messages/count_tokens` | 沿用本机 CLI 登录，将请求送往官方计数端点。仅返回上游计数（[计数说明](claudecode/README.md#上游-token-计数)） | Claude Code `2.1.340` 加模拟 TLS 上游通过，生产待验收 |
+| **上游 token 计数** | 需支持计数的其他上游 | 订阅 CLI 不再提供此能力 | 本地能力测试通过 |
 | **MCP 兼容桥接** | Chat / Responses、旧节点、桥接工具调用续接 | 固定原节点、不自动重试；beta 按集合比较，变更时重建 CLI 并从已执行结果恢复；存活 CLI 投递结果 24h 内防重放；图片仅支持 base64 JPEG/PNG/GIF/WebP，文件/视频走 `attachments/`；Chat/Responses 不支持图片与附件（[生命周期](claudecode/README.md#生命周期与限额)、[附件](attachments/README.md)） | 真实转换器、看图、Opus 长任务与线上未验收 |
 
 ### 协议保真、工具隔离与诊断（当前生效规则）
 
-- **请求覆盖与大请求（2026-11-09 / 12-04）**：CLI 经每进程带口令的回环代理访问上游（名称受限的临时 CA 仅解密 `api.anthropic.com`）。代理在大小请求上均以**调用方的完整文档**覆盖 CLI 组装的请求，保留原始缓存断点（修复 CLI 将 `1h` 断点置于 `5m` 后导致的 400）、工具定义与 `safeguards`；完整请求超 CLI 设置文件 2 MiB 上限时由代理补入主请求，上限 **32 MiB**，回合日志带 `request_bytes`。
-  - *验收*：CLI 2.1.319 回环验证到 31 MiB 历史 + 4 MiB safeguards（[2026-11-09 记录](../../docs/acceptance/claude-settings-limit-2026-11-09/README.md)）；CLI 2.1.336 + 模拟上游复现并验证缓存断点修复（8 轮原生请求），生产待验收（[原生请求说明](claudecode/README.md#原生大请求与-cli-设置文件上限)）。
-- **客户端兼容修补**：
-  - 调用方省略 `context_management` 时，移除 CLI 自生成的策略，避免 `clear_thinking_20251015` 与思考模式冲突报 400（VS Code 内置 CLI 2.1.331 回环复现验证，生产与真实上游待验收）。
-  - 非 Claude Code 客户端原生直通且缺 `system` 身份块或 `metadata.user_id` 时，由代理补齐并改写自定义工具名为 Claude Code 形式、返回前改回（带 `safeguards` 不改名）；**仅离线单元测试**。
-- **上游响应头与错误透传（2026-11-05）**：成功响应头随首事件传回；上游错误状态码、响应头与原始文档原样返回，**401/403/407 不透传**（[透传说明](claudecode/README.md#上游响应头与错误透传)）。原生已补齐压缩请求、增量、摘要/签名、压缩停止与 `usage.iterations` 计量（回环模拟上游已验证，真实自动压缩未验收）。
+- **请求与响应**：CLI 直接提交结构化请求。调用方省略 `context_management` 时发送空编辑列表，Agent 不再补齐身份或计费块。工具别名规则对不带 `safeguards` 且缺少 CLI 身份的请求生效。错误与额度限制从 CLI 事件识别。见 [CLI 运行时](claudecode/README.md#未带-safeguards-的原生直通)。
 - **工具隔离与未声明工具放行（2026-11-11）**：原生进程带 `--disallowedTools "*"` 与空内建工具/严格空 MCP/受限模式共同隔离（[契约记录](../../docs/acceptance/claude-cli-contract-2026-11-11/README.md)）。原生回合**原样转发**模型调用的未声明工具（如延迟工具 `Monitor`）交调用方答复「没有这个工具」，仍拒绝 `EndConversation`、`mcp__` 前缀等本机 CLI 自有工具；兼容桥接保持严格（已部署并经生产 Gateway 实机验证，见 [验证记录](../../docs/acceptance/claude-unsafe-tools-2026-11-11/README.md)）。
 - **终止、事件与并发登录刷新（2026-11-04 / 09 / 18）**：
-  - `max_tokens`、`stop_sequence`、`refusal`、`model_context_window_exceeded` 保留为终止响应并回收 CLI；成功结果后的通知不入回复；父代理 CONNECT 可取消、支持多行 SSE 错误与 `GZip` 编码名（生产长任务与真实父代理待验收，[验证记录](../../docs/acceptance/claude-native-robustness-2026-11-09/README.md)）。
+  - `max_tokens`、`stop_sequence`、`refusal`、`model_context_window_exceeded` 保留为终止响应并回收 CLI；成功结果后的通知不入回复。
   - 原生回合跳过未知顶层事件（计 `ignored_cli_events`），未知流事件与停止原因原样转发；`conversation_reset`、`control_request`、流内 `error` 仍失败（桥接保持严格）。取消走 `cliprocess.ConfigureGraceful`（SIGTERM → 2s → SIGKILL）；失败日志含 `cli_stderr` 与 `cli_startup_failure`（真实生产链路未验收，[故障排查](claudecode/README.md#终止原因与故障排查)）。
   - 进程固定设置 `DISABLE_AUTOUPDATER=1`、`CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1`、`CLAUDE_CODE_STARTUP_FAILURE_RESULTS=1`、`CLAUDE_CODE_OAUTH_401_WAIT_MS=30000`（后者从 2.1.326 确认）。「另一个进程正在刷新登录」报可重试 `backpressure`（`reason=login_refresh_busy`），不计 502 与熔断（真实并发刷新未验收）。
 
 ### 回合延迟优化与线上基线
 
-- **已合入能力**：`internal/cliphase` 分段计时与 `/metrics` 4 个直方图（含 `agent_cli_phase_seconds`；离线基准 `TestCLIStartupBenchmark` 设 `AISW_CLI_BENCH=1`，[字段说明](README.md#本机-cli-回合分段计时)、[P2 规格](../../.scratch/agent-cli-performance/spec.md#comments)）；同运行时共用上游 HTTP/2 连接池（`share_upstream_connections: false` 关闭，[README](README.md#共用上游连接)）；`policy_limits`/功能开关启动请求缓存（10m 失效，`cache_startup_requests: false` 关闭，仅一次性测试，[README](README.md#启动请求缓存)）；回合默认关闭遥测，额度查询始终关闭遥测且不刷新功能开关缓存（[本地开关](claudecode/README.md#cli-遥测默认关闭)）；LaunchAgent 模板 `ProcessType=Background` 已改为 `Standard`（已有节点须重建服务定义并重载）。
+- **已合入能力**：`internal/cliphase` 分段计时与 `/metrics` 4 个直方图（含 `agent_cli_phase_seconds`；离线基准 `TestCLIStartupBenchmark` 设 `AISW_CLI_BENCH=1`，[字段说明](README.md#本机-cli-回合分段计时)、[P2 规格](../../.scratch/agent-cli-performance/spec.md#comments)）。直连模式不采集 HTTP 请求与连接计时。回合默认关闭遥测，额度查询始终关闭遥测且不刷新功能开关缓存（[本地开关](claudecode/README.md#cli-遥测默认关闭)）；LaunchAgent 模板 `ProcessType=Background` 已改为 `Standard`（已有节点须重建服务定义并重载）。
 - **Mac mini 实测基线（2026-12-01 重启生效，约 1970 回合统计）**：`cli_ready` p50 ~860→230 ms、`request_sent` p50 ~1000→260 ms、CLI CPU p50 ~1700→750 ms（主降幅来自取消后台 CPU 节流），基本达标（p50 ~200 ms）；**长尾未查**（`cli_ready` p99 带安全检查 1055 ms、原生直通 734 ms）。
 
 ### CLI 版本实测摘要
@@ -285,7 +288,7 @@ Agent 记录断线清理、实际退避、Control 流建立、TLS 握手和 Hell
 ## 真实环境待验收汇总
 
 - **后端与额度**：TensorRT-LLM / TokenSpeed / ComfyUI 真实后端；ComfyUI Managed 真实 Linux NVIDIA GPU 直通与协议；真实 Codex 账户（含 `clidiscovery`、生图/参考图、`TestLiveCallerToolRoundTrip`、长回答/断网/上下文溢出）；`cliusage` 真实额度耗尽；`cliagent`（含 `antigravity` 端到端与有额度真实账号展示/排序）；`geminicli` 有效 Key 付费生图；托管供应商真实 Key 与远程下发；CLI 用量 1 小时缓存明细。
-- **Claude Code 遗留项**：原生编程效果/自动压缩/上游错误透传；长任务/父代理/并发登录刷新；`context_management`、`non-Claude-Code` 客户端改写（仅单测）、`1h/5m` 缓存断点保真生产复验；兼容桥接转换器/看图/Opus 长任务；启动缓存/关闭遥测（仅一次性测试）与长尾延迟。
+- **Claude Code 遗留项**：原生编程效果/自动压缩；长任务/并发登录刷新；`context_management`、`non-Claude-Code` 客户端改写（仅单测）、`1h/5m` 缓存断点保真生产复验；兼容桥接转换器/看图/Opus 长任务；关闭遥测与长尾延迟。
 - **运维与平台**：Ubuntu/Windows/macOS 真实安装与全矩阵系统；Windows 仅编译验证的能力（实时采样、排空停止、直连兜底）；真实 TUN 代理断路切换；Linux/macOS 真实 CLI 会话下排空停止。
 
 跨服务任务与验收见 [根 STATUS](../../STATUS.md)。

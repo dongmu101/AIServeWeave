@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -32,7 +30,7 @@ func TestNativeRoundLogsPhases(t *testing.T) {
 	r := rt.(*Runtime)
 	defer r.Close()
 	r.models = map[string]struct{}{"claude-opus-5-5": {}}
-	r.bridge.env = append(r.bridge.cliEnv(), "AISW_CLAUDE_SAFEGUARDS_FIXTURE=1")
+	r.bridge.env = append(r.bridge.cliEnv(), "AISW_CLAUDE_SAFEGUARDS_FIXTURE=1", "HTTPS_PROXY=http://operator.invalid:8181", "NODE_EXTRA_CA_CERTS=operator.pem")
 	// The request shape the safeguards fixture checks (see TestSafeguardsFreshContext).
 	// safeguards 夹具所校验的请求形状（见 TestSafeguardsFreshContext）。
 	req := guardedRequest()
@@ -72,39 +70,5 @@ func TestNativeRoundLogsPhases(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), `agent_cli_phase_seconds_count{kind="claude",phase="first_event",runtime_id="guarded"} 1`) {
 		t.Fatalf("exposition lacks the first_event phase:\n%s", out.String())
-	}
-}
-
-// TestTimeConnectRecordsFirstRequest marks the model request as sent and
-// keeps its first wait for an upstream connection, not a retry's reuse.
-// TestTimeConnectRecordsFirstRequest 把模型请求标记为已发出，并保留其第一次等待上游连接的
-// 时间，而不是重试时的复用。
-func TestTimeConnectRecordsFirstRequest(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") }))
-	t.Cleanup(server.Close)
-	capture := &upstreamCapture{phases: cliphase.New(runtime.NewSystemClock())}
-	client := &http.Client{Transport: &http.Transport{}}
-	t.Cleanup(client.CloseIdleConnections)
-	for i := 0; i < 2; i++ {
-		req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, server.URL, nil)
-		response, err := client.Do(capture.timeConnect(req))
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, _ = io.Copy(io.Discard, response.Body)
-		_ = response.Body.Close()
-	}
-	attrs := capture.phases.LogAttrs()
-	got := map[any]any{}
-	for i := 0; i+1 < len(attrs); i += 2 {
-		got[attrs[i]] = attrs[i+1]
-	}
-	if _, ok := got["request_sent_ms"]; !ok || got["upstream_conn_reused"] != false {
-		t.Fatalf("attrs=%v, want request_sent and the first, new connection", attrs)
-	}
-	var untimed upstreamCapture
-	req, _ := http.NewRequest(http.MethodGet, server.URL, nil)
-	if untimed.timeConnect(req) != req {
-		t.Fatal("a capture without phases changed the request")
 	}
 }

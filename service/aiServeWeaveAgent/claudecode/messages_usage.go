@@ -1,0 +1,189 @@
+package claudecode
+
+import (
+	"encoding/json"
+	"strconv"
+)
+
+// A result describes the whole CLI invocation. It is safe to use it for a
+// single Messages turn only. Never apportion a retained MCP session's totals.
+type cliTurnUsage struct {
+	turns   int
+	model   string
+	stream  map[string]json.RawMessage
+	pending json.RawMessage
+}
+
+var cliTokenKeys = [...]struct{ api, cli string }{
+	{"input_tokens", "inputTokens"},
+	{"output_tokens", "outputTokens"},
+	{"cache_read_input_tokens", "cacheReadInputTokens"},
+	{"cache_creation_input_tokens", "cacheCreationInputTokens"},
+}
+
+func (u *cliTurnUsage) start(event json.RawMessage, model string) {
+	u.turns++
+	u.stream = nil
+	if u.turns != 1 {
+		return
+	}
+	var start struct {
+		Message struct {
+			Model string
+			Usage map[string]json.RawMessage
+		}
+	}
+	if json.Unmarshal(event, &start) != nil {
+		return
+	}
+	u.model = start.Message.Model
+	if u.model == "" {
+		u.model = model
+	}
+	u.stream = start.Message.Usage
+	if u.stream == nil {
+		u.stream = make(map[string]json.RawMessage)
+	}
+	// message_start only carries a provisional output count.
+	delete(u.stream, "output_tokens")
+}
+
+// Only hold the final end_turn delta when there is a gap. Text, tool
+// calls, explicit terminal stops and complete deltas stream immediately.
+func (u *cliTurnUsage) hold(delta, usage json.RawMessage) bool {
+	if u.stream == nil {
+		return false
+	}
+	if len(usage) > 0 {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(usage, &fields) != nil {
+			return false
+		}
+		for k, v := range fields {
+			u.stream[k] = v
+		}
+	}
+	if raw := u.stream["iterations"]; len(raw) > 0 && string(raw) != "null" && string(raw) != "[]" {
+		u.stream = nil // Gateway accounts for each sampling iteration separately.
+		return false
+	}
+	for _, key := range cliTokenKeys {
+		if missingCount(u.stream[key.api]) {
+			u.pending = delta
+			return true
+		}
+	}
+	if count, ok := tokenCount(u.stream["cache_creation_input_tokens"]); ok && count > 0 && missingCount(u.stream["cache_creation"]) {
+		u.pending = delta
+		return true
+	}
+	return false
+}
+
+func missingCount(raw json.RawMessage) bool { return len(raw) == 0 || string(raw) == "null" }
+
+// The Gateway decodes JSON numbers as float64. Only copy exact, unsigned
+// integers, never costs, arbitrary CLI fields or user-facing result text.
+func tokenCount(raw json.RawMessage) (uint64, bool) {
+	n, err := strconv.ParseUint(string(raw), 10, 53)
+	return n, err == nil
+}
+
+func (u *cliTurnUsage) flush(s *messagesSession) error {
+	if u.pending == nil {
+		return nil
+	}
+	delta := u.pending
+	u.pending = nil
+	return s.send(delta, nil)
+}
+
+func (u *cliTurnUsage) reconcile(usage, modelUsage json.RawMessage, s *messagesSession) error {
+	if u.stream == nil {
+		return u.flush(s)
+	}
+	var totals, models, model map[string]json.RawMessage
+	_ = json.Unmarshal(usage, &totals)
+	if u.model != "" && json.Unmarshal(modelUsage, &models) == nil && len(models) == 1 {
+		_ = json.Unmarshal(models[u.model], &model)
+	}
+	patch := make(map[string]json.RawMessage)
+	mismatch := false
+	for _, key := range cliTokenKeys {
+		raw := totals[key.api]
+		n, valid := tokenCount(raw)
+		if other, ok := tokenCount(model[key.cli]); ok {
+			if !valid {
+				raw, n, valid = model[key.cli], other, true
+			} else if other != n {
+				mismatch = true
+			}
+		}
+		if !valid {
+			continue
+		}
+		if current := u.stream[key.api]; missingCount(current) {
+			patch[key.api] = raw
+			u.stream[key.api] = raw
+		} else if actual, ok := tokenCount(current); ok && actual != n {
+			mismatch = true
+		}
+	}
+	if missingCount(u.stream["cache_creation"]) {
+		if split := cacheCreationBreakdown(u.stream["cache_creation_input_tokens"], totals, model); split != nil {
+			patch["cache_creation"] = split
+		}
+	}
+	fallback := len(patch) > 0 && u.pending != nil
+	if fallback {
+		var event, delta map[string]json.RawMessage
+		if json.Unmarshal(u.pending, &event) != nil {
+			return u.flush(s)
+		}
+		if raw := event["usage"]; !missingCount(raw) && json.Unmarshal(raw, &delta) != nil {
+			return u.flush(s)
+		}
+		for k, v := range delta {
+			if _, replaced := patch[k]; !replaced {
+				patch[k] = v
+			}
+		}
+		event["usage"], _ = json.Marshal(patch)
+		u.pending, _ = json.Marshal(event)
+	}
+	s.mu.Lock()
+	s.stats.usageFallback = fallback
+	s.stats.usageMismatch = mismatch
+	s.mu.Unlock()
+	return u.flush(s)
+}
+
+// Cache durations are a breakdown of the write count, never extra input.
+func cacheCreationBreakdown(total json.RawMessage, totals, model map[string]json.RawMessage) json.RawMessage {
+	writes, ok := tokenCount(total)
+	if !ok || writes == 0 {
+		return nil
+	}
+	var split map[string]json.RawMessage
+	_ = json.Unmarshal(totals["cache_creation"], &split)
+	out := make(map[string]uint64)
+	var sum uint64
+	for _, key := range []struct{ api, cli string }{
+		{"ephemeral_1h_input_tokens", "cacheCreationEphemeral1hInputTokens"},
+		{"ephemeral_5m_input_tokens", "cacheCreationEphemeral5mInputTokens"},
+	} {
+		n, valid := tokenCount(split[key.api])
+		if !valid {
+			n, valid = tokenCount(model[key.cli])
+		}
+		if valid {
+			out[key.api] = n
+			sum += n
+		}
+	}
+	if sum != writes {
+		return nil
+	}
+	raw, _ := json.Marshal(out)
+	return raw
+}

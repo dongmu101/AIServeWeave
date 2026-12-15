@@ -150,14 +150,8 @@ func needsLocalDeclaration(kind runtime.Kind) bool { return kind.IsLocalCLI() ||
 // newReloadableRegistry 是基于调用方持有、之后可替换的声明集合的 newRegistry。
 func newReloadableRegistry(local *localDeclarations) (runtime.Registry, error) {
 	registry := runtime.NewRegistry()
-	// localOnly admits only IDs declared locally with the same kind, and
-	// always takes the account directory, the upstream sharing switch, the
-	// start-up cache switch and the CLI telemetry switch from that
-	// declaration: they are local only, so a configuration pushed by a
-	// Gateway can neither set nor change them.
-	// localOnly 只接受在本地以相同种类声明过的 ID，并始终从该声明取账户目录、上游连接
-	// 共用开关、启动请求缓存开关与 CLI 遥测开关：它们仅限本地，Gateway 下发的配置既不能
-	// 设置也不能改动。
+	// Gateway updates cannot change the local account or CLI telemetry policy.
+	// 账户目录与 CLI 遥测开关仅由本地声明决定。
 	localOnly := func(build runtime.Factory) runtime.Factory {
 		return func(cfg runtime.Config, deps runtime.Dependencies) (runtime.Runtime, error) {
 			own, ok := local.get(cfg.ID)
@@ -170,8 +164,6 @@ func newReloadableRegistry(local *localDeclarations) (runtime.Registry, error) {
 				return build(own, deps)
 			}
 			cfg.AccountDir = own.AccountDir
-			cfg.DisableSharedUpstream = own.DisableSharedUpstream
-			cfg.DisableStartupCache = own.DisableStartupCache
 			cfg.EnableCLITelemetry = own.EnableCLITelemetry
 			return build(cfg, deps)
 		}

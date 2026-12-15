@@ -40,6 +40,22 @@ func TestNormalizeFillsZeroValueDefaults(t *testing.T) {
 	}
 }
 
+func TestClaudeSubscriptionIntervals(t *testing.T) {
+	cfg := Config{Kind: KindClaude}.Normalize()
+	if cfg.HealthInterval != time.Hour || cfg.DiscoveryInterval != time.Hour {
+		t.Fatalf("Claude intervals = %v, %v", cfg.HealthInterval, cfg.DiscoveryInterval)
+	}
+	cfg.HealthInterval, cfg.DiscoveryInterval = 3*time.Minute, 4*time.Minute
+	if got := cfg.Normalize(); got.HealthInterval != cfg.HealthInterval || got.DiscoveryInterval != cfg.DiscoveryInterval {
+		t.Fatal("explicit intervals changed")
+	}
+	for _, kind := range []Kind{KindClaudeCodeAgent, KindCodex, KindAntigravity} {
+		if got := (Config{Kind: kind}).Normalize(); got.HealthInterval != defaultHealthInterval || got.DiscoveryInterval != defaultDiscoveryInterval {
+			t.Errorf("unexpected subscription defaults for %s", kind)
+		}
+	}
+}
+
 func TestNormalizeCLIAccountConcurrency(t *testing.T) {
 	for _, kind := range []Kind{KindClaude, KindCodex, KindAntigravity, KindGrok} {
 		want := 8

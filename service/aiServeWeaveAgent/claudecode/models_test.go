@@ -14,6 +14,14 @@ import (
 
 func modelProcessFixture() {
 	if os.Args[1] == "auth" {
+		if path := os.Getenv("AISW_AUTH_LOG"); path != "" {
+			log, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+			if err != nil {
+				os.Exit(3)
+			}
+			_, _ = log.WriteString("a")
+			_ = log.Close()
+		}
 		fmt.Println(`{"loggedIn":true,"authMethod":"claude.ai"}`)
 		return
 	}
@@ -135,5 +143,27 @@ func TestModelDiscovery(t *testing.T) {
 				t.Fatalf("upstream=%q, want %q", got, tc.upstream)
 			}
 		})
+	}
+}
+
+func TestPairedChecksShareOneLogin(t *testing.T) {
+	dir := t.TempDir()
+	r := accountRuntime(t, "paired", dir)
+	path := dir + "/calls"
+	r.bridge.env = append(r.bridge.env, "AISW_AUTH_LOG="+path)
+	if _, err := r.Probe(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Discover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Health(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Discover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "aa" {
+		t.Fatalf("auth status log=%q, err=%v", got, err)
 	}
 }

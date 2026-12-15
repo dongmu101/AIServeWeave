@@ -80,6 +80,10 @@ func safeguardsProcessFixture() {
 			deniedLocalTools = true
 		}
 	}
+	// The Agent must not inject a loopback proxy or replace the operator's CA.
+	if os.Getenv("HTTPS_PROXY") != "http://operator.invalid:8181" || os.Getenv("NODE_EXTRA_CA_CERTS") != "operator.pem" || os.Getenv("CLAUDE_CODE_MAX_RETRIES") != "0" {
+		os.Exit(3)
+	}
 	if !deniedLocalTools {
 		os.Exit(3)
 	}
@@ -106,7 +110,7 @@ func safeguardsProcessFixture() {
 	if json.Unmarshal([]byte(settings.Env["CLAUDE_CODE_EXTRA_BODY"]), &extra) != nil || len(extra.Safeguards) != 1 || len(extra.Tools) != 1 || extra.Tools[0].Name != "read_file" || !slices.Contains(extra.Betas, "dangerous-tool-use-2026-09-03") || !slices.Contains(extra.Betas, "future-feature-2099-01-01") || extra.Temperature == nil || *extra.Temperature != .25 {
 		os.Exit(3)
 	}
-	if !strings.Contains(os.Getenv("ANTHROPIC_CUSTOM_HEADERS"), "anthropic-version: 2023-06-01") || !slices.Contains(os.Args, "auto") {
+	if !strings.Contains(os.Getenv("ANTHROPIC_CUSTOM_HEADERS"), "anthropic-version: 2023-06-01") || !slices.Contains(os.Args, "dontAsk") || slices.Contains(os.Args, "auto") {
 		os.Exit(3)
 	}
 	stdin, _ := io.ReadAll(os.Stdin)
@@ -142,7 +146,7 @@ func TestSafeguardsSkipsCompatibilityPreparation(t *testing.T) {
 		`[{"type":"document","source":{"type":"base64","media_type":"application/vnd.openxmlformats-officedocument.wordprocessingml.document","data":"dGVzdA=="}}]`,
 	} {
 		b := newMessagesBridge(os.Args[0], "sonnet", map[string]principal{"fixture": {"t", "k"}}, runtime.NewSystemClock())
-		b.env = append(b.cliEnv(), "AISW_CLAUDE_SAFEGUARDS_FIXTURE=1")
+		b.env = append(b.cliEnv(), "AISW_CLAUDE_SAFEGUARDS_FIXTURE=1", "HTTPS_PROXY=http://operator.invalid:8181", "NODE_EXTRA_CA_CERTS=operator.pem")
 		req := guardedRequest()
 		temperature := .25
 		req.Temperature = &temperature
@@ -235,7 +239,7 @@ func TestSafeguardsFreshContext(t *testing.T) {
 	r := rt.(*Runtime)
 	defer r.Close()
 	r.models = map[string]struct{}{"claude-opus-5-5": {}}
-	r.bridge.env = append(r.bridge.cliEnv(), "AISW_CLAUDE_SAFEGUARDS_FIXTURE=1")
+	r.bridge.env = append(r.bridge.cliEnv(), "AISW_CLAUDE_SAFEGUARDS_FIXTURE=1", "HTTPS_PROXY=http://operator.invalid:8181", "NODE_EXTRA_CA_CERTS=operator.pem")
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	req := guardedRequest()

@@ -118,7 +118,8 @@ func claudeSafeguardsProcessFixture(_ []byte, extra map[string]json.RawMessage) 
 		time.Sleep(30 * time.Second)
 		return
 	}
-	fmt.Println(`{"type":"result","subtype":"success"}`)
+	// Cache counts are available only in the CLI summary, after message_stop.
+	fmt.Println(`{"type":"result","subtype":"success","usage":{"input_tokens":3,"output_tokens":7,"cache_read_input_tokens":123},"modelUsage":{"fixture":{"cacheCreationInputTokens":45}}}`)
 }
 
 func TestClaudeSafeguardsNativeRecoveryThroughTunnel(t *testing.T) {
@@ -279,6 +280,8 @@ func TestClaudeSafeguardsThroughTunnel(t *testing.T) {
 			}
 			if status, final := post(1, 2, "claude-live-first"); status != 200 || !bytes.Contains(final, []byte(result)) || !bytes.Contains(final, []byte("safeguard_results")) {
 				t.Fatalf("fresh-context continuation status/body=%d/%s", status, final)
+			} else if bytes.Count(final, []byte(`"cache_read_input_tokens":123`)) != 1 || bytes.Count(final, []byte(`"cache_creation_input_tokens":45`)) != 1 {
+				t.Fatalf("expected one set of cache counts from CLI summary: %s", final)
 			} else if tc.stream {
 				if !bytes.Contains(final, []byte(`"type":"citations_delta"`)) || !bytes.Contains(final, []byte("second-citation")) {
 					t.Fatalf("native citation stream lost: %s", final)

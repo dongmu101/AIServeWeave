@@ -95,9 +95,15 @@ func (c Config) Normalize() Config {
 	}
 	if n.HealthInterval == 0 {
 		n.HealthInterval = defaultHealthInterval
+		if n.Kind == KindClaude {
+			n.HealthInterval = time.Hour
+		}
 	}
 	if n.DiscoveryInterval == 0 {
 		n.DiscoveryInterval = defaultDiscoveryInterval
+		if n.Kind == KindClaude {
+			n.DiscoveryInterval = time.Hour
+		}
 	}
 
 	if n.RequestTimeout == 0 {

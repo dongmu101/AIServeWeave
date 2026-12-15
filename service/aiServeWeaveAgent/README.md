@@ -34,11 +34,13 @@ Claude Code 每次优先查询实时额度。Agent 重启后，如果登录验�
 
 页面超过 15 分钟未取得新读数时提示数据已过期。Gateway 仍只用 15 分钟内的快照给账户排序，常规后台查询之间可能有约 45 分钟不按额度排序。Agent 已知的耗尽窗口仍在本机按重置时间拦截。
 
+## Claude Code 订阅直连
+
+`kind: claude` 注册时检查登录并发现模型，之后默认每 60 分钟执行一轮。独立额度查询会另外核实登录，频率见上表。Agent 不再启动本地 HTTPS 代理或重发断线的推理请求。原生回合的完整 CLI 设置文件上限为 2 MiB，超限在本地返回 413。订阅模式不再支持精确 token 计数或原始 HTTP 响应透传。详见 [CLI 运行时](claudecode/README.md#程序化调用与重试)。
+
 ## 启动请求缓存
 
-Claude 运行时默认复用 CLI 发起的组织策略和功能开关查询结果。命中缓存时只返回已有答复，Agent 不会在后台重发请求。缓存有效期为 10 分钟，命中不会延长有效期。过期后，下一次相同的 CLI 请求会转发至上游。
-
-需要每次都获取最新策略时，在对应的 `kind: claude` 运行时设置 `cache_startup_requests: false`。关闭共用连接（`share_upstream_connections: false`）也会关闭启动请求缓存。此设置不影响订阅额度查询。详见 [Claude Code 启动请求缓存](claudecode/README.md#启动请求缓存)。
+旧版 `cache_startup_requests` 与 `share_upstream_connections` 仅为读取旧配置而保留。连接与启动查询由 CLI 自行管理。
 
 ## Claude Code 隐私设置
 

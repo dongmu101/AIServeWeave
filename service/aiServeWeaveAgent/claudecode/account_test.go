@@ -2,13 +2,10 @@ package claudecode
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -81,11 +78,6 @@ func TestClaudeAccountSharesEightSlotsAcrossRuntimeIDs(t *testing.T) {
 	} else {
 		expectCode(t, err, runtime.ErrorBackpressure)
 	}
-	if _, err := alias.CountMessagesTokens(ctx, accountRequest()); err == nil {
-		t.Fatal("count exceeded the login limit")
-	} else {
-		expectCode(t, err, runtime.ErrorBackpressure)
-	}
 	if _, err := alias.Health(ctx); err != nil {
 		t.Fatal("an active turn must not fail health checks", err)
 	}
@@ -117,7 +109,7 @@ func TestClaudeHoldStopsConcurrentSessions(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	dir := t.TempDir()
 	first := accountRuntime(t, "generating", dir)
-	second := accountRuntime(t, "counting", dir)
+	second := accountRuntime(t, "second", dir)
 	trigger := accountRuntime(t, "restricted", dir)
 	started := make(chan struct{}, 2)
 	block := func(s *messagesSession) { started <- struct{}{}; <-s.ctx.Done() }
@@ -129,16 +121,14 @@ func TestClaudeHoldStopsConcurrentSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stream.Close()
-	countErr := make(chan error, 1)
-	go func() {
-		_, err := second.CountMessagesTokens(ctx, accountRequest())
-		countErr <- err
-	}()
+	secondStream, err := second.Messages(ctx, accountRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer secondStream.Close()
 	for range 2 {
 		select {
 		case <-started:
-		case err := <-countErr:
-			t.Fatalf("count finished before hold: %v", err)
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
@@ -148,27 +138,17 @@ func TestClaudeHoldStopsConcurrentSessions(t *testing.T) {
 	expectCode(t, err, runtime.ErrorUnauthorized)
 	_, err = stream.Recv()
 	expectAccountStop(t, err)
-	expectAccountStop(t, <-countErr)
+	_, err = secondStream.Recv()
+	expectAccountStop(t, err)
 }
 
 const holdNotice = "Your account is on hold and can't use Claude Code. View details or appeal: https://claude.ai/restricted"
 
 func holdFixture(scenario string) {
 	switch scenario {
-	case "http":
-		pool := x509.NewCertPool()
-		ca, _ := os.ReadFile(os.Getenv("NODE_EXTRA_CA_CERTS"))
-		if !pool.AppendCertsFromPEM(ca) {
-			os.Exit(2)
-		}
-		client := http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, TLSClientConfig: &tls.Config{RootCAs: pool}}}
-		resp, err := client.Post("https://"+upstreamAPIHost+"/v1/messages", "application/json", strings.NewReader(`{"stream":true}`))
-		if err != nil {
-			os.Exit(3)
-		}
-		_, _ = io.Copy(io.Discard, resp.Body)
-		resp.Body.Close()
-		fmt.Println(`{"type":"result","is_error":true,"result":"upstream error"}`)
+	case "401", "403":
+		fmt.Printf("{\"type\":\"assistant\",\"error\":\"authentication_failed\",\"is_api_error_message\":true,\"api_error_status\":%s}\n", scenario)
+		fmt.Println("{\"type\":\"result\",\"is_error\":true}")
 	case "stderr":
 		fmt.Fprintln(os.Stderr, strings.Replace(holdNotice, " https://", " \n  https://", 1))
 	case "plain":
@@ -219,8 +199,6 @@ func TestClaudeAccountHold(t *testing.T) {
 			} else {
 				expectAccountStop(t, err)
 			}
-			_, err = alias.CountMessagesTokens(t.Context(), accountRequest())
-			expectAccountStop(t, err)
 			report, err := alias.Health(t.Context())
 			if report.State != runtime.StateUnhealthy || err == nil {
 				t.Fatal("health did not reflect the hold")
@@ -288,69 +266,36 @@ func TestClaudeAccountRestrictionDuringProbe(t *testing.T) {
 	expectCode(t, err, runtime.ErrorUnauthorized)
 }
 
-func TestClaudeAccountUpstreamHold(t *testing.T) {
-	for _, mode := range []string{"count", "messages", "sse"} {
-		t.Run(mode, func(t *testing.T) {
-			home := t.TempDir()
-			t.Setenv("HOME", home)
-			t.Setenv("USERPROFILE", home)
-			r := accountRuntime(t, "native", t.TempDir())
-			env := nativeFixtureEnvironment(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-				body := `{"type":"error","error":{"type":"permission_error","message":"` + holdNotice + `"}}`
-				if mode == "sse" {
-					w.Header().Set("Content-Type", "text/event-stream")
-					fmt.Fprintf(w, "event: error\ndata: %s\n\n", body)
-					return
-				}
-				w.WriteHeader(403)
-				fmt.Fprint(w, body)
-			}))
-			r.bridge.env = append(env, "AISW_HOLD_FIXTURE=http")
-			var err error
-			if mode == "count" {
-				_, err = r.CountMessagesTokens(t.Context(), accountRequest())
-			} else {
-				stream, startErr := r.Messages(t.Context(), accountRequest())
-				if startErr != nil {
-					t.Fatal(startErr)
-				}
-				_, err = stream.Recv()
-				stream.Close()
-			}
-			expectAccountStop(t, err)
-			if _, err = r.Probe(t.Context()); err == nil {
-				t.Fatal("upstream hold lost")
-			}
-		})
-	}
-}
-
 func TestClaudeAccountAuthPause(t *testing.T) {
-	for _, status := range []int{401, 403} {
-		t.Run(fmt.Sprint(status), func(t *testing.T) {
+	for _, status := range []string{"401", "403"} {
+		t.Run(status, func(t *testing.T) {
 			dir := t.TempDir()
-			r := accountRuntime(t, "native", dir)
+			r := accountRuntime(t, "first", dir)
 			alias := accountRuntime(t, "alias", dir)
-			env := nativeFixtureEnvironment(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-				w.WriteHeader(status)
-				fmt.Fprint(w, `{"type":"error","error":{"type":"permission_error","message":"not authorized for this resource"}}`)
-			}))
-			r.bridge.env = append(env, "AISW_HOLD_FIXTURE=http")
-			_, err := r.CountMessagesTokens(t.Context(), accountRequest())
-			if err == nil {
-				t.Fatal("expected a count error")
+			r.bridge.env = append(r.bridge.env, "AISW_HOLD_FIXTURE="+status)
+			stream, err := r.Messages(t.Context(), accountRequest())
+			if err != nil {
+				t.Fatal(err)
 			}
-			_, err = alias.CountMessagesTokens(t.Context(), accountRequest())
+			_, err = stream.Recv()
+			stream.Close()
+			if err == nil || err == io.EOF {
+				t.Fatal("expected an authorization error")
+			}
+			_, err = alias.Messages(t.Context(), accountRequest())
 			expectAccountStop(t, err)
 			if !AccountRestriction(dir)().IsZero() {
 				t.Fatal("temporary denial created a permanent hold")
 			}
+			alias.models["other"] = struct{}{}
 			alias.bridge.start = func(s *messagesSession) { <-s.ctx.Done() }
-			stream, err := alias.Messages(t.Context(), accountRequest())
-			if status == 401 {
+			req := accountRequest()
+			req.Model = "other"
+			stream, err = alias.Messages(t.Context(), req)
+			if status == "401" {
 				expectAccountStop(t, err)
 			} else if err != nil {
-				t.Fatal("a count permission failure blocked generation", err)
+				t.Fatal("a model permission failure blocked another model", err)
 			} else {
 				stream.Close()
 			}

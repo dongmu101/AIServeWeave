@@ -4,7 +4,7 @@
 
 [Claude Code 官方文档与适配代码](../../../docs/cli-reference.md#claude-code)
 
-同一 Agent 对同一登录目录最多同时运行 8 个 CLI，多个运行时共用这些名额。确认账号受限后会持久停用，停止推理、计数与后台探测。停用范围、告警与手工恢复见 [Agent 账号保护与恢复](../README.md#claude-账号保护与恢复)。
+同一 Agent 对同一登录目录最多同时运行 8 个 CLI，多个运行时共用这些名额。确认账号受限后会持久停用，停止推理与后台探测。停用范围、告警与手工恢复见 [Agent 账号保护与恢复](../README.md#claude-账号保护与恢复)。
 
 账户订阅用量与余量可在 Agent 本地配置页面查看；查询使用 CLI 实验性的 `get_usage` 控制请求，不执行推理，未提供额度时明确显示暂不可用，详见 [Agent 账户额度说明](../README.md#本地-cli-账户额度)。
 
@@ -14,14 +14,16 @@ Agent 本地 `kind: claude`，标准库实现，无新增第三方依赖。使�
 
 请求只能选择最近一次成功发现的真实模型 ID，传给 CLI 的 `--model` 与请求 ID 完全一致。`default`、`sonnet`、`opus`、`fable`、`haiku` 等简称不进入目录，也不能直接用于请求；同一真实模型经多个简称返回时只发布一次。工具续接保持原会话模型。不能据模型名称推断完整 API 兼容性；兼容桥接路径下，原版 Claude Code 客户端工具流程目前只验收过 `claude-sonnet-4-6`；Chat 兼容层已验证 `claude-sonnet-5-5` 的文本、流式、多轮历史和工具续接。
 
+注册时立即验证登录并发现模型，此后两项默认共用 60 分钟定时器，每轮共用一次 `auth status --json`。自动发现遇到已安装但登录或初始化失败的 Claude CLI，至少等待 60 分钟再尝试注册。其他 CLI 的扫描周期不变。额度查询单独验证登录，沿用[额度监视器的触发条件](../README.md#本地-cli-账户额度)。
+
 ## 程序化调用与重试
 
-Agent 使用 [Claude Code 程序化模式](https://code.claude.com/docs/en/headless)。首次启动和目录刷新都通过 `initialize` 实测流式协议、隔离选项和 `--permission-prompts none`，不发送用户回合。只有 CLI 明确报告不认识该可选参数才去掉它并重新初始化一次。成功后才对新推理进程使用协商结果。保留现有 `dontAsk`、带 `safeguards` 时的 `auto` 与工具隔离规则。订阅登录路径不加 `--bare`。
+Agent 使用 [Claude Code 程序化模式](https://code.claude.com/docs/en/headless)。首次启动和目录刷新都通过 `initialize` 实测流式协议、隔离选项和 `--permission-prompts none`，不发送用户回合。只有 CLI 明确报告不认识该可选参数才去掉它并重新初始化一次。成功后才对新推理进程使用协商结果。所有服务端回合使用 `dontAsk` 并隔离本机工具。订阅登录路径不加 `--bare`。
 
-- 启动探测失败时不发布新目录。若升级后不再接受必需参数（`cli_required_option_unavailable`）或初始化响应不合规（`cli_invalid_initialize_response`），即便保留旧目录也会停止启动新推理和计数进程，健康检查报错。修复 CLI 后等下一次成功发现即可恢复。其他初始化失败记作 `cli_initialize_failed`。可在 Debug 日志查看版本和 `permission_prompts_none`。
+- 启动探测失败时不发布新目录。若升级后不再接受必需参数（`cli_required_option_unavailable`）或初始化响应不合规（`cli_invalid_initialize_response`），即便保留旧目录也会停止启动新推理进程，健康检查报错。修复 CLI 后等下一次成功发现即可恢复。其他初始化失败记作 `cli_initialize_failed`。可在 Debug 日志查看版本和 `permission_prompts_none`。
 - 如果 `system/init` 明确报告 `bypassPermissions` 或 `acceptEdits`，Agent 以 `unexpected_permission_mode` 中止回合。`assistant`、`user` 或 `stream_event` 带非空 `parent_tool_use_id` 表示子代理消息，按 `unexpected_subagent` 中止，避免混入主会话。
 - 兼容桥接有工具时检查 `system/init` 中的 `aisw_bridge`，接受已连接的 `connected` 和可延迟连接的 `pending`。旧版不报告服务列表时检查桥接工具注册。配置错误、服务缺失或连接异常分别记为 `mcp_bridge_invalid`、`mcp_bridge_missing`、`mcp_bridge_unavailable`。发现意外的本机 MCP 服务或工具时停止回合。插件错误只记数量，初始化模型与请求不一致只记标记，不记录名称、路径或错误原文。
-- 兼容桥接新进程的**最终纯文本 stdin** 最多 10 MiB，按附件转换、拼接历史与指令之后的字节数计算。超过返回 HTTP 413。模型上下文还可能更早用尽，CLI 明确给出本地上下文超限时返回 HTTP 400。两者均返回 `capability_rejected: prompt_too_long`，不触发换节点重试。应缩短输入或压缩历史。此管道限制不套用于原生 Messages 文档、结构化图文输入或存活会话的 MCP 工具结果。原有请求上限 32 MiB 不变。
+- 兼容桥接新进程的**最终纯文本 stdin** 最多 10 MiB，按附件转换、拼接历史与指令之后的字节数计算。超过返回 HTTP 413。模型上下文还可能更早用尽，CLI 明确给出本地上下文超限时返回 HTTP 400。两者均返回 `capability_rejected: prompt_too_long`，不触发换节点重试。应缩短输入或压缩历史。此管道限制不套用于原生 Messages 文档、结构化图文输入或存活会话的 MCP 工具结果。原生回合还受 2 MiB 设置文件上限约束。
 - 有 `system/api_retry` 时，回合结束日志给出 `cli_api_retries`、`cli_retry_delay_ms`、`cli_retry_reasons`。每条事件计一次，静默重试无法计入。等待时间取 CLI 声明的计划延迟，单轮累计以 24 小时为限，取消可能导致实际等待更短。重试通知不进入模型输出，也不触发额外调度或账号停用。保留原有最终额度拒绝、首事件前换节点和已提交后不重试规则。
 - Agent 指标 `agent_claude_cli_api_retries_total{runtime_id,reason}` 的原因限定为 `rate_limit`、`overloaded`、`authentication`、`server_error` 和 `other`。计划等待秒数见 `agent_claude_cli_retry_delay_seconds_total{runtime_id}`。跨轮保留的进程按公开回合分别计数。机群汇总见 [Gateway 说明](../../aiServeWeaveGateway/README.md#claude-cli-重试指标)。
 
@@ -95,7 +97,7 @@ Agent 的两条执行路径分别隔离：
 AISW_CLAUDE_CONTRACT_TEST=1 go test ./service/aiServeWeaveAgent/claudecode -run '^TestNativeCLI' -count=1 -timeout=180s -v
 ```
 
-Agent 启动的每个后台 Claude 进程（推理、认证检查、模型目录与额度查询）都带 `CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1`（[官方环境变量](https://code.claude.com/docs/en/env-vars)），禁止 CLI 把失败的流式请求改为非流式重试。原生回合的调用方文档只合并进流式请求，非流式回退会发出 CLI 自己的占位提示词，消耗额度后仍然失败。隐私设置见下文 [CLI 遥测](#cli-遥测默认关闭)。
+Agent 为后台 CLI 设置 `CLAUDE_CODE_MAX_RETRIES=0`、`CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1` 和 `CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE=1`。连接中断时，Agent 不重放推理 POST。客户端重新提交、网关的额度回退和不同版本 CLI 的内部行为仍可能产生额外请求。
 
 这些进程还都带 `DISABLE_AUTOUPDATER=1`（[官方环境变量](https://code.claude.com/docs/en/env-vars)），不会在仍有请求运行时自行替换已安装的版本。Agent 只向 CLI 传递白名单内的环境变量，用户自己设置的这类变量会被过滤掉，因此由 Agent 显式设置。它管不到同一系统账户下交互使用的 Claude Code（包括 IDE 扩展）：2026-11-18 在开发机上观察到，PATH 上的 CLI 在使用过程中被自动从 `2.1.326` 更新为 `2.1.327`。生产主机应让 Agent 使用固定版本的 CLI，做法见 [Agent README](../README.md#claude-code)，升级时先跑上面的门控测试。
 
@@ -105,7 +107,7 @@ Agent 启动的每个后台 Claude 进程（推理、认证检查、模型目录
 
 带非空 `safeguards` 的原生 `/v1/messages` 请求使用独立路径，支持一个 `dangerous_tool_use` 与对象形式的 `classifier_context`。依据 [Claude Code classifier billing 协议](https://code.claude.com/docs/en/auto-mode-classifier-billing) 和 [Gateway 兼容指南](https://code.claude.com/docs/en/llm-gateway-protocol)，Gateway 经隧道传递 `anthropic-version`、`anthropic-beta`，Agent 由已登录的 Claude Code CLI 向真实上游提交请求，转发上游的 `safeguard_results`。不生成或猜测安全判定；`unsupported`、`unavailable`、缺少判定及未来扩展状态交由客户端按官方规则处理。是否获得新计费资格取决于上游账户、模型及真实返回，升级不代表所有账户都已获得免费 classifier 资格。
 
-此路径保留原始 `system`、结构化 `messages`、工具名、工具 ID、思考历史、缓存及安全策略上下文，不经过旧路径的历史折叠、工具改名或 adaptive 思考转换。原生推理顶层字段可随 Anthropic API 扩展，新字段由上游校验。HTTP 地址、请求头、凭据、CLI 命令及设置等控制字段不能放进推理 JSON。原始工具只作为上游定义：Agent CLI 的本地工具及 MCP 注册表为空，工具由调用方执行。CLI 自行管理本机订阅认证，Agent 在回环代理中覆盖主请求的文档。临时 CLI 设置文件权限为 `0600`，进程结束后清理。
+带 `safeguards` 时，Agent 将调用方的 `classifier_context`、结构化历史、工具和缓存标记一并交给 CLI，转发实际返回的 `safeguard_results`。本机 CLI 保持 `dontAsk`、空工具与空 MCP 配置，工具由调用方执行。在本机启用 `auto` 会让 CLI 用自己的消息和策略上下文覆盖调用方文档。客户端仍按下文配置服务端检查。
 
 原生路径也不运行兼容路径的附件转换、历史渲染、`--effort` / `--thinking-display` 参数映射，或关闭 adaptive、beta 与缓存的环境设置；推理配置直接取自原生请求体。图片、PDF 和文本来源等原生内容由上游校验。Office MIME 与 `video` 是本平台扩展，在此路径不会自动转换；调用方须在生成安全上下文之前准备上游支持的原生内容，不能在策略生成后改写被检查的历史。`model` 按路由选择真实模型，`stream` 在内部设为 `true`，除此之外调用方推理字段保持原始结构。
 
@@ -117,7 +119,7 @@ Agent 启动的每个后台 Claude 进程（推理、认证检查、模型目录
 
 每次请求带完整原始历史并开启独立进程，工具回合结束即停止该进程。后续请求不认领旧 MCP 会话、不依赖 Redis 续接记录，可以跨副本重试；每次仍校验调用方身份和模型权限、执行既有并发及大小限制。原始工具 ID 与判定中的 ID 一致，同名同参数的并行调用也可区分。JSON 聚合保留内容块扩展、判定及上下文管理字段；SSE 保留被 `max_tokens` 截断的不完整工具参数，非流式请求遇不完整参数返回明确的 502。
 
-整个请求最多 32 MiB、响应最多 64 MiB；安全上下文不另设小于请求大小的限制。协议版本最多 128 字节，beta 列表最多 16 KiB，均只接受可打印 ASCII，拒绝换行注入。未带 `safeguards` 的请求默认走下一节的原生直通；只有下一节列出的情形才回到 MCP 桥接、历史校验和一次性续接规则。
+隧道请求上限为 32 MiB，响应上限为 64 MiB。原生请求另受 [CLI 设置文件大小](#原生大请求与-cli-设置文件上限) 限制。协议版本最多 128 字节，beta 列表最多 16 KiB，均只接受可打印 ASCII。
 
 升级时先更新并重启承载 Claude 运行时的 Agent，再重建并重启 Gateway，两端都需要此版本。客户端新建会话，并按客户端版本调整环境变量：
 
@@ -131,13 +133,13 @@ Agent 启动的每个后台 Claude 进程（推理、认证检查、模型目录
 
 ## 未带 safeguards 的原生直通
 
-2026-11-05 起，Claude 运行时声明 `anthropic_messages_native` 能力。Gateway 看到该能力后，未带 `safeguards` 的 `/v1/messages` 也像带安全上下文的请求一样原样转发：隧道 `MessagesRequest.native` 置位，Agent 用与安全检查路径相同的方式通过本机已登录 CLI 把原始文档交给上游。与旧桥接相比：
+`kind: claude` 继续声明 `anthropic_messages_native`。Gateway 设置 `MessagesRequest.native` 后，Agent 把完整文档作为 CLI 设置传入，每轮使用独立进程。CLI 管理认证并自行发送请求。
 
-- `thinking`（含 `adaptive`）、`output_config`、`context_management`、`compaction`、system/消息/工具上的 `cache_control`、`defer_loading` 工具、`tool_reference`、对话中途 `role:"system"`、assistant 预填、`stop_sequences`、`top_p`/`top_k` 等由上游原样执行和校验，不再改成固定思考预算、不再去掉缓存标记或改写工具。CLI 不再以 `MAX_THINKING_TOKENS`、`CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING`、`DISABLE_PROMPT_CACHING`、`CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` 运行。
+- 调用方提供的 `system`、`metadata`、工具历史、缓存标记、思考与压缩策略进入 `CLAUDE_CODE_EXTRA_BODY`。Agent 不再合并 CLI 生成的身份块、计费头或用户 ID。CLI 可能自行补充或调整字段，实际行为需要按版本验证。
 - 结构化历史、思考块与签名、上游工具 ID（不再改写成 `toolu_aisw_…`）原样往返；JSON 聚合保留内容块与 delta 扩展、`context_management` 结果。
-- 调用方省略 `context_management` 时，Agent 在转发主 Messages 请求前移除 CLI 自行生成的该字段。CLI 会按自己的思考模式生成 `clear_thinking_20251015`，与调用方关闭思考或使用 `between_tools` 的请求合并时会导致上游返回 400。调用方显式设置的策略由上游执行和校验。
+- 未提供 `context_management` 时，使用空 `edits` 数组，防止 CLI 自动添加的 `clear_thinking_20251015` 与关闭思考或 `between_tools` 冲突。调用方明确设置的策略优先。
 - 每轮独立：本地工具与 MCP 注册表为空，遇到 `tool_use` 即停止本轮 CLI，下一轮请求携带完整历史，可跨副本、可重试，不需要 Redis 续接记录，也没有每回合 64 个工具 ID 的限制。代价是每个工具回合都新开一次 CLI 进程。
-- 顶层字段采用与安全检查路径相同的推理文档校验，`safeguards: null` 或 `[]` 不转发上游。权限模式保持 `dontAsk`，不设置 `CLAUDE_CODE_AUTO_MODE_SERVER`，也不追加 `dangerous-tool-use` beta。
+- 空 `safeguards` 不转发。已有 Claude Code 身份块的请求保留工具名，其他请求沿用工具别名映射，返回时还原调用方名称。
 - 请求不带 `tools` 时向上游发送空数组。2026-11-05 修复前发送的是 `null`，上游以 `tools: Input should be a valid array` 拒绝，真实 CLI 下不带工具的原生请求因此失败。使用订阅登录时，上游要求 `system` 带 Claude Code 身份提示词，原版客户端总会携带；自行构造的原生请求缺少它时，上游返回 429 `rate_limit_error`。2026-11-15 起，Agent 在代理合并时补齐：调用方 `system` 中没有 Claude Code 身份块（`You are Claude Code, Anthropic's official CLI for Claude` 或 Agent SDK 身份行）时，把 CLI 自己请求里的计费头与身份块（去掉 `cache_control`，不占调用方缓存断点）放在调用方 system 之前；调用方 `metadata` 未给出 `user_id` 时补上 CLI 的值。调用方已带身份块（原版 Claude Code）或 CLI 未发送身份块时不做改动。为此 `system` 与 `metadata` 不再写入 `CLAUDE_CODE_EXTRA_BODY`，小请求也经每进程代理与 CLI 主流式请求合并（`messages_identity.go`）。同一类调用方（不带 `safeguards`）的自定义工具名也改成 Claude Code 的形式：`read`/`write`/`edit`/`bash`/`grep`/`glob` 改为 `Read` 等拼写，其余加 `mcp__caller__` 前缀；`mcp__` 开头的工具与 `web_search_20250305` 等带类型的工具不变。工具定义、强制 `tool_choice`、历史中的 `tool_use` 与 `tool_reference` 一并改写，上游返回的 `tool_use` 在发给调用方前改回原名，事件其他字段不变（`messages_tool_names.go`）。改名后会与其他工具重名时整轮不改名；加前缀后超过 64 字节的名称保持原样。DeepSeek Harness 等非 Claude Code 客户端因此可不依赖 `@huahao/dsh-llm-claude` 一类插件。离线单元测试覆盖，真实订阅尚未验收。
 - 本平台附件扩展仍可用：视频与 PDF 以外的 base64 文档（Office、文本文件）在发送前由 Agent 按「Messages 文件与视频输入」转换为上游接受的文本、图片或 PDF 内容块，转换只替换这些块本身，其他块保持原始字段；被替换块的 `cache_control` 移到转换结果最后一块上。原生 PDF、`text` 来源文档与图片不经转换。工具结果中的文档同样按顶层内容转换，因为上游接受工具结果里的文档。带 `safeguards` 的请求仍不做任何转换。
 
@@ -147,46 +149,31 @@ Agent 启动的每个后台 Claude 进程（推理、认证检查、模型目录
 
 ## 原生大请求与 CLI 设置文件上限
 
-Claude Code `2.1.319` 对 `--settings` 文件施加 2 MiB 上限。此前 Agent 把完整原生请求放进该文件的 `CLAUDE_CODE_EXTRA_BODY`，长历史、工具结果、图片或较大的 `safeguards` 上下文经过 JSON 再次转义后可超过该上限；CLI 会在输出任何结果前退出，Agent 因而记录 `missing_result`。这比平台原生请求的 32 MiB 上限更早触发。
+原生回合使用权限为 `0600` 的临时 `--settings` 文件，进程结束后清理。完整设置文件最多 2 MiB，按附件转换、JSON 转义后的实际字节数计算。超限时在启动 CLI 前返回 HTTP 413（`capability_rejected: prompt_too_long`），不截断历史或发送占位请求。可缩短历史或减小附件。
 
-Agent 检查最终设置文件的实际字节数。超过 2 MiB 时，设置中只保留小型 beta 选择参数。大小请求的完整原生文档都保留在本回合内存中，由每进程回环代理在发送上游前覆盖 CLI 构造的主请求。这样保留调用方的缓存断点、工具和 `safeguards`。调用方省略的顶层 `cache_control` 与 `context_management` 也从 CLI 构造的请求中移除。Claude Code 2.1.336 在内部启用一小时缓存时曾把消息末尾的断点改成 `1h`，导致它排在调用方的 `5m` system 断点后，触发上游 400。有效的缓存配置仍正常使用。见 [Anthropic 缓存断点顺序](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#mixing-different-ttls)。
+## 推理 Token 用量
 
-CLI 访问官方 API 并管理登录。代理保留 CLI 生成的认证头与请求合并所需的元数据。只有主 `POST /v1/messages` 的流式请求会覆盖文档。代理识别 gzip 种子请求（编码名不区分大小写），覆盖后更新长度并移除原压缩头。无法识别种子请求时明确失败，避免发出 CLI 的占位历史。调用方原生 JSON 最多 32 MiB，代理合并后的转发保护上限为 64 MiB。
+Agent 只读取 Claude Code 已有的标准输出。Gateway 将普通输入、缓存读取和缓存写入相加得到总输入，输出单独统计。缓存写入的 5 分钟和 1 小时明细已经包含在写入总数里。
 
-本地缺少 CLI 结果、进程异常退出现在按后端错误报告（`upstream_error`，无已捕获上游错误时 HTTP 502）；已捕获的真实上游错误仍按原有规则透传。回合开始日志另带 `request_bytes`，只记录原始 JSON 字节数。默认测试覆盖设置大小边界、转义膨胀、代理字段与认证头保留、gzip 和旁路请求；真实 CLI `2.1.319` 已通过 2、4、16、31 MiB 历史、4 MiB safeguards 及转义密集请求的逐字段回环契约，见 [验收记录](../../../docs/acceptance/claude-settings-limit-2026-11-09/README.md)。这些测试使用真实 CLI 和模拟上游，不消耗真实模型额度；生产任务、其他系统与 CLI 版本仍待验收。现有运行节点需更新并重启 Agent；平台分发安装包时还需更新 Gateway 镜像内置制品，推理协议无需修改。
+1. 优先采用 `message_start.message.usage` 与 `message_delta.usage`。开头的 `output_tokens` 是暂时值，结束事件提供的最终值即使为零也会保留。
+2. 单回合正常以 `end_turn` 结束时，若缺少用量，Agent 暂存最后一条 `message_delta`，在收到成功的 `result` 后按字段补齐。先取 `result.usage`，再取 `result.modelUsage` 中唯一且与本回合匹配的模型。只补普通输入、输出、缓存读取和缓存写入。缓存时长明细之和必须等于写入总数才会补入。正文照常流式发送，JSON 和 SSE 使用相同的统计规则。
+3. 已有逐次采样明细 `iterations`、同一 CLI 进程跨多轮工具调用、提前终止或失败时，均不套用进程汇总。用量缺失时不估算、不重发推理。失败处理与结算规则保持不变。
+
+日志中的 `cli_usage_fallback=true` 表示本轮补齐过用量，`cli_usage_mismatch=true` 表示来源之间的计数有差异。不同来源的同一字段只计一次，CLI 的费用和结果正文不会被复制到用量中。
 
 ## 上游 token 计数
 
-Gateway 的 `POST /v1/messages/count_tokens` 使用独立隧道操作。Claude Agent 启动隔离 CLI 获得该运行时的上游认证，由回环代理将固定种子请求替换为调用方计数文档，发往官方 `/v1/messages/count_tokens`。目标模型由 Gateway 路由决定，计数文档不进入生成请求。成功返回上游的 `input_tokens`，真实账户是否开通计数取决于上游。
-
-计数和原生推理可接受额外的 `anthropic-*` 推理头。它们仅写入对应推理或计数请求，Agent 认证头、代理地址和 CLI 配置由运行时决定。CLI 所需的 beta 追加在调用方 beta 之后。请求经现有并发与超时限制，计数结束后回收 CLI。
+订阅 CLI 不发布 `anthropic_messages_count_tokens`。需要 `POST /v1/messages/count_tokens` 时应配置支持计数的上游，例如 Anthropic API。Agent 不启动推理来估算计数。
 
 ## 上游响应头与错误透传
 
-原生直通与带 `safeguards` 的请求（2026-11-05 起）在 CLI 之下截获真实上游的应答，响应头与错误文档不再受 CLI 输出格式限制。Agent 为每个原生回合的 CLI 进程启动一个回环 HTTP 代理，经 `HTTPS_PROXY` 接入，只接受携带本进程随机口令的连接。只有到 `api.anthropic.com:443` 的 CONNECT 被解密：叶子证书由本进程新建的 CA 签发，该 CA 名称约束为这一主机，签发后私钥即丢弃；CA 写入权限 `0600` 的临时证书包，通过 `NODE_EXTRA_CA_CERTS` 交给 CLI，并与 Agent 原有的 `NODE_EXTRA_CA_CERTS` 合并。其他主机原样隧道转发，不解密。出站遵循 Agent 自身的 `HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY`/`NO_PROXY`（支持 http、https、socks5 代理）。CLI 访问的仍是官方地址，订阅登录、官方配置接口与 beta 等 first-party 行为不变。CLI 内部重试时以最后一次请求为准；请求体带 `stream: true` 的 `POST /v1/messages` 视为本回合调用，额度探测、token 计数等旁路调用不截获。兼容桥接回合不经此代理。
+自 2026-12-15 起，Agent 不再创建 HTTPS 代理、生成证书或解密 CLI 流量。原生回合也不再监听本机 MCP 端口。用户配置的代理与受信 CA 环境变量保留。经校验的版本和扩展头通过 `ANTHROPIC_CUSTOM_HEADERS` 交给 CLI，beta 通过请求设置传入。
 
-同账户共用上游连接（2026-11-19 起）：解密后的 `api.anthropic.com` 请求（启动请求、模型请求与旁路调用）不再由每进程代理各自建连，而是交给所属运行时（一个 `account_dir`）的连接池，上游支持时以 HTTP/2 多路复用；不同运行时从不共用。临时 CA、回环监听、访问口令、截获、文档合并与错误透传仍按进程独立；到其他主机的 CONNECT 隧道照旧每次单独建立。出站路由与上面相同，经上级代理的连接同样共用。回合结束或取消只通过请求上下文取消它自己的上游请求，进程结束时不关闭共用连接；空闲连接 90 秒后回收，运行时关闭或被热重载移除时全部释放。请求在复用的共用连接上于收到任何响应之前出错时，只要完整请求体已保留（模型请求不超过 64 MiB，其他请求不超过 1 MiB），就改经该进程自己的新连接再发一次，即没有连接池时的路径；超过上限的请求按流转发，出错时照旧以 502 交给 CLI 自己重试。按运行时关闭的方法见 [Agent README](../README.md#共用上游连接)。
-
-- **成功响应头**：随首个事件经隧道 `MessagesEvent.upstream_headers` 传给 Gateway，在正文之前发出。保留全部推理相关响应头，包括 `anthropic-ratelimit-*`（含 unified 订阅窗口与利用率）、`retry-after`、`x-should-retry`、`request-id`、`anthropic-organization-id`、`anthropic-workspace-id`、`cf-ray` 等。去掉逐跳头及 `Connection` 列出的头、`Content-*`、`Set-Cookie`、`Alt-Svc`、`Strict-Transport-Security`、CORS、`Date`/`Server`/`Via`/`Vary`/缓存类、`Report-To`/`NEL`/CSP、`WWW-Authenticate`，以及名称或取值非法（含 CR/LF）的头。最多 128 个名称、每名 16 个值、合计 32 KiB，Gateway 与 Agent 两端都执行这层过滤。Gateway 不覆盖自己已设置的头（如 `X-Request-Id`）。注意：这些包含节点订阅账户的组织 ID 与限额利用率，会暴露给调用方。
-- **错误**：由上游导致的失败（CLI 报告失败结果、异常退出、缺少结果、额度拒绝、能力拒绝，以及流内错误事件之后的 CLI 流异常）携带上游状态码、响应头与原始错误文档（`{"type":"error","error":{...}}`，最多 64 KiB），经 `TunnelError.upstream` 传回。Gateway 的原生 `/v1/messages` 以该状态码和原样文档应答；SSE 已开始时以 `event: error` 发送原样文档；Chat/Responses 兼容层以各自格式渲染上游的 `error.type` 与 `message`。流中的 `event: error` 按错误类型映射状态码（如 `overloaded_error` 对应 529）。当前 Agent 不会把上游 `error` 事件作为普通事件转发；若 Gateway 收到有效的上游错误文档事件（例如来自原样转发它的 Agent），同样按上述规则透传，无效文档仍返回 `native Messages stream failed`。SSE 截获按完整事件合并多行 `data`，支持 LF/CRLF/CR 与字段顺序；未完成或超限事件不参与错误分类，原始转发字节始终保留。`Retry-After` 优先采用上游值。
-- **保持原状的情况**：能力拒绝仍公开固定的 `capability_rejected:` 分类文案（客户端据此回退），只额外附带上游状态码与响应头。上游 401/403/407 属于节点订阅凭据问题，原样返回会让客户端误以为自己的 Gateway Key 无效，因此不透传。Agent 本地导致的失败（工具不安全、附件、取消等）不带上游信息。错误码只有 429 改为可重试的 `rate_limited`（与额度拒绝一致，`RetryAfter` 取上游 `retry-after`），其余保持原分类，熔断与换节点行为不变。
-- **取消与超时**：代理关闭会中断尚未完成的 HTTP/HTTPS 父代理 CONNECT 握手；握手成功后的隧道不会随拨号上下文释放而关闭。Agent 的生成空闲或会话寿命计时器到期保留 `deadline_exceeded` 原因，按 `timeout`（正文前 HTTP 504）报告，不再误报为协议 400；已有 SSE 响应仍通过错误事件结束。客户端取消仍按取消处理，超时时长不变。
-- **限制**：SSE 请求若在首个事件到达前已因心跳发出响应头，上游响应头无法再追加（HTTP 协议限制）。CLI 种子请求及其解压后的探测上限为 64 MiB：无大文档覆盖时，超限请求原样转发且不截获；需要覆盖时，种子不可读或合并后超限明确返回 502。
-
-升级 Agent 后即开始截获，Gateway 与 Agent 都升级后才会向客户端输出；旧 Gateway 忽略新增字段，旧 Agent 不发送这些字段。2026-11-05 开发时以临时测试验证（未保留在仓库中），覆盖双 Gateway 真实 mTLS 隧道下的成功 JSON/SSE 响应头、529/429 原样错误与 `Retry-After`、流内错误事件，以及代理口令、CA、父代理链路、解压缩和关闭时的连接回收。本机 Claude Code `2.1.318` 加回环模拟上游，验证了 CLI 会带口令走代理、信任临时 CA 并经父代理访问；同一 CLI 经真实订阅上游完成一轮原生请求，首个事件带回 `request-id` 与 `anthropic-ratelimit-unified-*` 等真实响应头。真实上游的错误透传与生产部署尚未验收。
-
-2026-11-09 的后续加固将父代理握手取消、多行 SSE 错误、gzip 大小写和会话超时分类加入默认离线回归，见[验证记录](../../../docs/acceptance/claude-native-robustness-2026-11-09/README.md)。这些修复只需更新运行中的 Agent；平台安装包分发仍需刷新 Gateway 镜像内置的 Agent 制品。
+Agent 仅根据 CLI 事件和进程结果判断状态，无法返回原始 HTTP 响应头、错误文档或网络阶段计时。CLI 明确报告 401 时暂停该登录的推理 1 分钟，403 暂停对应模型 1 分钟。明确的账号限制仍会触发持久停用。
 
 ### 启动请求缓存
 
-2026-11-27 起，运行时的连接池同时缓存 CLI 发模型请求前必须等待的两个启动请求的答复，两项均命中时可省掉两次串行上游往返（本机回环加 300 ms 延迟实测：到模型请求发出从约 890 ms 降到约 200 ms）。离线探测（CLI 2.1.330，API key 登录）显示，只有这两个请求阻塞模型请求；`settings`、`bootstrap` 与 `penguin_mode` 不阻塞，不缓存。生产节点的 OAuth 账户（CLI 2.1.332）不发 `policy_limits`，每回合只有功能开关求值一个命中，带安全检查回合的 `request_sent_ms` p50 从 1402 ms 降到 1080 ms。
-
-- **缓存哪些请求**：`GET /api/claude_code/policy_limits`（无请求体）与 `POST /api/eval/<client key>`（未压缩的 JSON 请求体，不超过 1 MiB）。OAuth 登录且服务端打开功能开关 `tengu_gb_eval_authed_enable` 时，CLI 改发 `POST /api/eval-authed/<client key>`，按同样规则缓存，与 `/api/eval/` 不共用条目。答复状态为 200、304 或 404（policy_limits 用 404 表示没有策略），且响应体不超过 1 MiB 时才缓存。其他请求、其他状态码、读不懂的请求体一律照常转发。
-- **缓存键**：方法、路径、查询串、全部端到端请求头（去掉逐跳头、`Content-Length` 与 `Accept-Encoding`，包括 `Authorization`，因此不同账户与 token 不共用条目）和请求体。功能开关请求体里每个进程都不同的 `attributes.sessionId` 去掉后再按键排序编码；其他属性不同则不共用。缓存属于单个运行时（一个 `account_dir`），运行时关闭或热重载替换时清空。
-- 命中时，Agent 只向 CLI 返回缓存的状态码、响应头（去掉 `Set-Cookie` 和 `Content-Length`）及响应体。Agent 不会在后台重发请求，命中也不会延长缓存的有效期。
-- 答复保存超过 10 分钟后，下一次相同的 CLI 请求会重新访问上游。缓存期间组织策略或功能开关发生变化时，CLI 可能继续读到旧值。写入新答复时同时清理过期条目。CLI 请求中的 `Cache-Control: no-cache` 不影响缓存。
-- **未命中原因**：回合结束日志的 `startup_cache_misses` 列出本回合每个未命中的请求（最多 8 条，以 `; ` 分隔），格式为 `<类别>:<原因>[ 附加]`。类别为 `policy_limits`、`eval` 或 `eval-authed`。原因为 `first`（运行时启动后该类别的第一个请求）、`stale`（条目超过 10 分钟）、`differs=<部分>`（与同类别上一个请求不同的部分，如 `header:If-None-Match`、`attributes.<名称>`、`body:<字段>`、`query`、`path`，最多 8 个，只有名称，从不含值）或 `not_cached`（没有不同之处，但上次的答复没有缓存）。附加项为 `status=<状态码>`（答复状态码不缓存）、`too_large`（答复超过 1 MiB）或 `upstream_error`（上游请求出错）。
-- **失败路径**：未命中时请求照原路径发送，答复边转发边记录，完整读完后才存入缓存；缓存不新增任何失败路径。关闭方法见 [Agent README](../README.md#启动请求缓存)。
+旧配置 `share_upstream_connections` 和 `cache_startup_requests` 仍可读取，均不再生效。每个 CLI 进程自行管理连接和启动请求。独立的额度缓存不受影响。
 
 ### 额度查询诊断
 
@@ -288,10 +275,10 @@ CLI 返回的 `max_tokens`、`stop_sequence`、`refusal` 和 `model_context_wind
 
 2026-11-18 起，对 CLI 不认识的内容，原生回合与兼容桥接回合分开处理：
 
-- **原生回合**：新版 CLI 新增的顶层事件类型直接跳过（结果之前或之后都一样），回合结束日志记下跳过的数量 `ignored_cli_events`。原生回合的模型输出只经 `stream_event` 到达，其顺序仍照常校验，所以这些事件不含调用方需要的内容。`stream_event` 中不认识的事件类型、增量类型与停止原因原样转发，与 Messages API 的约定一致：API 可能新增事件，由客户端跳过不认识的。不认识的停止原因按终止原因处理，转发后停止 CLI。仍会让回合失败的有：`conversation_reset`、`control_request`（会等待答复），以及流中的 `error` 事件（随后附带截获的上游应答）。
+- **原生回合**：新版 CLI 新增的顶层事件类型直接跳过（结果之前或之后都一样），回合结束日志记下跳过的数量 `ignored_cli_events`。原生回合的模型输出只经 `stream_event` 到达，其顺序仍照常校验，所以这些事件不含调用方需要的内容。`stream_event` 中不认识的事件类型、增量类型与停止原因原样转发，与 Messages API 的约定一致：API 可能新增事件，由客户端跳过不认识的。不认识的停止原因按终止原因处理，转发后停止 CLI。仍会让回合失败的有：`conversation_reset`、`control_request`（会等待答复），以及流中的 `error` 事件。
 - **兼容桥接回合**：继续拒绝一切未知内容，因为它要自行重建回复内容。事件分类参考 [Agent SDK 类型](https://code.claude.com/docs/en/agent-sdk/typescript)。
 
-本机 CLI 设置失败、启动失败、非法流、失败结果、工具隔离失败、异常退出及缺少结果按 `upstream_error` 报告（响应开始前 HTTP 502，SSE 已开始时以错误事件结束），避免将 Agent 故障误报为调用方请求 400；诊断分类仍保留，且不因此开启自动重试。实际捕获的上游 400/429/529 及错误文档继续按上游返回，能力拒绝仍保留客户端恢复分类，超时仍为 504。
+CLI 设置或启动失败、非法流、失败结果、工具隔离失败、异常退出和缺少结果均按 `upstream_error` 报告（响应开始前 HTTP 502，SSE 已开始时发送错误事件）。能力拒绝仍保留客户端恢复分类，超时仍为 504。
 
 失败时 Agent 记录 `Claude Messages round failed`，包含 `runtime_id` 和固定的 `reason` 分类（如 `cli_protocol`、`cli_result`、`cli_exit`、`missing_result`、`unsafe_tools`）；CLI 事件解析器拒绝时额外记录 `cli_event_line` 与固定的 `cli_event_error`（如 `unsupported_stop_reason`、`ambiguous_tool_call`）。CLI 写过标准错误时，记录其最后 8 KiB 归入的固定分类 `cli_stderr`（如 `login_required`、`unknown_option`、`config_invalid`、`disk_full`、`out_of_memory`，无法识别时为 `other`）。CLI 拒绝启动时，记录它给出的 `startup_failure_reason`，字段为 `cli_startup_failure`（如 `proxy_invalid`、`config_file_invalid`）；为此每个 CLI 进程都带 `CLAUDE_CODE_STARTUP_FAILURE_RESULTS=1`。已观察到的失败即使遇到调用方断开，也会记录分类。这些字段不包含消息内容、工具参数、CLI 原始输出或任意错误文本。公开错误仍隐去底层细节。
 
@@ -305,7 +292,7 @@ CLI 返回的 `max_tokens`、`stop_sequence`、`refusal` 和 `model_context_wind
 
 进入生成回合之前拒绝请求时，Agent 另记录 `Claude Messages request rejected`，带 `runtime_id`、错误码和固定的 `reason`。续接历史、配置、归属、忙碌状态、结果数量、额外内容、重复结果及已消费结果分别分类；配置不匹配另带 `config_changes`，只列出 `system`、`tools`、`max_tokens`、`api_version` 等变更字段名，不含值、哈希或身份凭据。`invalid_config` 是运行时错误分类，并不特指 YAML 配置错误。入口拒绝的公开错误也携带本地运行时 ID，便于关联 Gateway 日志。此诊断需更新并重启 Agent，Gateway 无需修改。
 
-原生回合的结束日志还带有各阶段耗时、上游连接等待以及进程 CPU 与内存（2026-11-18 起），字段、指标与离线基准见 [Agent README「本机 CLI 回合分段计时」](../README.md#本机-cli-回合分段计时)。
+原生回合的结束日志记录进程启动、CLI 就绪、首个事件、完成与退出等阶段，以及进程 CPU 和内存。离线基准见 `TestCLIStartupBenchmark`。
 
 Agent 的生产 Messages 入口为每个已接纳回合记录 INFO 级 `Claude Messages round started` 和 `Claude Messages round finished`，共同携带本地随机 `round_id`、`runtime_id` 与 `message_path`。`native_safeguards` 表示本轮进入带安全上下文的原生路径，`native` 表示未带 `safeguards` 的原生直通，`mcp_bridge` 表示兼容桥接。结束日志包含 `outcome`（`completed` / `failed` / `canceled`）与 `safeguard_status`：`available`、`unsupported`、`unavailable`、`missing`（未收到对应结果）、`unknown`（未来状态）、`invalid`（结果形状异常）、`mixed`（同轮出现不同状态）；`native` 与 `mcp_bridge` 为 `not_requested`。只观察已投递结果，不改写判定或将 `available` 等同于工具已获准；不记录提示词、历史、工具参数、工具 ID、判定原因或凭据。客户端设为 `1` 后应结合这两个字段检查实际路径及上游支持状态。新增日志需更新并重启 Agent，Gateway 无需修改。
 
@@ -317,7 +304,7 @@ Agent 的生产 Messages 入口为每个已接纳回合记录 INFO 级 `Claude M
 
 以下等待工具、历史恢复、原节点绑定及每回合 64 个 ID 限制适用于兼容桥接（MCP）路径。原生直通与带安全上下文的请求共用运行时并发名额和请求/响应大小限制，每轮结束回收 CLI。
 
-每个运行时的 CLI 会话并发默认值和上限均为 8。Go 适配器的 `runtime.Config.MaxConcurrent` 设为 1～7 可调低该运行时的上限。推理、计数和后台检查共同受登录目录的 8 个名额限制。等待调用方送回工具结果最多 1 小时，CLI 生成阶段无输出最多 10 分钟（与 CLI 自身的 API 请求超时一致；CLI 每输出一行即重新计时，持续输出的长回合不受限），会话总寿命 24 小时；超时的会话被回收后，其续接按孤立回合从文本记录恢复。名额已满时淘汰等待工具结果最久的空闲会话来开启新会话（它之后的续接同样从文本记录恢复），没有可用名额时答复会话已满。计数不会淘汰等待工具的会话。与 Messages API 一样，消息、工具、内容块、停止序列、每回合工具调用与并行工具调用的数量都不设上限。原生请求最多 32 MiB（与 Messages API 自身的请求上限一致），CLI 单行最多 256 MiB（仅防范进程异常）；Gateway 侧单次响应最多 64 MiB、续接每回合最多 64 个工具调用。流式事件逐条传递，使用同步背压。
+每个运行时的 CLI 会话并发默认值和上限均为 8。Go 适配器的 `runtime.Config.MaxConcurrent` 设为 1～7 可调低该运行时的上限。推理和后台检查共同受登录目录的 8 个名额限制。等待调用方送回工具结果最多 1 小时，CLI 生成阶段无输出最多 10 分钟（与 CLI 自身的 API 请求超时一致；CLI 每输出一行即重新计时，持续输出的长回合不受限），会话总寿命 24 小时；超时的会话被回收后，其续接按孤立回合从文本记录恢复。名额已满时淘汰等待工具结果最久的空闲会话来开启新会话（它之后的续接同样从文本记录恢复），没有可用名额时答复会话已满。与 Messages API 一样，消息、工具、内容块、停止序列、每回合工具调用与并行工具调用的数量都不设上限。隧道请求最多 32 MiB，原生回合的最终 CLI 设置文件最多 2 MiB，CLI 单行最多 256 MiB（仅防范进程异常）；Gateway 侧单次响应最多 64 MiB、续接每回合最多 64 个工具调用。流式事件逐条传递，使用同步背压。
 
 新会话（包括下面恢复孤立回合开启的新会话）的首轮可以换节点。Gateway 的候选按隧道空闲槽排序，看不到 Agent 的 CLI 会话名额，所以首个事件到达之前，如果节点答复会话已满（`backpressure`）、运行时正在关闭（`runtime_closed`）、账户额度耗尽（`rate_limited`，附带恢复时长，见 [额度耗尽与限流](../README.md#额度耗尽与限流)）或带可重试标志的错误，调度器会依次尝试下一个候选。请求格式不合法等错误不换节点。续接不换节点，只有一个例外：原节点在首个事件之前答复 `rate_limited` 时，Gateway 在同一次请求中按新会话把该回合交给别的账户，由新节点从文本记录恢复（与孤立回合相同），见 [Gateway STATUS](../../aiServeWeaveGateway/STATUS.md)。
 

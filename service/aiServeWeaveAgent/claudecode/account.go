@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sync"
 	"time"
 
@@ -26,7 +25,7 @@ type accountGuard struct {
 	logger   *slog.Logger
 	marker   string
 	since    time.Time
-	denied   map[authScope]time.Time
+	denied   map[string]time.Time
 	sessions map[*messagesSession]chan struct{} // closed after the process exits
 	check    context.CancelFunc
 	usage    usageCache // serialized by beginCheck / 由 beginCheck 串行保护
@@ -71,7 +70,7 @@ func guardFor(dir string) *accountGuard {
 }
 
 // Background checks share the login's slots and run one at a time.
-// 同一登录的后台检查串行执行，与推理和计数共用名额。
+// 同一登录的后台检查串行执行，与推理共用名额。
 func (a *accountGuard) beginCheck(ctx context.Context) (context.Context, func(), error) {
 	if a == nil {
 		return ctx, func() {}, nil
@@ -107,7 +106,7 @@ func (a *accountGuard) acquire(s *messagesSession) error {
 		if !a.since.IsZero() {
 			return accountHeld()
 		}
-		if err := a.denialLocked(authScope{s.request.Model, s.request.count != nil}); err != nil {
+		if err := a.denialLocked(s.request.Model); err != nil {
 			return err
 		}
 		used := len(a.sessions)
@@ -154,26 +153,19 @@ func accountHeld() error {
 	return &runtime.RuntimeError{Code: runtime.ErrorUpstream, Kind: runtime.KindClaude, Operation: "account", Message: "Claude Code account unavailable"}
 }
 
-// A final 401 affects this login. A 403 can concern only the count endpoint
-// or one model. Neither is a persistent restriction.
-// 最终 401 暂停该登录，403 只暂停对应模型的同类操作，两者均不永久停用。
-type authScope struct {
-	model string
-	count bool
-}
-
-func (a *accountGuard) pauseAuth(status int, scope authScope) {
+// A 401 pauses the login. A 403 pauses only the affected model.
+func (a *accountGuard) pauseAuth(status int, scope string) {
 	if a == nil || (status != http.StatusUnauthorized && status != http.StatusForbidden) {
 		return
 	}
 	if status == http.StatusUnauthorized {
-		scope = authScope{}
+		scope = ""
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := time.Now()
 	if a.denied == nil {
-		a.denied = make(map[authScope]time.Time)
+		a.denied = make(map[string]time.Time)
 	}
 	for k, until := range a.denied {
 		if !now.Before(until) {
@@ -183,8 +175,8 @@ func (a *accountGuard) pauseAuth(status int, scope authScope) {
 	a.denied[scope] = now.Add(time.Minute)
 }
 
-func (a *accountGuard) denialLocked(scope authScope) error {
-	for _, key := range []authScope{{}, scope} {
+func (a *accountGuard) denialLocked(scope string) error {
+	for _, key := range []string{"", scope} {
 		if until, ok := a.denied[key]; ok && time.Now().Before(until) {
 			return accountHeld()
 		}
@@ -204,27 +196,7 @@ func (a *accountGuard) restrictedAt() time.Time {
 // Hold until the operator removes the marker and restarts after review. Even
 // when persistence fails no more CLI processes may start in this Agent.
 // 确认恢复后由运维移走标记并重启。写盘失败时仍在本进程内停用。
-func (a *accountGuard) restrict() { a.hold("") }
-
-var upstreamRequestID = regexp.MustCompile(`^req_[a-zA-Z0-9_-]{1,96}$`)
-
-func (a *accountGuard) observeUpstream(body []byte, header http.Header) bool {
-	if a == nil {
-		return false
-	}
-	kind, message := runtime.UpstreamErrorDetail(body)
-	if (kind != "permission_error" && kind != "authentication_error") || !restrictionText(message) {
-		return false
-	}
-	id := header.Get("Request-Id")
-	if !upstreamRequestID.MatchString(id) {
-		id = ""
-	}
-	a.hold(id)
-	return true
-}
-
-func (a *accountGuard) hold(requestID string) {
+func (a *accountGuard) restrict() {
 	if a == nil {
 		return
 	}
@@ -253,5 +225,5 @@ func (a *accountGuard) hold(requestID string) {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	logger.Error("Claude Code account restricted. Review at https://claude.ai/restricted", "marker", filepath.Base(a.marker), "persisted", persisted, "request_id", requestID)
+	logger.Error("Claude Code account restricted. Review at https://claude.ai/restricted", "marker", filepath.Base(a.marker), "persisted", persisted)
 }

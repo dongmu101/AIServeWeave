@@ -2,6 +2,12 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Claude Code 订阅直连（2026-12-15）
+
+订阅推理仍统计实际用量。Agent 从已有 CLI 输出中补齐单回合缺失的 [Token 用量](service/aiServeWeaveAgent/claudecode/README.md#推理-token-用量)，无需额外请求。补计已通过离线测试，未做真实订阅验收。
+
+Agent 的 `kind: claude` 默认每 60 分钟验证登录并刷新目录。已移除本地 HTTPS 截获和断线重发。订阅节点不再提供精确 token 计数或原始 HTTP 响应透传，原生 CLI 设置文件上限为 2 MiB。真实 CLI 与模拟上游、离线回归通过，生产未部署。需升级并重启 Agent。详见 [Agent 状态](service/aiServeWeaveAgent/STATUS.md#claude-code-订阅直连2026-12-15)。
+
 ## DeepSeek 与 Claude Code Agent（2026-12-14）
 
 Agent 默认内置 PDFium WebAssembly、Excelize 与 Office 内容提取，无需安装外部文档转换软件。已在 macOS 上用两个 PDF（含三页扫描件）和 DOC、DOCX、XLS、XLSX、PPT、PPTX 文件经本机 Gateway、mTLS 与真实 Claude Code 容器验证模拟上游收到的文字和图片。未用真实 DeepSeek 复验这些文档，未部署到生产节点。

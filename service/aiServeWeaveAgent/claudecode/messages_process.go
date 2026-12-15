@@ -186,18 +186,18 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 		return errProbeSetup
 	}
 	defer os.RemoveAll(dir)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return errProbeSetup
-	}
-	defer listener.Close()
-	token := randomID()
-	server := &http.Server{Handler: bridgeMCPHandler(s, token, listener.Addr().String()), ReadHeaderTimeout: 5 * time.Second, BaseContext: func(net.Listener) context.Context { return s.ctx }}
-	served := make(chan struct{})
-	go func() { defer close(served); _ = server.Serve(listener) }()
-	defer func() { _ = server.Close(); <-served }()
 	servers := make(map[string]any)
 	if !native {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			return errProbeSetup
+		}
+		defer listener.Close()
+		token := randomID()
+		server := &http.Server{Handler: bridgeMCPHandler(s, token, listener.Addr().String()), ReadHeaderTimeout: 5 * time.Second, BaseContext: func(net.Listener) context.Context { return s.ctx }}
+		served := make(chan struct{})
+		go func() { defer close(served); _ = server.Serve(listener) }()
+		defer func() { _ = server.Close(); <-served }()
 		servers["aisw_bridge"] = map[string]any{"type": "http", "url": "http://" + listener.Addr().String() + "/mcp", "headers": map[string]string{"Authorization": "Bearer " + token}}
 	}
 	config := map[string]any{"mcpServers": servers}
@@ -238,10 +238,6 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 			args[i+1] = strings.Join(allowed, ",")
 		case "--system-prompt":
 			args[i], args[i+1] = "--system-prompt-file", systemPath
-		case "--permission-mode":
-			if guarded {
-				args[i+1] = "auto"
-			}
 		case "--settings":
 			if native {
 				args[i+1] = settingsPath
@@ -271,9 +267,6 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 	stderr := &cliprocess.StderrTail{}
 	cmd.Dir, cmd.Stdin, cmd.Stderr = dir, strings.NewReader(prompt), stderr
 	cmd.Env = append(env, "CLAUDE_CODE_MAX_OUTPUT_TOKENS="+strconv.Itoa(s.request.MaxTokens))
-	if s.request.count != nil {
-		cmd.Env = append(cmd.Env, "ANTHROPIC_BASE_URL=https://"+upstreamAPIHost)
-	}
 	if !native {
 		cmd.Env = append(cmd.Env, "MAX_THINKING_TOKENS="+strconv.Itoa(budget), "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING=1", "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1", "DISABLE_PROMPT_CACHING=1")
 	}
@@ -288,11 +281,11 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 		}
 	}
 	if native {
+		// Without a caller policy, suppress the CLI's automatic clear_thinking
+		// edit. It conflicts with disabled and between_tools thinking.
+		extra["context_management"] = json.RawMessage(`{"edits":[]}`)
 		for key, value := range s.request.nativeDocument {
 			extra[key] = value
-		}
-		if _, ok := extra["system"]; !ok {
-			extra["system"] = []any{}
 		}
 		extra["model"], extra["stream"] = model, true
 		if nativeMessages != nil {
@@ -311,26 +304,33 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 		renameNativeTools(extra, s.request.nativeToolAliases())
 	}
 	if guarded {
+		// Keep dontAsk. Local auto mode replaces the supplied messages,
+		// tools and classifier context with those of the local session.
 		extra["safeguards"] = s.request.Safeguards
 		if !slices.Contains(betas, "dangerous-tool-use-2026-09-03") {
 			betas = append(betas, "dangerous-tool-use-2026-09-03")
 		}
-		cmd.Env = append(cmd.Env, "CLAUDE_CODE_AUTO_MODE_SERVER=1")
 	}
 	if len(betas) > 0 {
 		extra["betas"] = betas
 	}
+	var headers []string
 	if s.request.apiVersion != "" {
-		cmd.Env = append(cmd.Env, "ANTHROPIC_CUSTOM_HEADERS=anthropic-version: "+s.request.apiVersion)
+		headers = append(headers, "anthropic-version: "+s.request.apiVersion)
 	}
-	var nativeRequest []byte
+	// ValidateProtocol limits names and values and rejects newlines.
+	for name, values := range s.request.protocolHeaders {
+		headers = append(headers, name+": "+strings.Join(values, ", "))
+	}
+	if len(headers) > 0 {
+		cmd.Env = append(cmd.Env, "ANTHROPIC_CUSTOM_HEADERS="+strings.Join(headers, "\n"))
+	}
 	if len(extra) > 0 {
 		if native {
-			settings, request, err := nativeInputSettings(extra)
+			settings, err := nativeInputSettings(extra)
 			if err != nil {
 				return err
 			}
-			nativeRequest = request
 			if os.WriteFile(settingsPath, settings, 0600) != nil {
 				return errProbeSetup
 			}
@@ -340,20 +340,6 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 				return err
 			}
 			cmd.Env = append(cmd.Env, "CLAUDE_CODE_EXTRA_BODY="+string(body))
-		}
-	}
-	if native && (s.upstream != nil || nativeRequest != nil) {
-		capture := s.upstream
-		if capture == nil {
-			capture = &upstreamCapture{}
-		}
-		proxy, err := startUpstreamProxy(capture, env, b.pool, nativeRequest)
-		if err != nil {
-			return errProbeSetup
-		}
-		defer proxy.close()
-		if cmd.Env, err = proxy.environ(dir, cmd.Env); err != nil {
-			return errProbeSetup
 		}
 	}
 	cmd.WaitDelay = cliStopGrace
@@ -388,9 +374,7 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 		return errAccountRestricted
 	}
 	if err != nil && !errors.Is(err, errLoginRefreshBusy) {
-		if record := s.upstream.failure(); record != nil {
-			b.account.pauseAuth(record.status, authScope{model: s.request.Model})
-		}
+		b.account.pauseAuth(s.authStatus, s.request.Model)
 	}
 	if s.ctx.Err() != nil {
 		return context.Cause(s.ctx)
@@ -442,6 +426,7 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 	scanner := bufio.NewScanner(position)
 	scanner.Buffer(make([]byte, 4096), maxEventBytes+1)
 	var final json.RawMessage
+	var usage cliTurnUsage
 	var current messageBlock
 	var arguments string
 	var stopReason string
@@ -493,13 +478,17 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 			return nil, protocolError("oversized_event")
 		}
 		var envelope struct {
-			Type            string          `json:"type"`
-			Subtype         string          `json:"subtype"`
-			IsError         bool            `json:"is_error"`
-			ParentToolUseID string          `json:"parent_tool_use_id"`
-			Error           string          `json:"error"`
-			Tools           []string        `json:"tools"`
-			Event           json.RawMessage `json:"event"`
+			Type              string          `json:"type"`
+			Subtype           string          `json:"subtype"`
+			IsError           bool            `json:"is_error"`
+			ParentToolUseID   string          `json:"parent_tool_use_id"`
+			APIErrorStatus    int             `json:"api_error_status"`
+			IsAPIErrorMessage bool            `json:"is_api_error_message"`
+			Error             string          `json:"error"`
+			Tools             []string        `json:"tools"`
+			Event             json.RawMessage `json:"event"`
+			Usage             json.RawMessage `json:"usage"`
+			ModelUsage        json.RawMessage `json:"modelUsage"`
 			// StartupFailureReason names why the CLI refused to start.
 			// StartupFailureReason 说明 CLI 拒绝启动的原因。
 			StartupFailureReason string `json:"startup_failure_reason"`
@@ -595,6 +584,9 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 		case "assistant":
 			if envelope.Error != "" {
 				rejection = messagesAPIRejection(line, s.request)
+				if envelope.IsAPIErrorMessage && !loginRefreshBusy(line) {
+					s.authStatus = envelope.APIErrorStatus
+				}
 			}
 			if envelope.Error != "" && loginRefreshBusy(line) {
 				refreshBusy = true
@@ -631,6 +623,9 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 				}
 				return nil, errCLIResult
 			}
+			if err := usage.reconcile(envelope.Usage, envelope.ModelUsage, s); err != nil {
+				return nil, err
+			}
 			finished = true
 		case "stream_event":
 			var event struct {
@@ -648,11 +643,18 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 			if json.Unmarshal(envelope.Event, &event) != nil {
 				return nil, protocolError("invalid_stream_event")
 			}
+			// Preserve event ordering even if a future CLI adds trailing events.
+			if event.Type != "message_stop" && usage.pending != nil {
+				if err := usage.flush(s); err != nil {
+					return nil, err
+				}
+			}
 			switch event.Type {
 			case "message_start":
 				if active || len(final) > 0 {
 					return nil, protocolError("unexpected_message_start")
 				}
+				usage.start(envelope.Event, s.request.Model)
 				active, stopReason, index, publicIndex = true, "", 0, 0
 				rejection = nil
 			case "content_block_start":
@@ -796,7 +798,11 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 				}
 				stopReason = event.Delta.StopReason
 				switch stopReason {
-				case "tool_use", "end_turn", "max_tokens", "stop_sequence", "refusal", "model_context_window_exceeded":
+				case "end_turn":
+					if usage.hold(envelope.Event, event.Usage) {
+						continue
+					}
+				case "tool_use", "max_tokens", "stop_sequence", "refusal", "model_context_window_exceeded":
 				case "pause_turn", "compaction":
 					if !native {
 						return nil, protocolError("unsupported_stop_reason")
@@ -838,10 +844,7 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 			default:
 				// The Messages API may add event types and asks clients to
 				// skip ones they do not know, so a native round forwards
-				// them. An error event keeps failing the round, which then
-				// carries the captured upstream answer (see withUpstream).
-				// Messages API 可能新增事件类型，并要求客户端跳过不认识的类型，因此原生回合转发它们。
-				// error 事件仍让回合失败，回合随后携带截获的上游应答（见 withUpstream）。
+				// them, except for explicit errors.
 				if !native || event.Type == "error" {
 					return nil, protocolError("unsupported_stream_event")
 				}
