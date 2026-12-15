@@ -8,13 +8,13 @@
 
 ## Claude Code 客户端信息隔离（2026-12-15）
 
-Gateway 与 Agent 分别过滤传给 `kind: claude` 的客户端元数据、IP、时区、语言和地区信息。复查覆盖了 JSON 中嵌套的代理来源地址，Gateway 在 Claude 派发前按原始请求校验重复键。后台进程与本机 PTY 使用宿主机系统时区。共享运行时、Agent、Gateway 离线测试和 Claude Code 2.1.346 本机回环测试通过。尚未部署或使用生产账户验收。先升级并重启 Agent，再升级 Gateway。详见 [Agent 隐私设置](service/aiServeWeaveAgent/README.md#claude-code-隐私设置)。
+Gateway 与 Agent 分别过滤传给 `kind: claude` 的客户端元数据、IP、时区、语言和地区信息。复查覆盖了 JSON 中嵌套的代理来源地址，Gateway 在 Claude 派发前按原始请求校验重复键。后台进程与本机 PTY 使用宿主机系统时区。共享运行时、Agent、Gateway 离线测试和 Claude Code 2.1.346 本机回环测试通过。生产已验证请求可用性，未采集订阅上游的隐私字段。升级顺序为先 Agent 后 Gateway。详见 [Agent 隐私设置](service/aiServeWeaveAgent/README.md#claude-code-隐私设置)。
 
 ## Claude Code 订阅直连（2026-12-15）
 
 订阅推理仍统计实际用量。Agent 从已有 CLI 输出中补齐单回合缺失的 [Token 用量](service/aiServeWeaveAgent/claudecode/README.md#推理-token-用量)，无需额外请求。补计已通过离线测试，未做真实订阅验收。
 
-Agent 的 `kind: claude` 默认每 60 分钟验证登录并刷新目录。已移除本地 HTTPS 截获和断线重发。订阅节点不再提供精确 token 计数或原始 HTTP 响应透传，原生 CLI 设置文件上限为 2 MiB。真实 CLI 与模拟上游、离线回归通过，生产未部署。Agent 按登录目录复用 60 分钟的登录结果，[工具名](service/aiServeWeaveAgent/claudecode/README.md#cli-版本与工具隔离)有对应项时使用官方拼写，其余保留原名，回复还原客户端名称。只有带工具的兼容请求才启动本地 MCP 服务。Gateway 不再因隧道断开改投已派发的订阅请求。需升级 Gateway 并升级、重启 Agent。详见 [Agent 状态](service/aiServeWeaveAgent/STATUS.md#claude-code-订阅直连2026-12-15)。
+Agent 的 `kind: claude` 默认每 60 分钟验证登录并刷新目录。已移除本地 HTTPS 截获和断线重发。订阅节点不再提供精确 token 计数或原始 HTTP 响应透传，原生 CLI 设置文件上限为 2 MiB。真实 CLI 与模拟上游、离线回归通过。[生产订阅验收](docs/acceptance/claude-subscription-2026-12-15/README.md)覆盖原生请求、附件和工具链，Opus 关闭思考的错误分类修复尚未上线。Agent 按登录目录复用 60 分钟的登录结果，[工具名](service/aiServeWeaveAgent/claudecode/README.md#cli-版本与工具隔离)有对应项时使用官方拼写，其余保留原名，回复还原客户端名称。只有带工具的兼容请求才启动本地 MCP 服务。Gateway 不再因隧道断开改投已派发的订阅请求。需升级 Gateway 并升级、重启 Agent。详见 [Agent 状态](service/aiServeWeaveAgent/STATUS.md#claude-code-订阅直连2026-12-15)。
 
 ## DeepSeek 与 Claude Code Agent（2026-12-14）
 

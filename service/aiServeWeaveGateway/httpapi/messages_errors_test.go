@@ -16,6 +16,8 @@ func TestMessagesRejectionSurvivesTunnel(t *testing.T) {
 		exposed       bool
 	}{
 		{"thinking", "capability_rejected: thinking_type:adaptive", true},
+		{"disabled", "capability_rejected: thinking_type:disabled", true},
+		{"disabled with private suffix", "capability_rejected: thinking_type:disabled PRIVATE_MARKER", false},
 		{"context", "context_management: Extra inputs are not permitted", true},
 		{"beta", "capability_rejected: beta_header:future-feature-2099-01-01", true},
 		{"private suffix", "capability_rejected: thinking_signature PRIVATE_MARKER", false},

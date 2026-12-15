@@ -21,6 +21,7 @@ func TestNativeCLIRejectionContract(t *testing.T) {
 	for _, tc := range []struct{ name, message, want string }{
 		{"context", "context_management: Extra inputs are not permitted PRIVATE_MARKER", "context_management: Extra inputs are not permitted"},
 		{"thinking", "thinking.type: adaptive is not supported PRIVATE_MARKER", "capability_rejected: thinking_type:adaptive"},
+		{"disabled", `"thinking.type.disabled" is not supported for this model. PRIVATE_MARKER`, "capability_rejected: thinking_type:disabled"},
 		{"prompt", "prompt is too long PRIVATE_MARKER", "capability_rejected: prompt_too_long"},
 		{"beta", "Unexpected value(s) future-feature-2099-01-01 for anthropic-beta PRIVATE_MARKER", "capability_rejected: beta_header:future-feature-2099-01-01"},
 	} {

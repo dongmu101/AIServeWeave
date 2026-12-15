@@ -20,6 +20,8 @@ func TestMessagesCapabilityRejection(t *testing.T) {
 		{"context management", "API Error: 400 context_management: Extra inputs are not permitted PRIVATE_MARKER", "context_management: Extra inputs are not permitted"},
 		{"adaptive thinking", "API Error: 400 thinking.type: adaptive is not supported PRIVATE_MARKER", "capability_rejected: thinking_type:adaptive"},
 		{"enabled thinking", "API Error: 400 thinking.type: enabled is not supported PRIVATE_MARKER", "capability_rejected: thinking_type:enabled"},
+		{"disabled thinking", `API Error: 400 "thinking.type.disabled" is not supported for this model. PRIVATE_MARKER`, "capability_rejected: thinking_type:disabled"},
+		{"disabled thinking unrelated failure", `API Error: 500 "thinking.type.disabled" is not supported for this model.`, ""},
 		{"thinking signature", "API Error: 400 Invalid signature in thinking block PRIVATE_MARKER", "capability_rejected: thinking_signature"},
 		{"thinking binding", "API Error: 400 thinking block is bound to a different conversation PRIVATE_MARKER", "capability_rejected: thinking_signature"},
 		{"effort", "API Error: 400 This model does not support the effort parameter PRIVATE_MARKER", "capability_rejected: effort_unsupported"},

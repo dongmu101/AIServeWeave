@@ -36,7 +36,7 @@ Gateway 选中 `kind: claude` 后，在发送隧道请求前移除客户端元�
 | 现象 | 定位方法 |
 | --- | --- |
 | 400，`stage=gateway_filter` | 该次派发在进入隧道前被拒。查看 `filter_reason`。其中 `safeguards_rule_roots_session` 表示安全策略的规则根目录不符合路径格式。旧版会拒绝此字段的所有值，需同时升级 Gateway 和 Agent。`safeguards_client_context` 表示其他客户端信息，`unknown_top_level_field` 表示未审核的顶层字段，`ambiguous_original_json` 表示原始 JSON 有重复键等问题。 |
-| 400，`stage=claude_cli` | 按 `rejection` 查 CLI 拒绝分类，如 `context_management`、`beta_header`。再查 Agent 的同一请求。 |
+| 400，`stage=claude_cli` | 按 `rejection` 查 CLI 拒绝分类，如 `context_management`、`beta_header`。若返回 `capability_rejected: thinking_type:disabled`，模型拒绝关闭思考，调用方可按模型能力省略该设置或选择 adaptive。再查 Agent 的同一请求。 |
 | 429，`code=rate_limited` | `stage=agent` 表示 Agent 返回限流，`stage=gateway_cooldown` 表示候选仍在冷却。调度记录的 `runtime_model` 是解析别名后的模型，`cooldown_ms` 是当时剩余的冷却毫秒数。失败记录仅在有等待时长时附带 `retry_after_ms`。 |
 | 429，`code=backpressure` | 查并发、排队及 Agent 的 `reason`。单凭 HTTP 429 无法判断订阅额度是否耗尽。 |
 | 503，`stage=gateway_schedule`、`code=node_unavailable` | 原生 Messages 没有符合条件的节点。按 `model`、`guarded` 和时间检查节点发布的模型、能力以及 Agent 的 `Claude Code login check failed`。隧道连接正常时，Claude 运行时仍可能未就绪。这类请求没有派发到 Agent。 |

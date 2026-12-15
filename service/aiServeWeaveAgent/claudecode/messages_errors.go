@@ -9,7 +9,7 @@ import (
 	"AIServeWeave/common/runtime"
 )
 
-var rejectedThinkingType = regexp.MustCompile(`(?i)thinking\.type[^a-z]{1,8}(enabled|adaptive).*?not supported|\b(adaptive) thinking is not supported`)
+var rejectedThinkingType = regexp.MustCompile(`(?i)thinking\.type[^a-z]{1,8}(enabled|adaptive|disabled)\b.*?not supported|\b(adaptive) thinking is not supported`)
 
 // loginRefreshBusyText is the part Claude Code's two wordings of a refresh
 // held by another process share ("Failed to refresh OAuth token: another
