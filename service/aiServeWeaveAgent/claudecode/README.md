@@ -86,7 +86,11 @@ claude --bare --print --model claude-sonnet-4-6 --tools Read,Edit --allowedTools
 
 原生 Messages 的 `tools` 由调用方提供，工具始终由调用方执行，权限提示也由调用方负责。Agent 按 [Claude Code 官方工具清单](https://code.claude.com/docs/en/tools-reference) 的拼写向 CLI 提交有明确对应项的工具。具体规则见[名称映射](messages_tool_names.go)。
 
-- 匹配官方名称的大小写和下划线写法，例如 `bash` 映射到 `Bash`，`web_fetch` 映射到 `WebFetch`。此外，Agent 将 `read_file`、`write_file`、`edit_file` 分别对应到 `Read`、`Write`、`Edit`。工具说明和参数结构由客户端提供。
+- 匹配官方名称的大小写和下划线写法，例如 `bash` 映射到 `Bash`，`web_fetch` 映射到 `WebFetch`。工具说明和参数结构由客户端提供。
+- Agent 还识别以下固定别名。
+  - 文件操作有 `read_file` → `Read`、`write_file` → `Write`、`edit_file` → `Edit`。
+  - 搜索工具有 `grep_search` → `Grep`、`file_search` → `Glob`。
+  - 其他别名有 `pwsh` → `PowerShell`、`fetch_webpage` → `WebFetch`、`manage_todo_list` → `TodoWrite`。
 - 没有对应项时保留原名，包括 `get_weather` 和客户端已有的 MCP 工具名。多个名称映射到同一名称时，冲突组全部保留原名，其余工具照常映射。顺序变化不影响映射。
 - 原生回合同步处理工具定义、指定工具、历史调用和工具引用。返回工具调用和搜索引用时还原客户端名称，保留 ID、参数及扩展字段。带版本类型的 API 工具保留协议原名。带 `safeguards` 的请求保留原始名称，防止与策略上下文不一致。
 - 工具名称规则不读取身份提示词，不会新增工具、启用本地执行权限或发起额外请求。

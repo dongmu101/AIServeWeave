@@ -173,12 +173,35 @@ func TestMCPNamesIndependentOfOrder(t *testing.T) {
 	}
 }
 
+func TestClientToolAliases(t *testing.T) {
+	req := messagesRequest{Tools: []bridgeTool{
+		{Name: "pwsh"}, {Name: "grep_search"}, {Name: "file_search"},
+		{Name: "fetch_webpage"}, {Name: "manage_todo_list"},
+		{Name: "run_in_terminal"}, {Name: "apply_patch"}, {Name: "create_file"}, {Name: "list_dir"}, {Name: "find"},
+	}}
+	want := toolAliases{
+		"pwsh": "PowerShell", "grep_search": "Grep", "file_search": "Glob",
+		"fetch_webpage": "WebFetch", "manage_todo_list": "TodoWrite",
+	}
+	got := req.toolAliases()
+	if !maps.Equal(got, want) {
+		t.Fatalf("aliases=%v want %v", got, want)
+	}
+	reverse := got.reverse()
+	for client, official := range want {
+		if restored := reverse.name(official); restored != client {
+			t.Errorf("restored %s as %s, want %s", official, restored, client)
+		}
+	}
+}
+
 func TestToolNameConflictsAndProtocolTools(t *testing.T) {
 	req := messagesRequest{Tools: []bridgeTool{
 		{Name: "read_file"}, {Name: "Read"}, {Name: "edit"}, {Name: "edit_file"},
 		{Name: "wRiTe_FiLe"}, {Name: "get_weather"}, {Name: "ask_user_question"},
 		{Name: "web_search", Type: "web_search_20250305"}, {Name: "mcp__fs__list"}, {Name: "bash", Type: "bash_20250124"},
 		{Name: "run_shell"}, {Name: "web_fetch", Type: "custom"},
+		{Name: "grep_search"}, {Name: "grep"}, {Name: "file_search"}, {Name: "Glob"},
 	}}
 	for range 2 {
 		got := req.toolAliases()

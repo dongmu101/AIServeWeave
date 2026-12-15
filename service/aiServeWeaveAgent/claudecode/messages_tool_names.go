@@ -10,6 +10,8 @@ import (
 var officialTools = func() map[string]string {
 	names := map[string]string{
 		"read_file": "Read", "write_file": "Write", "edit_file": "Edit",
+		"pwsh": "PowerShell", "grep_search": "Grep", "file_search": "Glob",
+		"fetch_webpage": "WebFetch", "manage_todo_list": "TodoWrite",
 	}
 	for _, name := range []string{
 		"Agent", "Artifact", "AskUserQuestion", "Bash", "CronCreate", "CronDelete",
