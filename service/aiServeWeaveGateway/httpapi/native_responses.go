@@ -35,16 +35,7 @@ func (h *handlers) useNativeResponses(ctx context.Context, req responsesRequest)
 // previous_response_id 在转换前用已存储的轮次重建完整输入，Agent 因此校验的是与客户端
 // 重发全部历史相同的内容；store:true 持久化本轮自己的输入与回复。instructions 只属于本次
 // 请求：置于重建输入的最前且不存储，与 OpenAI 一致，上一轮响应的 instructions 不会被沿用。
-func (h *handlers) nativeResponses(w http.ResponseWriter, r *http.Request, req responsesRequest, raw json.RawMessage, start time.Time, tenantID string) {
-	if len(raw) > maxMessagesRequestBytes {
-		writeOpenAIError(w, 413, "invalid_request_error", "request_too_large", "Claude CLI Responses request size limit exceeded")
-		return
-	}
-	canonical, toolset, err := req.toRuntime()
-	if err != nil {
-		writeOpenAIError(w, 400, "invalid_request_error", "invalid_request", err.Error())
-		return
-	}
+func (h *handlers) nativeResponses(w http.ResponseWriter, r *http.Request, req responsesRequest, canonical runtime.ChatRequest, toolset responsesToolset, start time.Time, tenantID string) {
 	own := canonical.Messages
 	var instructions []runtime.ChatMessage
 	if req.Instructions != "" {

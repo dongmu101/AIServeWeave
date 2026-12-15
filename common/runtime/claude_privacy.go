@@ -11,7 +11,24 @@ import (
 	"time"
 )
 
-var errClaudeContext = errors.New("unsupported Claude context")
+// Keep only fixed categories. JSON errors can contain private keys and values.
+type claudeFilterReason string
+
+func (r claudeFilterReason) Error() string { return string(r) }
+
+// ClaudeFilterReason returns a log-safe category for a local ForClaudeCLI rejection.
+func ClaudeFilterReason(err error) string {
+	var reason claudeFilterReason
+	if errors.As(err, &reason) {
+		return string(reason)
+	}
+	return ""
+}
+
+func rejectClaudeDocument(reason claudeFilterReason) (MessagesRequest, error) {
+	return MessagesRequest{}, &RuntimeError{Code: ErrorCapability, Message: "capability_rejected: unsupported Claude Messages request", Cause: reason}
+}
+
 var claudeKeySeparators = strings.NewReplacer("_", "", "-", "", ".", "", " ", "")
 var claudeBetaName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,127}$`)
 
@@ -19,19 +36,18 @@ var claudeBetaName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,127}$`)
 // boundary. The original request remains available for other runtime kinds.
 // ForClaudeCLI 在隧道发送前和进程启动前分别隔离调用方信息，不修改其他候选使用的原始请求。
 func (r MessagesRequest) ForClaudeCLI() (MessagesRequest, error) {
-	reject := &RuntimeError{Code: ErrorCapability, Message: "capability_rejected: unsupported Claude Messages request"}
 	r.Headers = nil // No arbitrary Anthropic-* extensions, including newly introduced ones.
 	if r.ValidateProtocol() != nil {
-		return MessagesRequest{}, reject
+		return rejectClaudeDocument("invalid_protocol_selectors")
 	}
 	if r.APIVersion != "" {
 		if _, err := time.Parse(time.DateOnly, r.APIVersion); err != nil {
-			return MessagesRequest{}, reject
+			return rejectClaudeDocument("invalid_api_version")
 		}
 	}
 	for feature := range strings.SplitSeq(r.BetaFeatures, ",") {
 		if r.BetaFeatures != "" && !claudeBetaName.MatchString(strings.TrimSpace(feature)) {
-			return MessagesRequest{}, reject
+			return rejectClaudeDocument("invalid_beta_name")
 		}
 	}
 	// jsontext rejects duplicate (including escaped) names and avoids decoding
@@ -39,8 +55,20 @@ func (r MessagesRequest) ForClaudeCLI() (MessagesRequest, error) {
 	d := jsontext.NewDecoder(bytes.NewBuffer(r.JSON))
 	var buf bytes.Buffer
 	f := claudeDocumentFilter{raw: r.JSON, in: d, out: jsontext.NewEncoder(&buf), native: r.Native}
-	if d.PeekKind() != '{' || f.copyValue("", false) != nil || d.SkipValue() != io.EOF {
-		return MessagesRequest{}, reject
+	if d.PeekKind() != '{' {
+		return rejectClaudeDocument("invalid_document")
+	}
+	if err := f.copyValue("", false); err != nil {
+		if reason, ok := err.(claudeFilterReason); ok {
+			return rejectClaudeDocument(reason)
+		}
+		if errors.Is(err, jsontext.ErrDuplicateName) {
+			return rejectClaudeDocument("duplicate_key")
+		}
+		return rejectClaudeDocument("invalid_document")
+	}
+	if d.SkipValue() != io.EOF {
+		return rejectClaudeDocument("invalid_document")
 	}
 	if f.changed {
 		r.JSON = bytes.TrimSpace(buf.Bytes())
@@ -98,7 +126,10 @@ func (f *claudeDocumentFilter) copyMember(parent string, objectStart int64, root
 	if clientContextField(key) {
 		// Never silently rewrite an opaque safety policy.
 		if policy {
-			return errClaudeContext
+			if key == "session" && f.in.StackPointer() == "/safeguards/0/classifier_context/rule_roots/session" {
+				return claudeFilterReason("safeguards_rule_roots_session")
+			}
+			return claudeFilterReason("safeguards_client_context")
 		}
 		f.changed = true
 		if root && !f.native && key == "metadata" {
@@ -107,7 +138,7 @@ func (f *claudeDocumentFilter) copyMember(parent string, objectStart int64, root
 		return f.in.SkipValue()
 	}
 	if root && !claudeInferenceField(key) {
-		return errClaudeContext
+		return claudeFilterReason("unknown_top_level_field")
 	}
 	if err := f.out.WriteToken(name); err != nil {
 		return err

@@ -102,3 +102,21 @@ func TestClaudePrivacyRejectsAmbiguousContext(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeFilterReasonsAreLocal(t *testing.T) {
+	for _, tc := range []struct{ doc, version, beta, want string }{
+		{`{}`, "private-marker", "", "invalid_api_version"},
+		{`{}`, "", "private-marker/invalid", "invalid_beta_name"},
+		{`{"messages":[],"private-marker":42}`, "", "", "unknown_top_level_field"},
+		{`{"messages":[],"messages":[]}`, "", "", "duplicate_key"},
+		{`{"messages":[`, "", "", "invalid_document"},
+		{`{"safeguards":[{"classifier_context":{"client_ip":"private-marker"}}]}`, "", "", "safeguards_client_context"},
+		{`{"safeguards":[{"classifier_context":{"rule_roots":{"session":{"client_ip":"private-marker"}}}}]}`, "", "", "safeguards_rule_roots_session"},
+	} {
+		req := runtime.MessagesRequest{JSON: []byte(tc.doc), APIVersion: tc.version, BetaFeatures: tc.beta}
+		_, err := req.ForClaudeCLI()
+		if got := runtime.ClaudeFilterReason(err); got != tc.want || strings.Contains(err.Error(), got) || strings.Contains(err.Error(), "private-marker") {
+			t.Fatalf("expected local category %s, got %q, err=%v", tc.want, got, err)
+		}
+	}
+}

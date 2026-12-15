@@ -1,5 +1,11 @@
 # aiserveweave-gateway
 
+## 对话违规检查（2026-12-15）
+
+[默认策略](README.md#对话违规检查)使用 go-swd 和 Expr。覆盖 Messages、Chat、Responses 和 Gemini，使用空配置启动时默认拦截。模拟 Agent 测试确认拒绝发生在隧道派发前。修正启动时空控制面校验器覆盖静态鉴权的问题。已在回环地址启动 Gateway 二进制，验证无 YAML 和部分配置时错误密钥返回 401，正确密钥的违规请求返回 403。Gateway 离线测试、针对性竞态测试和临时 Redis 跨副本计数、过期设置验证通过。未在生产环境验收，不能覆盖所有上游政策或推断实际训练用途。
+
+Messages 在同一请求内复用路由字段、审核提取的纯文本和末轮工具结果 ID。单个文本片段直接复用，多个片段按总长度一次分配。模型后缀改写、原生扩展和隐私校验仍按需处理原始文档。未增加跨请求缓存。已在本机用模拟 Agent 对照验证。可用 `go test ./service/aiServeWeaveGateway/httpapi -run '^$' -bench '^BenchmarkAnthropicInput$' -benchmem` 单独测量输入解码和文本提取。
+
 ## Claude Code 客户端隐私（2026-12-15）
 
 选择 `kind: claude` 后，Gateway 在创建隧道请求前过滤客户端身份、IP、时区、定位和扩展请求头。原生 Messages 测试覆盖隧道载荷、嵌套代理及语言字段、缓存和模型名改写前的重复键检查，以及其他上游的兼容性。Gateway 离线测试通过，未部署至生产环境。先升级 Agent，再升级 Gateway。见[客户端隐私说明](README.md#claude-code-客户端隐私)。

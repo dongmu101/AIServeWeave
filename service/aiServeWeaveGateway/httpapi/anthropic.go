@@ -40,6 +40,7 @@ import (
 	"time"
 
 	"AIServeWeave/common/runtime"
+	"AIServeWeave/service/aiServeWeaveGateway/internal/textparts"
 	"AIServeWeave/service/aiServeWeaveGateway/scheduler"
 )
 
@@ -67,6 +68,10 @@ type anthropicMessagesRequest struct {
 	// adaptive thinking (see reasoningFromAnthropic).
 	// OutputConfig 只读取 output_config.effort，用来调节 adaptive 思考（见 reasoningFromAnthropic）。
 	OutputConfig json.RawMessage `json:"output_config,omitempty"`
+
+	// nil = not inspected, non-nil = IDs from the final turn (possibly empty).
+	// nil 表示尚未检查，非 nil 为已提取的末轮工具结果 ID，可以为空。
+	resultIDs []string
 }
 
 // anthropicToolJSON is one element of "tools": Anthropic names a tool
@@ -281,14 +286,12 @@ func anthropicText(raw json.RawMessage) (string, error) {
 	if err := json.Unmarshal(raw, &blocks); err != nil {
 		return "", errors.New("content must be a string or an array of content blocks")
 	}
-	var sb strings.Builder
 	for _, b := range blocks {
 		if b.Type != "text" {
 			return "", fmt.Errorf("content block type %q is not supported for \"system\"", b.Type)
 		}
-		sb.WriteString(b.Text)
 	}
-	return sb.String(), nil
+	return textparts.Join(blocks, func(b *anthropicContentBlockJSON) string { return b.Text }), nil
 }
 
 // anthropicToolResultContent reduces a "tool_result" block's own "content"
@@ -362,14 +365,11 @@ func anthropicContentRun(blocks []anthropicContentBlockJSON) (text string, parts
 			break
 		}
 	}
-	var sb strings.Builder
 	for _, b := range blocks {
 		switch b.Type {
 		case "text":
 			if hasMultimodal {
 				parts = append(parts, runtime.ContentPart{Type: "text", Text: b.Text})
-			} else {
-				sb.WriteString(b.Text)
 			}
 		case "image":
 			url, err := b.Source.toURL("image")
@@ -401,7 +401,12 @@ func anthropicContentRun(blocks []anthropicContentBlockJSON) (text string, parts
 		}
 	}
 	if !hasMultimodal {
-		text = sb.String()
+		text = textparts.Join(blocks, func(b *anthropicContentBlockJSON) string {
+			if b.Type == "text" {
+				return b.Text
+			}
+			return ""
+		})
 	}
 	return text, parts, calls, nil
 }
@@ -430,8 +435,11 @@ func anthropicMessageToRuntime(role string, raw json.RawMessage) ([]runtime.Chat
 	if len(raw) == 0 {
 		return nil, nil
 	}
-	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
+	if raw[0] != '[' {
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return nil, errors.New("content must be a string or an array of content blocks")
+		}
 		if s == "" {
 			return nil, nil
 		}
@@ -544,7 +552,7 @@ const anthropicMidConvSystemRejected = "capability_rejected: mid_conv_system"
 // 之后——其中的工具变更连同被引用的延迟工具决定工具列表（anthropicActiveTools）。
 // "user"/"assistant"/"system" 以外的角色一律点名拒绝；anthropicMessageToRuntime 以同样
 // 方式拒绝不支持的内容块类型。
-func (req anthropicMessagesRequest) toRuntime() (runtime.ChatRequest, error) {
+func (req anthropicMessagesRequest) toRuntime(inspected []runtime.ChatMessage) (runtime.ChatRequest, error) {
 	choice, err := anthropicToolChoice(req.ToolChoice)
 	if err != nil {
 		return runtime.ChatRequest{}, err
@@ -572,9 +580,20 @@ func (req anthropicMessagesRequest) toRuntime() (runtime.ChatRequest, error) {
 		ToolChoice:  choice,
 	}
 
-	system, err := anthropicText(req.System)
-	if err != nil {
-		return runtime.ChatRequest{}, fmt.Errorf("system: %w", err)
+	// Only bare strings are already complete. Block arrays still need the
+	// converter's type validation, tool ordering and media handling.
+	// 只有裸字符串可直接复用。块数组仍需校验类型、排列工具结果并处理媒体。
+	var system string
+	if len(req.System) > 0 && req.System[0] == '"' && inspected != nil {
+		system = inspected[0].Content
+	} else {
+		system, err = anthropicText(req.System)
+		if err != nil {
+			return runtime.ChatRequest{}, fmt.Errorf("system: %w", err)
+		}
+	}
+	if len(req.System) > 0 && inspected != nil {
+		inspected = inspected[1:]
 	}
 	if system != "" {
 		out.Messages = append(out.Messages, runtime.ChatMessage{Role: "system", Content: system})
@@ -601,9 +620,16 @@ func (req anthropicMessagesRequest) toRuntime() (runtime.ChatRequest, error) {
 		if m.Role != "user" && m.Role != "assistant" {
 			return runtime.ChatRequest{}, fmt.Errorf(`messages[%d].role must be "user", "assistant" or "system"`, i)
 		}
-		msgs, err := anthropicMessageToRuntime(m.Role, m.Content)
-		if err != nil {
-			return runtime.ChatRequest{}, fmt.Errorf("messages[%d]: %w", i, err)
+		var msgs []runtime.ChatMessage
+		if inspected != nil && m.Role == "user" && len(m.Content) > 0 && m.Content[0] == '"' {
+			if inspected[i].Content != "" {
+				msgs = inspected[i : i+1]
+			}
+		} else {
+			msgs, err = anthropicMessageToRuntime(m.Role, m.Content)
+			if err != nil {
+				return runtime.ChatRequest{}, fmt.Errorf("messages[%d]: %w", i, err)
+			}
 		}
 		if len(held) > 0 {
 			msgs = insertAfterToolResults(msgs, held)
@@ -804,26 +830,54 @@ func writeMessagesJSONError(w http.ResponseWriter, r *http.Request, err error) {
 	writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "the request body is not valid JSON")
 }
 
+// decodeAnthropicRequest reads routing and Messages fields in one document pass.
+// The optional affinity hints remain best-effort even when a client sends a non-string.
+// decodeAnthropicRequest 一次读取路由与 Messages 字段，可选的会话提示类型不符时忽略。
+func decodeAnthropicRequest(raw json.RawMessage) (anthropicMessagesRequest, requestProbe, error) {
+	var body struct {
+		anthropicMessagesRequest
+		PromptCacheKey json.RawMessage `json:"prompt_cache_key"`
+	}
+	err := json.Unmarshal(raw, &body)
+	probe := requestProbe{Model: body.Model}
+	if len(body.PromptCacheKey) > 0 {
+		_ = json.Unmarshal(body.PromptCacheKey, &probe.PromptCacheKey)
+	}
+	if len(body.Metadata) > 0 {
+		_ = json.Unmarshal(body.Metadata, &probe.Metadata)
+	}
+	return body.anthropicMessagesRequest, probe, err
+}
+
 // anthropicMessages implements POST /v1/messages.
 //
 // anthropicMessages 实现 POST /v1/messages。
 func (h *handlers) anthropicMessages(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
-	var req anthropicMessagesRequest
 	raw, err := readAnthropicDocument(w, r)
 	if err != nil {
 		writeMessagesJSONError(w, r, err)
 		return
 	}
 	original := raw
-	r, raw, err = prepareRequest(r, raw, dialectAnthropic)
+	req, probe, err := decodeAnthropicRequest(raw)
+	r = probe.attach(r)
+	if err != nil {
+		writeMessagesJSONError(w, r, err)
+		return
+	}
+	rewritten, err := probe.rewrite(raw, dialectAnthropic, len(req.Safeguards) > 0)
 	if err != nil {
 		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
 	}
-	if err := json.Unmarshal(raw, &req); err != nil {
-		writeMessagesJSONError(w, r, err)
-		return
+	if rewritten != nil {
+		raw = rewritten
+		req = anthropicMessagesRequest{}
+		if err := json.Unmarshal(raw, &req); err != nil {
+			writeMessagesJSONError(w, r, err)
+			return
+		}
 	}
 	if req.Model == "" || len(req.Messages) == 0 {
 		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "model and a non-empty messages array are required")
@@ -832,6 +886,14 @@ func (h *handlers) anthropicMessages(w http.ResponseWriter, r *http.Request) {
 	if req.MaxTokens <= 0 {
 		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "max_tokens is required and must be greater than zero")
 		return
+	}
+	var inspected []runtime.ChatMessage
+	if h.moderation.Enabled() {
+		inspected = req.moderationMessages()
+		if h.denied(r, inspected) {
+			writeAnthropicError(w, http.StatusForbidden, "permission_error", moderationMessage)
+			return
+		}
 	}
 	if req.Stream {
 		stream := h.observeInferenceStream(w, r, EndpointAnthropicMessages, req.Model, start)
@@ -848,7 +910,7 @@ func (h *handlers) anthropicMessages(w http.ResponseWriter, r *http.Request) {
 		h.nativeMessages(w, r, req, raw, start, capability == runtime.CapabilityMessagesNative)
 		return
 	}
-	canonical, err := req.toRuntime()
+	canonical, err := req.toRuntime(inspected)
 	if err != nil {
 		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return

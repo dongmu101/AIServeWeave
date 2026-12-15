@@ -598,7 +598,8 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 		case "user":
 		case "rate_limit_event":
 			if envelope.RateLimitInfo.Status == "rejected" {
-				quota = &quotaError{scope: quotaScope(envelope.RateLimitInfo.RateLimitType, s.request.Model)}
+				limit := envelope.RateLimitInfo.RateLimitType
+				quota = &quotaError{scope: quotaScope(limit, s.request.Model), window: quotaWindow(limit)}
 				if envelope.RateLimitInfo.ResetsAt > 0 {
 					quota.resetsAt = time.Unix(envelope.RateLimitInfo.ResetsAt, 0)
 				}

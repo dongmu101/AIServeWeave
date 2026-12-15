@@ -51,7 +51,10 @@ Agent 的 `internal/localstate`、`internal/localcontrol`、`internal/cliprocess
 
 | 依赖 | 使用范围与理由 |
 | --- | --- |
-| `github.com/redis/go-redis/v9` | 共享租户限流计数、Redis 会话存储与两个跨副本队列（对话等待队列 `waitqueue/` 的 Lua 票据脚本、工作流队列 `jobqueue/` 的状态记录）；跨副本额度与排队顺序不能靠各副本独立计数保证 |
+| `github.com/kirklin/go-swd` | 仅 Gateway 的 `moderation/` 使用。标准库没有支持多短语、类别与覆盖式白名单的 Aho-Corasick 匹配器。只加载项目词库，按匹配迭代，不收集全部命中。新增 1 个直接模块，无新增间接模块 |
+| `github.com/expr-lang/expr` | 仅 `moderation/` 编译运维提供的布尔策略。标准库缺少带类型检查的表达式求值器。禁用内置函数，输入只含风险标志、次数与阈值。新增 1 个直接模块，无新增间接模块 |
+| `go.yaml.in/yaml/v3` | 仅用于 `moderation/` 启动时对可选 YAML 做严格字段校验。标准库不提供 YAML 解析。由已有间接模块改为直接依赖，无新增传递模块 |
+| `github.com/redis/go-redis/v9` | 共享违规行为计数、租户限流计数、Redis 会话存储与两个跨副本队列（对话等待队列 `waitqueue/` 的 Lua 票据脚本、工作流队列 `jobqueue/` 的状态记录）；跨副本额度与排队顺序不能靠各副本独立计数保证 |
 | `github.com/hibiken/asynq` | 仅由 `jobqueue/transport.go` import：工作流提交与 ComfyUI 图像生成的持久、至少一次投递队列，含租约、崩溃后重新投递、延迟重试与按 id 检视/删除任务。只用 go-redis 自写需要重新实现租约回收与转发器，风险更高。新增传递依赖 `robfig/cron/v3` 与 `golang.org/x/time`；`google/uuid`、protobuf 与 go-redis 已在仓库中。asynq 的键前缀固定为 `asynq:`，队列名是唯一隔离单位 |
 | AWS SDK for Go v2（含 credentials、service/s3）与 `github.com/aws/smithy-go` | `common/objectstore/` 的 S3 兼容存储与错误处理 |
 | `github.com/cloudwego/eino`（`compose`） | 仅由 `flow/graph.go` import，承担编排的拓扑调度；团队明确要求的选择，为后续人工审批、循环与子图准备，当前没有标准库做不到的功能。模型调用仍走 `flow.Dispatcher`，不使用 eino-ext 的模型组件，否则会绕过调度、限流、计费与脱敏。新增编译进 Gateway 的模块 22 个（darwin/arm64 实测，含 Eino 自身、sonic、gonja、logrus、json-iterator、pkg/errors 等），二进制 65.0 → 73.7 MB；Agent、Registry、控制面不引入。`bytedance/sonic` 不得低于 v1.15.5：Eino 默认带的 v1.15.0 不支持 Go 1.27，会在启动时打印警告并退回 `encoding/json`。只用正式版，不用 `v0.10.0-alpha` |

@@ -57,7 +57,7 @@ func antigravityMessagesChat(req anthropicMessagesRequest, raw json.RawMessage) 
 			return nil
 		}
 	}
-	canonical, err := req.toRuntime()
+	canonical, err := req.toRuntime(nil)
 	if err != nil || len(canonical.Messages) == 0 {
 		return nil
 	}

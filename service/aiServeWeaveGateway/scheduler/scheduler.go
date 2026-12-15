@@ -359,7 +359,16 @@ func (s *Scheduler) HasModelRoute(model string) bool { return s.routes.Load().Ha
 // ——与 tunnelserver.Dispatch 从 ctx 读回的是同一个(common/reqid)，因此这一行
 // 与它之后隧道侧的分发日志，跨这一跳共用同一个关联键。
 func (s *Scheduler) logDispatchDecision(ctx context.Context, op string, c Candidate, err error) {
-	s.logger.Info("scheduler dispatch decided",
+	logger := s.logger
+	if err != nil && c.Kind == runtime.KindClaude {
+		logger = logger.With("runtime_model", c.Model)
+		if _, limited := rateLimitedError(err); limited {
+			if remaining, ok := s.breakers.limited(c, s.clock.Now()); ok {
+				logger = logger.With("cooldown_ms", remaining.Milliseconds())
+			}
+		}
+	}
+	logger.Info("scheduler dispatch decided",
 		slog.String("request_id", reqid.FromContext(ctx)),
 		slog.String("operation", op),
 		slog.String("node_id", c.NodeID),

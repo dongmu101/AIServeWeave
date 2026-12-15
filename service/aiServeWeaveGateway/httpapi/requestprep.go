@@ -77,38 +77,41 @@ const (
 // 无法承载的后缀算错误。末尾的上下文窗口标记（"[1m]"）先被去掉（见
 // stripContextWindowSuffix），因此 "model(high)[1m]" 同样可用。
 func prepareRequest(r *http.Request, raw json.RawMessage, dialect suffixDialect) (*http.Request, json.RawMessage, error) {
-	var probe requestProbe
+	var probe struct {
+		requestProbe
+		Safeguards []json.RawMessage `json:"safeguards"`
+	}
 	_ = json.Unmarshal(raw, &probe)
+	r = probe.attach(r)
+	rewritten, err := probe.rewrite(raw, dialect, dialect == dialectAnthropic && len(probe.Safeguards) > 0)
+	if rewritten == nil {
+		return r, raw, err
+	}
+	return r, rewritten, err
+}
+
+func (probe requestProbe) attach(r *http.Request) *http.Request {
 	noteRequestModel(r.Context(), probe.Model)
-	r = r.WithContext(scheduler.WithSessionKey(r.Context(), sessionKey(r, probe)))
+	return r.WithContext(scheduler.WithSessionKey(r.Context(), sessionKey(r, probe)))
+}
+
+// A nil replacement keeps the original bytes and the already decoded request.
+// 返回 nil 表示沿用原始字节和已解码的请求。
+func (probe requestProbe) rewrite(raw json.RawMessage, dialect suffixDialect, guarded bool) (json.RawMessage, error) {
 	model, windowed := stripContextWindowSuffix(probe.Model)
 	base, reasoning, ok := parseModelSuffix(model)
 	if !ok {
 		if !windowed {
-			return r, raw, nil
+			return nil, nil
 		}
-		rewritten, err := setRequestModel(raw, model)
-		if err != nil {
-			return r, raw, err
-		}
-		return r, rewritten, nil
+		return setRequestModel(raw, model)
 	}
-	if dialect == dialectAnthropic {
-		var native struct {
-			Safeguards []json.RawMessage `json:"safeguards"`
-		}
-		if json.Unmarshal(raw, &native) == nil && len(native.Safeguards) > 0 {
-			// Policy provenance refers to the caller's inference settings; only normalize routing.
-			// 策略来源对应调用方的推理设置；这里只规范化路由模型名。
-			rewritten, err := setRequestModel(raw, base)
-			return r, rewritten, err
-		}
+	if guarded {
+		// Policy provenance refers to the caller's inference settings; only normalize routing.
+		// 策略来源对应调用方的推理设置；这里只规范化路由模型名。
+		return setRequestModel(raw, base)
 	}
-	rewritten, err := applyModelSuffix(raw, base, reasoning, dialect)
-	if err != nil {
-		return r, raw, err
-	}
-	return r, rewritten, nil
+	return applyModelSuffix(raw, base, reasoning, dialect)
 }
 
 // sessionKey returns the tenant-scoped session key a request carries: the

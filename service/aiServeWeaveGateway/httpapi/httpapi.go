@@ -12,6 +12,7 @@ import (
 	"AIServeWeave/common/workflowview"
 	"AIServeWeave/service/aiServeWeaveGateway/jobqueue"
 	"AIServeWeave/service/aiServeWeaveGateway/messagesession"
+	"AIServeWeave/service/aiServeWeaveGateway/moderation"
 	"AIServeWeave/service/aiServeWeaveGateway/ratelimit"
 	"AIServeWeave/service/aiServeWeaveGateway/scheduler"
 	"AIServeWeave/service/aiServeWeaveGateway/workflow"
@@ -112,6 +113,9 @@ type Config struct {
 	// Limiter 执行每个租户的 quota.Limits。为 nil 时完全关闭执行，未部署控制面的
 	// 环境得到的正是这个：没有东西签发限制时，也就没有限制可执行。
 	Limiter ratelimit.Limiter
+	// Moderation defaults to the built-in enforcing policy when nil.
+	// Moderation 为空时使用内置拦截策略。
+	Moderation *moderation.Engine
 
 	// Clock stamps job timestamps and drives the background job syncer below.
 	// Nil uses the system clock; tests inject a fake so a job's timeline —
@@ -490,6 +494,9 @@ func New(sched *scheduler.Scheduler, cfg Config) *Server {
 	if clock == nil {
 		clock = runtime.NewSystemClock()
 	}
+	if cfg.Moderation == nil {
+		cfg.Moderation = moderation.Default(clock)
+	}
 	imagesGenerationTimeout := cfg.ImagesGenerationTimeout
 	if imagesGenerationTimeout <= 0 {
 		imagesGenerationTimeout = DefaultImagesGenerationTimeout
@@ -508,6 +515,7 @@ func New(sched *scheduler.Scheduler, cfg Config) *Server {
 		jobs:                    newJobStore(cfg.MaxJobs),
 		clock:                   clock,
 		limiter:                 cfg.Limiter,
+		moderation:              cfg.Moderation,
 		storage:                 cfg.ArtifactStorage,
 		files:                   newFileStore(cfg.ArtifactStorage, cfg.TenantStorage, clock, logger, 0),
 		ark:                     newArkStore(cfg.Ark, cfg.ArkHTTPClient, cfg.ArkFetchClient, clock, logger),
@@ -905,6 +913,7 @@ type handlers struct {
 	jobs             *jobStore
 	clock            runtime.Clock
 	limiter          ratelimit.Limiter
+	moderation       *moderation.Engine
 	// persister is nil when no JobPersistClient is configured. Its nudge
 	// method is nil-receiver-safe, so call sites never need to check this
 	// for nil themselves — see jobpersist.go.

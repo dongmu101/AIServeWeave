@@ -3,10 +3,13 @@ package claudecode
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 
+	"AIServeWeave/common/reqid"
 	"AIServeWeave/common/runtime"
 )
 
@@ -59,7 +62,7 @@ func TestMessagesRoundDiagnostics(t *testing.T) {
 				req.Safeguards = guardedRequest().Safeguards
 			}
 			body, _ := json.Marshal(req)
-			stream, err := r.Messages(t.Context(), runtime.MessagesRequest{Model: req.Model, TenantID: "private-marker-tenant", KeyID: "private-marker-key", JSON: body})
+			stream, err := r.Messages(reqid.WithValue(t.Context(), "test-id"), runtime.MessagesRequest{Model: req.Model, TenantID: "private-marker-tenant", KeyID: "private-marker-key", JSON: body})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -92,6 +95,10 @@ func TestMessagesRoundDiagnostics(t *testing.T) {
 				switch record["msg"] {
 				case "Claude Messages round started":
 					started = record
+				case "Claude Messages round failed":
+					if record["request_id"] != "test-id" || record["round_id"] != started["round_id"] {
+						t.Fatal("uncorrelated failure")
+					}
 				case "Claude Messages round finished":
 					finished = record
 				}
@@ -104,9 +111,41 @@ func TestMessagesRoundDiagnostics(t *testing.T) {
 			if tc.fail {
 				outcome = "failed"
 			}
+			if started["request_id"] != "test-id" || finished["request_id"] != "test-id" || finished["model"] != "sonnet" {
+				t.Fatal("missing correlation fields")
+			}
 			if started["message_path"] != path || finished["message_path"] != path || started["round_id"] == "" || started["round_id"] != finished["round_id"] || finished["safeguard_status"] != tc.status || finished["outcome"] != outcome {
 				t.Fatalf("round diagnostics = %v / %v", started, finished)
 			}
 		})
+	}
+}
+
+func TestMessagesQuotaDiagnostics(t *testing.T) {
+	for _, tc := range []struct {
+		event, source, window, scope string
+		reset                        bool
+	}{
+		{`{"type":"assistant","error":"rate_limit","message":{"content":"private-marker"}}`, "assistant_rate_limit", "unknown", "model", false},
+		{`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"five_hour","resetsAt":2000000000}}`, "rate_limit_event", "five_hour", "account", true},
+		{`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"seven_day_opus"}}`, "rate_limit_event", "seven_day_opus", "model", false},
+		{`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"private-marker"}}`, "rate_limit_event", "unknown", "model", false},
+	} {
+		var logs bytes.Buffer
+		rt, err := NewFactory("unused")(runtime.Config{ID: "local", Kind: runtime.KindClaude}, runtime.Dependencies{Clock: runtime.NewSystemClock(), Logger: slog.New(slog.NewJSONHandler(&logs, nil))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := rt.(*Runtime)
+		s := &messagesSession{ctx: t.Context(), request: testMessagesRequest(), events: make(chan bridgeEvent, 4)}
+		_, cause := bridgeEvents(strings.NewReader(tc.event+"\n"+`{"type":"result","is_error":true}`+"\n"), s)
+		public := r.roundError(cause)
+		r.Close()
+		var log map[string]any
+		if !errors.Is(public, &runtime.RuntimeError{Code: runtime.ErrorRateLimited}) || json.Unmarshal(logs.Bytes(), &log) != nil ||
+			log["reason"] != "quota_exhausted" || log["limit_source"] != tc.source || log["limit_window"] != tc.window ||
+			log["hold_scope"] != tc.scope || log["reset_known"] != tc.reset || (log["resets_at"] != nil) != tc.reset || strings.Contains(logs.String(), "private-marker") {
+			t.Fatalf("quota diagnostic=%s, error=%v", &logs, public)
+		}
 	}
 }

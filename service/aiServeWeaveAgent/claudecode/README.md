@@ -323,6 +323,19 @@ Agent 的生产 Messages 入口为每个已接纳回合记录 INFO 级 `Claude M
 
 客户端的 `native Messages stream failed` 只能说明流已开始后失败，不能据此区分协议、进程或上游问题。流开始后响应已是 200，Gateway 的访问日志与请求检索都记为成功，失败原因只在 Gateway 的 WARN 日志 `native Messages relay failed` 中：`reason` 为发给客户端的错误文案，`last_event` 为失败时最后解析的事件类型（如 `message_delta` 表示该事件本身被拒绝），`error` 为隧道或 Agent 一侧的服务端错误（Gateway 自己拒绝事件时没有该字段），另带 `request_id`（与响应头 `X-Request-Id` 相同）、`node_id`、`runtime_id`、`received` 与 `stream`；客户端主动断开（如 Claude Code 中按 Esc）只记为 DEBUG。已透传的上游错误记为 `native Messages upstream error passed through`，不会再记 relay failed。工具结果已经投递或应用情况不确定时，Gateway 会消费本轮续接，重试同一批工具结果可能返回 409 `Messages continuation unavailable`；这个错误与前一次流失败需要分开判断。排查时按同一时区对齐 Agent 与 Gateway 日志，并结合请求 ID、运行时和上述错误分类定位；新建会话可以避开旧续接，但不能修复原始流故障。
 
+### 订阅请求的关联日志
+
+通过隧道调用 Messages 时，Agent 使用 Gateway 下发的 `request_id`。回合开始、结束和失败记录还带有 `round_id`、实际 `model` 和 `message_path`。同一时刻可能有多次并发调用，按 ID 区分。可在 Agent 主机用下列命令筛选 JSON 日志。
+
+```bash
+jq -c --arg id '替换为响应头 X-Request-Id 的值' 'select(.request_id == $id)' agent.log
+```
+
+- `Claude Messages request rejected` 保留原来的 `reason`。请求经过隐私过滤被拒时另记 `filter_reason`，不记录实际字段值或客户端目录。
+- `reason=capability_rejected` 会记录 `rejection` 和 `status`。若为 `context_management`，`context_management_provided` 表示进入 Agent 的原生文档是否已带该字段，不能据此推断 CLI 最终发送的完整内容。
+- `reason=quota_exhausted` 的 `limit_source` 区分 CLI 拒绝事件 `rate_limit_event` 和仅收到的错误回复 `assistant_rate_limit`。已识别的窗口见 `limit_window`，其余标记为 `unknown`。`hold_scope` 是本地暂停派发的范围（`account` 或 `model`）。仅当 CLI 提供重置时间时才有 `resets_at`（UTC）。`reset_known=false` 时本地可能采用退避，无法推断上游何时恢复。
+- `reason=quota_hold` 表示 Agent 在启动 CLI 前直接返回了限流，`retry_after_ms` 是本地剩余等待毫秒数。
+
 ## 生命周期与限额
 
 以下等待工具、历史恢复、原节点绑定及每回合 64 个 ID 限制适用于兼容桥接（MCP）路径。原生直通与带安全上下文的请求共用运行时并发名额和请求/响应大小限制，每轮结束回收 CLI。

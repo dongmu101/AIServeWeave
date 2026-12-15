@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"AIServeWeave/common/idgen"
+	"AIServeWeave/common/reqid"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/common/tunnelwire"
 	"AIServeWeave/service/aiServeWeaveAgent/attachments"
@@ -280,24 +281,24 @@ type nativeStream struct {
 // Messages 校验原生语义，并保留已归属的工具会话。
 func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) (runtime.Stream[runtime.MessagesEvent], error) {
 	if req.ValidateProtocol() != nil {
-		return nil, r.rejectMessages(runtime.ErrorCapability, "invalid_protocol_selectors", nil)
+		return nil, r.rejectMessages(parent, runtime.ErrorCapability, "invalid_protocol_selectors", nil)
 	}
 	if req.TenantID == "" || req.KeyID == "" || len(req.TenantID) > 256 || len(req.KeyID) > 256 {
-		return nil, r.rejectMessages(runtime.ErrorInvalidConfig, "invalid_principal", nil)
+		return nil, r.rejectMessages(parent, runtime.ErrorInvalidConfig, "invalid_principal", nil)
 	}
 	if len(req.JSON) > tunnelwire.MaxMessagesJSONBytes {
-		return nil, r.rejectMessages(runtime.ErrorInvalidConfig, "request_too_large", nil)
+		return nil, r.rejectMessages(parent, runtime.ErrorInvalidConfig, "request_too_large", nil)
 	}
 	if !r.bridge.account.restrictedAt().IsZero() {
 		return nil, accountHeld()
 	}
 	req, err := req.ForClaudeCLI()
 	if err != nil {
-		return nil, r.rejectMessages(runtime.ErrorCapability, "unsupported_request_shape", nil)
+		return nil, r.rejectMessages(parent, runtime.ErrorCapability, "unsupported_request_shape", err)
 	}
 	var parsed messagesRequest
 	if decodeMessagesRequest(req.JSON, req.Native, &parsed) != nil {
-		return nil, r.rejectMessages(runtime.ErrorCapability, "unsupported_request_shape", nil)
+		return nil, r.rejectMessages(parent, runtime.ErrorCapability, "unsupported_request_shape", nil)
 	}
 	parsed.Model = req.Model
 	parsed.apiVersion, parsed.betaFeatures = req.APIVersion, req.BetaFeatures
@@ -305,13 +306,13 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 	_, known := r.models[req.Model]
 	r.modelsMu.RUnlock()
 	if !known {
-		return nil, r.rejectMessages(runtime.ErrorCapability, "unknown_model", nil)
+		return nil, r.rejectMessages(parent, runtime.ErrorCapability, "unknown_model", nil)
 	}
 	if parsed.validate(req.Model) != nil {
-		return nil, r.rejectMessages(runtime.ErrorCapability, "unsupported_request_config", nil)
+		return nil, r.rejectMessages(parent, runtime.ErrorCapability, "unsupported_request_config", nil)
 	}
 	if wait, held := r.quota.QuotaHold(r.cfg.ID, req.Model); held {
-		return nil, r.quotaHeld(wait)
+		return nil, r.quotaHeld(parent, req.Model, wait)
 	}
 	parsed.cliModel = req.Model
 	started := r.bridge.clock.Now()
@@ -332,7 +333,7 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 			code = runtime.ErrorClosed
 			reason = "closed"
 		}
-		return nil, r.rejectMessages(code, reason, err)
+		return nil, r.rejectMessages(parent, code, reason, err)
 	}
 	ctx, cancel := context.WithCancel(parent)
 	stopRoot := context.AfterFunc(r.root, cancel)
@@ -353,8 +354,9 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 		defer close(out.done)
 		defer close(out.items)
 		diagnostics := newMessagesRoundDiagnostics(parsed.isNative(), len(parsed.Safeguards) > 0)
-		roundID := idgen.New()
-		r.logger.Info("Claude Messages round started", "runtime_id", r.cfg.ID, "round_id", roundID, "message_path", diagnostics.path, "request_bytes", len(req.JSON))
+		fields := []any{"request_id", reqid.FromContext(parent), "round_id", idgen.New(), "model", req.Model, "message_path", diagnostics.path}
+		logger := r.logger.With(fields...)
+		logger.Info("Claude Messages round started", "runtime_id", r.cfg.ID, "request_bytes", len(req.JSON))
 		writer := &nativeWriter{stream: out, header: make(http.Header), status: 200, diagnostics: diagnostics}
 		err := r.bridge.respond(ctx, writer, s, true)
 		outcome := "completed"
@@ -364,7 +366,7 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 				outcome = "canceled"
 			}
 		}
-		finished := []any{"runtime_id", r.cfg.ID, "round_id", roundID, "message_path", diagnostics.path, "outcome", outcome, "safeguard_status", diagnostics.status}
+		finished := []any{"runtime_id", r.cfg.ID, "outcome", outcome, "safeguard_status", diagnostics.status}
 		if ignored := s.ignoredEvents.Load(); ignored > 0 {
 			finished = append(finished, "ignored_cli_events", ignored)
 		}
@@ -374,7 +376,7 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 		stats := s.takeStats()
 		finished = stats.report(r.metrics, r.cfg.ID, finished)
 		s.phases.Observe(r.metrics, r.cfg.ID, runtime.KindClaude)
-		r.logger.Info("Claude Messages round finished", finished...)
+		logger.Info("Claude Messages round finished", finished...)
 		s.mu.Lock()
 		s.busy = false
 		keep := err == nil && s.waiting && !s.request.isNative()
@@ -389,7 +391,11 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 			ClaudeRetryDelay: stats.delay,
 		})
 		if err != nil {
-			failure := r.roundError(err)
+			if runtime.MessagesRejectionReason(err) == "context_management" {
+				_, provided := parsed.nativeDocument["context_management"]
+				fields = append(fields, "context_management_provided", provided)
+			}
+			failure := r.roundError(err, fields...)
 			if ctx.Err() == nil {
 				select {
 				case out.items <- nativeItem{err: failure}:
@@ -412,17 +418,19 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 // 还有多久，使 Gateway 可以在另一个账户上开启会话、并在此之前不再打扰这个账户；
 // 本机 CLI 的设置、隔离、流与结果失败按后端失败报告，会话计时器到期按超时报告，其他失败仍保留
 // 隐去细节的协议错误分类。
-func (r *Runtime) roundError(err error) error {
+func (r *Runtime) roundError(err error, fields ...any) error {
+	logger := r.logger.With(fields...)
 	if errors.Is(err, errAccountRestricted) {
 		return accountHeld()
 	}
 	if message := runtime.MessagesRejectionMessage(err); message != "" {
 		var failure *runtime.RuntimeError
 		_ = errors.As(err, &failure)
-		r.logger.Warn("Claude Messages round failed", "runtime_id", r.cfg.ID, "reason", "capability_rejected")
+		logger.Warn("Claude Messages round failed", "runtime_id", r.cfg.ID, "reason", "capability_rejected",
+			"rejection", runtime.MessagesRejectionReason(err), "status", failure.StatusCode)
 		return &runtime.RuntimeError{Code: runtime.ErrorCapability, RuntimeID: r.cfg.ID, Kind: runtime.KindClaude, Operation: "messages", StatusCode: failure.StatusCode, Message: message}
 	}
-	if failure := r.attachmentError(err); failure != nil {
+	if failure := r.attachmentError(logger, err); failure != nil {
 		return failure
 	}
 	// Log only fixed categories and parser positions, never CLI output or errors supplied by it.
@@ -467,7 +475,11 @@ func (r *Runtime) roundError(err error) error {
 	if errors.As(err, &stderr) {
 		attrs = append(attrs, "cli_stderr", stderr.category)
 	}
-	r.logger.Warn("Claude Messages round failed", attrs...)
+	var quota *quotaError
+	if errors.As(err, &quota) {
+		attrs = append(attrs, quota.logAttrs()...)
+	}
+	logger.Warn("Claude Messages round failed", attrs...)
 	if errors.Is(err, context.DeadlineExceeded) {
 		return &runtime.RuntimeError{Code: runtime.ErrorTimeout, RuntimeID: r.cfg.ID, Kind: runtime.KindClaude, Operation: "messages",
 			Message: "Claude Messages operation failed: " + string(runtime.ErrorTimeout)}
@@ -484,8 +496,7 @@ func (r *Runtime) roundError(err error) error {
 		return &runtime.RuntimeError{Code: runtime.ErrorUpstream, RuntimeID: r.cfg.ID, Kind: runtime.KindClaude, Operation: "messages",
 			Message: "Claude Messages operation failed: " + string(runtime.ErrorUpstream)}
 	}
-	var quota *quotaError
-	if !errors.As(err, &quota) {
+	if quota == nil {
 		return claudeError(runtime.ErrorProtocol)
 	}
 	rtErr := &runtime.RuntimeError{Code: runtime.ErrorRateLimited, RuntimeID: r.cfg.ID, Kind: runtime.KindClaude, Operation: "messages",
@@ -503,9 +514,10 @@ func (r *Runtime) roundError(err error) error {
 //
 // quotaHeld 回答一个已知会被账户拒绝的回合（额度可能在 wait 之后恢复），方式与 CLI 自己
 // 的拒绝相同（一个可重试、RetryAfter 指向重置时刻的 rate_limited），而不启动 CLI。
-func (r *Runtime) quotaHeld(wait time.Duration) error {
+func (r *Runtime) quotaHeld(ctx context.Context, model string, wait time.Duration) error {
 	r.logger.Info("Claude Messages turn held: the account's quota is spent; not starting the CLI",
-		"runtime_id", r.cfg.ID, "retry_after", wait)
+		"runtime_id", r.cfg.ID, "request_id", reqid.FromContext(ctx), "model", model, "reason", "quota_hold",
+		"retry_after", wait, "retry_after_ms", wait.Milliseconds())
 	return &runtime.RuntimeError{Code: runtime.ErrorRateLimited, RuntimeID: r.cfg.ID, Kind: runtime.KindClaude, Operation: "messages",
 		Message: "Claude Messages operation failed: " + string(runtime.ErrorRateLimited), Retryable: true, RetryAfter: wait}
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"AIServeWeave/common/runtime"
+	"AIServeWeave/service/aiServeWeaveGateway/internal/textparts"
 )
 
 // -----------------------------------------------------------------------
@@ -82,10 +83,12 @@ type chatInputAudioJSON struct {
 }
 
 func (c *chatContentJSON) UnmarshalJSON(b []byte) error {
-	var s string
-	if err := json.Unmarshal(b, &s); err == nil {
-		c.Text, c.Parts = s, nil
-		return nil
+	if len(b) > 0 && b[0] != '[' {
+		var s string
+		if err := json.Unmarshal(b, &s); err == nil {
+			c.Text, c.Parts = s, nil
+			return nil
+		}
 	}
 	var parts []chatContentPartJSON
 	if err := json.Unmarshal(b, &parts); err != nil {
@@ -99,15 +102,20 @@ func (c *chatContentJSON) UnmarshalJSON(b []byte) error {
 		}
 	}
 	if allText {
-		var sb strings.Builder
-		for _, p := range parts {
-			sb.WriteString(p.Text)
-		}
-		c.Text, c.Parts = sb.String(), nil
+		c.Text, c.Parts = chatPartsText(parts), nil
 		return nil
 	}
 	c.Text, c.Parts = "", parts
 	return nil
+}
+
+func chatPartsText(parts []chatContentPartJSON) string {
+	return textparts.Join(parts, func(p *chatContentPartJSON) string {
+		if p.Type == "text" {
+			return p.Text
+		}
+		return ""
+	})
 }
 
 func (c chatContentJSON) MarshalJSON() ([]byte, error) {
@@ -426,6 +434,10 @@ func (h *handlers) chatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Model == "" || len(req.Messages) == 0 {
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", "model and a non-empty messages array are required")
+		return
+	}
+	if h.moderation.Enabled() && h.denied(r, req.moderationMessages()) {
+		writeOpenAIError(w, http.StatusForbidden, "permission_error", "content_policy_violation", moderationMessage)
 		return
 	}
 	if req.Stream {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	tunnelv1 "AIServeWeave/api/proto/tunnel/v1"
+	"AIServeWeave/common/reqid"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/common/tunnelwire"
 )
@@ -308,7 +309,7 @@ func (d *Dispatcher) run(ctx context.Context, rt runtime.Runtime, spec tunnelwir
 		if err != nil {
 			return err
 		}
-		stream, err := mr.Messages(ctx, messageReq)
+		stream, err := mr.Messages(reqid.WithValue(ctx, req.ID), messageReq)
 		if err != nil {
 			return err
 		}

@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Gateway 对话违规检查（2026-12-15）
+
+四类对话入口默认执行[文本规则检查](service/aiServeWeaveGateway/README.md#对话违规检查)。无需添加 YAML 或启动 Redis。已修复未接控制面时的静态密钥鉴权。公网运行需配置控制面或静态密钥，两者都省略会允许匿名访问。Gateway 离线测试、针对性竞态测试和临时 Redis 跨副本验证通过。未使用真实用户流量评估误判率和漏判率。
+
 ## Claude Code 客户端信息隔离（2026-12-15）
 
 Gateway 与 Agent 分别过滤传给 `kind: claude` 的客户端元数据、IP、时区、语言和地区信息。复查覆盖了 JSON 中嵌套的代理来源地址，Gateway 在 Claude 派发前按原始请求校验重复键。后台进程与本机 PTY 使用宿主机系统时区。共享运行时、Agent、Gateway 离线测试和 Claude Code 2.1.346 本机回环测试通过。尚未部署或使用生产账户验收。先升级并重启 Agent，再升级 Gateway。详见 [Agent 隐私设置](service/aiServeWeaveAgent/README.md#claude-code-隐私设置)。

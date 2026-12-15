@@ -46,6 +46,7 @@ import (
 	"AIServeWeave/service/aiServeWeaveGateway/jobqueue"
 	"AIServeWeave/service/aiServeWeaveGateway/messagesession"
 	"AIServeWeave/service/aiServeWeaveGateway/modelpullapi"
+	"AIServeWeave/service/aiServeWeaveGateway/moderation"
 	"AIServeWeave/service/aiServeWeaveGateway/ratelimit"
 	"AIServeWeave/service/aiServeWeaveGateway/registryclient"
 	"AIServeWeave/service/aiServeWeaveGateway/remoteprovidersapi"
@@ -136,8 +137,9 @@ func run() error {
 	advertiseAddr := flag.String("tunnel-advertise-addr", "", "address Agents should dial to reach this replica's tunnel listener; defaults to -tunnel-addr, which is wrong once NAT or a load balancer sits in front of it")
 
 	section("Tenant and chat queues / 租户入口与对话排队")
+	moderationConfig := flag.String("moderation-config", "", "optional conversation moderation YAML (default: built-in enforcement)")
 	redisAddr := flag.String("redis-addr", "",
-		"Redis host:port shared by every replica, for fleet-wide rate limiting, Messages continuations and the chat and workflow queues; empty enforces rate limits per replica (admitting the configured allowance once per replica) and leaves both queues unavailable")
+		"Redis host:port shared by every replica, for moderation counters, fleet-wide rate limiting, Messages continuations and the chat and workflow queues; empty enforces rate limits per replica (admitting the configured allowance once per replica) and leaves both queues unavailable")
 	tenantQueueMaxWait := flag.Duration("tenant-queue-max-wait", ratelimit.DefaultTenantWait,
 		"maximum wait for tenant concurrency at the Gateway entrance; zero rejects at once")
 	tenantQueueMaxWaiters := flag.Int("tenant-queue-max-waiters", ratelimit.DefaultTenantWaiters,
@@ -315,9 +317,9 @@ func run() error {
 	if err := validateQueueFlags(*workflowQueueMaxWait, chatMaxWait, *redisAddr); err != nil {
 		return err
 	}
-	// One Redis pool serves rate limiting, Messages continuations and both
+	// One Redis pool serves moderation, rate limiting, Messages continuations and both
 	// queues' own scripts; asynq gets a separate pool (buildWorkflowQueue).
-	// 一个 Redis 连接池服务于限流、Messages 续接与两个队列自己的脚本；asynq 另用一个池
+	// 一个 Redis 连接池服务于违规检查、限流、Messages 续接与两个队列自己的脚本；asynq 另用一个池
 	// （buildWorkflowQueue）。
 	var sharedRedis *redis.Client
 	if *redisAddr != "" {
@@ -331,6 +333,11 @@ func run() error {
 		sharedRedis = redis.NewClient(&redis.Options{Addr: *redisAddr, DialTimeout: 2 * time.Second,
 			ReadTimeout: time.Second, WriteTimeout: time.Second, MaxRetries: 1})
 		defer sharedRedis.Close()
+	}
+
+	guard, err := moderation.Load(*moderationConfig, sharedRedis, nil)
+	if err != nil {
+		return err
 	}
 
 	// One registry for the whole process: the tunnel server, the scheduler
@@ -569,7 +576,7 @@ func run() error {
 	}
 
 	httpCfg := httpapi.Config{
-		Verifier:                 verifier,
+		Moderation:               guard,
 		APIKeys:                  splitCommaList(*apiKeys),
 		Logger:                   logger,
 		Metrics:                  registry,
@@ -583,6 +590,11 @@ func run() error {
 		AllowedUploadExtensions:  splitCommaList(*allowedUploadExtensions),
 		ImagesWorkflowID:         *imagesWorkflowID,
 		ImagesGenerationTimeout:  *imagesGenerationTimeout,
+	}
+	// An absent control-plane verifier must not shadow static API keys.
+	// 未配置控制面时，不能让持有空指针的接口覆盖静态密钥鉴权。
+	if verifier != nil {
+		httpCfg.Verifier = verifier
 	}
 	// jobPersistence is assigned to both interface-typed fields only when it
 	// is genuinely non-nil: httpapi.Config's fields are interfaces, and

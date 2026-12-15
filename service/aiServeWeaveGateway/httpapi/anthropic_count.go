@@ -105,7 +105,7 @@ func (h *handlers) anthropicCountTokens(w http.ResponseWriter, r *http.Request) 
 			_, _ = w.Write(upstream.Body)
 			return
 		}
-		handleAnthropicDispatchError(w, h.logger, err)
+		handleAnthropicDispatchError(w, h.logger.With("request_id", requestIDFrom(ctx), "model", model), err)
 		return
 	}
 	copyAnthropicUpstreamHeaders(w.Header(), count.Header)

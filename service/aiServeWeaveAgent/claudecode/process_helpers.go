@@ -47,10 +47,38 @@ var (
 // 该限额重置的时刻，事件没有说明时为零值。
 type quotaError struct {
 	resetsAt time.Time
+	// Empty for an assistant rate_limit without a rejected rate_limit_event.
+	window string
 	// scope is the model the refusal covers, "" for the whole account (see
 	// quotaScope).
 	// scope 是该拒绝覆盖的模型，整个账户时为 ""（见 quotaScope）。
 	scope string
+}
+
+// Never record arbitrary limit names supplied by the CLI.
+func quotaWindow(name string) string {
+	switch name {
+	case "five_hour", "seven_day", "overage", "seven_day_opus", "seven_day_sonnet":
+		return name
+	default:
+		return "unknown"
+	}
+}
+
+func (e *quotaError) logAttrs() []any {
+	scope := "model"
+	if e.scope == "" {
+		scope = "account"
+	}
+	source, window := "rate_limit_event", e.window
+	if window == "" {
+		source, window = "assistant_rate_limit", "unknown"
+	}
+	attrs := []any{"limit_source", source, "limit_window", window, "hold_scope", scope, "reset_known", !e.resetsAt.IsZero()}
+	if !e.resetsAt.IsZero() {
+		attrs = append(attrs, "resets_at", e.resetsAt.UTC())
+	}
+	return attrs
 }
 
 func (e *quotaError) Error() string { return errQuotaExhausted.Error() }

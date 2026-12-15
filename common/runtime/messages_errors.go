@@ -5,6 +5,19 @@ import (
 	"strings"
 )
 
+// MessagesRejectionReason returns a bounded log label without the caller's beta name.
+func MessagesRejectionReason(err error) string {
+	message := MessagesRejectionMessage(err)
+	switch {
+	case message == "context_management: Extra inputs are not permitted":
+		return "context_management"
+	case strings.HasPrefix(message, "capability_rejected: beta_header:"):
+		return "beta_header"
+	default:
+		return strings.TrimPrefix(message, "capability_rejected: ")
+	}
+}
+
 // MessagesRejectionMessage exposes only canonical Claude capability rejections, never upstream prose.
 // MessagesRejectionMessage 仅公开规范化的 Claude 能力拒绝，不公开上游原文。
 func MessagesRejectionMessage(err error) string {

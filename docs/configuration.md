@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | 安装或升级整套服务 | `deploy/.env` | [部署模板](../deploy/.env.example) · [安装与更新](../deploy/README.md) |
 | 调整认证、节点、运维、计费与数据保留 | `deploy/controlplane.yaml` | [控制面部署模板](../deploy/controlplane.example.yaml) |
+| 调整对话违规检查 | Gateway 可选的 `-moderation-config` YAML，未配置时默认拦截 | [默认配置](../service/aiServeWeaveGateway/moderation.example.yaml) · [检查范围和限制](../service/aiServeWeaveGateway/README.md#对话违规检查) |
 | 调整节点、运行时、并发或附件转换 | Agent 启动时 `-config` 指向的文件 | [开发示例](../service/aiServeWeaveAgent/config.yaml) · [独立部署路径](../deploy/agent/README.md) |
 | 改公网入口与证书分流 | 宿主机 Nginx 配置 | [网站与 API](../deploy/nginx.example.conf) · [节点隧道与 Registry](../deploy/nginx.stream.example.conf) |
 | 单独运行控制面 | `-f` 指定的 YAML | [本机开发模板](../service/aiServeWeaveControlPlane/etc/controlplane.yaml) |

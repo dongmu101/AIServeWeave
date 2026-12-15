@@ -39,15 +39,22 @@ const (
 )
 
 func nativeResultIDs(req anthropicMessagesRequest) []string {
+	if req.resultIDs != nil {
+		return req.resultIDs
+	}
 	var ids []string
 	if len(req.Messages) == 0 {
 		return ids
+	}
+	raw := req.Messages[len(req.Messages)-1].Content
+	if len(raw) == 0 || raw[0] != '[' {
+		return nil
 	}
 	var blocks []struct {
 		Type string `json:"type"`
 		ID   string `json:"tool_use_id"`
 	}
-	_ = json.Unmarshal(req.Messages[len(req.Messages)-1].Content, &blocks)
+	_ = json.Unmarshal(raw, &blocks)
 	for _, block := range blocks {
 		if block.Type == "tool_result" {
 			ids = append(ids, block.ID)
@@ -310,7 +317,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		}
 		errType, message := runtime.UpstreamErrorDetail(upstream.Body)
 		observed.end(streamResultForHTTPError(upstream.StatusCode))
-		h.logger.Warn("native Messages upstream error passed through", "status", upstream.StatusCode, "error_type", errType)
+		h.logger.Warn("native Messages upstream error passed through", "request_id", requestIDFrom(r.Context()), "model", req.Model, "status", upstream.StatusCode, "error_type", errType)
 		noteDispatchError(w, errType, err)
 		if w.Header().Get("Retry-After") == "" {
 			setRetryAfter(w, err)
@@ -328,13 +335,16 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		}
 		return true
 	}
-	ids := nativeResultIDs(req)
 	nativeProtocol := len(req.Safeguards) > 0 || passthrough
+	var ids []string
+	if !nativeProtocol {
+		ids = nativeResultIDs(req)
+	}
 	statelessToolResults := len(ids) > 0
 	for _, id := range ids {
 		statelessToolResults = statelessToolResults && strings.HasPrefix(id, antigravityToolIDPrefix)
 	}
-	if nativeProtocol || statelessToolResults {
+	if statelessToolResults {
 		ids = nil
 	} // no live CLI consumes these results; this is a stateless native request / 无存活 CLI 接收结果，按无状态原生请求处理
 	continuationUnavailable := func() {
@@ -355,7 +365,9 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		if upstreamFail(err) {
 			return
 		}
-		status, errType, code, message := dispatchErrorDetails(h.logger, err)
+		logger := h.logger.With("request_id", requestIDFrom(r.Context()), "model", req.Model,
+			"native", nativeProtocol, "guarded", len(req.Safeguards) > 0)
+		status, errType, code, message := dispatchErrorDetails(logger, err)
 		noteDispatchError(w, code, err)
 		if w.Header().Get("Retry-After") == "" {
 			setRetryAfter(w, err)

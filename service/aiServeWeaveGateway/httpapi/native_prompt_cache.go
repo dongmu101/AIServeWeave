@@ -24,7 +24,7 @@ func applyClaudePromptCache(document map[string]json.RawMessage, ttl string) boo
 		}
 	}
 	var messages []map[string]json.RawMessage
-	if json.Unmarshal(document["messages"], &messages) == nil {
+	if raw := document["messages"]; mayContainCacheControl(raw) && json.Unmarshal(raw, &messages) == nil {
 		updated := false
 		for _, message := range messages {
 			if blocks, changed := cache.blocks(message["content"]); changed {
@@ -42,6 +42,13 @@ func applyClaudePromptCache(document map[string]json.RawMessage, ttl string) boo
 		return true
 	}
 	return changed
+}
+
+// cache_control can be escaped in a JSON key. If any Unicode escape is
+// present, keep the regular decoder as the authority.
+// JSON 键可用 Unicode 转义。发现转义时仍由原有解码器判断缓存标记。
+func mayContainCacheControl(raw json.RawMessage) bool {
+	return bytes.Contains(raw, []byte(`"cache_control"`)) || bytes.Contains(raw, []byte(`\u`))
 }
 
 type promptCacheRewrite struct {
@@ -80,7 +87,7 @@ func (c *promptCacheRewrite) breakpoint(block map[string]json.RawMessage) bool {
 
 func (c *promptCacheRewrite) blocks(raw json.RawMessage) (json.RawMessage, bool) {
 	var blocks []map[string]json.RawMessage
-	if json.Unmarshal(raw, &blocks) != nil {
+	if !mayContainCacheControl(raw) || json.Unmarshal(raw, &blocks) != nil {
 		return raw, false
 	}
 	changed := false
@@ -90,7 +97,7 @@ func (c *promptCacheRewrite) blocks(raw json.RawMessage) (json.RawMessage, bool)
 			continue
 		}
 		var results []map[string]json.RawMessage
-		if json.Unmarshal(block["content"], &results) != nil {
+		if raw := block["content"]; !mayContainCacheControl(raw) || json.Unmarshal(raw, &results) != nil {
 			continue
 		}
 		updated := false

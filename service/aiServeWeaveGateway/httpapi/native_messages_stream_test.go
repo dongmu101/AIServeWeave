@@ -831,3 +831,41 @@ func (w *countingWriter) Write(p []byte) (int, error) { w.n += len(p); return le
 func (w *countingWriter) Flush()                      {}
 
 var _ http.Flusher = (*countingWriter)(nil)
+
+func TestClaudeFilterLogCorrelatesWithHTTPResponse(t *testing.T) {
+	var logs strings.Builder
+	srv, h := newServer(t, httpapi.Config{Verifier: acceptingVerifier(), Logger: slog.New(slog.NewJSONHandler(&logs, nil))})
+	snapshot := nativeSnapshot("backend-1", "claude-x", true)
+	snapshot.Descriptor.Kind = rt.KindClaude
+	connectNode(t, h, "node-a", "backend-1", snapshot, func(*tunnelv1.RequestHeaders, [][]byte, func(*tunnelv1.AgentFrame) error) error {
+		t.Error("unexpected dispatch")
+		return errors.New("unexpected dispatch")
+	})
+	doc := `{"model":"claude-x","max_tokens":32,"messages":[{"role":"user","content":"private-marker"}],"safeguards":[{"type":"dangerous_tool_use","classifier_context":{"rule_roots":{"session":{"ip":"private-marker"}}}}]}`
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/messages", strings.NewReader(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+goodKey)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(res.Body)
+	res.Body.Close()
+	srv.Close()
+	id := res.Header.Get("X-Request-Id")
+	if err != nil || id == "" || res.StatusCode != 400 || !strings.Contains(string(data), "the selected model does not support this request") || strings.Contains(string(data), "rule_roots") {
+		t.Fatalf("unexpected response status=%d, id=%q, error=%v", res.StatusCode, id, err)
+	}
+	if strings.Contains(logs.String(), "private-marker") || strings.Contains(logs.String(), goodKey) {
+		t.Fatal("request data in logs")
+	}
+	for line := range strings.SplitSeq(logs.String(), "\n") {
+		var record map[string]any
+		if json.Unmarshal([]byte(line), &record) == nil && record["msg"] == "dispatch failed" && record["request_id"] == id && record["stage"] == "gateway_filter" && record["filter_reason"] == "safeguards_rule_roots_session" && record["model"] == "claude-x" {
+			return
+		}
+	}
+	t.Fatalf("missing filter diagnostic: %s", &logs)
+}

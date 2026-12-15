@@ -79,6 +79,8 @@ paths:
                 description: SSE 帧序列，每帧为 ChatCompletionChunk 的 JSON
         "400":
           $ref: "#/components/responses/OpenAIError"
+        "403":
+          $ref: "#/components/responses/ConversationForbidden"
         "404":
           $ref: "#/components/responses/OpenAIError"
         "429":
@@ -134,6 +136,8 @@ paths:
                 $ref: "#/components/schemas/ResponseObject"
         "400":
           $ref: "#/components/responses/OpenAIError"
+        "403":
+          $ref: "#/components/responses/ConversationForbidden"
         "404":
           $ref: "#/components/responses/OpenAIError"
 
@@ -1802,6 +1806,12 @@ components:
         minimum: 0
 
   responses:
+    ConversationForbidden:
+      description: 对话违规检查拒绝时返回 content_policy_violation，流式请求在 SSE 开始前返回 JSON
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/OpenAIErrorBody"
     OpenAIError:
       description: OpenAI 兼容的错误体
       content:

@@ -196,6 +196,9 @@ func anthropicActiveTools(req anthropicMessagesRequest) ([]anthropicToolJSON, er
 				}
 			}
 		case "user":
+			if len(m.Content) == 0 || m.Content[0] != '[' {
+				continue
+			}
 			var blocks []anthropicContentBlockJSON
 			if json.Unmarshal(m.Content, &blocks) != nil {
 				continue

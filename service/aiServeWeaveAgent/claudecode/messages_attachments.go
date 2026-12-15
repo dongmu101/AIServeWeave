@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveAgent/attachments"
@@ -89,7 +90,7 @@ func (s *messagesSession) prepareMessages(ctx context.Context) ([]bridgeMessage,
 
 // attachmentError logs only a fixed category; it never logs file names or process output.
 // attachmentError 只记录固定分类，不记录文件名、附件内容或转换器原始输出。
-func (r *Runtime) attachmentError(err error) error {
+func (r *Runtime) attachmentError(logger *slog.Logger, err error) error {
 	var failure *attachmentFailure
 	if !errors.As(err, &failure) {
 		return nil
@@ -107,7 +108,7 @@ func (r *Runtime) attachmentError(err error) error {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		code, reason = runtime.ErrorTimeout, "conversion_timeout"
 	}
-	r.logger.Warn("Claude attachment processing failed", "runtime_id", r.cfg.ID, "reason", reason)
+	logger.Warn("Claude attachment processing failed", "runtime_id", r.cfg.ID, "reason", reason)
 	return &runtime.RuntimeError{Code: code, RuntimeID: r.cfg.ID, Kind: runtime.KindClaude, Operation: "attachments", Message: reason}
 }
 

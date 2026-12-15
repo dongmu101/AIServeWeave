@@ -78,14 +78,22 @@ func (h *handlers) responses(w http.ResponseWriter, r *http.Request) {
 		handleDispatchError(w, h.logger, err)
 		return
 	}
-	if h.useNativeResponses(r.Context(), req) {
-		h.nativeResponses(w, r, req, raw, start, tenantID)
+	native := h.useNativeResponses(r.Context(), req)
+	if native && len(raw) > maxMessagesRequestBytes {
+		writeOpenAIError(w, http.StatusRequestEntityTooLarge, "invalid_request_error", "request_too_large", "Claude CLI Responses request size limit exceeded")
 		return
 	}
-
 	canonical, toolset, err := req.toRuntime()
 	if err != nil {
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", err.Error())
+		return
+	}
+	if h.denied(r, canonical.Messages) {
+		writeOpenAIError(w, http.StatusForbidden, "permission_error", "content_policy_violation", moderationMessage)
+		return
+	}
+	if native {
+		h.nativeResponses(w, r, req, canonical, toolset, start, tenantID)
 		return
 	}
 	if len(toolset.ignored) > 0 {

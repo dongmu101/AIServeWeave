@@ -13,6 +13,7 @@ import (
 	"time"
 
 	tunnelv1 "AIServeWeave/api/proto/tunnel/v1"
+	"AIServeWeave/common/reqid"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/common/tunnelwire"
 	"AIServeWeave/service/aiServeWeaveAgent/tunnel"
@@ -1405,5 +1406,27 @@ func TestRunLogsBackendCallStartAndFinish(t *testing.T) {
 	}
 	if !strings.Contains(log, "backend call started") || !strings.Contains(log, "backend call finished") {
 		t.Errorf("dispatcher log = %q, want both a start and a finish line", log)
+	}
+}
+
+type correlatedMessagesRuntime struct {
+	tunneltest.BaseRuntime
+	id string
+}
+
+func (r *correlatedMessagesRuntime) Messages(ctx context.Context, _ runtime.MessagesRequest) (runtime.Stream[runtime.MessagesEvent], error) {
+	r.id = reqid.FromContext(ctx)
+	return nil, &runtime.RuntimeError{Code: runtime.ErrorRateLimited}
+}
+
+func TestMessagesDispatchPropagatesRequestID(t *testing.T) {
+	f := newDispatchFixture(t, nil)
+	rt := &correlatedMessagesRuntime{BaseRuntime: tunneltest.BaseRuntime{Desc: runtime.Descriptor{ID: testRuntimeID, Kind: runtime.KindClaude}}}
+	f.mgr.SetRuntime(testRuntimeID, rt)
+	data := mustMarshal(t, tunnelwire.MarshalMessagesRequest, runtime.MessagesRequest{TenantID: "t", KeyID: "k", JSON: []byte(`{"messages":[]}`)})
+	_, err := f.dispatch(tunnelv1.Operation_OPERATION_MESSAGES, data, nil)
+	wantCode(t, err, runtime.ErrorRateLimited)
+	if rt.id != "req-1" {
+		t.Fatalf("Messages received request ID %q", rt.id)
 	}
 }

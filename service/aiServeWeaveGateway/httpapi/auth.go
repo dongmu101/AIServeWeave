@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
 	"log/slog"
@@ -209,7 +210,10 @@ func (a *authenticator) middleware(next http.Handler) http.Handler {
 				writeOpenAIError(w, http.StatusUnauthorized, "invalid_request_error", "invalid_api_key", "missing or invalid API key")
 				return
 			}
-			next.ServeHTTP(w, r)
+			// Keep static-key attribution private to moderation. No tenant is implied.
+			// 静态密钥摘要仅用于违规计数，不改变租户身份。
+			digest := sha256.Sum256([]byte(key))
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), moderationKey{}, digest)))
 			return
 		}
 

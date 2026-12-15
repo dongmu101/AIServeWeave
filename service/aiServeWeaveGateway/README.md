@@ -1,8 +1,46 @@
 # AIServeWeave Gateway
 
+## 对话违规检查
+
+Gateway 默认在调度前检查所有模型的 Messages、Chat Completions、Responses、Gemini 文本生成请求，流式和非流式共用规则。无需新增文件、Redis 或本地审核模型。升级并重启 Gateway 就会启用拦截。已有 Agent 和控制面 YAML 不需要修改。
+
+**公网部署请配置鉴权。** 设置 `-control-plane-addr` 时由控制面校验密钥。未接控制面时 Gateway 使用 `-api-keys`。两项都为空时按本地开发模式允许匿名访问，违规检查仍生效，但无法跨请求累计同一身份的行为。
+
+- 默认策略检查用户文本和系统、开发者指令。直接命中明确的拒绝短语，或同一请求中同时出现提取模型输出和训练模型的意图时，返回 HTTP 403。单独讨论“蒸馏”或模型训练不触发该组合。历史用户消息只检查完整组合和直接拒绝短语。
+- 在 10 分钟固定窗口内，同一身份针对模型的辱骂在第 3 次开始拒绝，明确批量提取回答的短语在第 5 次开始拒绝。每类只计算请求末尾用户消息一次，普通问题照常放行。窗口从该类首次命中开始。客户端重新提交请求会重新计数。
+- 计数按租户和 API Key ID、Studio 用户或已验证的静态密钥区分。无身份请求只检查本次输入。设置 `-redis-addr` 后由各副本共享计数。未配置或不可用时使用单副本内存计数，最多 4096 个计数项，满时淘汰最早到期项。重启后本机计数清零。
+- 检查模块不保存提示词、回复、原始密钥、客户端 IP、语言或位置。Redis 只保存带过期时间的摘要键和次数。命中日志仅标记是否拦截。原有的会话存储设置独立生效。
+- 拦截发生在发往 Agent 及开启 SSE 之前。Messages 返回 `permission_error`，OpenAI 接口返回 `content_policy_violation`，Gemini 返回 `PERMISSION_DENIED`。响应不回显命中内容。
+
+要调整策略，给 Gateway 启动命令追加 `-moderation-config /path/to/moderation.yaml`，参考[完整默认值](moderation.example.yaml)。只想试运行时可仅写以下两行。
+
+```yaml
+moderation:
+  mode: observe
+```
+
+`enabled` 默认为 `true`，设为 `false` 可关闭。空文件、`{}` 和只写部分字段都继承默认值。指定的配置路径不存在、字段未知或策略无效时启动报错。配置文件限单个 YAML 文档、1 MiB，修改后重启生效。
+
+`block_words` 追加拦截短语，`allow_words` 只豁免其覆盖的命中。两表共最多 10000 项，每项 1 到 255 个字符。使用 go-swd 的自定义中英文词库，未加载通用敏感词表。`block_when` 是由运维提供、启动时编译的 Expr 布尔表达式，最长 1024 字节。覆盖它会替换默认判断。可用字段为 `Blocked`、`Extraction`、`Training`、本次命中对应的 `Abuse` 和 `Batch` 次数，以及阈值 `AbuseLimit`、`BatchLimit`。
+
+规则只能识别部分明确的文字模式，可能误判引用和讨论，也可能漏过改写、分散请求和未说明用途的数据收集。检查不解析附件、图片、音频、工具返回或模型回复，也不覆盖单独的 Token 计数和非对话端点。它不能判定下游实际训练用途或保证符合全部上游政策。
+
 ## Claude Code 客户端隐私
 
 Gateway 选中 `kind: claude` 后，在发送隧道请求前移除客户端元数据、IP、时区、搜索定位及扩展请求头。只向 Claude 传递经过校验的版本和 beta 选择。若原始 Messages 文档存在重复键、安全策略含识别出的客户端隐私字段，或出现未经审核的顶层扩展，Gateway 返回 HTTP 400。其他后端继续按各自的协议处理请求。详见 [Agent 客户端信息隔离](../aiServeWeaveAgent/claudecode/README.md#客户端信息隔离)。
+
+## Claude Code 订阅请求排查
+
+在 Gateway 和 Agent 的 JSON 日志里按响应头 `X-Request-Id` 对应的 `request_id` 检索。每次客户端重试会得到新 ID。若只有报错时间，先按时区、路径 `/v1/messages` 和 HTTP 状态码筛选 Gateway 的 `request` 记录，再查同一 ID 的 `dispatch failed` 和 `scheduler dispatch decided`。
+
+| 现象 | 定位方法 |
+| --- | --- |
+| 400，`stage=gateway_filter` | 该次派发在进入隧道前被拒。查看 `filter_reason`。其中 `safeguards_rule_roots_session` 指向安全策略的规则根目录，`safeguards_client_context` 表示其他客户端信息，`unknown_top_level_field` 表示未审核的顶层字段，`ambiguous_original_json` 表示原始 JSON 有重复键等问题。 |
+| 400，`stage=claude_cli` | 按 `rejection` 查 CLI 拒绝分类，如 `context_management`、`beta_header`。再查 Agent 的同一请求。 |
+| 429，`code=rate_limited` | `stage=agent` 表示 Agent 返回限流，`stage=gateway_cooldown` 表示候选仍在冷却。调度记录的 `runtime_model` 是解析别名后的模型，`cooldown_ms` 是当时剩余的冷却毫秒数。失败记录仅在有等待时长时附带 `retry_after_ms`。 |
+| 429，`code=backpressure` | 查并发、排队及 Agent 的 `reason`。单凭 HTTP 429 无法判断订阅额度是否耗尽。 |
+
+新增字段不包含原始请求体、目录、密钥或 beta 参数值。两端分别升级重启后可查看完整诊断，详见 [Agent 订阅诊断](../aiServeWeaveAgent/claudecode/README.md#订阅请求的关联日志)。
 
 ## Claude Code 订阅工具调用
 

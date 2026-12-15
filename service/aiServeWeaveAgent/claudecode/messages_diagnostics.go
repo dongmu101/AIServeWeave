@@ -1,9 +1,11 @@
 package claudecode
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 
+	"AIServeWeave/common/reqid"
 	"AIServeWeave/common/runtime"
 )
 
@@ -139,12 +141,15 @@ func sessionConfigChanges(a, b messagesRequest) []string {
 	return changed
 }
 
-func (r *Runtime) rejectMessages(code runtime.ErrorCode, reason string, cause error) error {
+func (r *Runtime) rejectMessages(ctx context.Context, code runtime.ErrorCode, reason string, cause error) error {
 	var rejected *admissionError
 	if errors.As(cause, &rejected) {
 		reason = rejected.reason
 	}
-	attrs := []any{"runtime_id", r.cfg.ID, "code", string(code), "reason", reason}
+	attrs := []any{"request_id", reqid.FromContext(ctx), "runtime_id", r.cfg.ID, "code", string(code), "reason", reason}
+	if detail := runtime.ClaudeFilterReason(cause); detail != "" {
+		attrs = append(attrs, "filter_reason", detail)
+	}
 	if rejected != nil && len(rejected.changes) > 0 {
 		attrs = append(attrs, "config_changes", rejected.changes)
 	}

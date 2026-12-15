@@ -1,0 +1,13 @@
+# Gateway 启动参数 -moderation-config 指向此文件。全部字段可省略。
+# 不传该参数时也会使用以下默认策略。修改后需要重启 Gateway。
+moderation:
+  enabled: true
+  mode: enforce             # enforce 拒绝，observe 仅记录命中
+  window: 10m               # 固定窗口，允许 1s 至 24h
+  abuse_threshold: 3        # 同一身份在窗口内第 3 次命中起拒绝
+  batch_threshold: 5        # 同一身份在窗口内第 5 次命中起拒绝
+  block_words: []           # 追加直接拒绝的短语
+  allow_words: []           # 只豁免被例外短语覆盖的命中
+  # 仅供受信任的运维配置。替换表达式时请保留需要的默认规则。
+  block_when: >-
+    Blocked || (Extraction && Training) || Abuse >= AbuseLimit || Batch >= BatchLimit

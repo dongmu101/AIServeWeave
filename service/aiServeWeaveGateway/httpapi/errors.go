@@ -117,11 +117,31 @@ func dispatchErrorDetails(logger *slog.Logger, err error) (status int, errType, 
 		return http.StatusInternalServerError, "api_error", "internal_error", "internal error"
 	}
 
-	logger.Error("dispatch failed",
-		slog.String("code", string(rtErr.Code)),
-		slog.String("runtime_id", rtErr.RuntimeID),
-		slog.Bool("retryable", rtErr.Retryable),
-		slog.Any("error", rtErr))
+	attrs := []any{"code", string(rtErr.Code), "runtime_id", rtErr.RuntimeID, "retryable", rtErr.Retryable}
+	filter, rejection := runtime.ClaudeFilterReason(err), runtime.MessagesRejectionReason(err)
+	if errors.Is(err, scheduler.ErrAmbiguousMessagesDocument) {
+		filter = "ambiguous_original_json"
+	}
+	switch {
+	case filter != "":
+		attrs = append(attrs, "stage", "gateway_filter", "filter_reason", filter)
+	case rejection != "":
+		attrs = append(attrs, "stage", "claude_cli", "rejection", rejection, "status", rtErr.StatusCode)
+	case rtErr.Kind == runtime.KindClaude && rtErr.Code == runtime.ErrorRateLimited:
+		stage := "agent"
+		if rtErr.Operation == "schedule" {
+			stage = "gateway_cooldown"
+		}
+		attrs = append(attrs, "stage", stage)
+		if rtErr.RetryAfter > 0 {
+			attrs = append(attrs, "retry_after_ms", rtErr.RetryAfter.Milliseconds())
+		}
+	case rtErr.Kind == runtime.KindClaude && rtErr.Operation == "messages":
+		attrs = append(attrs, "stage", "agent", "status", rtErr.StatusCode)
+	default:
+		attrs = append(attrs, "error", rtErr)
+	}
+	logger.Error("dispatch failed", attrs...)
 	if message := runtime.MessagesRejectionMessage(rtErr); message != "" {
 		status := http.StatusBadRequest
 		if rtErr.StatusCode == http.StatusRequestEntityTooLarge || rtErr.StatusCode == http.StatusUnprocessableEntity {

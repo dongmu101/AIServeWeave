@@ -107,6 +107,9 @@ func messagesCapability(req runtime.MessagesRequest) runtime.Capability {
 
 type ambiguousMessagesKey struct{}
 
+// ErrAmbiguousMessagesDocument identifies a rejection before any rewritten JSON is inspected.
+var ErrAmbiguousMessagesDocument = errors.New("invalid Claude Messages document")
+
 // WithMessagesJSONValidation records only whether the original document was
 // ambiguous. Model suffix and cache rewrites can otherwise collapse duplicate
 // keys before the selected Claude runtime applies its privacy checks.
@@ -140,7 +143,7 @@ func (s *Scheduler) Messages(ctx context.Context, c Candidate, req runtime.Messa
 	}
 	if c.Kind == runtime.KindClaude {
 		if ctx.Value(ambiguousMessagesKey{}) != nil {
-			return nil, &runtime.RuntimeError{Code: runtime.ErrorCapability, Message: "invalid Claude Messages document"}
+			return nil, &runtime.RuntimeError{Code: runtime.ErrorCapability, Message: ErrAmbiguousMessagesDocument.Error(), Cause: ErrAmbiguousMessagesDocument}
 		}
 		var err error
 		req, err = req.ForClaudeCLI()

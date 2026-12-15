@@ -1049,6 +1049,10 @@ func (h *handlers) geminiGenerate(w http.ResponseWriter, r *http.Request, rawMod
 		writeGeminiError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if h.denied(r, conv.chat.Messages) {
+		writeGeminiError(w, http.StatusForbidden, moderationMessage)
+		return
+	}
 	if suffix != nil {
 		conv.chat.Reasoning = suffix
 	}
