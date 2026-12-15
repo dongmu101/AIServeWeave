@@ -120,3 +120,34 @@ func TestClaudeFilterReasonsAreLocal(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeRuleRootsSession(t *testing.T) {
+	for _, tc := range []struct {
+		fields string
+		allow  bool
+	}{
+		{`"rule_roots":{"session":"/work"}`, true},
+		{`"rule_roots":{"session":"C:\\work"}`, true},
+		{`"rule_roots":{"session":"opaque-session-id"}`, false},
+		{`"rule_roots":{"session":"/work\nprivate"}`, false},
+		{`"rule_roots":{"session":null}`, false},
+		{`"rule_roots":{"session":["/work"]}`, false},
+		{`"session":"/work"`, false},
+		{`"nested":{"rule_roots":{"session":"/work"}}`, false},
+		{`"rule_roots":{"session":{"client_ip":"private"}}`, false},
+		{`"rule_roots":{"session":"/work","session_id":"private"}`, false},
+		{`"rule_roots":{"session":"/work","session":"/other"}`, false},
+	} {
+		raw := `{"messages":[],"safeguards":[{"type":"dangerous_tool_use","classifier_context":{` + tc.fields + `}}]}`
+		req := runtime.MessagesRequest{Native: true, JSON: []byte(`{"metadata":{"user_id":"private"},` + raw[1:])}
+		got, err := req.ForClaudeCLI()
+		if (err == nil) != tc.allow || tc.allow && string(got.JSON) != raw {
+			t.Fatalf("incorrect classifier handling for %s", tc.fields)
+		}
+		if tc.allow {
+			if again, err := got.ForClaudeCLI(); err != nil || string(again.JSON) != raw {
+				t.Fatal("second filter changed the policy")
+			}
+		}
+	}
+}

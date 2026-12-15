@@ -88,7 +88,7 @@ func safeguardsProcessFixture() {
 	if !deniedLocalTools {
 		os.Exit(3)
 	}
-	for _, key := range []string{"MAX_THINKING_TOKENS", "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING", "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS", "DISABLE_PROMPT_CACHING"} {
+	for _, key := range []string{"MAX_THINKING_TOKENS", "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING", "DISABLE_PROMPT_CACHING"} {
 		if _, ok := os.LookupEnv(key); ok {
 			os.Exit(3)
 		}
@@ -121,8 +121,12 @@ func safeguardsProcessFixture() {
 	var native struct {
 		Messages json.RawMessage `json:"messages"`
 		System   json.RawMessage `json:"system"`
+		Context  json.RawMessage `json:"context_management"`
 	}
 	_ = json.Unmarshal([]byte(settings.Env["CLAUDE_CODE_EXTRA_BODY"]), &native)
+	if len(native.Context) != 0 || os.Getenv("CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS") != "1" {
+		os.Exit(3)
+	}
 	prompt := []byte(native.Messages)
 	if strings.Contains(string(prompt), "caller-result") {
 		if !bytes.Contains(extra.Safeguards[0], []byte("second-context")) {

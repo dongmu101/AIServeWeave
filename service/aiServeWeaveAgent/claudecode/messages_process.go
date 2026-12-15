@@ -285,9 +285,12 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 		}
 	}
 	if native {
-		// Without a caller policy, suppress the CLI's automatic clear_thinking
-		// edit. It conflicts with disabled and between_tools thinking.
-		extra["context_management"] = json.RawMessage(`{"edits":[]}`)
+		// Do not force an omitted policy back into the CLI's retry. Suppress
+		// its automatic clear_thinking edit, preserving explicit caller betas below.
+		// 未指定策略时，阻止 CLI 自动编辑思考块，也不强制补回重试时删除的字段。
+		if _, ok := s.request.nativeDocument["context_management"]; !ok {
+			cmd.Env = append(cmd.Env, "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1")
+		}
 		for key, value := range s.request.nativeDocument {
 			extra[key] = value
 		}

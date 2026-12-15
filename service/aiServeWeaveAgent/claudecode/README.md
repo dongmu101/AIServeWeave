@@ -130,6 +130,7 @@ Agent 为后台 CLI 设置 `CLAUDE_CODE_MAX_RETRIES=0`、`CLAUDE_CODE_DISABLE_NO
 - 客户端协议头只保留日期格式的 `anthropic-version` 和符合名称规则的 `anthropic-beta` 列表。其他 `anthropic-*` 扩展头不写入 `ANTHROPIC_CUSTOM_HEADERS`。
 - 不传调用方 `metadata`、会话或设备标识、IP、时区、定位和 [web_search 的 user_location](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool)。兼容桥接只读取内部布尔标记 `aisw_chat_completions`，不会写入 CLI 设置。CLI 可生成自己的账户或会话元数据。保留指定推理处理区域的 `inference_geo`。
 - Gateway 根据原始 Messages 文档校验重复键，避免模型后缀和缓存改写掩盖重复字段。普通结构化字段中的代理来源地址、语言和地区信息会被移除，包括 `X-Envoy-External-Address`、`CF-Timezone` 和 `client_language` 等。未列入允许列表的顶层字段、重复 JSON 键、无效协议选择以及 `safeguards` 中识别出的客户端信息会导致请求在派发或启动进程前被拒绝。拒绝信息不回显字段值。新增上游选项时同步检查允许列表及测试。
+- 仅在 `safeguards[0].classifier_context.rule_roots.session` 处接受以 `/` 或 Windows 盘符加路径分隔符开头、无 ASCII 控制字符（0–31）的字符串。该字段是权限规则根目录，会随策略发送给订阅上游，可能包含客户端目录名。其他位置的会话字段仍按原规则过滤。Gateway 和 Agent 都需要更新。
 - 提示词、工具输入、工具定义中的 JSON Schema 和附件属于推理内容，系统不扫描或替换其中的地址、地名和时间。部署边界及宿主机时区见 [Agent 隐私设置](../README.md#claude-code-隐私设置)。
 
 ## Claude Code auto 服务端安全检查
@@ -138,7 +139,7 @@ Agent 为后台 CLI 设置 `CLAUDE_CODE_MAX_RETRIES=0`、`CLAUDE_CODE_DISABLE_NO
 
 带 `safeguards` 时，Agent 将调用方的 `classifier_context`、结构化历史、工具和缓存标记一并交给 CLI，转发实际返回的 `safeguard_results`。本机 CLI 保持 `dontAsk`、空工具与空 MCP 配置，工具由调用方执行。在本机启用 `auto` 会让 CLI 用自己的消息和策略上下文覆盖调用方文档。客户端仍按下文配置服务端检查。
 
-原生路径也不运行兼容路径的附件转换、历史渲染、`--effort` / `--thinking-display` 参数映射，或关闭 adaptive、beta 与缓存的环境设置；推理配置直接取自原生请求体。图片、PDF 和文本来源等原生内容由上游校验。Office MIME 与 `video` 是本平台扩展，在此路径不会自动转换；调用方须在生成安全上下文之前准备上游支持的原生内容，不能在策略生成后改写被检查的历史。`model` 按路由选择真实模型，`stream` 在内部设为 `true`，通过[客户端信息隔离](#客户端信息隔离)的推理字段保持原始结构。
+原生路径也不运行兼容路径的附件转换、历史渲染、`--effort` / `--thinking-display` 参数映射，或关闭 adaptive 与缓存的环境设置。推理配置取自原生请求体，未指定上下文管理策略时限制 CLI 自动添加的实验选项。图片、PDF 和文本来源等原生内容由上游校验。Office MIME 与 `video` 是本平台扩展，在此路径不会自动转换；调用方须在生成安全上下文之前准备上游支持的原生内容，不能在策略生成后改写被检查的历史。`model` 按路由选择真实模型，`stream` 在内部设为 `true`，通过[客户端信息隔离](#客户端信息隔离)的推理字段保持原始结构。
 
 带非空 `safeguards` 时，Gateway 的 `(high)`、数字思考预算及 `[1m]` / `[2m]` 后缀只用于解析路由模型名，不生成、覆盖或删除 `thinking`；思考设置须由调用方放在请求体中。`null` 或空数组继续采用旧路径的后缀语义。
 
@@ -166,7 +167,7 @@ Agent 为后台 CLI 设置 `CLAUDE_CODE_MAX_RETRIES=0`、`CLAUDE_CODE_DISABLE_NO
 
 - 调用方提供的 `system`、工具历史、缓存标记、思考与压缩策略进入 `CLAUDE_CODE_EXTRA_BODY`。Agent 不再合并 CLI 生成的身份块、计费头或用户 ID。CLI 可能自行补充或调整字段，实际行为需要按版本验证。
 - 结构化历史、思考块与签名、上游工具 ID（不再改写成 `toolu_aisw_…`）原样往返；JSON 聚合保留内容块与 delta 扩展、`context_management` 结果。
-- 未提供 `context_management` 时，使用空 `edits` 数组，防止 CLI 自动添加的 `clear_thinking_20251015` 与关闭思考或 `between_tools` 冲突。调用方明确设置的策略优先。
+- 未提供 `context_management` 时，Agent 不填入空策略，并设置 `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1`，防止 CLI 自动添加思考块清理策略。此开关会影响 CLI 自动启用的其他实验选项。调用方指定的 beta 和安全检查所需的 beta 仍显式传递。已提供 `context_management` 的原生请求保留原有处理逻辑。
 - 每轮独立：本地工具与 MCP 注册表为空，遇到 `tool_use` 即停止本轮 CLI，下一轮请求携带完整历史，可跨副本、可重试，不需要 Redis 续接记录，也没有每回合 64 个工具 ID 的限制。代价是每个工具回合都新开一次 CLI 进程。
 - 空 `safeguards` 不转发。没有 `tools` 时向上游发送空数组。工具定义、`tool_choice` 和历史工具引用遵循[工具名称规则](#cli-版本与工具隔离)，回复始终使用客户端声明的名称。
 - 本平台附件扩展仍可用：视频与 PDF 以外的 base64 文档（Office、文本文件）在发送前由 Agent 按「Messages 文件与视频输入」转换为上游接受的文本、图片或 PDF 内容块，转换只替换这些块本身，其他块保持原始字段；被替换块的 `cache_control` 移到转换结果最后一块上。原生 PDF、`text` 来源文档与图片不经转换。工具结果中的文档同样按顶层内容转换，因为上游接受工具结果里的文档。带 `safeguards` 的请求仍不做任何转换。

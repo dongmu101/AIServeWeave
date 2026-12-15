@@ -46,11 +46,15 @@ func claudeSafeguardsProcessFixture(_ []byte, extra map[string]json.RawMessage) 
 	var guards []struct {
 		Type    string `json:"type"`
 		Context struct {
-			Round   int    `json:"fixture_round"`
-			Outcome string `json:"fixture_outcome"`
+			Round   int               `json:"fixture_round"`
+			Outcome string            `json:"fixture_outcome"`
+			Roots   map[string]string `json:"rule_roots"`
 		} `json:"classifier_context"`
 	}
 	if json.Unmarshal(extra["betas"], &betas) != nil || !slices.Contains(betas, "future-feature-2099-01-01") || json.Unmarshal(extra["safeguards"], &guards) != nil || len(guards) != 1 || guards[0].Type != "dangerous_tool_use" || !strings.Contains(os.Getenv("ANTHROPIC_CUSTOM_HEADERS"), "anthropic-version: 2023-06-01") {
+		os.Exit(3)
+	}
+	if guards[0].Context.Round > 0 && (guards[0].Context.Roots["session"] != "/work" || extra["context_management"] != nil || !slices.Contains(betas, "dangerous-tool-use-2026-09-03")) {
 		os.Exit(3)
 	}
 	emit := func(event any) {
@@ -207,7 +211,15 @@ func TestClaudeSafeguardsThroughTunnel(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			messages := []any{map[string]any{"role": "user", "content": "request caller tool with server safeguards"}}
 			post := func(replica, round int, key string) (int, []byte) {
-				body, _ := json.Marshal(map[string]any{"model": "claude-sonnet-4-6", "max_tokens": 1024, "stream": tc.stream, "messages": messages, "tools": []any{map[string]any{"name": "read_file", "input_schema": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]string{"type": "string"}}}}}, "safeguards": []any{map[string]any{"type": "dangerous_tool_use", "classifier_context": map[string]any{"v": 1, "fixture_round": round, "fixture_outcome": tc.outcome}}}})
+				classifier := map[string]any{
+					"v": 1, "fixture_round": round, "fixture_outcome": tc.outcome,
+					"rule_roots": map[string]string{"session": "/work"},
+				}
+				body, _ := json.Marshal(map[string]any{
+					"model": "claude-sonnet-4-6", "max_tokens": 1024, "stream": tc.stream, "messages": messages,
+					"tools":      []any{map[string]any{"name": "read_file", "input_schema": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]string{"type": "string"}}}}},
+					"safeguards": []any{map[string]any{"type": "dangerous_tool_use", "classifier_context": classifier}},
+				})
 				req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, servers[replica].URL+"/v1/messages?beta=true", bytes.NewReader(body))
 				req.Header.Set("X-Api-Key", key)
 				req.Header.Set("Content-Type", "application/json")

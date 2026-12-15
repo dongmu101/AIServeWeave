@@ -32,6 +32,11 @@ func rejectClaudeDocument(reason claudeFilterReason) (MessagesRequest, error) {
 var claudeKeySeparators = strings.NewReplacer("_", "", "-", "", ".", "", " ", "")
 var claudeBetaName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,127}$`)
 
+// A classifier's session rule root is a directory, not a session ID.
+// Match the client's path syntax independently of the gateway's OS.
+// 安全策略的 session 规则根目录使用客户端路径语法，与网关操作系统无关。
+var claudeRuleRoot = regexp.MustCompile(`^(?:/|[a-zA-Z]:[\\/])[^\x00-\x1f]*$`)
+
 // ForClaudeCLI removes caller context before dispatch and again at the process
 // boundary. The original request remains available for other runtime kinds.
 // ForClaudeCLI 在隧道发送前和进程启动前分别隔离调用方信息，不修改其他候选使用的原始请求。
@@ -127,7 +132,14 @@ func (f *claudeDocumentFilter) copyMember(parent string, objectStart int64, root
 		// Never silently rewrite an opaque safety policy.
 		if policy {
 			if key == "session" && f.in.StackPointer() == "/safeguards/0/classifier_context/rule_roots/session" {
-				return claudeFilterReason("safeguards_rule_roots_session")
+				path, err := f.in.ReadToken()
+				if err != nil || path.Kind() != '"' || !claudeRuleRoot.MatchString(path.String()) {
+					return claudeFilterReason("safeguards_rule_roots_session")
+				}
+				if err := f.out.WriteToken(jsontext.String(key)); err != nil {
+					return err
+				}
+				return f.out.WriteToken(path)
 			}
 			return claudeFilterReason("safeguards_client_context")
 		}
