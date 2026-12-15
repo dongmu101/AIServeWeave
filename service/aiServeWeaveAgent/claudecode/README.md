@@ -93,6 +93,7 @@ claude --bare --print --model claude-sonnet-4-6 --tools Read,Edit --allowedTools
   - 其他别名有 `pwsh` → `PowerShell`、`fetch_webpage` → `WebFetch`、`manage_todo_list` → `TodoWrite`。
 - 没有对应项时保留原名，包括 `get_weather` 和客户端已有的 MCP 工具名。多个名称映射到同一名称时，冲突组全部保留原名，其余工具照常映射。顺序变化不影响映射。
 - 原生回合同步处理工具定义、指定工具、历史调用和工具引用。返回工具调用和搜索引用时还原客户端名称，保留 ID、参数及扩展字段。带版本类型的 API 工具保留协议原名。带 `safeguards` 的请求保留原始名称，防止与策略上下文不一致。
+- 使用 [工具结果清理](https://platform.claude.com/docs/en/build-with-claude/context-editing) 时，`clear_tool_uses_20250919` 的 `context_management.edits[].exclude_tools` 与本次请求的工具定义使用相同映射。例如 `read_file` 映射为 `Read` 时，排除名单也会发出 `Read`。未声明的名称和其他策略保持原样。
 - 原生回复优先精确还原。若上游只改变了官方名称的大小写，且本次请求中只有一个工具与它对应，也能还原。例如客户端声明 `fetch_webpage`，收到 `webfetch` 时仍返回 `fetch_webpage`。冲突组、未知名称、带版本的工具、`EndConversation` 和 MCP 名称均不做大小写容错。兼容桥接仍严格核对 MCP 名称。
 - 工具名称规则不读取身份提示词，不会新增工具、启用本地执行权限或发起额外请求。
 

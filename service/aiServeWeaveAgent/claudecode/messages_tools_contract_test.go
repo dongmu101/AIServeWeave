@@ -23,7 +23,15 @@ import (
 // TestNativeCLICallerToolIsolationContract 用真实 CLI 与回环 API 验证调用方工具不会在 Agent 执行。
 func TestNativeCLICallerToolIsolationContract(t *testing.T) {
 	program := installedContractCLI(t)
-	for name, upstream := range map[string]string{"Bash": "Bash", "Read": "Read", "Write": "Write", "read": "Read", "read_file": "Read", "bash": "Bash", "web_fetch": "WebFetch", "ToolSearch": "ToolSearch", "future_cli_tool": "future_cli_tool", "mcp__fixture__future": "mcp__fixture__future"} {
+	for name, upstream := range map[string]string{
+		"Bash": "Bash", "Read": "Read", "Write": "Write", "ToolSearch": "ToolSearch",
+		"read": "Read", "bash": "Bash", "web_fetch": "WebFetch",
+		"end_conversation": "EndConversation", "propose_skills": "propose_skills",
+		"read_file": "Read", "write_file": "Write", "edit_file": "Edit",
+		"grep_search": "Grep", "file_search": "Glob", "fetch_webpage": "WebFetch",
+		"pwsh": "PowerShell", "manage_todo_list": "TodoWrite",
+		"future_cli_tool": "future_cli_tool", "mcp__fixture__future": "mcp__fixture__future",
+	} {
 		t.Run(name, func(t *testing.T) {
 			marker := filepath.Join(t.TempDir(), "must-not-be-executed")
 			input := map[string]string{"command": "printf fixture > '" + strings.ReplaceAll(marker, "'", "'\\''") + "'"}
@@ -40,12 +48,16 @@ func TestNativeCLICallerToolIsolationContract(t *testing.T) {
 				}
 				calls.Add(1)
 				var document struct {
-					Tools []struct{ Name string } `json:"tools"`
+					Tools   []struct{ Name string } `json:"tools"`
+					Context json.RawMessage         `json:"context_management"`
 				}
 				if json.NewDecoder(request.Body).Decode(&document) != nil || len(document.Tools) != 1 || document.Tools[0].Name != upstream {
 					t.Errorf("upstream tool definition did not use %q", upstream)
 					w.WriteHeader(http.StatusBadRequest)
 					return
+				}
+				if canonical(document.Context) != canonical(toolClearingPolicy(upstream)) {
+					t.Errorf("expected exclude_tools to match %q, got %s", upstream, document.Context)
 				}
 				var wire bytes.Buffer
 				fixtureRound(&wire, "caller-only-id", "")
@@ -80,12 +92,16 @@ func TestNativeCLICallerToolIsolationContract(t *testing.T) {
 			r.bridge.env = env
 			document, _ := json.Marshal(map[string]any{
 				"model": "claude-opus-5-5", "max_tokens": 1024,
-				"messages": []any{map[string]string{"role": "user", "content": "fixture"}},
-				"tools":    []any{map[string]any{"name": name, "input_schema": map[string]any{"type": "object", "additionalProperties": true}}},
+				"context_management": toolClearingPolicy(name),
+				"messages":           []any{map[string]string{"role": "user", "content": "fixture"}},
+				"tools":              []any{map[string]any{"name": name, "input_schema": map[string]any{"type": "object", "additionalProperties": true}}},
 			})
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
-			stream, err := r.Messages(ctx, runtime.MessagesRequest{Model: "claude-opus-5-5", Native: true, TenantID: "t", KeyID: "k", JSON: document})
+			stream, err := r.Messages(ctx, runtime.MessagesRequest{
+				Model: "claude-opus-5-5", Native: true, TenantID: "t", KeyID: "k",
+				JSON: document, BetaFeatures: "context-management-2025-06-27",
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -125,4 +141,10 @@ func TestNativeCLICallerToolIsolationContract(t *testing.T) {
 			}
 		})
 	}
+}
+
+func toolClearingPolicy(name string) map[string]any {
+	return map[string]any{"edits": []any{map[string]any{
+		"type": "clear_tool_uses_20250919", "exclude_tools": []string{name},
+	}}}
 }

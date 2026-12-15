@@ -248,6 +248,48 @@ func (a toolAliases) native(extra map[string]any) {
 	if raw, ok := extra["tool_choice"].(json.RawMessage); ok && json.Unmarshal(raw, &choice) == nil && toolNameLookup(a.name).field(choice, "name") {
 		extra["tool_choice"] = choice
 	}
+	if raw, ok := extra["context_management"].(json.RawMessage); ok {
+		extra["context_management"] = a.contextManagement(raw)
+	}
+}
+
+// Only the tool clearing policy refers to names in the request's tool list.
+// 仅改写工具清理策略中的排除名单，其他策略和扩展字段保持原样。
+func (a toolAliases) contextManagement(raw json.RawMessage) json.RawMessage {
+	var policy toolObject
+	var edits []toolObject
+	if json.Unmarshal(raw, &policy) != nil || json.Unmarshal(policy["edits"], &edits) != nil {
+		return raw
+	}
+	changed := false
+	for _, edit := range edits {
+		var kind string
+		var names []json.RawMessage
+		if json.Unmarshal(edit["type"], &kind) != nil || kind != "clear_tool_uses_20250919" ||
+			json.Unmarshal(edit["exclude_tools"], &names) != nil {
+			continue
+		}
+		renamed := false
+		for i, value := range names {
+			var name string
+			if json.Unmarshal(value, &name) != nil {
+				continue
+			}
+			if alias, ok := a[name]; ok {
+				names[i] = mustMarshal(alias)
+				renamed = true
+			}
+		}
+		if renamed {
+			edit["exclude_tools"] = mustMarshal(names)
+			changed = true
+		}
+	}
+	if !changed {
+		return raw
+	}
+	policy["edits"] = mustMarshal(edits)
+	return mustMarshal(policy)
 }
 
 func (a toolNameLookup) event(raw json.RawMessage) json.RawMessage {
