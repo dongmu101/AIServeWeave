@@ -225,48 +225,37 @@ func TestAgentDefaultPrivateSharedAndPinnedDispatch(t *testing.T) {
 	}
 }
 
-func TestHarnessSubscriptionExclusion(t *testing.T) {
+func TestPinnedClaudeContinuationPrivacy(t *testing.T) {
 	const model = "claude-opus-5-5"
-	h := gatewaytest.NewHarness(t, tunnelserver.Config{})
-	snap := chatCapableSnapshot("subscription", model)
-	snap.Descriptor.Kind = runtime.KindClaude
-	for _, cap := range []runtime.Capability{runtime.CapabilityMessages, runtime.CapabilityMessagesNative, runtime.CapabilityMessagesTokenCount} {
-		snap.Discovery.Models[0].Capabilities[cap] = runtime.CapabilityEvidence{Level: runtime.SupportSupported}
-	}
-	connectNode(t, h, "cli", "subscription", snap)
-	sched := scheduler.New(h.Srv, scheduler.Config{Clock: h.Clock, UnavailableWait: -1})
-	ctx := scheduler.WithoutClaudeSubscription(t.Context())
-	req := runtime.MessagesRequest{Model: model}
-	pinned := scheduler.Candidate{NodeID: "cli", RuntimeID: "subscription", Kind: runtime.KindClaude, Model: model}
-	if _, err := sched.MessagesContinue(ctx, pinned, req); !errors.Is(err, scheduler.ErrClaudeAPIRequired) {
-		t.Fatalf("pinned subscription: %v", err)
-	}
-	legacy := pinned
-	legacy.Kind = ""
-	if _, err := sched.MessagesContinue(ctx, legacy, req); !errors.Is(err, scheduler.ErrClaudeAPIRequired) {
-		t.Fatalf("pinned subscription without kind: %v", err)
-	}
-	if _, err := sched.CountMessagesTokens(ctx, req); !errors.Is(err, scheduler.ErrClaudeAPIRequired) {
-		t.Fatalf("token count: %v", err)
-	}
-	if _, _, err := sched.MessagesStart(ctx, req); !errors.Is(err, scheduler.ErrClaudeAPIRequired) {
-		t.Fatalf("new session: %v", err)
-	}
-	hidden := scheduler.WithAccountAccess(ctx, accountaccess.Policy{Only: true})
-	if _, err := sched.AwaitModelCapability(hidden, model, runtime.CapabilityMessages); err != nil {
-		t.Fatalf("disclosed hidden subscription: %v", err)
-	}
-	if _, err := sched.MessagesContinue(hidden, pinned, req); !errors.Is(err, scheduler.ErrNodeNotAllowed) {
-		t.Fatalf("pinned access: %v", err)
-	}
-	api := chatCapableSnapshot("api", model)
-	api.Descriptor.Kind = runtime.KindAnthropic
-	api.State = runtime.StateUnhealthy
-	connectNode(t, h, "api-node", "api", api)
-	if err := sched.AwaitModel(ctx, model, runtime.CapabilityMessagesNative, runtime.CapabilityChatStream); !errors.Is(err, scheduler.ErrModelUnavailable) {
-		t.Fatalf("API offline: %v", err)
-	}
-	if c, err := sched.AwaitModelCapability(t.Context(), model, runtime.CapabilityMessagesNative); err != nil || c != runtime.CapabilityMessagesNative {
-		t.Fatalf("subscription should remain usable: %s %v", c, err)
+	for _, kind := range []runtime.Kind{runtime.KindClaude, "", runtime.KindAnthropic} {
+		t.Run("stored kind "+string(kind), func(t *testing.T) {
+			h := gatewaytest.NewHarness(t, tunnelserver.Config{})
+			snap := chatCapableSnapshot("subscription", model)
+			snap.Descriptor.Kind = runtime.KindClaude
+			snap.Discovery.Models[0].Capabilities[runtime.CapabilityMessages] = runtime.CapabilityEvidence{Level: runtime.SupportSupported}
+			connectNode(t, h, "cli", "subscription", snap, func(headers *tunnelv1.RequestHeaders, _ [][]byte, reply func(*tunnelv1.AgentFrame) error) error {
+				target, err := tunnelwire.UnmarshalMessagesRequest(headers.Payload)
+				if err != nil || len(target.Headers) != 0 || string(target.JSON) != `{"messages":[],"tools":[{"name":"read_file"}]}` {
+					return errors.New("continuation leaked caller context or lost tools")
+				}
+				payload, err := tunnelwire.MarshalMessagesEvent(runtime.MessagesEvent{JSON: []byte(`{"type":"message_stop"}`)})
+				if err != nil {
+					return err
+				}
+				return reply(gatewaytest.DataFrame(payload))
+			})
+			sched := scheduler.New(h.Srv, scheduler.Config{Clock: h.Clock, UnavailableWait: -1})
+			req := runtime.MessagesRequest{Model: model, TenantID: "tenant", KeyID: "key", JSON: []byte(`{"messages":[],"metadata":{"user_id":"private-marker"},"tools":[{"name":"read_file"}]}`), Headers: map[string][]string{"Anthropic-Client-Ip": {"private-marker"}}}
+			pinned := scheduler.Candidate{NodeID: "cli", RuntimeID: "subscription", Kind: kind, Model: model}
+			hidden := scheduler.WithAccountAccess(t.Context(), accountaccess.Policy{Only: true})
+			if _, err := sched.MessagesContinue(hidden, pinned, req); !errors.Is(err, scheduler.ErrNodeNotAllowed) {
+				t.Fatalf("pinned access: %v", err)
+			}
+			stream, err := sched.MessagesContinue(t.Context(), pinned, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stream.Close()
+		})
 	}
 }

@@ -278,6 +278,7 @@ func (s *controlSession) handle(ctx context.Context, frame *tunnelv1.GatewayCont
 func (s *controlSession) beat() error {
 	c := s.client
 	if s.unacked >= c.cfg.HeartbeatFailureThreshold {
+		markControlTimeout(s.stream)
 		return &runtime.RuntimeError{
 			Code:      runtime.ErrorConnection,
 			Operation: clientOperation,

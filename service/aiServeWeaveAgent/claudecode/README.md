@@ -81,7 +81,7 @@ claude --bare --print --model claude-sonnet-4-6 --tools Read,Edit --allowedTools
 
 客户端工具权限由调用方管理。上述 `--bare` 用于连接 Gateway 的客户端；Agent 后端采用 `--restricted`，保留原生订阅登录读取能力。客户端若继续使用本机订阅或其他认证配置，应先隔离客户端配置，避免与 Gateway Key 混用。原生直通无需用户设置 `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1` 或关闭思考、缓存。2.1.346、2.1.347 的默认客户端配置已通过模拟上游的上下文编辑和重试测试。此前真实编程任务使用了关闭实验功能等兼容设置。原生 Messages 的多轮追问目前只有离线测试（假 CLI 进程经真实 mTLS 隧道）覆盖，原版客户端的交互式多轮聊天和完整客户端功能尚未实机验收。
 
-DeepSeek Harness 接入 Claude 请配置 [Gateway 的 API 路由](../../aiServeWeaveGateway/README.md#deepseek-harness-使用-claude-api)。Gateway 识别 Harness 后会从本次候选中排除订阅运行时。本文的 CLI 登录和订阅参数适用于原生 Claude Code 路径。
+DeepSeek Harness 和其他客户端按 [Gateway 的选路规则](../../aiServeWeaveGateway/README.md#deepseek-harness-与其他客户端) 使用获授权的订阅或 API 后端。选中订阅后，Agent 使用相同的工具隔离和客户端信息过滤规则。
 
 ## CLI 版本与工具隔离
 
@@ -91,6 +91,7 @@ DeepSeek Harness 接入 Claude 请配置 [Gateway 的 API 路由](../../aiServeW
 - Agent 还识别以下固定别名。
   - 文件操作有 `read_file` → `Read`、`write_file` → `Write`、`edit_file` → `Edit`。
   - 搜索工具有 `grep_search` → `Grep`、`file_search` → `Glob`。
+  - 委派工具 `subagent` → `Agent`，返回时还原为 `subagent`。分叉工具 `subagent_fork` 保留原名。
   - 其他别名有 `pwsh` → `PowerShell`、`fetch_webpage` → `WebFetch`、`manage_todo_list` → `TodoWrite`。
 - 没有对应项时保留原名，包括 `get_weather` 和客户端已有的 MCP 工具名。多个名称映射到同一名称时，冲突组全部保留原名，其余工具照常映射。顺序变化不影响映射。
 - 原生回合同步处理工具定义、指定工具、历史调用和工具引用。返回工具调用和搜索引用时还原客户端名称，保留 ID、参数及扩展字段。带版本类型的 API 工具保留协议原名。带 `safeguards` 的请求保留原始名称，防止与策略上下文不一致。

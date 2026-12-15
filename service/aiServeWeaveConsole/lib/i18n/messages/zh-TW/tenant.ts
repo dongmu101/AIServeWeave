@@ -944,7 +944,7 @@ const tenant = {
   "tenant.docsClientDeepseekHarnessStep1": "圖形介面：在 Settings → Models 中新增自訂模型 API，協定選 OpenAI Chat Completions，位址填 {code}。",
   "tenant.docsClientDeepseekHarnessStep2": "或使用設定檔：將提供者寫入 {code}（見「cordis.patch.yml」），並將 API Key 放入 {code2} 指定的環境變數。",
   "tenant.docsClientDeepseekHarnessStep3": "執行 {code} 啟動。",
-  "tenant.docsClientDeepseekHarnessNote": "使用 Claude 時，請選擇已設定 API 後端的模型，協定設為 {code}。若提示需要 {code2}，請聯絡管理員開通 API 路由。Harness 不使用 Claude Code 訂閱節點。",
+  "tenant.docsClientDeepseekHarnessNote": "使用 Claude 時，請選擇 {code} 協定。Gateway 依模型路由和帳號權限選擇可用的 Claude Code 訂閱或 API 後端。若另設標題模型，請確認也有權使用它。",
   "tenant.docsClientCcSwitchTagline": "桌面應用程式，一鍵匯入提供者設定",
   "tenant.docsClientCcSwitchStep1": "安裝 CC Switch 桌面應用程式。",
   "tenant.docsClientCcSwitchStep2": "（選填）在下方填入 API Key，再點擊匯入按鈕：Claude Code 使用 {code}，Codex 使用 {code2}。",

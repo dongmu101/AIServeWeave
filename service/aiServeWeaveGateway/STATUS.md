@@ -1,8 +1,8 @@
 # aiserveweave-gateway
 
-## Harness 订阅隔离（2026-12-15）
+## Harness 与其他客户端统一选路（2026-12-15）
 
-[选路规则](README.md#deepseek-harness-使用-claude-api) 已通过模拟隧道测试，覆盖标题、流式工具调用、API 离线、账号权限、续接、计数和原生 CLI 对照。仅能使用订阅时，Harness 会收到明确的 API 路由配置提示。真实生产 API 请求和计费尚未验收。
+[选路规则](README.md#deepseek-harness-与其他客户端) 已通过模拟隧道测试，覆盖订阅单独可用、仅 API、混合后端、标题、流式工具调用、Chat、Responses、计数和未知模型。旧工具会话即使缺少运行时类型或类型已过期，也会根据当前订阅节点过滤客户端元数据与扩展头。生产尚未验收。
 
 ## Messages 节点不可用日志（2026-12-15）
 

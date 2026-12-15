@@ -2,9 +2,13 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
-## DeepSeek Harness 与 Claude 订阅分流（2026-12-15）
+## Agent 隧道控制流无应答（2026-12-15）
 
-[Gateway](service/aiServeWeaveGateway/README.md#deepseek-harness-使用-claude-api) 为已识别的 Harness 请求排除 Claude 订阅节点。Claude 5.5 的 [API 适配器](common/runtime/anthropic/README.md) 保留自适应思考。控制台更新了接入说明。需升级 Gateway 和提供该 API 的 Agent，并配置可用的 API 路由。离线回归及针对性竞态测试通过，尚未部署或进行生产验收。
+修复启用[网络直连兜底](service/aiServeWeaveAgent/README.md#网络直连兜底)后，心跳或 HelloAck 超时仍反复使用原路径的问题。仅需更新 Agent。已本地验证重连行为，生产大请求传输尚未验收。
+
+## DeepSeek Harness 与其他客户端的 Claude 选路（2026-12-15）
+
+[Gateway](service/aiServeWeaveGateway/README.md#deepseek-harness-与其他客户端) 恢复按权限和模型能力选择订阅或 API 后端，补齐旧工具会话的隐私过滤。更新 Gateway 可解除先前的 Harness 400。更新 [Agent](service/aiServeWeaveAgent/claudecode/README.md#cli-版本与工具隔离) 增加 `subagent` 工具名映射。保留 [Claude 5.5 API 自适应思考](common/runtime/anthropic/README.md) 和订阅限流退避。模拟隧道和本机 CLI 回环测试通过，尚未部署此次修复，真实订阅 429 仍待验收。
 
 ## Claude Code 订阅 429（2026-12-15）
 

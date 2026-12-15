@@ -469,6 +469,8 @@ enum ReplicaState {
 
 #### 重连分段耗时
 
+启用 `gateway.direct_fallback` 后，即使 gRPC 状态仍为 `READY`，等待 HelloAck 超时或连续心跳应答缺失达到阈值也会标记当前路径失效。旧槽退出后，下一次 Control 重连按原退避切换 `default` 和 `direct`。普通对端 EOF 不触发这项切换。未开启兜底时沿用原路径重连。
+
 Agent 在 `tunnel connected` 和建连失败日志中记录 `connect_timing`。按 `endpoint` 筛选同一副本，JSON 日志的耗时单位为纳秒。
 
 | 字段 | 含义 |

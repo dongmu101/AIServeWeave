@@ -775,6 +775,7 @@ func (c *Client) handshake(ctx context.Context, stream ControlStream, reader *co
 		return c.streamError("await hello ack", err)
 	case <-timer:
 		timing.endPhase(c.clock, ackStart)
+		markControlTimeout(stream)
 		return &runtime.RuntimeError{
 			Code:      runtime.ErrorTimeout,
 			Operation: clientOperation,

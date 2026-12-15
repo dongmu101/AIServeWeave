@@ -1,5 +1,13 @@
 # 7x-agent
 
+## 隧道控制流无应答（2026-12-15）
+
+已启用[网络直连兜底](README.md#网络直连兜底)时，HelloAck 超时或心跳应答连续缺失达到阈值，下一次重连会尝试另一条网络路径。模拟无应答与正常 EOF 的回归测试、隧道包竞态测试通过。未部署，实际跨网图片传输仍待验收。
+
+## Claude 客户端工具与隐私（2026-12-15）
+
+[工具名称规则](claudecode/README.md#cli-版本与工具隔离) 增加 `subagent` 与 `Agent` 的双向映射。Claude Code 2.1.346、2.1.347 的本机回环测试覆盖 28 组工具名称、上下文排除名单、工具参数和客户端信息过滤。未使用真实订阅。解除 Harness 选路限制需更新 Gateway。
+
 ## Claude 5.5 API 适配（2026-12-15）
 
 [Anthropic API 适配器](../../common/runtime/anthropic/README.md) 将 Opus、Sonnet、Haiku 5.5 无显式预算的思考请求转换为 adaptive。已通过本机 JSON、流式和 Gateway 隧道模拟测试。生产尚未验收。需要更新承载 API 的 Agent，订阅 CLI 的身份、计费及隐私处理没有变动。

@@ -143,7 +143,7 @@ codex`,
       { text: "tenant.docsClientDeepseekHarnessStep2", codes: ["$DSH_HOME/profiles/web/cordis.patch.yml", "apiKeyEnv"] },
       { text: "tenant.docsClientDeepseekHarnessStep3", codes: ["npx @deepseek-ai/dsh web"] },
     ],
-    note: { tone: "caution", text: "tenant.docsClientDeepseekHarnessNote", codes: ["anthropic-messages", "API route"] },
+    note: { tone: "caution", text: "tenant.docsClientDeepseekHarnessNote", codes: ["anthropic-messages"] },
     tabs: [
       {
         key: "yaml",

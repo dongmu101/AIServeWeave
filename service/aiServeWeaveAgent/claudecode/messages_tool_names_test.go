@@ -179,12 +179,13 @@ func TestMCPNamesIndependentOfOrder(t *testing.T) {
 
 func TestClientToolAliases(t *testing.T) {
 	req := messagesRequest{Tools: []bridgeTool{
-		{Name: "pwsh"}, {Name: "grep_search"}, {Name: "file_search"},
+		{Name: "subagent"}, {Name: "subagent_fork"}, {Name: "pwsh"}, {Name: "grep_search"}, {Name: "file_search"},
 		{Name: "fetch_webpage"}, {Name: "manage_todo_list"},
 		{Name: "run_in_terminal"}, {Name: "apply_patch"}, {Name: "create_file"}, {Name: "list_dir"}, {Name: "find"},
 	}}
 	want := toolAliases{
-		"pwsh": "PowerShell", "grep_search": "Grep", "file_search": "Glob",
+		"subagent": "Agent",
+		"pwsh":     "PowerShell", "grep_search": "Grep", "file_search": "Glob",
 		"fetch_webpage": "WebFetch", "manage_todo_list": "TodoWrite",
 	}
 	got := req.toolAliases()
@@ -206,6 +207,7 @@ func TestToolNameConflictsAndProtocolTools(t *testing.T) {
 		{Name: "web_search", Type: "web_search_20250305"}, {Name: "mcp__fs__list"}, {Name: "bash", Type: "bash_20250124"},
 		{Name: "run_shell"}, {Name: "web_fetch", Type: "custom"},
 		{Name: "grep_search"}, {Name: "grep"}, {Name: "file_search"}, {Name: "Glob"},
+		{Name: "subagent"}, {Name: "Agent"},
 	}}
 	for range 2 {
 		got := req.toolAliases()

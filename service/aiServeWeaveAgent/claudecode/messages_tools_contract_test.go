@@ -25,7 +25,9 @@ func TestNativeCLICallerToolIsolationContract(t *testing.T) {
 	program := installedContractCLI(t)
 	for name, upstream := range map[string]string{
 		"Bash": "Bash", "Read": "Read", "Write": "Write", "ToolSearch": "ToolSearch",
-		"read": "Read", "bash": "Bash", "web_fetch": "WebFetch",
+		"read": "Read", "write": "Write", "edit": "Edit", "bash": "Bash", "web_fetch": "WebFetch",
+		"glob": "Glob", "grep": "Grep", "web_search": "WebSearch",
+		"subagent": "Agent", "subagent_fork": "subagent_fork", "send_message": "SendMessage", "todo_write": "TodoWrite",
 		"end_conversation": "EndConversation", "propose_skills": "propose_skills",
 		"read_file": "Read", "write_file": "Write", "edit_file": "Edit",
 		"grep_search": "Grep", "file_search": "Glob", "fetch_webpage": "WebFetch",
@@ -47,14 +49,26 @@ func TestNativeCLICallerToolIsolationContract(t *testing.T) {
 					return
 				}
 				calls.Add(1)
-				var document struct {
-					Tools   []struct{ Name string } `json:"tools"`
-					Context json.RawMessage         `json:"context_management"`
+				raw, err := io.ReadAll(request.Body)
+				if err != nil || bytes.Contains(raw, []byte("private-marker")) || request.Header.Get("Anthropic-Client-Ip") != "" {
+					t.Error("unexpected caller context or unreadable CLI request")
+					w.WriteHeader(http.StatusBadRequest)
+					return
 				}
-				if json.NewDecoder(request.Body).Decode(&document) != nil || len(document.Tools) != 1 || document.Tools[0].Name != upstream {
+				var document struct {
+					Tools []struct {
+						Name   string
+						Schema struct{ Properties map[string]json.RawMessage } `json:"input_schema"`
+					} `json:"tools"`
+					Context json.RawMessage `json:"context_management"`
+				}
+				if json.Unmarshal(raw, &document) != nil || len(document.Tools) != 1 || document.Tools[0].Name != upstream {
 					t.Errorf("upstream tool definition did not use %q", upstream)
 					w.WriteHeader(http.StatusBadRequest)
 					return
+				}
+				if document.Tools[0].Schema.Properties["location"] == nil {
+					t.Error("privacy filter removed a caller tool parameter")
 				}
 				if canonical(document.Context) != canonical(toolClearingPolicy(upstream)) {
 					t.Errorf("expected exclude_tools to match %q, got %s", upstream, document.Context)
@@ -92,15 +106,21 @@ func TestNativeCLICallerToolIsolationContract(t *testing.T) {
 			r.bridge.env = env
 			document, _ := json.Marshal(map[string]any{
 				"model": "claude-opus-5-5", "max_tokens": 1024,
+				"metadata":           map[string]string{"user_id": "private-marker"},
+				"timezone":           "private-marker",
 				"context_management": toolClearingPolicy(name),
 				"messages":           []any{map[string]string{"role": "user", "content": "fixture"}},
-				"tools":              []any{map[string]any{"name": name, "input_schema": map[string]any{"type": "object", "additionalProperties": true}}},
+				"tools": []any{map[string]any{"name": name, "input_schema": map[string]any{
+					"type": "object", "additionalProperties": true,
+					"properties": map[string]any{"location": map[string]string{"type": "string"}},
+				}}},
 			})
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
 			stream, err := r.Messages(ctx, runtime.MessagesRequest{
 				Model: "claude-opus-5-5", Native: true, TenantID: "t", KeyID: "k",
 				JSON: document, BetaFeatures: "context-management-2025-06-27",
+				Headers: http.Header{"Anthropic-Client-Ip": {"private-marker"}},
 			})
 			if err != nil {
 				t.Fatal(err)

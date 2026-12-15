@@ -12,6 +12,7 @@ import (
 	"AIServeWeave/common/runtime/anthropic"
 	"AIServeWeave/common/tunnelwire"
 	"AIServeWeave/service/aiServeWeaveGateway/httpapi"
+	"AIServeWeave/service/aiServeWeaveGateway/internal/gatewaytest"
 )
 
 func TestHarnessMessagesRouting(t *testing.T) {
@@ -23,25 +24,44 @@ func TestHarnessMessagesRouting(t *testing.T) {
 	for _, tc := range []struct {
 		name, agent, attribution, body string
 		api                            rt.Kind
+		apiOnly                        bool
 		status                         int
 		want                           string
 	}{
-		{"title", dsh, "", title, rt.KindAnthropic, 200, "answer to: Generate a title"},
-		{"streamed tool call", "DeepSeek-Harness/0.3.0-rc.1", "", main, rt.KindAnthropicCompatible, 200, "call_abc"},
-		{"plugin", cli, dsh, title, rt.KindAnthropic, 200, "answer to: Generate a title"},
-		{"subscription only", dsh, "", title, "", 400, "API route"},
-		{"subscription only stream", dsh, "", main, "", 400, "API route"},
-		{"CLI unaffected", cli, "", title, rt.KindAnthropic, 200, "msg_1"},
-		{"SDK unaffected", "other-deepseek-harness/1", "", title, rt.KindAnthropic, 200, "msg_1"},
-		{"unrelated attribution", cli, "other-product/1", title, rt.KindAnthropic, 200, "msg_1"},
-		{"unknown model", dsh, "", strings.Replace(title, model, "unknown", 1), "", 404, "not available"},
+		{"title", dsh, "", title, rt.KindAnthropic, true, 200, "answer to: Generate a title"},
+		{"streamed tool call", "DeepSeek-Harness/0.3.0-rc.1", "", main, rt.KindAnthropicCompatible, true, 200, "call_abc"},
+		{"plugin", cli, dsh, title, rt.KindAnthropic, false, 200, "msg_1"},
+		{"subscription only", dsh, "", title, "", false, 200, "msg_1"},
+		{"subscription only stream", dsh, "", strings.Replace(main, "get_weather", "read", 1), "", false, 200, `"name":"read"`},
+		{"both routes", dsh, "", title, rt.KindAnthropic, false, 200, "msg_1"},
+		{"CLI unaffected", cli, "", title, rt.KindAnthropic, false, 200, "msg_1"},
+		{"SDK unaffected", "other-deepseek-harness/1", "", title, rt.KindAnthropic, false, 200, "msg_1"},
+		{"unrelated attribution", cli, "other-product/1", title, rt.KindAnthropic, false, 200, "msg_1"},
+		{"unknown model", dsh, "", strings.Replace(title, model, "unknown", 1), "", false, 404, "not available"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, h := newServer(t, httpapi.Config{Verifier: acceptingVerifier()})
-			sub := nativeSnapshot("subscription", model, true)
-			sub.Descriptor.Kind = rt.KindClaude
-			events, _, _, _ := nativeScenario(1)
-			connectNode(t, h, "cli", "subscription", sub, messagesEventsHandler(events, nil, nil))
+			if !tc.apiOnly {
+				sub := nativeSnapshot("subscription", model, true)
+				sub.Descriptor.Kind = rt.KindClaude
+				sub.Discovery.Models[0].Capabilities[rt.CapabilityMessagesProtocolHeaders] = rt.CapabilityEvidence{Level: rt.SupportSupported}
+				events, _, _, _ := nativeScenario(1)
+				handle := messagesEventsHandler(events, nil, nil)
+				connectNode(t, h, "cli", "subscription", sub, func(req *tunnelv1.RequestHeaders, body [][]byte, reply func(*tunnelv1.AgentFrame) error) error {
+					got, err := tunnelwire.UnmarshalMessagesRequest(req.Payload)
+					if err != nil || !got.Native || len(got.Headers) != 0 || strings.Contains(string(got.JSON), "private-marker") {
+						return errors.New("caller metadata or headers reached the subscription")
+					}
+					if strings.Contains(tc.body, `"tools"`) {
+						for _, want := range []string{`"name":"read"`, `"system":"custom"`, `"type":"adaptive"`, `"effort":"high"`} {
+							if !strings.Contains(string(got.JSON), want) {
+								return errors.New("subscription lost tool or inference fields")
+							}
+						}
+					}
+					return handle(req, body, reply)
+				})
+			}
 			if tc.api != "" {
 				api := chatCapableSnapshot("api", model)
 				api.Descriptor.Kind = tc.api
@@ -52,13 +72,18 @@ func TestHarnessMessagesRouting(t *testing.T) {
 				}
 				connectNode(t, h, "key", "api", api, handler)
 			}
-			req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/messages", strings.NewReader(tc.body))
+			input := tc.body
+			if !tc.apiOnly {
+				input = strings.Replace(input, "{", `{"metadata":{"user_id":"private-marker"},`, 1)
+			}
+			req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/messages", strings.NewReader(input))
 			if err != nil {
 				t.Fatal(err)
 			}
 			req.Header.Set("X-API-Key", goodKey)
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("User-Agent", tc.agent)
+			req.Header.Set("Anthropic-Client-Ip", "private-marker")
 			if tc.attribution != "" {
 				req.Header.Set("X-DSH-Attribution", tc.attribution)
 			}
@@ -98,14 +123,31 @@ func harnessAPIStream(req *tunnelv1.RequestHeaders, body [][]byte, reply func(*t
 	return toolCallStreamHandler(req, body, reply)
 }
 
-func TestHarnessOtherEndpointsSkipSubscription(t *testing.T) {
-	srv, h := newServer(t, httpapi.Config{Verifier: acceptingVerifier()})
-	sub := nativeSnapshot("subscription", "claude-x", true)
-	sub.Descriptor.Kind = rt.KindClaude
-	sub.Discovery.Models[0].Capabilities[rt.CapabilityMessagesTokenCount] = rt.CapabilityEvidence{Level: rt.SupportSupported}
-	connectNode(t, h, "cli", "subscription", sub, chatHandler)
+func TestHarnessOtherEndpointsUseSubscription(t *testing.T) {
 	for _, path := range []string{"/v1/v1/messages/count_tokens", "/v1/chat/completions", "/v1/responses"} {
 		t.Run(path, func(t *testing.T) {
+			srv, h := newServer(t, httpapi.Config{Verifier: acceptingVerifier(), MessagesSessions: discardingStore{}})
+			sub := nativeSnapshot("subscription", "claude-x", true)
+			sub.Descriptor.Kind = rt.KindClaude
+			events, _, _, _ := nativeScenario(1)
+			handler := messagesEventsHandler(events, nil, nil)
+			want := "toolu_1"
+			if strings.HasSuffix(path, "count_tokens") {
+				// Only runtimes explicitly advertising token counting are eligible.
+				sub.Discovery.Models[0].Capabilities[rt.CapabilityMessagesTokenCount] = rt.CapabilityEvidence{Level: rt.SupportSupported}
+				want = `"input_tokens":23`
+				handler = func(req *tunnelv1.RequestHeaders, _ [][]byte, reply func(*tunnelv1.AgentFrame) error) error {
+					if req.Operation != tunnelv1.Operation_OPERATION_MESSAGES_COUNT_TOKENS {
+						return errors.New("expected token count")
+					}
+					payload, err := tunnelwire.MarshalMessagesTokenCount(rt.MessagesTokenCount{InputTokens: 23})
+					if err != nil {
+						return err
+					}
+					return reply(gatewaytest.DataFrame(payload))
+				}
+			}
+			connectNode(t, h, "cli", "subscription", sub, handler)
 			body := `{"model":"claude-x","messages":[{"role":"user","content":"hi"}]}`
 			if path == "/v1/responses" {
 				body = `{"model":"claude-x","input":"hi"}`
@@ -122,7 +164,7 @@ func TestHarnessOtherEndpointsSkipSubscription(t *testing.T) {
 			}
 			defer resp.Body.Close()
 			b, err := io.ReadAll(resp.Body)
-			if err != nil || resp.StatusCode != 400 || !strings.Contains(string(b), "API route") {
+			if err != nil || resp.StatusCode != 200 || !strings.Contains(string(b), want) {
 				t.Fatalf("unexpected result %d %s %v", resp.StatusCode, clip(string(b)), err)
 			}
 		})

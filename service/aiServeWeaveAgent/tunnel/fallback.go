@@ -166,6 +166,15 @@ type pathStream struct {
 	broken func()
 }
 
+// An application deadline can expire while gRPC still reports READY. Mark
+// only this stream's path. forControl switches after the old slots drain.
+// 应用层超时时 gRPC 仍可能显示 READY。只标记本流的路径，等旧槽退出后再切换。
+func markControlTimeout(stream ControlStream) {
+	if s, ok := stream.(*pathStream); ok {
+		s.broken()
+	}
+}
+
 func (s *pathStream) Recv() (*tunnelv1.GatewayControl, error) {
 	frame, err := s.ControlStream.Recv()
 	if err != nil && matchDisconnect(disconnectCauses, strings.ToLower(err.Error())) == "keepalive_timeout" {

@@ -29,13 +29,13 @@ moderation:
 
 Gateway 选中 `kind: claude` 后，在发送隧道请求前移除客户端元数据、IP、时区、搜索定位及扩展请求头。客户端协议头只传递经过校验的版本和 beta 选择。Gateway 和 Agent 共用过滤规则，按协议位置保留工具参数、动态工具定义和 MCP 工具的禁用配置。两端都需更新，避免旧版本提前删除这些数据。若原始 Messages 文档存在重复键、安全策略含识别出的客户端隐私字段，或出现未经审核的顶层扩展，Gateway 返回 HTTP 400。其他后端继续按各自的协议处理请求。详见 [Agent 客户端信息隔离](../aiServeWeaveAgent/claudecode/README.md#客户端信息隔离)。
 
-## DeepSeek Harness 使用 Claude API
+## DeepSeek Harness 与其他客户端
 
-Harness 的主请求和异步标题请求可能同时使用同一模型。Gateway 在 Messages、Messages 计数、Chat Completions 和 Responses 入口检查 `User-Agent` 与 `X-DSH-Attribution` 的首个产品名。匹配 `deepseek-harness` 时，本请求排除 `kind: claude` 订阅节点，包括排队重选和已有工具续接。其他候选继续遵循模型路由、节点权限和账号租约。这个标识只用于缩小候选范围，不能授予权限。代理移除这两个标识后，请求走原有选路。Gateway 不检查提示词来猜测调用方，也不改写身份或计费信息。
+Harness 的主请求和异步标题请求与其他客户端遵循相同的模型路由、能力、节点权限、账号租约和限额。Gateway 不根据 `User-Agent` 或 `X-DSH-Attribution` 排除订阅节点。已授权且具备所需能力的 `kind: claude` 节点可单独提供服务。只有声明计数能力的运行时才会收到精确计数请求。已有的 [Anthropic API 后端](../../common/runtime/anthropic/README.md) 仍按配置参与选路，按该后端计费。
 
-为 Harness 配置已授权的 [Anthropic API 后端](../../common/runtime/anthropic/README.md)，使用 `kind: anthropic` 或 `kind: anthropic_compatible`，确保公开模型路由指向该后端。客户端使用 Gateway Key 和 `anthropic-messages` 协议，供应商密钥只放在 API 节点。若标题单独选择了模型，也要为它配置可用路由。API 调用按该后端计费。选择 API 后端时使用已有 Chat 转换，支持流式工具调用，不能把只支持原生 Messages 的安全检查降级成普通 Chat。
+使用 Gateway Key 和 `anthropic-messages` 协议。若另设标题模型，请检查它的可用路由。订阅工具续接也执行账号授权和隐私过滤，旧会话缺少运行时类型时会核对当前节点。工具对应关系见 [Agent 工具名称规则](../aiServeWeaveAgent/claudecode/README.md#cli-版本与工具隔离)。
 
-只有已授权订阅节点符合要求时，返回 HTTP 400，提示需要 API 路由，日志记录 `stage=gateway_schedule`、`code=claude_api_required`。此时无需重试，也不会触发订阅退避。已配置的 API 节点临时离线时沿用可用性等待和 503，未知模型仍返回 404。不会自动新增付费后端。原生 Claude Code 客户端的选路保持不变。
+升级 Gateway 后，旧版针对 Harness 的 `claude_api_required` 拒绝不再触发。上游真实限流仍按原有策略退避。主请求和标题请求可分别产生请求编号，排查 429 时应分别核对是否启动了 CLI 回合。
 
 ## Claude Code 订阅请求排查
 

@@ -21,6 +21,10 @@
 - 对照 `18d01867` 的 `mergeNativeRequest` 和当前 [Agent 直连路径](../../service/aiServeWeaveAgent/claudecode/messages_process.go#L294)。`021129e9` 移除旧代理合并。用 Claude Code 2.1.347、临时凭据和回环服务器观察请求。原版 CLI 样本和省略 system 的样本均有 CLI 身份块和计费块。普通自定义 system、标题样本、空数组和带工具的大请求在历史合并函数输出中有这两块，在当前回环出站中没有。显式思考、工具和消息在所测样本中保留。未发现客户端 metadata 泄漏。
 - 历史 README（`git show 18d01867:service/aiServeWeaveAgent/claudecode/README.md`）记录过缺少身份块的订阅请求返回 429。此次普通模拟 HTTP 429 产生的是 `assistant_rate_limit`，未复现生产的 `rate_limit_event`，不能将历史现象视为本次上游原因已获证实。
 
-## 处置建议
+## 19:30 选路回归与修正
+
+生产 Gateway 在 19:30:48 对两次 Harness Messages 请求返回 `gateway_schedule / claude_api_required`。请求没有进入订阅 CLI。客户端级别的订阅排除导致只有授权订阅可用的模型无法调用，现已在本地移除，按普通模型路由和权限选择后端。保留真实上游限流退避，未确认此前 429 的上游原因。
+
+## 原排查建议（客户端分流方案已撤回）
 
 优先区分第三方客户端的 API 路由和用户本人使用 Claude Code 的订阅路由。不要拼接身份或计费信息，也不要通过删除业务 system、关闭安全检查或恢复客户端隐私字段尝试消除 429。参见 [Anthropic 对认证及凭据使用的说明](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use)。已有的退避修复只能缩短后续请求被暂停的时间。若需要进一步归因，保留上游允许提供的拒绝类别、窗口和重置时间，按请求编号关联，避免采集正文和凭据。
