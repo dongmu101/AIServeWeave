@@ -285,11 +285,11 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 		}
 	}
 	if native {
-		// Do not force an omitted policy back into the CLI's retry. Suppress
-		// its automatic clear_thinking edit, preserving explicit caller betas below.
-		// 未指定策略时，阻止 CLI 自动编辑思考块，也不强制补回重试时删除的字段。
+		// Suppress only the CLI's synthesized thinking and clear_thinking edit.
+		// The native document supplies any explicit thinking policy below.
+		// 只阻止 CLI 自动生成思考设置和清理策略。调用方指定的思考配置由原生文档传递。
 		if _, ok := s.request.nativeDocument["context_management"]; !ok {
-			cmd.Env = append(cmd.Env, "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1")
+			cmd.Env = append(cmd.Env, "CLAUDE_CODE_DISABLE_THINKING=1")
 		}
 		for key, value := range s.request.nativeDocument {
 			extra[key] = value
@@ -320,7 +320,10 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 		}
 	}
 	if len(betas) > 0 {
-		extra["betas"] = betas
+		// EXTRA_BODY.betas replaces the CLI's automatic list. Leave it unset
+		// when the CLI owns the list, otherwise retain the edit selector too.
+		// 显式 betas 会覆盖 CLI 自动选择的列表。仅在覆盖时补齐上下文编辑所需的 beta。
+		extra["betas"] = withContextEditingBeta(betas, s.request.nativeDocument["context_management"])
 	}
 	if s.request.apiVersion != "" {
 		cmd.Env = append(cmd.Env, "ANTHROPIC_CUSTOM_HEADERS=anthropic-version: "+s.request.apiVersion)

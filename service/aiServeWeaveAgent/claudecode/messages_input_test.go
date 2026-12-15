@@ -5,11 +5,35 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
 	"AIServeWeave/common/runtime"
 )
+
+func TestContextEditingBeta(t *testing.T) {
+	const beta = "context-management-2025-06-27"
+	const thinking = `{"edits":[{"type":"clear_thinking_20251015","keep":"all"}]}`
+	for _, tc := range []struct{ name, raw, before, after string }{
+		{"omitted", "", "effort", "effort"},
+		{"empty", `{"edits":[]}`, "effort", "effort," + beta},
+		{"null", `{"edits":null}`, "effort", "effort"},
+		{"compaction", `{"edits":[{"type":"compact_20260112"}]}`, "compact", "compact"},
+		{"unknown", `{"edits":[{"type":"future"}]}`, "other", "other"},
+		{"thinking", thinking, "effort", "effort," + beta},
+		{"combined", `{"edits":[{"type":"compact_20260112"},{"type":"clear_tool_uses_20250919"}]}`, "compact", "compact," + beta},
+		{"existing", thinking, beta + ",other", beta + ",other"},
+		{"different version", thinking, "context-management-2099-01-01", "context-management-2099-01-01"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := withContextEditingBeta(strings.Split(tc.before, ","), json.RawMessage(tc.raw))
+			if !slices.Equal(got, strings.Split(tc.after, ",")) {
+				t.Fatalf("got %v, want %s", got, tc.after)
+			}
+		})
+	}
+}
 
 func TestNativeSettingsSizeBoundary(t *testing.T) {
 	for _, tc := range []struct {

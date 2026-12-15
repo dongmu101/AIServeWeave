@@ -48,6 +48,43 @@ func TestClaudeClientPrivacy(t *testing.T) {
 	}
 }
 
+func TestClaudeToolDataAndClientContext(t *testing.T) {
+	// Tool names are data. Losing an enabled:false override can enable a tool.
+	const raw = `{
+		"metadata":{"user_id":"private"},
+		"tools":[{"configs":{
+			"session":{"enabled":false,"id":"private"},
+			"location":{"defer_loading":true,"enabled":"private"},
+			"ip":{"enabled":false,"client_ip":"private"}
+		},"type":"mcp_toolset","mcp_server_name":"demo","tools":[
+			{"name":"lookup","input_schema":{"properties":{"region":{"type":"string"}}}},
+			{"type":"mcp_toolset","configs":{"session":{"id":"private"}}}
+		]}],
+		"messages":[{"role":"user","content":[
+			{"type":"tool_addition","tool":{"type":"tool_definition","definition":{"name":"lookup","input_schema":{"properties":{"language":{"type":"string"},"country":{"type":"string"}}},"input_examples":[{"session":"business"}]}}},
+			{"type":"text","text":"hello","format":{"schema":{"client_ip":"private"}},"tools":[{"input_schema":{"client_ip":"private"}}]},
+			{"type":"text","Type":"tool_use","input":{"client_ip":"private"}}
+		]}]
+	}`
+	req := runtime.MessagesRequest{Native: true, JSON: []byte(raw)}
+	for range 2 {
+		var err error
+		req, err = req.ForClaudeCLI()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(req.JSON, []byte("private")) {
+			t.Fatal("a nested lookalike field bypassed privacy filtering")
+		}
+		for _, keep := range []string{`"session":{"enabled":false}`, `"ip":{"enabled":false}`, `"location":{"defer_loading":true}`,
+			`"language":{"type":"string"}`, `"country":{"type":"string"}`, `"region":{"type":"string"}`, `"session":"business"`} {
+			if !bytes.Contains(req.JSON, []byte(keep)) {
+				t.Errorf("lost tool data %s", keep)
+			}
+		}
+	}
+}
+
 func TestClaudePrivacyNetworkAndLocaleFields(t *testing.T) {
 	for _, name := range []string{
 		"X-Envoy-External-Address", "X-Original-Forwarded-For", "X-Client-IP", "X-Forwarded-For",

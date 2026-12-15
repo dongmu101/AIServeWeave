@@ -188,7 +188,7 @@ APIMart 运行时固定官方地址与模型，支持基础图像调用和 Studi
 
 ### 协议保真、工具隔离与诊断（当前生效规则）
 
-- **请求与响应**：CLI 直接提交结构化请求。调用方省略 `context_management` 时发送空编辑列表，Agent 不再补齐身份或计费块。[工具名映射](claudecode/README.md#cli-版本与工具隔离)对明确对应的工具使用官方拼写，其余保留原名，响应还原客户端名称。只有带工具的兼容请求才监听回环 MCP 端口。错误与额度限制从 CLI 事件识别。见 [CLI 运行时](claudecode/README.md#未带-safeguards-的原生直通)。
+- **请求与响应**：CLI 直接提交结构化请求。原生请求省略 `context_management` 时，Agent 不补空编辑列表，阻止 CLI 自动生成思考设置和清理策略，保留调用方指定的 `thinking`。指定上下文编辑时，Agent 在覆盖 CLI 默认 beta 列表的路径补齐缺失的上下文编辑 beta。2.1.346 和 2.1.347 默认客户端均通过了回环测试，覆盖上游拒绝上下文编辑后客户端降级重试。真实订阅待验收。见[订阅模式执行参数](../../docs/cli-reference.md#agent-订阅模式执行参数)。Agent 不再补齐身份或计费块。[工具名映射](claudecode/README.md#cli-版本与工具隔离)对明确对应的工具使用官方拼写，其余保留原名，响应还原客户端名称。只有带工具的兼容请求才监听回环 MCP 端口。错误与额度限制从 CLI 事件识别。见 [CLI 运行时](claudecode/README.md#未带-safeguards-的原生直通)。
 - **工具隔离与未声明工具放行（2026-11-11）**：原生进程带 `--disallowedTools "*"` 与空内建工具/严格空 MCP/受限模式共同隔离（[契约记录](../../docs/acceptance/claude-cli-contract-2026-11-11/README.md)）。原生回合**原样转发**模型调用的未声明工具（如延迟工具 `Monitor`）交调用方答复「没有这个工具」，仍拒绝 `EndConversation`、`mcp__` 前缀等本机 CLI 自有工具；兼容桥接保持严格（已部署并经生产 Gateway 实机验证，见 [验证记录](../../docs/acceptance/claude-unsafe-tools-2026-11-11/README.md)）。
 - **终止、事件与并发登录刷新（2026-11-04 / 09 / 18）**：
   - `max_tokens`、`stop_sequence`、`refusal`、`model_context_window_exceeded` 保留为终止响应并回收 CLI；成功结果后的通知不入回复。

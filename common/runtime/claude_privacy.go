@@ -63,7 +63,7 @@ func (r MessagesRequest) ForClaudeCLI() (MessagesRequest, error) {
 	if d.PeekKind() != '{' {
 		return rejectClaudeDocument("invalid_document")
 	}
-	if err := f.copyValue("", false); err != nil {
+	if err := f.copyValue(claudeDocument); err != nil {
 		if reason, ok := err.(claudeFilterReason); ok {
 			return rejectClaudeDocument(reason)
 		}
@@ -96,25 +96,134 @@ func (f *claudeDocumentFilter) copyToken() error {
 	return f.out.WriteToken(tok)
 }
 
-func (f *claudeDocumentFilter) copyValue(parent string, policy bool) error {
+// Only descend into protocol-defined locations. A nested field called tools
+// or format must not by itself turn off privacy checks for its descendants.
+// 仅在协议定义的位置识别工具和结构化输出，避免同名嵌套字段绕过隐私检查。
+type claudeScope uint8
+
+const (
+	claudeFields claudeScope = iota
+	claudeDocument
+	claudeMessages
+	claudeMessage
+	claudeBlocks
+	claudeBlock
+	claudeToolChange
+	claudeTools
+	claudeTool
+	claudePinnedTools
+	claudeToolDefinition
+	claudeMCPConfigs
+	claudeMCPOptions
+	claudeOutputConfig
+	claudeOutputFormat
+	claudePolicy
+	claudePayload
+)
+
+func (scope claudeScope) element() claudeScope {
+	switch scope {
+	case claudeMessages:
+		return claudeMessage
+	case claudeBlocks:
+		return claudeBlock
+	case claudeTools:
+		return claudeTool
+	case claudePinnedTools:
+		return claudeToolDefinition
+	case claudePolicy:
+		return claudePolicy
+	}
+	return claudeFields
+}
+
+func (scope claudeScope) member(key string, object []byte) claudeScope {
+	switch scope {
+	case claudeDocument:
+		switch key {
+		case "messages":
+			return claudeMessages
+		case "tools":
+			return claudeTools
+		case "output_config":
+			return claudeOutputConfig
+		case "output_format":
+			return claudeOutputFormat
+		case "safeguards":
+			return claudePolicy
+		}
+	case claudeMessage:
+		if key == "content" {
+			return claudeBlocks
+		}
+	case claudeBlock:
+		switch key {
+		case "input":
+			switch claudeObjectType(object) {
+			case "tool_use", "server_tool_use", "mcp_tool_use":
+				return claudePayload
+			}
+		case "tool":
+			switch claudeObjectType(object) {
+			case "tool_addition", "tool_removal":
+				return claudeToolChange
+			}
+		}
+	case claudeToolChange:
+		if key == "definition" && claudeObjectType(object) == "tool_definition" {
+			return claudeToolDefinition
+		}
+	case claudeTool:
+		if (key == "configs" || key == "tools") && claudeObjectType(object) == "mcp_toolset" {
+			if key == "configs" {
+				return claudeMCPConfigs
+			}
+			return claudePinnedTools
+		}
+		fallthrough
+	case claudeToolDefinition:
+		if key == "input_schema" || key == "input_examples" {
+			return claudePayload
+		}
+	case claudeOutputConfig:
+		if key == "format" {
+			return claudeOutputFormat
+		}
+	case claudeOutputFormat:
+		if key == "schema" {
+			return claudePayload
+		}
+	case claudePolicy:
+		return claudePolicy
+	}
+	return claudeFields
+}
+
+func (f *claudeDocumentFilter) copyValue(scope claudeScope) error {
+	if scope == claudePayload {
+		value, err := f.in.ReadValue()
+		if err != nil {
+			return err
+		}
+		return f.out.WriteValue(value)
+	}
 	kind := f.in.PeekKind()
 	if kind != '[' && kind != '{' {
 		return f.copyToken()
 	}
-	root := f.in.StackDepth() == 0
 	if err := f.copyToken(); err != nil {
 		return err
 	}
 	if kind == '[' {
 		for f.in.PeekKind() != ']' {
-			if err := f.copyValue(parent, policy); err != nil {
+			if err := f.copyValue(scope.element()); err != nil {
 				return err
 			}
 		}
 	} else {
 		objectStart := f.in.InputOffset() - 1
 		for f.in.PeekKind() != '}' {
-			if err := f.copyMember(parent, objectStart, root, policy); err != nil {
+			if err := f.copyMember(scope, objectStart); err != nil {
 				return err
 			}
 		}
@@ -122,15 +231,30 @@ func (f *claudeDocumentFilter) copyValue(parent string, policy bool) error {
 	return f.copyToken()
 }
 
-func (f *claudeDocumentFilter) copyMember(parent string, objectStart int64, root, policy bool) error {
+func (f *claudeDocumentFilter) copyMember(scope claudeScope, objectStart int64) error {
 	name, err := f.in.ReadToken()
 	if err != nil {
 		return err
 	}
 	key := name.String()
+	// For names matching private fields, allow only documented MCP booleans.
+	// 与隐私字段同名的工具只保留协议规定的布尔选项。
+	if scope == claudeMCPOptions {
+		kind := f.in.PeekKind()
+		if (key != "enabled" && key != "defer_loading") || (kind != 't' && kind != 'f') {
+			f.changed = true
+			return f.in.SkipValue()
+		}
+	}
 	if clientContextField(key) {
+		if scope == claudeMCPConfigs && f.in.PeekKind() == '{' {
+			if err := f.out.WriteToken(name); err != nil {
+				return err
+			}
+			return f.copyValue(claudeMCPOptions)
+		}
 		// Never silently rewrite an opaque safety policy.
-		if policy {
+		if scope == claudePolicy {
 			if key == "session" && f.in.StackPointer() == "/safeguards/0/classifier_context/rule_roots/session" {
 				path, err := f.in.ReadToken()
 				if err != nil || path.Kind() != '"' || !claudeRuleRoot.MatchString(path.String()) {
@@ -144,46 +268,44 @@ func (f *claudeDocumentFilter) copyMember(parent string, objectStart int64, root
 			return claudeFilterReason("safeguards_client_context")
 		}
 		f.changed = true
-		if root && !f.native && key == "metadata" {
+		if scope == claudeDocument && !f.native && key == "metadata" {
 			return f.copyChatMarker()
 		}
 		return f.in.SkipValue()
 	}
-	if root && !claudeInferenceField(key) {
+	if scope == claudeDocument && !claudeInferenceField(key) {
 		return claudeFilterReason("unknown_top_level_field")
 	}
 	if err := f.out.WriteToken(name); err != nil {
 		return err
 	}
 
-	// Treat only tool payloads and JSON schemas as application data. A property
-	// called "location" in a weather tool's schema must survive unchanged.
-	if !policy && (parent == "content" && key == "input" && isToolUseObject(f.raw[objectStart:]) ||
-		parent == "tools" && (key == "input_schema" || key == "input_examples") ||
-		(parent == "format" || parent == "output_format") && key == "schema") {
-		value, err := f.in.ReadValue()
-		if err != nil {
-			return err
-		}
-		return f.out.WriteValue(value)
-	}
-	return f.copyValue(key, policy || key == "safeguards")
+	return f.copyValue(scope.member(key, f.raw[objectStart:]))
 }
 
-// The block type can come after input. Read only the enclosing object, and
-// only when we encounter an input field in message content.
-func isToolUseObject(raw []byte) bool {
-	var block struct {
-		Type string `json:"type"`
+// Type can follow the payload. Match the exact key, unlike struct decoding
+// which would also accept "Type". The main decoder checks duplicate keys.
+func claudeObjectType(raw []byte) string {
+	d := jsontext.NewDecoder(bytes.NewReader(raw))
+	if _, err := d.ReadToken(); err != nil {
+		return ""
 	}
-	if json.NewDecoder(bytes.NewReader(raw)).Decode(&block) != nil {
-		return false
+	for d.PeekKind() == '"' {
+		name, err := d.ReadToken()
+		if err != nil {
+			return ""
+		}
+		if name.String() == "type" {
+			if t, err := d.ReadToken(); err == nil && t.Kind() == '"' {
+				return t.String()
+			}
+			return ""
+		}
+		if d.SkipValue() != nil {
+			return ""
+		}
 	}
-	switch block.Type {
-	case "tool_use", "server_tool_use", "mcp_tool_use":
-		return true
-	}
-	return false
+	return ""
 }
 
 // Only the compatibility bridge uses this boolean for tool continuation.

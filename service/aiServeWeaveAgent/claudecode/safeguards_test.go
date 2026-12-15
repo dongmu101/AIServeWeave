@@ -88,7 +88,7 @@ func safeguardsProcessFixture() {
 	if !deniedLocalTools {
 		os.Exit(3)
 	}
-	for _, key := range []string{"MAX_THINKING_TOKENS", "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING", "DISABLE_PROMPT_CACHING"} {
+	for _, key := range []string{"MAX_THINKING_TOKENS", "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING", "DISABLE_PROMPT_CACHING", "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS"} {
 		if _, ok := os.LookupEnv(key); ok {
 			os.Exit(3)
 		}
@@ -124,7 +124,7 @@ func safeguardsProcessFixture() {
 		Context  json.RawMessage `json:"context_management"`
 	}
 	_ = json.Unmarshal([]byte(settings.Env["CLAUDE_CODE_EXTRA_BODY"]), &native)
-	if len(native.Context) != 0 || os.Getenv("CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS") != "1" {
+	if len(native.Context) != 0 || os.Getenv("CLAUDE_CODE_DISABLE_THINKING") != "1" {
 		os.Exit(3)
 	}
 	prompt := []byte(native.Messages)

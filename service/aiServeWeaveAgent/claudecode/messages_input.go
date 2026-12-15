@@ -3,11 +3,44 @@ package claudecode
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
+	"strings"
 )
 
 // Claude Code 2.1.319 refuses settings files larger than 2 MiB before emitting any result.
 // Claude Code 2.1.319 在输出结果之前便拒绝大于 2 MiB 的设置文件。
 const maxCLISettingsBytes = 2 << 20
+
+// Keep the caller's version. Compaction and future edit types may have
+// their own selectors and must not implicitly enable context editing.
+// 保留调用方的版本。压缩和未知策略可能使用独立的 beta，不据此开启上下文编辑。
+func withContextEditingBeta(betas []string, raw json.RawMessage) []string {
+	if len(raw) == 0 {
+		return betas
+	}
+	for _, b := range betas {
+		if strings.HasPrefix(b, "context-management-") {
+			return betas
+		}
+	}
+	type contextEdit struct {
+		Type string `json:"type"`
+	}
+	var policy struct {
+		Edits []contextEdit `json:"edits"`
+	}
+	if json.Unmarshal(raw, &policy) != nil || policy.Edits == nil {
+		return betas
+	}
+	// An explicit edits:[] still sends the beta field on the wire.
+	// 显式空列表仍会向上游发送 context_management 字段。
+	if len(policy.Edits) == 0 || slices.ContainsFunc(policy.Edits, func(edit contextEdit) bool {
+		return edit.Type == "clear_thinking_20251015" || edit.Type == "clear_tool_uses_20250919"
+	}) {
+		return append(betas, "context-management-2025-06-27")
+	}
+	return betas
+}
 
 func encodeMessagesJSON(value any) ([]byte, error) {
 	var out bytes.Buffer

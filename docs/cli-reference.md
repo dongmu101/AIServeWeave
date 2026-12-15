@@ -15,6 +15,31 @@
 - [Agent SDK 消息类型](https://code.claude.com/docs/en/agent-sdk/typescript) 列出 `permissionMode`、`parent_tool_use_id` 等字段。子代理消息不进入主回合。
 - `--permission-prompts none` 的可用性由本机初始化探测决定。原生 Messages、计数和 `get_usage` 等扩展需另跑对应契约测试。详见[本地验证命令](../service/aiServeWeaveAgent/claudecode/README.md#程序化调用与重试)。
 
+### Agent 订阅模式执行参数
+
+2026-12-15 按本仓库 `kind: claude` 实现核对。表中的固定项是 Agent 为流式协议、工具隔离和订阅登录选择的参数。Claude CLI 的其他用法可能不同。[客户端连接 Gateway 的示例](../service/aiServeWeaveAgent/claudecode/README.md#启用)使用 Gateway Key，不能照搬到 Agent 后端。
+
+| 阶段 | 当前 Agent 的执行约定 |
+| --- | --- |
+| [登录检查](../service/aiServeWeaveAgent/claudecode/process_helpers.go) | `claude auth status --json` 必须返回 `loggedIn=true` 和 `authMethod=claude.ai`。后端不加 `--bare`。macOS 上从 Agent 的系统账户生成 `USER`，用于识别本机订阅。配置了 `account_dir` 时以该目录设置 `CLAUDE_CONFIG_DIR`。 |
+| [模型发现](../service/aiServeWeaveAgent/claudecode/models.go)与[额度查询](../service/aiServeWeaveAgent/claudecode/usage.go) | 使用 `--input-format stream-json` 发送控制请求。发现模型使用 `initialize`，读取额度另发 `get_usage`。模型发现时探测 `--permission-prompts none`，仅在 CLI 明确不支持该参数时去掉并重试一次。推理进程按协商结果使用它。 |
+| [原生 Messages 推理](../service/aiServeWeaveAgent/claudecode/messages_process.go) | 固定使用 `--print --model <真实模型 ID> --output-format stream-json --verbose --include-partial-messages`。通过 `--settings` 指向本轮临时文件，用其中的 `CLAUDE_CODE_EXTRA_BODY` 传结构化请求。原生回合的 stdin 是固定文本，无需 `--input-format stream-json`。 |
+| 原生工具与会话隔离 | `--restricted --permission-mode dontAsk --tools "" --allowedTools "" --disallowedTools "*"`，搭配 `--strict-mcp-config --mcp-config <空 MCP 配置文件>`、`--setting-sources ""`、`--system-prompt-file <空文件>`、`--no-session-persistence --disable-slash-commands --no-chrome`。调用方的工具定义随请求体传递。兼容桥接使用独立的 MCP 设置。 |
+
+**请求字段与兼容开关**
+
+- `context_management` 是可选请求字段。原生请求省略时，Agent 不补空 `edits`，仅为本轮子进程设置 [`CLAUDE_CODE_DISABLE_THINKING=1`](https://code.claude.com/docs/en/env-vars)，避免 CLI 自动添加 `thinking` 和 `clear_thinking` 编辑。该路径不再统一关闭实验性 beta。调用方显式指定的 `thinking` 仍通过 `CLAUDE_CODE_EXTRA_BODY` 传递，两项均省略时由上游决定默认推理行为。客户端无需设置 `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1`。
+- 默认客户端可能同时发出 `context_management` 和 [上下文编辑 beta](https://platform.claude.com/docs/en/build-with-claude/context-editing)。若 Agent 显式构造 beta 列表，会[补齐清理策略所需的版本](../service/aiServeWeaveAgent/claudecode/messages_input.go)，避免覆盖 CLI 默认列表时遗失该项。已有版本不替换。未构造列表时由 CLI 自行选择。
+- 若上游返回 `context_management: Extra inputs are not permitted`，Gateway 传递规范化错误。实测 2.1.346 和 2.1.347 客户端会移除该字段和相应 beta 后重试，Agent 遵循新请求。其他客户端需自行决定是否降级，服务端不会静默删除调用方的清理策略。
+- `safeguards` 由调用方提供。非空时 Agent 显式传递 `dangerous-tool-use-2026-09-03`。策略里的 `classifier_context.rule_roots.session` 表示规则根目录，可能含客户端目录名。Gateway 和 Agent 都执行[同一过滤规则](../common/runtime/claude_privacy.go)。客户端 auto 模式的开关另见[版本差异](../service/aiServeWeaveAgent/claudecode/README.md#claude-code-auto-服务端安全检查)。
+
+**验证范围**　Claude Code 2.1.346、2.1.347 使用模拟上游验证了省略及显式策略、四种显式思考模式、MCP 工具禁用配置和安全检查。复验时可用 `AISW_CLAUDE_PATH` 指向目标 CLI，确认输出中的版本。此测试不验证真实订阅上游是否接受请求。
+
+```sh
+AISW_CLAUDE_CONTRACT_TEST=1 go test ./service/aiServeWeaveAgent/claudecode \
+  -run '^TestNativeCLI(OmittedContext|ClientContextRetry|OriginalClient|Safeguards)Contract$' -count=1 -v
+```
+
 ## Codex CLI
 
 - [App Server 协议](https://developers.openai.com/codex/app-server/) 对应 [进程与握手](../service/aiServeWeaveAgent/codexcli/server.go)、[模型发现](../service/aiServeWeaveAgent/codexcli/runtime.go)、[回合事件](../service/aiServeWeaveAgent/codexcli/runtime_protocol.go)和 [额度查询](../service/aiServeWeaveAgent/codexcli/usage.go)。Agent 使用 `codex app-server` 的 stdio JSON-RPC。[非交互执行](https://developers.openai.com/codex/noninteractive/) 描述的是独立的 `codex exec` 接口。
