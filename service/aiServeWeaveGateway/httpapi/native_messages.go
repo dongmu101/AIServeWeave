@@ -218,11 +218,26 @@ func nativeThinking(reasoning *runtime.ReasoningConfig, maxTokens int, temperatu
 	return json.RawMessage(fmt.Sprintf(`{"type":"enabled","budget_tokens":%d}`, budget))
 }
 
+type nativeMessagesEvent struct {
+	Type    string                    `json:"type"`
+	Index   int                       `json:"index"`
+	Message map[string]any            `json:"message"`
+	Block   anthropicContentBlockJSON `json:"content_block"`
+	Delta   struct {
+		Type, Text, Thinking, Signature string
+		PartialJSON                     string          `json:"partial_json"`
+		StopReason                      string          `json:"stop_reason"`
+		StopSequence                    string          `json:"stop_sequence"`
+		Safeguards                      json.RawMessage `json:"safeguard_results"`
+	} `json:"delta"`
+	Usage map[string]any `json:"usage"`
+}
+
 // nativeOutput renders the native Messages stream in another public protocol.
 // nativeOutput 以另一种公开协议渲染原生 Messages 流。
 type nativeOutput interface {
 	fail(status int, errType, code, message string)
-	event(data []byte) error
+	event(event *nativeMessagesEvent) error
 	finish(response map[string]any, content []anthropicContentBlockJSON, usage runtime.Usage, stream bool)
 	// streaming reports whether response headers are already sent.
 	// streaming 报告响应头是否已经发出。
@@ -576,20 +591,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			protocolError("native Messages response size limit exceeded")
 			return
 		}
-		var event struct {
-			Type    string                    `json:"type"`
-			Index   int                       `json:"index"`
-			Message map[string]any            `json:"message"`
-			Block   anthropicContentBlockJSON `json:"content_block"`
-			Delta   struct {
-				Type, Text, Thinking, Signature string
-				PartialJSON                     string          `json:"partial_json"`
-				StopReason                      string          `json:"stop_reason"`
-				StopSequence                    string          `json:"stop_sequence"`
-				Safeguards                      json.RawMessage `json:"safeguard_results"`
-			} `json:"delta"`
-			Usage map[string]any `json:"usage"`
-		}
+		var event nativeMessagesEvent
 		decodeErr := json.Unmarshal(item.JSON, &event)
 		if stopped || event.Type == "" {
 			protocolError("invalid native Messages event")
@@ -795,7 +797,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		}
 		if req.Stream {
 			if out != nil {
-				if err := out.event(data); err != nil {
+				if err := out.event(&event); err != nil {
 					return
 				}
 				if !received && out.streaming() {
@@ -846,6 +848,7 @@ func validAnthropicEventName(name string) bool {
 type blockText struct {
 	text, thinking, signature strings.Builder
 	hasThinking, hasSignature bool
+	hasInputDelta             bool
 }
 
 func newBlockText(block anthropicContentBlockJSON) *blockText {
@@ -877,9 +880,13 @@ func (b *blockText) apply(block *anthropicContentBlockJSON, deltaType, text, thi
 		b.hasSignature = true
 		b.signature.WriteString(signature)
 	case "input_json_delta":
-		if string(block.Input) == "{}" {
+		if partialJSON == "" {
+			return
+		}
+		if !b.hasInputDelta && emptyToolInput(block.Input) {
 			block.Input = nil
 		}
+		b.hasInputDelta = true
 		block.Input = append(block.Input, partialJSON...)
 	}
 }

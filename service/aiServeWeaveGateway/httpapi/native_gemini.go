@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -49,7 +50,6 @@ func (h *handlers) nativeGemini(w http.ResponseWriter, r *http.Request, conv gem
 	output := &nativeGeminiOutput{
 		w: w, model: conv.chat.Model, includeThoughts: conv.includeThoughts,
 		stream: &geminiStreamWriter{w: w, sse: r.URL.Query().Get("alt") == "sse"},
-		calls:  make(map[int]int),
 	}
 	h.nativeMessagesOutput(w, r, native, document, start, output, false, nil)
 }
@@ -108,10 +108,8 @@ type nativeGeminiOutput struct {
 	model, id       string
 	includeThoughts bool
 	started         bool
-	// calls maps a native tool_use block index to its place in toolCalls.
-	// calls 把原生 tool_use 块下标映射到它在 toolCalls 中的位置。
-	calls     map[int]int
-	toolCalls []runtime.ToolCall
+	tools           nativeToolStream
+	toolCalls       []geminiFunctionCall
 }
 
 func (o *nativeGeminiOutput) begin() {
@@ -174,37 +172,22 @@ func (o *nativeGeminiOutput) fail(status int, _, _, message string) {
 //
 // event 渲染一条流式原生事件。文本立即发出；思考只在调用方要求时发出；tool_use 块收集
 // 起来交给 finish。签名与 redacted thinking 在 Gemini 中没有对应形式。
-func (o *nativeGeminiOutput) event(data []byte) error {
-	var event struct {
-		Type    string
-		Index   int
-		Message struct{ ID string }
-		Block   anthropicContentBlockJSON `json:"content_block"`
-		Delta   struct {
-			Type        string
-			Text        string
-			Thinking    string
-			PartialJSON string `json:"partial_json"`
+func (o *nativeGeminiOutput) event(event *nativeMessagesEvent) error {
+	if d, ok := o.tools.delta(event); ok {
+		if d.Type == "function" {
+			o.toolCalls = append(o.toolCalls, geminiFunctionCall{ID: d.ID, Name: d.Function.Name})
 		}
-	}
-	if json.Unmarshal(data, &event) != nil {
-		return errors.New("invalid native Gemini event")
+		call := &o.toolCalls[d.Index]
+		call.Args = append(call.Args, d.Function.Arguments...)
+		return nil
 	}
 	text, thought := "", ""
 	switch event.Type {
 	case "message_start":
-		o.id = event.Message.ID
+		o.id, _ = event.Message["id"].(string)
 		return nil
 	case "content_block_start":
 		switch event.Block.Type {
-		case "tool_use":
-			o.calls[event.Index] = len(o.toolCalls)
-			args := string(event.Block.Input)
-			if args == "{}" {
-				args = ""
-			}
-			o.toolCalls = append(o.toolCalls, runtime.ToolCall{ID: event.Block.ID, Type: "function", Function: runtime.FunctionCall{Name: event.Block.Name, Arguments: args}})
-			return nil
 		case "thinking":
 			if event.Block.Thinking != nil {
 				thought = *event.Block.Thinking
@@ -213,13 +196,9 @@ func (o *nativeGeminiOutput) event(data []byte) error {
 			text = event.Block.Text
 		}
 	case "content_block_delta":
-		if i, ok := o.calls[event.Index]; ok {
-			o.toolCalls[i].Function.Arguments += event.Delta.PartialJSON
-			return nil
-		}
 		if event.Delta.Type == "thinking_delta" {
 			thought = event.Delta.Thinking
-		} else {
+		} else if event.Delta.Type == "text_delta" {
 			text = event.Delta.Text
 		}
 	default:
@@ -264,7 +243,15 @@ func (o *nativeGeminiOutput) finish(response map[string]any, content []anthropic
 	if stream {
 		var parts []geminiPart
 		for _, call := range o.toolCalls {
-			parts = append(parts, geminiCallPart(call))
+			if len(call.Args) == 0 {
+				call.Args = json.RawMessage("{}")
+			}
+			args := bytes.TrimSpace(call.Args)
+			if len(args) == 0 || args[0] != '{' || !json.Valid(args) {
+				o.fail(http.StatusBadGateway, "api_error", "upstream_protocol", "invalid native tool arguments")
+				return
+			}
+			parts = append(parts, geminiPart{FunctionCall: &call})
 		}
 		if len(parts) == 0 {
 			parts = []geminiPart{geminiText("")}

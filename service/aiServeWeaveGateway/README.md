@@ -1,5 +1,9 @@
 # AIServeWeave Gateway
 
+## Claude Code 订阅工具调用
+
+Gateway 将 Messages 流转换为 OpenAI Chat、Responses 和 Gemini 时，按请求维护工具调用顺序和参数分片。空对象占位符（包括 `{ }`）不会拼入后续 JSON。无参数调用在块结束时补齐一次 `{}`，非流式聚合也保留空对象。Gemini 需要一次提交完整的参数对象，流式转换发现 JSON 截断或类型错误时返回上游协议错误，避免发出错误的空参数调用。原生 Messages SSE 仍保留原协议事件。
+
 ## Claude Code 订阅断线处理
 
 已派发给 `kind: claude` 的请求遇到隧道断开时，Gateway 直接报错。即使还没有收到首个事件，原节点也可能已开始生成，因此 Gateway 不再为此重发请求。节点明确报告容量不足或额度耗尽时，仍可按原规则切换候选。调用方自行重试可能再次消耗额度。

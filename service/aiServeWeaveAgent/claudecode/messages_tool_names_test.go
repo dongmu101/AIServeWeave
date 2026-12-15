@@ -112,7 +112,11 @@ func captureInputFixture(dir string) {
 }
 
 func TestNativeToolUsePreservesCallerName(t *testing.T) {
-	for upstream, caller := range map[string]string{"Read": "read", "Bash": "bash", "WebFetch": "web_fetch", "mcp__fs__list": "mcp__fs__list", "get_weather": "get_weather"} {
+	for upstream, caller := range map[string]string{
+		"Read": "read", "Bash": "bash", "WebFetch": "web_fetch",
+		"webfetch": "web_fetch", "ReAD": "read", "mcp__fs__list": "mcp__fs__list",
+		"get_weather": "get_weather", "GET_WEATHER": "GET_WEATHER", "WEB_SEARCH": "WEB_SEARCH",
+	} {
 		t.Run(upstream, func(t *testing.T) {
 			req := nativeFixtureRequest(t, `{"model":"m","max_tokens":10,"system":"harness","messages":[{"role":"user","content":"hi"}],"tools":`+harnessTools+`}`)
 			var input bytes.Buffer
@@ -222,6 +226,35 @@ func TestToolNameConflictsAndProtocolTools(t *testing.T) {
 	}
 }
 
+func TestNativeCallerNamesScope(t *testing.T) {
+	req := messagesRequest{native: true, Tools: []bridgeTool{
+		{Name: "fetch_webpage"}, {Name: "Read"}, {Name: "grep_search"}, {Name: "Grep"},
+		{Name: "file_search"}, {Name: "glob"}, {Name: "web_search", Type: "web_search_20250305"},
+		{Name: "EndConversation"}, {Name: "mcp__fs__list"}, {Name: "ping"},
+	}}
+	for range 2 {
+		lookup := req.nativeCallerNames(req.toolAliases())
+		for upstream, want := range map[string]string{
+			"WebFetch": "fetch_webpage", "WEBFETCH": "fetch_webpage", "read": "Read",
+			"GREP": "GREP", "glob": "glob", "GLOB": "GLOB", "WEBSEARCH": "WEBSEARCH",
+			"endconversation": "endconversation", "mcp__fs__LIST": "mcp__fs__LIST", "PING": "PING",
+		} {
+			if got := lookup(upstream); got != want {
+				t.Errorf("%s restored as %s, want %s", upstream, got, want)
+			}
+		}
+		slices.Reverse(req.Tools)
+	}
+	req.native = false
+	if req.nativeCallerNames(req.toolAliases()) != nil {
+		t.Fatal("loosened MCP matching")
+	}
+	req.Safeguards = guardedRequest().Safeguards
+	if req.nativeCallerNames(req.toolAliases()) != nil {
+		t.Fatal("changed guarded response names")
+	}
+}
+
 func TestToolReferencesRoundTrip(t *testing.T) {
 	a := toolAliases{"read_file": "Read"}
 	raw := json.RawMessage(`[
@@ -238,8 +271,9 @@ func TestToolReferencesRoundTrip(t *testing.T) {
 	if back, ok := a.reverse().content(mapped); !ok || canonical(back) != canonical(raw) {
 		t.Fatalf("lost field: %s", back)
 	}
-	event := json.RawMessage(`{"type":"content_block_start","future":1,"content_block":{"type":"tool_search_tool_result","content":{"tool_references":[{"type":"tool_reference","tool_name":"Read"}]}}}`)
-	if got := a.reverse().event(event); !bytes.Contains(got, []byte(`"tool_name":"read_file"`)) || !bytes.Contains(got, []byte(`"future":1`)) {
+	event := json.RawMessage(`{"type":"content_block_start","future":1,"content_block":{"type":"tool_search_tool_result","content":{"tool_references":[{"type":"tool_reference","tool_name":"rEAd"}]}}}`)
+	req := messagesRequest{native: true, Tools: []bridgeTool{{Name: "read_file"}}}
+	if got := req.nativeCallerNames(a).event(event); !bytes.Contains(got, []byte(`"tool_name":"read_file"`)) || !bytes.Contains(got, []byte(`"future":1`)) {
 		t.Fatalf("search result: %s", got)
 	}
 }

@@ -101,18 +101,18 @@ func TestNativeChatValidation(t *testing.T) {
 // TestNativeChatStreamPreservesParallelCalls 验证并行工具索引、空参数和用量帧。
 func TestNativeChatStreamPreservesParallelCalls(t *testing.T) {
 	w := httptest.NewRecorder()
-	o := &nativeChatOutput{w: w, model: "real-model", toolIndexes: map[int]int{}, toolArguments: map[int]bool{}, includeUsage: true}
+	o := &nativeChatOutput{w: w, model: "real-model", includeUsage: true}
 	for _, event := range []string{
 		`{"type":"message_start","message":{"id":"msg-test"}}`,
 		`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
 		`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"checking"}}`,
-		`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"first","name":"read","input":{}}}`,
+		`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"first","name":"read","input":{ }}}`,
 		`{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"a\"}"}}`,
 		`{"type":"content_block_stop","index":1}`,
 		`{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"second","name":"ping","input":{}}}`,
 		`{"type":"content_block_stop","index":2}`,
 	} {
-		if err := o.event([]byte(event)); err != nil {
+		if err := o.event(decodeNativeEvent(t, event)); err != nil {
 			t.Fatal(err)
 		}
 	}

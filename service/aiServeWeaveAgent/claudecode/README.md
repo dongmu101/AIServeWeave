@@ -93,6 +93,7 @@ claude --bare --print --model claude-sonnet-4-6 --tools Read,Edit --allowedTools
   - 其他别名有 `pwsh` → `PowerShell`、`fetch_webpage` → `WebFetch`、`manage_todo_list` → `TodoWrite`。
 - 没有对应项时保留原名，包括 `get_weather` 和客户端已有的 MCP 工具名。多个名称映射到同一名称时，冲突组全部保留原名，其余工具照常映射。顺序变化不影响映射。
 - 原生回合同步处理工具定义、指定工具、历史调用和工具引用。返回工具调用和搜索引用时还原客户端名称，保留 ID、参数及扩展字段。带版本类型的 API 工具保留协议原名。带 `safeguards` 的请求保留原始名称，防止与策略上下文不一致。
+- 原生回复优先精确还原。若上游只改变了官方名称的大小写，且本次请求中只有一个工具与它对应，也能还原。例如客户端声明 `fetch_webpage`，收到 `webfetch` 时仍返回 `fetch_webpage`。冲突组、未知名称、带版本的工具、`EndConversation` 和 MCP 名称均不做大小写容错。兼容桥接仍严格核对 MCP 名称。
 - 工具名称规则不读取身份提示词，不会新增工具、启用本地执行权限或发起额外请求。
 
 上游工具调用缺少 ID、或 CLI 初始化注册了不允许的本机工具时，仍明确失败。上游返回**未声明**的工具名时：原生回合（含带 `safeguards` 的）原样转发给调用方，由调用方答复「没有这个工具」，与直连 API 一致；但名称若是本机 CLI 自己能执行的工具（`EndConversation` 或 `mcp__` 前缀），仍拒绝。兼容桥接回合经本机 MCP 桥执行调用，未声明名称一律拒绝。模型调用尚未载入 schema 的延迟工具（例如 Claude Code 的 `Monitor`）就会出现未声明名称，2026-11-11 16:28–16:29 的连续 400 即由此引起。延迟工具与 `tool_reference` 同样需要完整定义出现在顶层 `tools` 中，见 [Tool search 协议](https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool)。

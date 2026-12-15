@@ -1,5 +1,9 @@
 # aiserveweave-gateway
 
+## Claude Code 订阅工具调用（2026-12-15）
+
+Chat、Responses、Gemini 共用 Messages 事件解析和工具参数分片转换，修复带空格的空对象与后续分片拼接错误。Gemini 流式转换拒绝把截断参数当成空对象。HTTP API 包、Gateway 离线端到端及针对性竞态测试通过。尚未部署或进行真实订阅验收。详见[工具调用说明](README.md#claude-code-订阅工具调用)。
+
 ## Claude 订阅隧道断线（2026-12-15）
 
 已对 `kind: claude` 停止在途请求断线换节点。离线测试模拟三个候选收到完整请求后立即断线，订阅 Claude 只派发一次，普通 Anthropic API 仍按原规则共派发两次。未部署生产节点。

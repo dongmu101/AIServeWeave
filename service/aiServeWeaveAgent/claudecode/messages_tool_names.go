@@ -39,6 +39,8 @@ var officialTools = func() map[string]string {
 
 type toolAliases map[string]string
 
+type toolNameLookup func(string) string
+
 func (a toolAliases) name(original string) string {
 	if name, ok := a[original]; ok {
 		return name
@@ -55,6 +57,41 @@ func (a toolAliases) reverse() toolAliases {
 		out[upstream] = caller
 	}
 	return out
+}
+
+// Only a unique official wire name can tolerate a casing change in a native
+// reply. MCP permissions, typed tools and guarded documents stay exact.
+// 仅对原生回复中唯一对应的官方名称容忍大小写变化。MCP 权限、带类型工具和策略文档仍精确匹配。
+func (r messagesRequest) nativeCallerNames(aliases toolAliases) toolNameLookup {
+	if !r.isNative() || len(r.Safeguards) != 0 || len(r.Tools) == 0 {
+		return nil
+	}
+	exact := aliases.reverse()
+	folded := make(toolAliases)
+	for _, t := range r.Tools {
+		official := officialTools[strings.ToLower(t.Name)]
+		if official == "" || localCLITool(official) {
+			continue
+		}
+		key := strings.ToLower(official)
+		if _, seen := folded[key]; seen || aliases.name(t.Name) != official || (t.Type != "" && t.Type != "custom") {
+			folded[key] = "" // Block the entire group regardless of order.
+			continue
+		}
+		folded[key] = t.Name
+	}
+	if len(exact) == 0 && len(folded) == 0 {
+		return nil
+	}
+	return func(name string) string {
+		if caller, ok := exact[name]; ok {
+			return caller
+		}
+		if caller := folded[strings.ToLower(name)]; caller != "" {
+			return caller
+		}
+		return name
+	}
 }
 
 // Preserve opaque safeguard provenance and typed API tools. When two names
@@ -107,12 +144,12 @@ func validBridgeToolName(name string) bool {
 
 type toolObject = map[string]json.RawMessage
 
-func (a toolAliases) field(obj toolObject, key string) bool {
+func (a toolNameLookup) field(obj toolObject, key string) bool {
 	var name string
 	if json.Unmarshal(obj[key], &name) != nil {
 		return false
 	}
-	if alias, ok := a[name]; ok {
+	if alias := a(name); alias != name {
 		obj[key] = mustMarshal(alias)
 		return true
 	}
@@ -121,7 +158,7 @@ func (a toolAliases) field(obj toolObject, key string) bool {
 
 // Only visit protocol-defined references. Never search/replace arbitrary
 // text, tool inputs, descriptions, schemas or user-provided JSON results.
-func (a toolAliases) block(b toolObject) bool {
+func (a toolNameLookup) block(b toolObject) bool {
 	var kind string
 	_ = json.Unmarshal(b["type"], &kind)
 	switch kind {
@@ -169,7 +206,7 @@ func (a toolAliases) block(b toolObject) bool {
 	return false
 }
 
-func (a toolAliases) references(refs []toolObject) bool {
+func (a toolNameLookup) references(refs []toolObject) bool {
 	changed := false
 	for _, ref := range refs {
 		if string(ref["type"]) == `"tool_reference"` && a.field(ref, "tool_name") {
@@ -186,7 +223,7 @@ func (a toolAliases) content(raw json.RawMessage) (json.RawMessage, bool) {
 	}
 	changed := false
 	for _, b := range list {
-		if a.block(b) {
+		if toolNameLookup(a.name).block(b) {
 			changed = true
 		}
 	}
@@ -203,18 +240,18 @@ func (a toolAliases) native(extra map[string]any) {
 	var tools []toolObject
 	if raw, ok := extra["tools"].(json.RawMessage); ok && json.Unmarshal(raw, &tools) == nil {
 		for _, t := range tools {
-			a.field(t, "name")
+			toolNameLookup(a.name).field(t, "name")
 		}
 		extra["tools"] = tools
 	}
 	var choice toolObject
-	if raw, ok := extra["tool_choice"].(json.RawMessage); ok && json.Unmarshal(raw, &choice) == nil && a.field(choice, "name") {
+	if raw, ok := extra["tool_choice"].(json.RawMessage); ok && json.Unmarshal(raw, &choice) == nil && toolNameLookup(a.name).field(choice, "name") {
 		extra["tool_choice"] = choice
 	}
 }
 
-func (a toolAliases) event(raw json.RawMessage) json.RawMessage {
-	if len(a) == 0 {
+func (a toolNameLookup) event(raw json.RawMessage) json.RawMessage {
+	if a == nil {
 		return raw
 	}
 	var event, block toolObject

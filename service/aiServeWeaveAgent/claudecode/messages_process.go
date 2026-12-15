@@ -432,7 +432,8 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 	var final json.RawMessage
 	var usage cliTurnUsage
 	var current messageBlock
-	var arguments string
+	var arguments json.RawMessage
+	var argumentBytes int
 	var stopReason string
 	// quota is set once the CLI reports its account's limit rejected this
 	// round; the failure that follows is then a quota error, not a broken CLI.
@@ -448,7 +449,7 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 	finished, active, blockActive := false, false, false
 	native := s.request.isNative()
 	aliases := s.request.toolAliases()
-	callerNames := aliases.reverse()
+	callerNames := s.request.nativeCallerNames(aliases)
 	showThinking := s.request.thinkingBudget() > 0 || (native && nativeThinkingEnabled(s.request.Thinking))
 	index, publicIndex := 0, 0
 	seenIDs := make(map[string]bool)
@@ -671,11 +672,11 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 					}
 					return json.RawMessage(`{"type":"message_stop"}`), errStopSequence
 				}
-				current, arguments, blockActive = event.Block, "", true
-				if native && len(callerNames) > 0 {
+				current, arguments, argumentBytes, blockActive = event.Block, nil, 0, true
+				if callerNames != nil {
 					envelope.Event = callerNames.event(envelope.Event)
 					if current.Type == "tool_use" {
-						current.Name = callerNames.name(current.Name)
+						current.Name = callerNames(current.Name)
 					}
 				}
 				if current.Type == "tool_use" {
@@ -736,9 +737,12 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 				// itself, limits them to what it understands.
 				// 原生回合像 Messages API 一样转发所有增量；只有自行重建内容的桥接回合限定为它能理解的增量。
 				if (current.Type == "tool_use" || (native && current.Type == "server_tool_use")) && event.Delta.Type == "input_json_delta" {
-					arguments += event.Delta.PartialJSON
-					if len(arguments) > maxEventBytes {
+					argumentBytes += len(event.Delta.PartialJSON)
+					if argumentBytes > maxEventBytes {
 						return nil, errCapacity
+					}
+					if !native {
+						arguments = append(arguments, event.Delta.PartialJSON...)
 					}
 				} else if !native && !(current.Type == "text" && event.Delta.Type == "text_delta") && !(current.Type == "thinking" && (event.Delta.Type == "thinking_delta" || event.Delta.Type == "signature_delta")) {
 					return nil, protocolError("unsupported_block_delta")
@@ -748,8 +752,8 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 					return nil, protocolError("unexpected_block_stop")
 				}
 				if current.Type == "tool_use" && stopped == "" && !native {
-					if arguments != "" {
-						current.Input = json.RawMessage(arguments)
+					if len(arguments) != 0 {
+						current.Input = arguments
 					}
 					var input map[string]any
 					if json.Unmarshal(current.Input, &input) != nil || input == nil {

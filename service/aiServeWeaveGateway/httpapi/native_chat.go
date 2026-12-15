@@ -85,7 +85,7 @@ func (h *handlers) nativeChat(w http.ResponseWriter, r *http.Request, req chatCo
 		return
 	}
 	document, _ := json.Marshal(native)
-	output := &nativeChatOutput{w: w, model: req.Model, created: start.Unix(), toolIndexes: make(map[int]int), toolArguments: make(map[int]bool), includeUsage: req.StreamOptions != nil && req.StreamOptions.IncludeUsage}
+	output := &nativeChatOutput{w: w, model: req.Model, created: start.Unix(), includeUsage: req.StreamOptions != nil && req.StreamOptions.IncludeUsage}
 	h.nativeMessagesOutput(w, r, native, document, start, output, false, nil)
 }
 
@@ -215,8 +215,7 @@ type nativeChatOutput struct {
 	model, id             string
 	created               int64
 	started, includeUsage bool
-	toolIndexes           map[int]int
-	toolArguments         map[int]bool
+	tools                 nativeToolStream
 }
 
 func (o *nativeChatOutput) chunk(delta chatMessageDeltaJSON, finish *string, usage *usageJSON) error {
@@ -253,37 +252,16 @@ func (o *nativeChatOutput) chunk(delta chatMessageDeltaJSON, finish *string, usa
 //
 // event 把一条原生事件渲染为 Chat 分块：文本为 content，思考为 reasoning_content，
 // tool_use 为 tool_calls。签名与 redacted thinking 在 Chat 中没有对应形式，不渲染。
-func (o *nativeChatOutput) event(data []byte) error {
-	var event struct {
-		Type    string
-		Index   int
-		Message struct{ ID string }
-		Block   anthropicContentBlockJSON `json:"content_block"`
-		Delta   struct {
-			Type        string
-			Text        string
-			Thinking    string
-			PartialJSON string `json:"partial_json"`
-		}
-	}
-	if json.Unmarshal(data, &event) != nil {
-		return errors.New("invalid native Chat event")
+func (o *nativeChatOutput) event(event *nativeMessagesEvent) error {
+	if d, ok := o.tools.delta(event); ok {
+		call := toolCallJSON{Index: &d.Index, ID: d.ID, Type: d.Type, Function: functionCallJSON{Name: d.Function.Name, Arguments: d.Function.Arguments}}
+		return o.chunk(chatMessageDeltaJSON{ToolCalls: []toolCallJSON{call}}, nil, nil)
 	}
 	switch event.Type {
 	case "message_start":
-		o.id = event.Message.ID
+		o.id, _ = event.Message["id"].(string)
 		return o.chunk(chatMessageDeltaJSON{Role: "assistant"}, nil, nil)
 	case "content_block_start":
-		if event.Block.Type == "tool_use" {
-			index := len(o.toolIndexes)
-			o.toolIndexes[event.Index] = index
-			args := string(event.Block.Input)
-			if args == "{}" {
-				args = ""
-			}
-			o.toolArguments[event.Index] = args != ""
-			return o.chunk(chatMessageDeltaJSON{ToolCalls: []toolCallJSON{{Index: &index, ID: event.Block.ID, Type: "function", Function: functionCallJSON{Name: event.Block.Name, Arguments: args}}}}, nil, nil)
-		}
 		if event.Block.Type == "thinking" && event.Block.Thinking != nil && *event.Block.Thinking != "" {
 			return o.chunk(chatMessageDeltaJSON{ReasoningContent: *event.Block.Thinking}, nil, nil)
 		}
@@ -291,19 +269,11 @@ func (o *nativeChatOutput) event(data []byte) error {
 			return o.chunk(chatMessageDeltaJSON{Content: event.Block.Text}, nil, nil)
 		}
 	case "content_block_delta":
-		if index, ok := o.toolIndexes[event.Index]; ok {
-			o.toolArguments[event.Index] = o.toolArguments[event.Index] || event.Delta.PartialJSON != ""
-			return o.chunk(chatMessageDeltaJSON{ToolCalls: []toolCallJSON{{Index: &index, Function: functionCallJSON{Arguments: event.Delta.PartialJSON}}}}, nil, nil)
-		}
 		if event.Delta.Type == "thinking_delta" && event.Delta.Thinking != "" {
 			return o.chunk(chatMessageDeltaJSON{ReasoningContent: event.Delta.Thinking}, nil, nil)
 		}
-		if event.Delta.Text != "" {
+		if event.Delta.Type == "text_delta" && event.Delta.Text != "" {
 			return o.chunk(chatMessageDeltaJSON{Content: event.Delta.Text}, nil, nil)
-		}
-	case "content_block_stop":
-		if index, ok := o.toolIndexes[event.Index]; ok && !o.toolArguments[event.Index] {
-			return o.chunk(chatMessageDeltaJSON{ToolCalls: []toolCallJSON{{Index: &index, Function: functionCallJSON{Arguments: "{}"}}}}, nil, nil)
 		}
 	}
 	return nil

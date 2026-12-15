@@ -100,7 +100,7 @@ var geminiNativeEvents = []string{
 	`{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig"}}`,
 	`{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}`,
 	`{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"checking"}}`,
-	`{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"toolu_aisw_1","name":"read","input":{}}}`,
+	`{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"toolu_aisw_1","name":"read","input":{ }}}`,
 	`{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"path\":"}}`,
 	`{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"\"a\"}"}}`,
 	`{"type":"content_block_start","index":3,"content_block":{"type":"tool_use","id":"toolu_aisw_2","name":"ping","input":{}}}`,
@@ -111,9 +111,9 @@ var geminiNativeEvents = []string{
 func TestGeminiNativeStream(t *testing.T) {
 	for _, include := range []bool{false, true} {
 		w := httptest.NewRecorder()
-		o := &nativeGeminiOutput{w: w, model: "claude-x", includeThoughts: include, stream: &geminiStreamWriter{w: w, sse: true}, calls: map[int]int{}}
+		o := &nativeGeminiOutput{w: w, model: "claude-x", includeThoughts: include, stream: &geminiStreamWriter{w: w, sse: true}}
 		for _, event := range geminiNativeEvents {
-			if err := o.event([]byte(event)); err != nil {
+			if err := o.event(decodeNativeEvent(t, event)); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -147,11 +147,11 @@ func TestGeminiNativeStream(t *testing.T) {
 // heartbeat is an empty chunk inside the array, and the array is closed.
 func TestGeminiNativeJSONArrayAndKeepAlive(t *testing.T) {
 	w := httptest.NewRecorder()
-	o := &nativeGeminiOutput{w: w, model: "claude-x", stream: &geminiStreamWriter{w: w}, calls: map[int]int{}}
+	o := &nativeGeminiOutput{w: w, model: "claude-x", stream: &geminiStreamWriter{w: w}}
 	if err := o.keepAlive(); err != nil {
 		t.Fatal(err)
 	}
-	if err := o.event([]byte(`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}`)); err != nil {
+	if err := o.event(decodeNativeEvent(t, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	o.finish(map[string]any{"stop_reason": "max_tokens"}, nil, runtime.Usage{}, true)
@@ -166,7 +166,7 @@ func TestGeminiNativeJSONArrayAndKeepAlive(t *testing.T) {
 
 func TestGeminiNativeFailure(t *testing.T) {
 	w := httptest.NewRecorder()
-	o := &nativeGeminiOutput{w: w, stream: &geminiStreamWriter{w: w, sse: true}, calls: map[int]int{}}
+	o := &nativeGeminiOutput{w: w, stream: &geminiStreamWriter{w: w, sse: true}}
 	o.fail(503, "api_error", "session_unavailable", "session unavailable")
 	var body geminiErrorBody
 	if json.Unmarshal(w.Body.Bytes(), &body) != nil || w.Code != 503 || body.Error.Status != "UNAVAILABLE" {
@@ -174,7 +174,7 @@ func TestGeminiNativeFailure(t *testing.T) {
 	}
 
 	w = httptest.NewRecorder()
-	o = &nativeGeminiOutput{w: w, stream: &geminiStreamWriter{w: w, sse: true}, calls: map[int]int{}}
+	o = &nativeGeminiOutput{w: w, stream: &geminiStreamWriter{w: w, sse: true}}
 	_ = o.keepAlive()
 	o.fail(502, "api_error", "upstream_protocol", "stream failed")
 	if !strings.Contains(w.Body.String(), `"status":"UNAVAILABLE"`) || strings.Contains(w.Body.String(), `"finishReason"`) {
@@ -185,4 +185,22 @@ func TestGeminiNativeFailure(t *testing.T) {
 func jsonText(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+func TestGeminiNativeStreamRejectsTruncatedToolInput(t *testing.T) {
+	w := httptest.NewRecorder()
+	o := &nativeGeminiOutput{w: w, stream: &geminiStreamWriter{w: w, sse: true}}
+	for _, data := range []string{
+		`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"first","name":"read","input":{}}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"path\":"}}`,
+		`{"type":"content_block_stop","index":0}`,
+	} {
+		if err := o.event(decodeNativeEvent(t, data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	o.finish(map[string]any{"stop_reason": "tool_use"}, nil, runtime.Usage{}, true)
+	if w.Code != 502 || strings.Contains(w.Body.String(), "functionCall") {
+		t.Fatalf("truncated input became a tool call: %d %s", w.Code, w.Body.String())
+	}
 }

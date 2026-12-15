@@ -69,7 +69,7 @@ func (h *handlers) nativeResponses(w http.ResponseWriter, r *http.Request, req r
 	}
 	document, _ := json.Marshal(native)
 	responseID := newResponseID()
-	output := &nativeResponsesOutput{w: w, obj: req.render(responseID, req.Model, h.clock.Now()), toolset: toolset, calls: make(map[int]int)}
+	output := &nativeResponsesOutput{w: w, obj: req.render(responseID, req.Model, h.clock.Now()), toolset: toolset}
 	if req.Store != nil && *req.Store {
 		output.persist = func(reply runtime.ChatMessage) {
 			h.persistResponseTurn(responseID, tenantID, req.PreviousResponseID, req.Model, own, reply)
@@ -177,7 +177,7 @@ type nativeResponsesOutput struct {
 	toolset responsesToolset
 	em      *responsesEmitter
 	items   *responseItems
-	calls   map[int]int // native block index → tool delta index / 原生块索引 → 工具增量索引
+	tools   nativeToolStream
 	started bool
 	// persist stores the completed reply when the request opted into store:true; nil otherwise.
 	// persist 在请求选择 store:true 时存储完成的回复，否则为 nil。
@@ -231,43 +231,23 @@ func (o *nativeResponsesOutput) begin() error {
 //
 // event 把一条原生事件渲染为 Responses 输出项：思考为 reasoning 项，文本为 message
 // 项，tool_use 为调用项。签名与 redacted thinking 在 Responses 中没有对应形式，跳过。
-func (o *nativeResponsesOutput) event(data []byte) error {
-	var event struct {
-		Type  string
-		Index int
-		Block anthropicContentBlockJSON `json:"content_block"`
-		Delta struct {
-			Type, Text, Thinking string
-			PartialJSON          string `json:"partial_json"`
-		}
-	}
-	if json.Unmarshal(data, &event) != nil {
-		return errors.New("invalid native Responses event")
-	}
+func (o *nativeResponsesOutput) event(event *nativeMessagesEvent) error {
 	if err := o.begin(); err != nil {
 		return err
 	}
+	if d, ok := o.tools.delta(event); ok {
+		o.items.toolCall(d)
+		return nil
+	}
 	switch event.Type {
 	case "content_block_start":
-		if event.Block.Type == "tool_use" {
-			args := string(event.Block.Input)
-			if args == "{}" {
-				args = ""
-			}
-			index := len(o.calls)
-			o.calls[event.Index] = index
-			o.items.toolCall(runtime.ToolCallDelta{Index: index, ID: event.Block.ID, Type: "function", Function: runtime.FunctionCallDelta{Name: event.Block.Name, Arguments: args}})
-		} else if event.Block.Type == "text" {
+		if event.Block.Type == "text" {
 			o.items.text(event.Block.Text)
 		} else if event.Block.Type == "thinking" && event.Block.Thinking != nil && *event.Block.Thinking != "" {
 			o.items.reasoning(*event.Block.Thinking)
 		}
 	case "content_block_delta":
-		if index, ok := o.calls[event.Index]; ok {
-			if event.Delta.Type == "input_json_delta" {
-				o.items.toolCall(runtime.ToolCallDelta{Index: index, Function: runtime.FunctionCallDelta{Arguments: event.Delta.PartialJSON}})
-			}
-		} else if event.Delta.Type == "text_delta" {
+		if event.Delta.Type == "text_delta" {
 			o.items.text(event.Delta.Text)
 		} else if event.Delta.Type == "thinking_delta" && event.Delta.Thinking != "" {
 			o.items.reasoning(event.Delta.Thinking)
