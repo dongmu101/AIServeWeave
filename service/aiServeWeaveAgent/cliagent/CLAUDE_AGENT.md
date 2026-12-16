@@ -8,7 +8,7 @@
 
 ### 宿主机模式
 
-使用支持 `agent_mode` 的 Agent，在本地设置页选择 **DeepSeek + Claude Code Agent**，运行模式选 **宿主机 CLI**。也可以在 `agent.yaml` 中修改原有的同 ID 条目。使用白名单时，在现有 `gateway.allowed_runtimes` 中加入 `deepseek-agent`，保留原有 ID。更改白名单后重启 Agent。
+使用支持 `agent_mode` 的 Agent，在本地设置页选择 **DeepSeek + Claude Code Agent**，运行模式选 **宿主机 CLI**。也可以在 `agent.yaml` 中修改原有的同 ID 条目。
 
 ```yaml
 runtimes:
@@ -35,7 +35,7 @@ runtimes:
 docker build -t aisw-claude-code:local deploy/agent/claude-code
 ```
 
-3. 在本地设置页选择 **DeepSeek + Claude Code Agent**，运行模式选 **Docker**，输入模型名和 Key。也可在 Agent 的 YAML 中合并如下声明，将 `api_key` 替换为真实 Key。使用运行时白名单时把 `deepseek-agent` 加入现有的 `gateway.allowed_runtimes`。
+3. 在本地设置页选择 **DeepSeek + Claude Code Agent**，运行模式选 **Docker**，输入模型名和 Key。也可在 Agent 的 YAML 中合并如下声明，将 `api_key` 替换为真实 Key。
 
 ```yaml
 runtimes:

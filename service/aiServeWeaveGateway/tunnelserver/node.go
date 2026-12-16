@@ -47,10 +47,7 @@ type node struct {
 
 	agentVersion string
 	resources    *tunnelv1.NodeResources
-	// runtimeIDs is the allowlist the Agent declared in Hello. It exists so
-	// the scheduler avoids dispatching to a runtime the Agent would reject
-	// anyway; it is a shortcut, never the enforcement point, which stays on
-	// the Agent.
+	// runtimeIDs records the IDs at handshake. Status reports carry later changes.
 	runtimeIDs []string
 	// labels are what the Agent declared in Hello. They are taken at face
 	// value and must never decide authorization — see the proto's note on
@@ -318,7 +315,7 @@ type NodeInfo struct {
 	NodeID       string
 	AgentVersion string
 	Resources    *tunnelv1.NodeResources
-	// RuntimeIDs is the Agent's declared allowlist.
+	// RuntimeIDs lists the instances advertised at handshake.
 	RuntimeIDs []string
 	// Labels are the operator-assigned facts the Agent declared, which routing
 	// rules select on. They are a preference about where work should go, never

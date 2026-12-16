@@ -217,20 +217,22 @@ func TestIndexHandlerSaveAndReload(t *testing.T) {
 
 	getRec := httptest.NewRecorder()
 	handler(getRec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if strings.Contains(getRec.Body.String(), "allowed_runtimes") {
+		t.Fatal("obsolete runtime filter is still visible")
+	}
 	if getRec.Code != http.StatusOK {
 		t.Fatalf("initial GET status = %d, want 200", getRec.Code)
 	}
 
 	form := url.Values{
-		"endpoints":        {"gw-1.example.com:8443, gw-2.example.com:8443"},
-		"registry":         {"registry.example.com:9443"},
-		"node_id":          {"node-a"},
-		"labels":           {"region=local\ngpu=4090"},
-		"runtimes":         {"ollama-local,ollama,http://127.0.0.1:11434\ncodex-local,codex,"},
-		"allowed_runtimes": {"ollama-local,codex-local"},
-		"auto_discover":    {"1"},
-		"metrics_addr":     {"127.0.0.1:9091"},
-		"log_level":        {"debug"},
+		"endpoints":     {"gw-1.example.com:8443, gw-2.example.com:8443"},
+		"registry":      {"registry.example.com:9443"},
+		"node_id":       {"node-a"},
+		"labels":        {"region=local\ngpu=4090"},
+		"runtimes":      {"ollama-local,ollama,http://127.0.0.1:11434\ncodex-local,codex,"},
+		"auto_discover": {"1"},
+		"metrics_addr":  {"127.0.0.1:9091"},
+		"log_level":     {"debug"},
 	}
 	postReq := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(form.Encode()))
 	postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -258,9 +260,6 @@ func TestIndexHandlerSaveAndReload(t *testing.T) {
 	}
 	if len(saved.Runtimes) != 2 || saved.Runtimes[0].ID != "ollama-local" || !reflect.DeepEqual(saved.Runtimes[1], agentconfig.RuntimeConfig{ID: "codex-local", Kind: "codex"}) {
 		t.Errorf("saved Runtimes = %v, want ollama-local and local-only codex-local", saved.Runtimes)
-	}
-	if got := strings.Join(saved.Gateway.AllowedRuntimes, ","); got != "ollama-local,codex-local" {
-		t.Errorf("saved allowed runtimes = %q, want ollama-local,codex-local", got)
 	}
 
 	reGetRec := httptest.NewRecorder()

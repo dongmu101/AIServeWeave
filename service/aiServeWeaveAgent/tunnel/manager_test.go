@@ -970,9 +970,8 @@ func TestManagerServesThroughSurvivingReplicasAfterAKill(t *testing.T) {
 	runtimes.SetRuntime(testRuntimeID, backend)
 
 	dispatcher, err := tunnel.NewDispatcher(tunnel.DispatchConfig{
-		Manager:         runtimes,
-		AllowedRuntimes: []string{testRuntimeID},
-		Logger:          slog.New(slog.DiscardHandler),
+		Manager: runtimes,
+		Logger:  slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
 		t.Fatalf("NewDispatcher: %v", err)

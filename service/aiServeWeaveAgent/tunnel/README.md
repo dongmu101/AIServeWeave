@@ -29,7 +29,7 @@
 | `disconnect.go` | 已实现 | 断线原因的封闭词表分类，用于重连日志 |
 | `pool.go` | 已实现 | 单副本槽池：预热、水位补充、空闲回收、分类配额、额度分摊、`SlotHint` clamp |
 | `slot.go` | 已实现 | 单槽帧循环、`Handler`/`ResponseSink` 接口、per-request context 与取消、槽轮换 |
-| `dispatch.go` | 已实现 | 十一个 Operation 的分发、白名单、能力断言、deadline 取小、limiter 额度、大小上限 |
+| `dispatch.go` | 已实现 | 十一个 Operation 的分发、实例查询、能力断言、deadline 取小、limiter 额度、大小上限 |
 | `manager.go` | 已实现 | 多副本连接表、名册差分、额度重算、证书轮换时逐条重连、聚合状态 |
 | `roster.go` | 已实现 | 名册校验、版本去重、空名册降级、`max_gateways` 截断、`active` 计数 |
 | `metrics.go` | 已实现 | 13 个指标的记录点、封闭标签词表、六值 `result` 映射、丢弃型默认 sink |
@@ -56,7 +56,7 @@
 
 - Agent 只主动出站建连，从不监听公网端口；不要求用户配置端口映射、DDNS 或 UPnP。
 - 隧道传输运行时语义，不传输任意 URL、Host 或 Authorization；Agent 永远不会成为通用 HTTP 代理。
-- `runtime_id` 必须命中 Agent 本地配置中的白名单，否则拒绝执行——即使 Gateway 被攻破，也无法让 Agent 访问未声明的地址。
+- Agent 按 `runtime_id` 查询当前注册实例，拒绝空 ID 和未知 ID。
 - 隧道层不做能力判断、不做模型路由、不做重试；这些分别属于 `runtime` 的能力门禁和 Gateway 的调度器。
 - 任何一跳都不得无界缓冲：流式事件逐条转发，产物边读边送，背压通过 gRPC 流控自然向上游传导。
 - API Key、自定义鉴权头、完整 Prompt 和工作流 JSON 不得写入日志或错误文本，复用 `runtime.Redact`。
@@ -135,7 +135,7 @@
   → Scheduler 在「Gateway-2 可达的节点」中选中 node-A 的 deployment
   → RemoteRuntime.ChatStream 从 Gateway-2 到 node-A 的槽池取一个空闲槽
   → Gateway-2 发 RequestHeaders(operation=chat_stream, request_id, deadline)
-  → Agent 校验 runtime_id 白名单 → runtime.Manager.Get → limiter 取额度
+  → Agent 校验 runtime_id 非空 → runtime.Manager.Get → limiter 取额度
   → rt.ChatStream(ctx, req) 打到本地 vLLM
   → 每个 ChatEvent 一帧 Send，不聚合
   → Gateway-2 收到首帧立即 flush 给用户（TTFT 在此确定）
@@ -220,7 +220,7 @@ enum SlotClass {
 }
 
 message RequestHeaders {
-  string      runtime_id  = 1;        // 必须命中 Agent 本地白名单
+  string      runtime_id  = 1;        // 必须已注册
   Operation   operation   = 2;
   int64       deadline_unix_ms = 3;   // 绝对截止时间，槽复用后 gRPC 流级 deadline 不可用
   bytes       payload     = 4;        // 按 operation 反序列化为对应请求类型
@@ -316,7 +316,7 @@ payload 统一使用 protobuf 消息，与 `runtime` 包的 Go 类型一一对�
 
 `AUDIO_TRANSCRIBE`（STATUS.md 的 P2）复用 `INPUT_UPLOAD` 立下的同一套框架，而不是另起一套：转录与翻译共用这一个 Operation，`AudioTranscriptionRequest.task` 字段选择去哪个后端端点。Agent 侧同样用 `chanReader` 把音频体直接流进 `InferenceRuntime.Transcribe`，绝不整体缓冲；Gateway 侧同样走批量槽。与 `INPUT_UPLOAD` 服务的 `WorkflowRuntime` 不同，这次新增的方法在 `InferenceRuntime` 上，是一次影响所有推理适配器（`ollama`、`vllm`、`sglang`）的接口变更，但没有任何适配器的 `Discover` 会发布 `CapabilityAudioTranscription`，因此在为某个部署接入语音探测之前，这个 Operation 到达 Agent 后总是被能力门禁拒绝——协议已经打通，能力尚未打开。
 
-**模型拉取的按名字触发（STATUS.md P2「模型分发」子任务二）没有走 Operation/`Serve` 槽，走的是 Control 流。** 模型拉取不属于任何一个 `runtime_id`——它是节点级的本地文件操作，不是某个推理运行时实例的请求——而每一次 `Serve` 槽派发都要求 `RequestHeaders.runtime_id` 命中 Agent 本地白名单，勉强塞一个假的 `runtime_id` 只会让以 runtime 为单位的调度器、槽池、熔断器全部对不上语义。`GatewayControl` 新增 `model_pull_trigger`（`ModelPullTrigger{names}`），`AgentControl` 新增 `model_pull`（`ModelPullReport{pulls: []ModelPullStatus}`），与 `RuntimeConfig`/`RuntimeStatus` 走的是同一条已经存在的、节点级的信道。`ModelPullTrigger` 只携带名字，从不携带 URL——Agent 对着自己本地清单（`service/aiServeWeaveAgent/modelpull`，子任务一）解析，Gateway 只能从 Agent 已经批准的名字集合里选，这是本文件头部「不得表达 fetch 这个 URL」这条红线在 Control 流上的延续，也是子任务一文档已经论证过的、`runtime_id` 白名单同一威胁模型的延伸。`ModelPullStatus.reason` 是封闭枚举（`ModelPullFailureReason`），从不携带原始错误文本——`Spec.SourceURL` 可能是带签名 token 的预签名 URL，Go 的 `http.Client` 会把完整请求 URL 编进传输错误文本，原样转发就会把这个细节带出 Agent。触发遵循 `GatewayControl_Config` 的既有先例：不设专门 ack 帧，成功与失败都通过随后的 `ModelPullReport` 观察。
+**模型拉取的按名字触发（STATUS.md P2「模型分发」子任务二）没有走 Operation/`Serve` 槽，走的是 Control 流。** 模型拉取不属于任何一个 `runtime_id`——它是节点级的本地文件操作，不是某个推理运行时实例的请求——而每一次 `Serve` 槽派发都要求 `RequestHeaders.runtime_id` 对应已注册的实例，勉强塞一个假的 `runtime_id` 只会让以 runtime 为单位的调度器、槽池、熔断器全部对不上语义。`GatewayControl` 新增 `model_pull_trigger`（`ModelPullTrigger{names}`），`AgentControl` 新增 `model_pull`（`ModelPullReport{pulls: []ModelPullStatus}`），与 `RuntimeConfig`/`RuntimeStatus` 走的是同一条已经存在的、节点级的信道。`ModelPullTrigger` 只携带名字，从不携带 URL——Agent 对着自己本地清单（`service/aiServeWeaveAgent/modelpull`，子任务一）解析，Gateway 只能从 Agent 已经批准的名字集合里选，这是本文件头部「不得表达 fetch 这个 URL」这条红线在 Control 流上的延续。`ModelPullStatus.reason` 是封闭枚举（`ModelPullFailureReason`），从不携带原始错误文本——`Spec.SourceURL` 可能是带签名 token 的预签名 URL，Go 的 `http.Client` 会把完整请求 URL 编进传输错误文本，原样转发就会把这个细节带出 Agent。触发遵循 `GatewayControl_Config` 的既有先例：不设专门 ack 帧，成功与失败都通过随后的 `ModelPullReport` 观察。
 
 **ComfyUI Managed 的生命周期动作触发（STATUS.md P2「ComfyUI Managed Docker 部署」子任务二）与模型拉取走同一种形状，但收窄的方式不同。** 子任务一原本设想"控制面下发部署规格"（镜像名、GPU 设备、挂载路径），但那正是本文件头部「不得表达 run this command」这条红线要挡住的东西——一个部署规格本质上就是"用这些参数跑这个镜像"的指令，比模型拉取子任务二当初设想的"下发 URL"更直接地撞线。因此收窄为与 `ModelPullTrigger` 同一种"只按名字/动作触发，规格留在本地"模式：`GatewayControl` 新增 `comfyui_managed_action`（`ComfyUIManagedAction{action}`，`action` 是 START/STOP/RESTART 三值封闭枚举），`AgentControl` 新增 `comfyui_managed`（`ComfyUIManagedReport{instances: []ComfyUIManagedStatus}`）。`ComfyUIManagedAction` 不携带容器名——今天一个 Agent 进程最多管理一个 Managed 实例，动作总是对着 Agent 本地已声明的那一个 Spec（`service/aiServeWeaveAgent/comfyuimanaged`，子任务一）执行，镜像、GPU、挂载路径永远不跨隧道；运维想换镜像版本，仍然要先改本机 flag 再触发 RESTART，从不是把镜像名交给 Gateway 转发。`ComfyUIManagedReport` 报告的是容器生命周期状态（pending/starting/running/stopped/failed），与已经通过既有 `RuntimeStatus`/`RuntimeSnapshot` 通道汇报的 ComfyUI 协议健康状况是两条互补而非重复的信道——一个 Managed 实例注册进 `runtime.Manager` 之后，它的健康状况走的仍然是 External 实例同一条既有路径，这条新信道只覆盖注册之前、或取消注册之后 `RuntimeStatus` 看不到的空档。触发同样遵循 `GatewayControl_Config`/`GatewayControl_ModelPullTrigger` 的既有先例：不设专门 ack 帧，成功与失败都通过随后的 `ComfyUIManagedReport` 观察。
 
@@ -372,7 +372,7 @@ message Hello {
   string node_id       = 1;
   string agent_version = 2;
   NodeResources resources = 3;        // CPU、内存、GPU、显存、OS
-  repeated string runtime_ids = 4;    // 本地白名单，Gateway 据此校验派发目标
+  repeated string runtime_ids = 4;    // 握手时已注册的运行时，后续变化由 RuntimeStatus 上报
   map<string, string> labels = 5;     // 运维赋予的节点事实，Gateway 路由规则据此选择
 }
 
@@ -586,7 +586,7 @@ per_replica_max = max(min_slots, ceil(node_total_slots / active_replica_count))
 
 ```text
 收到 RequestHeaders
-  → 校验 runtime_id ∈ 本地白名单              失败 → ErrorInvalidConfig
+  → 检查 runtime_id 非空                     失败 → ErrorInvalidConfig
   → Manager.Get(runtime_id)                   失败 → ErrRuntimeNotFound
   → 类型断言 InferenceRuntime / WorkflowRuntime 失败 → ErrorCapability
   → ctx = WithDeadline(slotCtx, deadline_unix_ms)
@@ -619,7 +619,7 @@ per_replica_max = max(min_slots, ceil(node_total_slots / active_replica_count))
 | `disconnect.go` | 断线原因的封闭词表分类，用于重连日志 | 已实现 |
 | `pool.go` | 单副本槽池水位管理、预热、空闲回收、分类配额、额度分摊 | 已实现 |
 | `slot.go` | 单槽状态机、帧读写循环、per-request context 与取消 | 已实现 |
-| `dispatch.go` | Operation 到 `runtime` 方法的分发、白名单校验、限流接入 | 已实现 |
+| `dispatch.go` | Operation 到 `runtime` 方法的分发、实例查询、限流接入 | 已实现 |
 | `manager.go` | 多副本连接表：按名册建连与断连、全局生命周期、聚合状态 | 已实现 |
 | `roster.go` | 名册接收、版本去重、连接表差分、`max_gateways` 保护 | 已实现 |
 | `internal/tunneltest/` | 跨测试共用的内存 Gateway 与 Fleet、假时钟、假 Manager 与假 Runtime、内存指标收集器 | 已实现 |
@@ -681,10 +681,6 @@ tunnel:
   backoff:
     initial: 1s
     max: 30s
-
-  # 允许被 Gateway 派发的 runtime，缺省为 runtimes 段中的全部 id。
-  # 显式收窄后，即使控制面下发了其他 id 也会被拒绝。
-  allowed_runtimes: []
 ```
 
 校验规则：
@@ -707,7 +703,7 @@ tunnel:
 - 节点私钥本地生成，永不出网；证书自动轮换，吊销通过 CRL 或短有效期实现。
 - 每个 Gateway 副本独立校验证书 SAN 的 `node_id` 与 `Hello.node_id` 一致，否则断流。
 - **名册是受信输入但仍需校验**：Agent 对名册中的 endpoint 做格式校验并受 `max_gateways` 约束，防止被污染的名册让 Agent 向任意地址发起连接。
-- Agent 侧 `runtime_id` 白名单是**最后一道防线**：控制面下发的配置也要经过它，防止被攻破的 Gateway 让 Agent 扫描内网。
+- 派发只引用已注册的实例。生产 Agent 按当前本地声明核对控制面 Add/Replace 的 ID、类型和端点。
 - 帧大小、请求体大小、deadline 全部有本地上限，超限返回 `ErrorResponseTooLarge` 而不是尝试处理。
 - 日志只记录 `node_id`、`slot_id`、`request_id`、`runtime_id`、`operation`、错误码和延迟；不记录 payload。
 - Agent 不提供任何远程执行、文件读写或端口转发能力；协议里没有这类 Operation，也不留扩展位。
@@ -902,9 +898,9 @@ go test -race ./service/aiServeWeaveAgent/...
 - **握手失败按能否靠重拨修复划分。** 首帧不是 `HelloAck`、`Unauthenticated`/`PermissionDenied`/`Unimplemented` 进 `failed` 不重连；`Unavailable`、流中断等传输问题退避重试。`HelloTimeout` 内无应答也退避重试（2026-11-10 起）：TCP 与 TLS 已经成功，副本多半在启动、过载或停顿，下一次尝试可能成功；原先判为致命会让这条隧道等到名册变化才重建，单副本时整个 Agent 退出。README 只写了「Hello 失败/证书无效 → failed」，这里把它落成 gRPC 状态码的具体划分。
 - **心跳判死取"检查在发送之前"。** 每个心跳周期先看未被 ack 的心跳数是否已达阈值，达到就判死，否则发一帧并计数加一。默认 15s/3 次意味着最坏 60s 判死。收到 `HeartbeatAck` 清零并按回显的时间戳记录 RTT（`HeartbeatRTT()`，阶段 7 的 `tunnel_control_heartbeat_rtt_seconds` 直接取它），两侧都不需要信任对方的时钟。
 - **状态上报用轮询 + 物料指纹。** `runtime.Manager` 没有变更订阅，因此以 `StatusPollInterval`（默认 2s）轮询 `Snapshot()`；比较的是**清掉 `UpdatedAt`/`ProbedAt`/`CheckedAt`/`Latency` 之后**的确定性 proto 序列化结果——这些字段每次健康检查都在变，拿它们比较会让"变更触发上报"退化成刷屏。实例集合发生增减时一律发全量（子集表达不了"删除"），否则只发变化的那几个实例且 `full=false`；60s 的全量对账照常。
-- **配置下发的失败不打断隧道。** 白名单拒绝、Secret 解析失败、`Manager.Add` 报错都只写日志，随后照常发一帧**全量** `RuntimeStatus`——协议里没有 ack 帧，副本正是通过"这个实例没出现在报告里"观察到失败的。反过来，一个坏配置也不该让一条健康隧道掉线。
+- **配置下发的失败不打断隧道。** 声明不匹配、Secret 解析失败、`Manager.Add` 报错都只写日志，随后照常发一帧**全量** `RuntimeStatus`——协议里没有 ack 帧，副本正是通过"这个实例没出现在报告里"观察到失败的。反过来，一个坏配置也不该让一条健康隧道掉线。
 - **`api_key_ref` 走 `SecretResolver` 接口，没有配置解析器时直接拒绝**下发的带凭据配置，而不是装一个没有凭据的运行时。待决问题 4 的三种实现（文件、环境变量、外部 Secret 管理器）都落在这个接口后面，与 runtime 阶段 8 的结论对齐时不必改隧道。
-- **`Remove` 不过白名单，`Add`/`Replace` 必须过。** 白名单防的是"被攻破的 Gateway 让 Agent 去连未声明的地址"，删除动作不含地址；最坏是拒绝服务，而拒绝服务本来就在副本能力范围内。空白名单表示调用方未收窄，`main.go` 负责按 README 的语义传入 runtimes 段的全部 id。
+- **配置更新。** Add 和 Replace 不能通过控制流指定未声明的端点。Remove 仅按 ID 删除。
 - **`rearmingTimer` 而不是 ticker。** `runtime.Clock` 只提供一次性定时器（这是它可被测试完全控制的原因），因此周期任务在每次触发后重新 arm；慢一次只是推迟下一次，不会堆积。
 - **读取用独立 goroutine，生命周期与单次连接严格绑定。** `controlReader` 把阻塞的 `Recv` 变成 channel，`connectAndServe` 的 defer 顺序保证先 cancel 流 ctx、再等 reader 退出，因此 `TestMain` 的协程泄漏断言对每一次重连都成立。
 - **测试的时间同步靠"已 arm 的定时器计数"。** `tunneltest.Clock` 记录累计 arm 次数并对已过期的注册立即触发，测试推进时钟前先等待被测代码确实 arm 到了预期数量——否则推进可能"越过"一个尚未注册的定时器，让测试挂死而不是失败。
@@ -947,7 +943,7 @@ go test -race ./service/aiServeWeaveAgent/...
 
 **文件：** 创建 `tunnel/dispatch.go`、`dispatch_test.go`；修改 `service/aiServeWeaveAgent/main.go`。
 
-- [x] 写白名单测试：未在 `allowed_runtimes` 中的 `runtime_id` 被拒绝，即使 `Manager` 中存在该实例。
+- [x] 验证未注册 ID 被拒绝，注册后同一条隧道可以执行请求。
 - [x] 写九个 `Operation` 的分发测试，用 fake Runtime 覆盖成功、能力不支持、背压和上游错误四类结果。
 - [x] 写流式测试：每个 `ChatEvent` 独立成帧、`Committed` 后取消不产生重试、`ResponseEnd` 携带终止错误。
 - [x] 写额度测试：panic、取消、提前返回三条路径下额度都被释放。
@@ -962,12 +958,12 @@ go test -race ./service/aiServeWeaveAgent/...
 - **限流器由分发器持有，按实例。** `runtime.Manager` 不做请求代理，`Limiter` 是独立类型，正文说的"limiter 取额度"没指明谁来建。分发器按 `runtime_id` 持有一张表，值上记着建表时的 `Descriptor`；`Descriptor` 是可比较结构，因此一次 `Replace`（换地址或换 `MaxConcurrent`）会自然产生新的限流器，旧的继续把已放行的请求排空。`Manager.Get` 找不到实例时顺手删掉对应条目，反复重配的节点不会攒下死闸门。
 - **`deadline` 用注入的 `Clock` 算预算，用 `context.WithTimeout` 落地。** `context` 的定时器永远走真实时间，把假时钟推导出的绝对时刻交给它，请求会在开始之前就过期。因此 `Clock` 只负责回答"还能跑多久"，真实定时器负责执行。下发的 deadline 已经过期时直接返回 `ErrorTimeout` 且不碰后端——为一个没人等的结果占一次后端并发没有意义。
 - **`max_deadline` 是截断而不是拒绝。** 正文配置注释与校验规则原本一处写"拒绝"、一处写"截断"，这里按校验规则实现（取较小者），并把注释改成一致的说法。
-- **白名单拒绝与实例不存在返回同一个码。** 两者都是 `ErrorInvalidConfig`，只有 `Cause` 不同（后者带 `ErrRuntimeNotFound`）。探测"这个节点上有哪些 runtime"因此拿不到额外信息。空 `runtime_id` 一律拒绝，即使白名单为空——"未收窄"不等于"连没有 id 都行"。
+- **未知实例返回 `ErrorInvalidConfig`。** 本地错误带 `ErrRuntimeNotFound`。
 - **能力缺口用接口断言判定，不重复 `Require`。** 后端没实现 `InferenceRuntime`/`WorkflowRuntime` 就是 `ErrorCapability` 加 `ErrCapabilityUnsupported`，让副本换节点；模型级能力门禁仍然只在 `runtime` 适配器入口做一次。
 - **`Committed` 之后的错误一律清掉 `Retryable`。** 正文说"已向用户发出首个 token 的流不得重试"，但没说在哪一层保证。分发器在流已提交时把 `RuntimeError.Retryable` 改成 false 再返回，产物流也一样（第一块字节发出即算提交）。这样即使 Gateway 侧调度器忘了检查，重试也不会发生。
 - **产物边读边发，读缓冲就是 `max_frame_bytes`。** 500MB 的产物只占一个缓冲区，不做整体读入；每块发送前都检查帧上限，请求体（工作流模板）在收集过程中就按 `max_request_bytes` 判超，而不是先攒完再拒。
 - **`RequestHeaders.trace` 不进日志。** 协议允许携带 `tenant_id` 等固定键，但日志白名单里没有它们，分发器因此完全不读 trace——它是副本自己做关联用的。
-- **`main.go` 的隧道参数走 flag。** Agent 还没有配置文件（runtime 实例同样尚未从磁盘加载），因此 `-gateway`、`-registry`、证书三件套与 `-allowed-runtimes` 暂时用 flag 表达，命名与 README 配置段的键一一对应，配置文件落地后整体替换。不传 `-gateway` 时隧道不启动，Agent 行为与之前一致。（阶段 6 起 `-gateway` 接受逗号分隔的种子列表，并由连接表接管。）**这段是阶段 5 的历史记录，此后 `-config`（`agentconfig` 包，见 [Agent STATUS](../STATUS.md#当前实现)）已落地，覆盖这里列出的每一个 flag 加上运行时声明，但不是"整体替换"——两者可以同时给，命令行显式传入的 flag 始终优先于文件里的同名设置（`main.go` 的 `applyConfig`），文件只填补 flag 留在默认值上的空白。**
+- Agent 使用 `-config` 加载配置，命令行显式参数优先。
 
 **验收：** 对着 fake Gateway 可以完成全部九个 Operation；`runtime` 层的错误语义无损跨隧道传递。全部测试用假 Runtime 与假时钟，不依赖真实后端或网络。
 
@@ -1045,7 +1041,7 @@ go test -race ./service/aiServeWeaveAgent/...
 - **`service/aiServeWeaveGateway/e2e` 是唯一同时依赖两个服务的包。** 两个服务谁也不 import 谁，把连接它们的测试放在两者之外正是维持这一点的办法。它自己签一个 CA、把节点证书按 0600 写到临时目录，走的正是本文件说的"离线签发"路径——证书是真的、名字是对的，只是没有拿 bootstrap token 换过。后端是脚本化的 `runtime.InferenceRuntime`，因为需要 GPU 的测试等于不会跑；后端协议由各适配器自己的测试负责。
 - **实测：loopback + mTLS 单跳的 TTFT 开销约 0.3ms**（`TestTunnelSegmentLatency`，20 次采样，与同进程直连对比）。这个数字只说明"一跳 TLS gRPC 不是延迟来源"，真实链路的数字要等真实部署。测试断言的是 100ms 上限，因为回归到那个量级就是流式体验的分水岭，而不是因为 0.3ms 有什么可保证的。
 - **Gateway 的调度器与 OpenAI 前门落在 `service/aiServeWeaveGateway/scheduler` 与 `service/aiServeWeaveGateway/httpapi`。** 这是清单第一项真正的阻塞点：Gateway 此前只有隧道服务端，没有任何调用方能触发一次真实推理。`scheduler.Scheduler` 直接读 `tunnelserver.Server.Nodes()`（不额外记状态），按空闲槽数与在途请求数选节点，`ChatStream` 自己读一次首帧来判定 `Committed()`，只在首帧之前重试——这是正文"流式请求只有在返回第一个 token 之前可以安全重试"在调度层的落地。`httpapi` 当前已支持 chat/completions、embeddings、models、responses（含 SSE）与工作流 Job API；Responses 在前门转换成 canonical 请求，不要求新增 Responses 隧道枚举，`store` / `previous_response_id` 被明确拒绝，详见 [Gateway STATUS](../../aiServeWeaveGateway/STATUS.md)。
-- **`-ollama-url`/`-ollama-id` 最初用于真实链路验收，当前仍可显式注册 Ollama。** Agent 默认还启用本机 Ollama/vLLM/SGLang 自动发现（`-auto-discover`）；留空 `-ollama-url` 不再等于不注册任何 runtime。运行时配置文件加载已由 `-config`（`agentconfig` 包的 `runtimes:` 列表）落地，作为 `-ollama-url` 之外的补充——两者叠加生效，不是互斥关系，声明多个、任意受支持种类（ollama/vllm/sglang/comfyui）的本地运行时不再需要单独一个 flag；配置下发应用和本地白名单约束仍见阶段 3/5。
+- **`-ollama-url`/`-ollama-id` 最初用于真实链路验收，当前仍可显式注册 Ollama。** Agent 默认还启用本机 Ollama/vLLM/SGLang 自动发现（`-auto-discover`）；留空 `-ollama-url` 不再等于不注册任何 runtime。运行时配置文件加载已由 `-config`（`agentconfig` 包的 `runtimes:` 列表）落地，作为 `-ollama-url` 之外的补充——两者叠加生效，不是互斥关系，声明多个、任意受支持种类（ollama/vllm/sglang/comfyui）的本地运行时不再需要单独一个 flag；配置下发与实例校验仍见阶段 3/5。
 - **实测：真实 Ollama + 真实 mTLS 隧道 + Gateway HTTP 前门的端到端 TTFT。** 本机（Apple Silicon Mac，Ollama 0.x，模型 `gemma4:26b`，19GB，Q4 量化）离线签发一次性 CA 和证书（手法与 `e2e/pki_test.go` 相同），起一个 Gateway 副本和一个连到真实 Ollama 的 Agent，用真实 TCP + 真实 mTLS 连接，`curl` 打 `/v1/chat/completions`：
   - 非流式，模型冷启动（首次加载进内存）：总耗时约 10.0s——这个数字基本是 Ollama 把 19GB 模型读进内存的时间，不是本链路的开销；非流式端点的"TTFT"定义上等于总耗时，所以这一项本身不能反映前门开销。
   - 流式，模型已热（同一模型第二次及以后请求）：从 Gateway 收到 HTTP 请求到第一个 SSE chunk `Flush()`，三次采样为 165ms、293ms、129ms。这个量级由 Ollama 生成首个 token 的真实推理延迟主导；与隧道段单跳 0.3ms 的开销相比，Gateway 前门 + 隧道往返在其中可忽略不计——**多副本、多一跳 mTLS 网络请求没有引入可观测的额外延迟**，验证了阶段 6/7 一直依赖的假设。
@@ -1070,7 +1066,7 @@ go test -race ./service/aiServeWeaveAgent/...
 - 九个 Operation 全部可通过任意副本的隧道执行，错误码与可重试标记在两侧一致。
 - 流式响应逐条转发，隧道段 TTFT 有实测数据支撑，多副本未引入额外延迟。
 - 槽位软配额按副本分摊，limiter 硬配额兜底；无空闲槽时立即返回背压错误，不排队、不阻塞（产物读取与输入上传除外，见「快速失败优于排队」）。
-- 未在白名单中的 `runtime_id` 一律被拒绝，控制面下发也不例外。
+- 未注册的运行时 ID 一律拒绝。
 - 断线重连后该副本的旧槽全部作废，在途请求以明确错误结束，不产生重复推理。
 - CA 私钥不在任何 Gateway 副本上；bootstrap token 的一次性校验无重放窗口。
 - 日志与指标带 `replica_id`，且不存在 API Key、Prompt、工作流 JSON 和产物内容。
@@ -1091,7 +1087,7 @@ go test -race ./service/aiServeWeaveAgent/...
 | Gateway 前置代理开启响应缓冲 | SSE 变成"一次性吐完"，TTFT 秒级 | 部署文档强制要求关闭缓冲，阶段 6 实测验证 | 需部署配合 |
 | 家用网络 NAT 会话老化 | 隧道静默失效 | 20s 传输层 PING + 15s 应用层心跳 | 已缓解 |
 | 断线时在途流式请求无法续传 | 用户看到截断的回答 | 明确以错误结束；`Committed` 后禁止重试，由客户端决定 | 已接受 |
-| Gateway 被攻破后下发恶意 `runtime_id` | Agent 沦为内网扫描器 | 本地白名单是最终防线，协议无通用代理能力 | 已缓解 |
+| Gateway 下发未声明的端点 | Agent 访问意外地址 | 控制流按本地声明校验 ID、类型和端点 | 已缓解 |
 
 待决问题：
 
@@ -1121,7 +1117,7 @@ go test -race ./service/aiServeWeaveAgent/...
 
 `OPERATION_MESSAGES` 使用共享 `MessagesRequest`（解析后的目标模型、已认证 `tenant_id`/`key_id`、有界 Messages JSON）及 `MessagesEvent`（单条原生事件 JSON）。归属标识不是鉴权凭据；它们来自 Gateway 本次请求的认证结果，不能由外部请求自报。所有编解码只在 `common/tunnelwire`。
 
-这是限定目标的推理操作。运行时配置决定上游地址、认证与 CLI 命令。原生文档中的扩展推理字段由上游校验；受大小和取值限制的 `anthropic_headers` 由隧道两端校验，仅由支持协议头扩展的运行时接收。执行要求命中本地 runtime 白名单，事件逐条转发，槽池和 gRPC 施加背压。
+这是限定目标的推理操作。运行时配置决定上游地址、认证与 CLI 命令。原生文档中的扩展推理字段由上游校验；受大小和取值限制的 `anthropic_headers` 由隧道两端校验，仅由支持协议头扩展的运行时接收。执行时查询已注册实例，事件逐条转发，槽池和 gRPC 施加背压。
 
 `OPERATION_MESSAGES_COUNT_TOKENS` 共用 `MessagesRequest`，只接受已声明计数能力的模型目标，经推理槽和现有并发限制返回一个 `MessagesTokenCount`，其中的 `input_tokens` 必须存在且为非负数。Gateway 根据 Agent 上报的 `anthropic_messages_count_tokens` 决定是否派发；需先升级 Agent，再升级 Gateway。
 

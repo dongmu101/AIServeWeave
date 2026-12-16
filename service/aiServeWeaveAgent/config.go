@@ -152,9 +152,6 @@ func applyConfig(cfg *agentconfig.Config, explicit map[string]bool, opts *tunnel
 	if !explicit["bootstrap-token-file"] && gw.BootstrapTokenFile != "" {
 		opts.bootstrapToken = gw.BootstrapTokenFile
 	}
-	if !explicit["allowed-runtimes"] && len(gw.AllowedRuntimes) > 0 {
-		opts.allowedRuntimes = strings.Join(gw.AllowedRuntimes, ",")
-	}
 	if !explicit["labels"] && len(gw.Labels) > 0 {
 		pairs := make([]string, 0, len(gw.Labels))
 		for k, v := range gw.Labels {
@@ -213,7 +210,6 @@ func applyConfig(cfg *agentconfig.Config, explicit map[string]bool, opts *tunnel
 // probe_timeout becomes ProbeTimeout; empty leaves the kind's default.
 //
 // probe_timeout 转为 ProbeTimeout；留空则使用该种类的默认值。
-//
 func runtimesFromConfig(declared []agentconfig.RuntimeConfig) []runtime.Config {
 	if len(declared) == 0 {
 		return nil

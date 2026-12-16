@@ -345,7 +345,7 @@ enum SlotClass {
 }
 
 message RequestHeaders {
-  string runtime_id = 1;                // must match the Agent's local allowlist
+  string runtime_id = 1;                // must identify a registered runtime
   Operation operation = 2;
   // deadline_unix_ms is an absolute deadline. It is carried in-band because a
   // reused slot outlives any single request, so the gRPC stream deadline
@@ -543,9 +543,7 @@ message Hello {
   string node_id = 1;
   string agent_version = 2;
   NodeResources resources = 3;
-  // runtime_ids is the Agent's local allowlist. The Gateway uses it to avoid
-  // dispatching to a runtime the Agent would reject anyway; the Agent still
-  // enforces the allowlist on every request.
+  // runtime_ids lists instances at handshake. RuntimeStatus tracks changes.
   repeated string runtime_ids = 4;
   // labels are operator-assigned facts about this node — region=local,
   // gpu=4090 — that routing rules select on. They arrive with Hello rather

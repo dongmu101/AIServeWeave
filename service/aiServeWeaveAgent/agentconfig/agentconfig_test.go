@@ -66,6 +66,17 @@ log_level: debug
 		t.Fatalf("Load: %v", err)
 	}
 
+	// Older files may still contain the retired setting. A save must drop it.
+	if err := Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "allowed_runtimes") {
+		t.Fatal("saved obsolete runtime filter")
+	}
 	wantEndpoints := []string{"gw-1.example.com:8443", "gw-2.example.com:8443"}
 	if len(cfg.Gateway.Endpoints) != len(wantEndpoints) {
 		t.Fatalf("Endpoints = %v, want %v", cfg.Gateway.Endpoints, wantEndpoints)

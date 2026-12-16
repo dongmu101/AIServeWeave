@@ -248,9 +248,9 @@ func (f *clientFixture) advance(d time.Duration, fires int) {
 
 func TestClientHandshakeReachesConnected(t *testing.T) {
 	f := newClientFixture(t, func(cfg *tunnel.ClientConfig) {
-		cfg.AllowedRuntimes = []string{"ollama-local", "vllm-a"}
 		cfg.Resources = &tunnelv1.NodeResources{CpuCores: 10, GpuCount: 1, Os: "darwin"}
 	})
+	f.mgr.SetSnapshots(snapshot("ollama-local", runtime.StateHealthy, "1"), snapshot("vllm-a", runtime.StateHealthy, "1"))
 	f.start()
 
 	sess := f.accept()
@@ -265,7 +265,7 @@ func TestClientHandshakeReachesConnected(t *testing.T) {
 		t.Errorf("hello agent_version = %q, want %q", got, want)
 	}
 	if got, want := len(hello.GetRuntimeIds()), 2; got != want {
-		t.Errorf("hello runtime_ids = %v, want the local allowlist of %d entries", hello.GetRuntimeIds(), want)
+		t.Errorf("hello runtime_ids = %v, want the registered set of %d entries", hello.GetRuntimeIds(), want)
 	}
 	if got := hello.GetResources().GetCpuCores(); got != 10 {
 		t.Errorf("hello cpu_cores = %d, want 10", got)

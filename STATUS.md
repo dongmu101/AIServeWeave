@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Agent 运行时自动检查（2026-12-16）
+
+[Agent](service/aiServeWeaveAgent/README.md#运行时热重载) 按当前注册实例处理派发，移除重复的 ID 名单。升级前检查自动发现的本机账号，仅需更新 Agent。Agent 默认测试、核心包竞态测试和 Gateway 端到端测试通过，尚未部署。
+
 ## Codex、Antigravity 与 Gemini CLI（2026-12-16）
 
 [Gateway](service/aiServeWeaveGateway/README.md#codexantigravity-与-gemini-cli-派发) 和 [Agent](service/aiServeWeaveAgent/README.md#额度耗尽与限流) 已调整 CLI 限流、工具续接、大小检查及脱敏诊断。Gemini 仅涉及生图。先升级 Gateway 再升级 Agent，无需迁移。本地默认回归和模拟隧道测试通过。未部署，真实账户待验收。

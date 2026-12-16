@@ -1,5 +1,5 @@
 # Agent 本机开发示例。命令行显式参数优先。配置索引见 ../../docs/configuration.md。
-# 本地设置页保存时会重写 YAML。请在自己的配置副本中修改节点 ID、证书路径和白名单。
+# 本地设置页保存时会重写 YAML。请在自己的配置副本中修改节点 ID 和证书路径。
 
 # ── 01  节点连接与凭据 / Connection and credentials ──────────────────
 gateway:
@@ -13,9 +13,6 @@ gateway:
   key_file: ./data/compose-current/key.pem
   bootstrap_token_file: ./data/compose-current/bootstrap-token
 
-  # 只有白名单内的运行时可接收远程请求。以下示例只放行 codex-local。
-  allowed_runtimes:
-    - codex-local
   labels:
     gpu: "4090"
     region: home-mac
@@ -41,8 +38,8 @@ runtimes:
     base_url: ""
     # account_dir: ~/.codex
 
-  # Claude Code + DeepSeek。白名单加入 deepseek-agent。
-  # native 使用宿主机 CLI，禁用本机工具。复用服务账户的 DeepSeek 配置时省略凭据字段。
+  # Claude Code + DeepSeek。
+  # native 使用宿主机 CLI，禁用本机工具。在此实例配置 API Key。
   # 省略 agent_mode 默认为 docker，需预先构建镜像并配置凭据。
   # - id: deepseek-agent
   #   kind: claude_code_agent

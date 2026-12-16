@@ -198,7 +198,7 @@ func run(logger *slog.Logger, opts *tunnelOptions, mpOpts *modelPullOptions, cmO
 	}}
 	reloader.Store(&runtimeReloader{
 		path: reload.path, extra: reload.extra, local: local, manager: manager, refreshUsage: usage.refresh,
-		allowed: opts.runtimeIDs(), logger: logger, current: slices.Clone(declaredRuntimes),
+		logger: logger, current: slices.Clone(declaredRuntimes),
 		remote: remote, localDeclared: slices.Clone(declaredRuntimes),
 	})
 	hangup := make(chan os.Signal, 1)
@@ -224,11 +224,11 @@ func run(logger *slog.Logger, opts *tunnelOptions, mpOpts *modelPullOptions, cmO
 		slog.Bool("auto_discover", autoDiscover),
 	)
 
-	discoveryDone := startLocalDiscovery(ctx, logger, manager, local, usage.refresh, opts.runtimeIDs(), autoDiscover, autoDiscoverInterval)
+	discoveryDone := startLocalDiscovery(ctx, logger, manager, local, usage.refresh, autoDiscover, autoDiscoverInterval)
 	puller := newModelPuller(ctx, logger, mpOpts, ollamaURL)
 	upgradeChecker := newAgentUpgradeChecker(logger, auOpts)
 
-	tunnelErr, tunnelManager, err := startTunnel(ctx, logger, manager, deps.Metrics, opts, puller, comfyUIManagedSupervisor, upgradeChecker, cliUsage, remote, admissionController)
+	tunnelErr, tunnelManager, err := startTunnel(ctx, logger, manager, local, deps.Metrics, opts, puller, comfyUIManagedSupervisor, upgradeChecker, cliUsage, remote, admissionController)
 	if err != nil {
 		return err
 	}

@@ -54,7 +54,7 @@ import (
 // accept, but not execute, UPGRADE/ROLLBACK) and report status back.
 // newAgentUpgradeChecker never returns nil, so this is never nil either —
 // the same shape puller uses.
-func startTunnel(ctx context.Context, logger *slog.Logger, manager runtime.Manager, metrics runtime.Metrics, opts *tunnelOptions, puller *modelpull.Puller, comfyUIManaged *comfyuimanaged.Supervisor, upgradeChecker *agentupgrade.Checker, cliUsage *cliusage.Monitor, remote *remoteProviderSource, admissionController *admission.Controller) (<-chan error, *tunnel.Manager, error) {
+func startTunnel(ctx context.Context, logger *slog.Logger, manager runtime.Manager, local *localDeclarations, metrics runtime.Metrics, opts *tunnelOptions, puller *modelpull.Puller, comfyUIManaged *comfyuimanaged.Supervisor, upgradeChecker *agentupgrade.Checker, cliUsage *cliusage.Monitor, remote *remoteProviderSource, admissionController *admission.Controller) (<-chan error, *tunnel.Manager, error) {
 	if !opts.enabled() {
 		return nil, nil, nil
 	}
@@ -113,12 +113,11 @@ func startTunnel(ctx context.Context, logger *slog.Logger, manager runtime.Manag
 	go remoteStore.Run(ctx)
 
 	dispatcher, err := tunnel.NewDispatcher(tunnel.DispatchConfig{
-		Manager:         manager,
-		NodeID:          identity.NodeID,
-		AllowedRuntimes: opts.runtimeIDs(),
-		Admission:       admissionController,
-		Metrics:         metrics,
-		Logger:          logger,
+		Manager:   manager,
+		NodeID:    identity.NodeID,
+		Admission: admissionController,
+		Metrics:   metrics,
+		Logger:    logger,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -137,8 +136,8 @@ func startTunnel(ctx context.Context, logger *slog.Logger, manager runtime.Manag
 		Client: tunnel.ClientConfig{
 			NodeID:          identity.NodeID,
 			AgentVersion:    version,
+			LocalRuntime:    local.get,
 			Manager:         manager,
-			AllowedRuntimes: opts.runtimeIDs(),
 			Labels:          opts.nodeLabels(),
 			Resources:       hostresources.Detect(ctx, logger),
 			Handler:         dispatcher,

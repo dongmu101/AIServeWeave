@@ -2490,7 +2490,7 @@ func (x *Ready) GetPayloadEncodings() []PayloadEncoding {
 
 type RequestHeaders struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
-	RuntimeId string                 `protobuf:"bytes,1,opt,name=runtime_id,json=runtimeId,proto3" json:"runtime_id,omitempty"` // must match the Agent's local allowlist
+	RuntimeId string                 `protobuf:"bytes,1,opt,name=runtime_id,json=runtimeId,proto3" json:"runtime_id,omitempty"` // must identify a registered runtime
 	Operation Operation              `protobuf:"varint,2,opt,name=operation,proto3,enum=tunnel.v1.Operation" json:"operation,omitempty"`
 	// deadline_unix_ms is an absolute deadline. It is carried in-band because a
 	// reused slot outlives any single request, so the gRPC stream deadline
@@ -3847,9 +3847,7 @@ type Hello struct {
 	NodeId       string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
 	AgentVersion string                 `protobuf:"bytes,2,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`
 	Resources    *NodeResources         `protobuf:"bytes,3,opt,name=resources,proto3" json:"resources,omitempty"`
-	// runtime_ids is the Agent's local allowlist. The Gateway uses it to avoid
-	// dispatching to a runtime the Agent would reject anyway; the Agent still
-	// enforces the allowlist on every request.
+	// runtime_ids lists instances at handshake. RuntimeStatus tracks changes.
 	RuntimeIds []string `protobuf:"bytes,4,rep,name=runtime_ids,json=runtimeIds,proto3" json:"runtime_ids,omitempty"`
 	// labels are operator-assigned facts about this node — region=local,
 	// gpu=4090 — that routing rules select on. They arrive with Hello rather

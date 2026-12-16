@@ -201,7 +201,6 @@ type formValues struct {
 	KeyFile            string
 	CAFile             string
 	BootstrapTokenFile string
-	AllowedRuntimes    string
 	Labels             string
 	MaxGateways        string
 	Runtimes           string
@@ -331,7 +330,6 @@ func formValuesFromConfig(cfg *agentconfig.Config) formValues {
 		KeyFile:              cfg.Gateway.KeyFile,
 		CAFile:               cfg.Gateway.CAFile,
 		BootstrapTokenFile:   cfg.Gateway.BootstrapTokenFile,
-		AllowedRuntimes:      strings.Join(cfg.Gateway.AllowedRuntimes, ", "),
 		AutoDiscover:         true,
 		AutoDiscoverInterval: cfg.AutoDiscoverInterval,
 		MetricsAddr:          agentconfig.DefaultMetricsAddr,
@@ -388,7 +386,6 @@ func formValuesFromRequest(r *http.Request) formValues {
 		KeyFile:              r.FormValue("key_file"),
 		CAFile:               r.FormValue("ca_file"),
 		BootstrapTokenFile:   r.FormValue("bootstrap_token_file"),
-		AllowedRuntimes:      r.FormValue("allowed_runtimes"),
 		Labels:               r.FormValue("labels"),
 		MaxGateways:          r.FormValue("max_gateways"),
 		Runtimes:             r.FormValue("runtimes"),
@@ -401,7 +398,7 @@ func formValuesFromRequest(r *http.Request) formValues {
 
 // toConfig converts the form's string-shaped input into agentconfig.Config.
 // Every list/map field tolerates a malformed entry by dropping it, the same
-// restraint main.go's own -labels/-allowed-runtimes parsing already uses:
+// restraint main.go's own -labels parsing already uses:
 // a typo in one line should not cost the operator their whole saved
 // configuration.
 func (v formValues) toConfig() *agentconfig.Config {
@@ -418,7 +415,6 @@ func (v formValues) toConfig() *agentconfig.Config {
 			KeyFile:            strings.TrimSpace(v.KeyFile),
 			CAFile:             strings.TrimSpace(v.CAFile),
 			BootstrapTokenFile: strings.TrimSpace(v.BootstrapTokenFile),
-			AllowedRuntimes:    splitList(v.AllowedRuntimes, ","),
 			Labels:             parseLabels(v.Labels),
 			MaxGateways:        maxGateways,
 		},

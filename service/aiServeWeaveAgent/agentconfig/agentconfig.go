@@ -238,13 +238,6 @@ type GatewayConfig struct {
 	CAFile             string `yaml:"ca_file,omitempty"`
 	BootstrapTokenFile string `yaml:"bootstrap_token_file,omitempty"`
 
-	// AllowedRuntimes mirrors -allowed-runtimes: the runtime ids the
-	// Gateway may dispatch to. Empty means every configured runtime.
-	//
-	// AllowedRuntimes 对应 -allowed-runtimes：Gateway 可以下发调度的运行
-	// 时 id 列表；为空表示放行所有已配置的运行时。
-	AllowedRuntimes []string `yaml:"allowed_runtimes,omitempty"`
-
 	// Labels mirrors -labels: routing facts about this node.
 	//
 	// Labels 对应 -labels：关于本节点的路由事实。
@@ -517,7 +510,6 @@ func Save(path string, cfg *Config) error {
 		"key_file":             cfg.Gateway.KeyFile,
 		"ca_file":              cfg.Gateway.CAFile,
 		"bootstrap_token_file": cfg.Gateway.BootstrapTokenFile,
-		"allowed_runtimes":     cfg.Gateway.AllowedRuntimes,
 		"labels":               cfg.Gateway.Labels,
 		"max_gateways":         cfg.Gateway.MaxGateways,
 	}

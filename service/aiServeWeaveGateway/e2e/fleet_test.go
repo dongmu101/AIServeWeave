@@ -175,13 +175,11 @@ func (f *fleet) startAgent(seeds []string) {
 	if err := f.manager.Add(ctx, cfg); err != nil {
 		f.t.Fatalf("adding the backend: %v", err)
 	}
-	allowed := []string{"backend-1"}
 	for i, backend := range f.extra {
 		id := fmt.Sprintf("backend-%d", i+2)
 		if err := f.manager.Add(ctx, runtime.Config{ID: id, Kind: backend.kind, MaxConcurrent: 8}); err != nil {
 			f.t.Fatalf("adding an additional backend: %v", err)
 		}
-		allowed = append(allowed, id)
 	}
 
 	// The Registry endpoint is never dialed: the certificate on disk is valid
@@ -209,10 +207,9 @@ func (f *fleet) startAgent(seeds []string) {
 	}
 
 	dispatcher, err := tunnel.NewDispatcher(tunnel.DispatchConfig{
-		Manager:         f.manager,
-		NodeID:          identity.NodeID,
-		AllowedRuntimes: allowed,
-		Logger:          slog.New(slog.DiscardHandler),
+		Manager: f.manager,
+		NodeID:  identity.NodeID,
+		Logger:  slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
 		f.t.Fatalf("dispatcher: %v", err)
@@ -220,12 +217,11 @@ func (f *fleet) startAgent(seeds []string) {
 
 	tunnels, err := tunnel.NewManager(tunnel.ManagerConfig{
 		Client: tunnel.ClientConfig{
-			NodeID:          identity.NodeID,
-			AgentVersion:    "e2e",
-			Manager:         f.manager,
-			AllowedRuntimes: allowed,
-			Handler:         dispatcher,
-			Logger:          slog.New(slog.DiscardHandler),
+			NodeID:       identity.NodeID,
+			AgentVersion: "e2e",
+			Manager:      f.manager,
+			Handler:      dispatcher,
+			Logger:       slog.New(slog.DiscardHandler),
 		},
 		SeedEndpoints: seeds,
 		Identities:    identities,

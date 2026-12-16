@@ -600,10 +600,9 @@ func TestFaultInjectionBackendHang(t *testing.T) {
 	}
 
 	dispatcher, err := tunnel.NewDispatcher(tunnel.DispatchConfig{
-		Manager:         manager,
-		NodeID:          identity.NodeID,
-		AllowedRuntimes: []string{"hung-backend"},
-		Logger:          slog.New(slog.DiscardHandler),
+		Manager: manager,
+		NodeID:  identity.NodeID,
+		Logger:  slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
 		t.Fatalf("dispatcher: %v", err)
@@ -614,7 +613,6 @@ func TestFaultInjectionBackendHang(t *testing.T) {
 			NodeID:            identity.NodeID,
 			AgentVersion:      "fault-injection",
 			Manager:           manager,
-			AllowedRuntimes:   []string{"hung-backend"},
 			Handler:           dispatcher,
 			Logger:            slog.New(slog.DiscardHandler),
 			HeartbeatInterval: 300 * time.Millisecond,
@@ -772,10 +770,9 @@ func startFIAgentWithIdentity(t *testing.T, p *pki, seeds []string, certFile, ke
 	}
 
 	dispatcher, err := tunnel.NewDispatcher(tunnel.DispatchConfig{
-		Manager:         manager,
-		NodeID:          identity.NodeID,
-		AllowedRuntimes: []string{"backend-1"},
-		Logger:          slog.New(slog.DiscardHandler),
+		Manager: manager,
+		NodeID:  identity.NodeID,
+		Logger:  slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
 		t.Fatalf("dispatcher: %v", err)
@@ -786,7 +783,6 @@ func startFIAgentWithIdentity(t *testing.T, p *pki, seeds []string, certFile, ke
 			NodeID:                    identity.NodeID,
 			AgentVersion:              "fault-injection",
 			Manager:                   manager,
-			AllowedRuntimes:           []string{"backend-1"},
 			Handler:                   dispatcher,
 			Logger:                    slog.New(slog.DiscardHandler),
 			HeartbeatInterval:         cfg.heartbeatInterval,

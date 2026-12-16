@@ -344,11 +344,9 @@ type ClientConfig struct {
 	// Manager is the local runtime set: its Snapshot feeds status reports and
 	// its Add/Replace/Remove apply control-plane configuration.
 	Manager runtime.Manager
-	// AllowedRuntimes is the local allowlist. Empty means "no local
-	// narrowing", so the caller must pass the configured runtime ids for the
-	// README's default of "every id in the runtimes section" to hold. A
-	// control-plane configuration naming an id outside the list is refused.
-	AllowedRuntimes []string
+	// LocalRuntime looks up the current declaration for control-plane Add/Replace.
+	// Without a lookup, these updates are refused.
+	LocalRuntime func(string) (runtime.Config, bool)
 	// Secrets resolves api_key_ref values. A nil resolver refuses any
 	// configuration that names one, rather than silently installing a runtime
 	// with no credential.
@@ -787,14 +785,7 @@ func (c *Client) handshake(ctx context.Context, stream ControlStream, reader *co
 	}
 }
 
-// helloRuntimeIDs is the allowlist advertised to the replica: the configured
-// list, or every id currently in the Manager when no narrowing is configured.
-// It is advice for the scheduler — the Agent enforces the allowlist itself on
-// every request, whatever it advertised here.
 func (c *Client) helloRuntimeIDs() []string {
-	if len(c.cfg.AllowedRuntimes) > 0 {
-		return append([]string(nil), c.cfg.AllowedRuntimes...)
-	}
 	snaps := c.cfg.Manager.Snapshot()
 	ids := make([]string, 0, len(snaps))
 	for _, s := range snaps {
