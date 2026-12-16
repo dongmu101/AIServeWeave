@@ -78,7 +78,8 @@ func (s *Scheduler) MessagesCandidates(ctx context.Context, model string) []Cand
 // 的 MessagesCandidates。升级未完成时，只有旧节点的模型返回空，调用方让它们继续走兼容桥接。
 func (s *Scheduler) MessagesNativeCandidates(ctx context.Context, model string) []Candidate {
 	ctx, _ = admitModel(ctx, model)
-	return s.candidates(ctx, model, runtime.CapabilityMessagesNative)
+	key := s.withPin(ctx, s.sessionAffinity(ctx))
+	return s.candidatesKeyed(ctx, s.routes.Load(), model, runtime.CapabilityMessagesNative, key, rand.Float64)
 }
 
 // HasAntigravityChat reports whether a caller can currently reach an
@@ -106,6 +107,14 @@ func messagesCapability(req runtime.MessagesRequest) runtime.Capability {
 }
 
 type ambiguousMessagesKey struct{}
+
+type messagesBackendKey struct{}
+
+// WithMessagesBackend keeps API and subscription documents on matching
+// backends across retries, queue wakeups and inventory changes.
+func WithMessagesBackend(ctx context.Context, claudeSubscription bool) context.Context {
+	return context.WithValue(ctx, messagesBackendKey{}, claudeSubscription)
+}
 
 // ErrAmbiguousMessagesDocument identifies a rejection before any rewritten JSON is inspected.
 var ErrAmbiguousMessagesDocument = errors.New("invalid Claude Messages document")
@@ -154,6 +163,9 @@ func (s *Scheduler) Messages(ctx context.Context, c Candidate, req runtime.Messa
 				}
 			}
 		}
+	}
+	if subscription, limited := ctx.Value(messagesBackendKey{}).(bool); limited && subscription != claude {
+		return nil, ErrNoCapableNode
 	}
 	if claude {
 		if ctx.Value(ambiguousMessagesKey{}) != nil {
@@ -264,6 +276,11 @@ func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.Messag
 	capability := messagesCapability(req)
 	key := s.withPin(ctx, s.sessionAffinity(ctx))
 	candidates := s.messagesStartCandidates(ctx, req.Model, capability, key, chat)
+	if subscription, limited := ctx.Value(messagesBackendKey{}).(bool); limited {
+		candidates = slices.DeleteFunc(candidates, func(c Candidate) bool {
+			return !isAntigravityCandidate(c) && (c.Kind == runtime.KindClaude) != subscription
+		})
+	}
 	s.metrics.Selection(capability, len(candidates))
 	if len(candidates) == 0 {
 		return nil, Candidate{}, s.noCandidatesFor(ctx, req.Model, capability), false

@@ -171,7 +171,7 @@ Agent 为后台 CLI 设置 `CLAUDE_CODE_MAX_RETRIES=0`、`CLAUDE_CODE_DISABLE_NO
 - 空 `safeguards` 不转发。没有 `tools` 时向上游发送空数组。工具定义、`tool_choice` 和历史工具引用遵循[工具名称规则](#cli-版本与工具隔离)，回复始终使用客户端声明的名称。
 - 本平台附件扩展仍可用：视频与 PDF 以外的 base64 文档（Office、文本文件）在发送前由 Agent 按「Messages 文件与视频输入」转换为上游接受的文本、图片或 PDF 内容块，转换只替换这些块本身，其他块保持原始字段；被替换块的 `cache_control` 移到转换结果最后一块上。原生 PDF、`text` 来源文档与图片不经转换。工具结果中的文档同样按顶层内容转换，因为上游接受工具结果里的文档。带 `safeguards` 的请求仍不做任何转换。
 
-以下情形继续走兼容桥接：模型的所有可用节点都没有该能力（旧版 Agent；运行时能力覆盖把 `anthropic_messages_native` 设为 `unsupported` 时同样不声明，但目前 Gateway 与控制面都没有下发能力覆盖的入口，只有测试使用，需要整节点回退时保留旧版 Agent）；最后一条消息是对桥接工具调用（`toolu_aisw_` ID）的结果，只有发起调用的 CLI 能接收它，同一对话的下一个提问会转为原生；OpenAI Chat/Responses 兼容层。混合版本的集群中，Gateway 只把原生请求派给声明能力的节点，旧节点继续接收桥接请求。
+[Gateway 选路](../../aiServeWeaveGateway/README.md#claude-cli-订阅的执行路径) 只允许识别为 Claude Code 官方客户端的请求使用订阅原生路径。第三方客户端、未知客户端、OpenAI Chat 和 Responses 使用兼容桥接。桥接工具结果（`toolu_aisw_`）继续按原会话续接。未声明 `anthropic_messages_native` 能力的旧节点继续接收桥接请求。
 
 需先升级 Agent，再升级 Gateway：旧 Gateway 不发送该标志，新 Agent 照旧走桥接。生产日志的 `message_path` 新增 `native`。默认测试覆盖双 Gateway 真实 mTLS 隧道下的 JSON/SSE 首轮工具调用与跨副本无状态续接、旧节点回退、桥接续接保留与附件转换；[生产订阅验收](../../../docs/acceptance/claude-subscription-2026-12-15/README.md)覆盖了未带 `safeguards` 的原生文本与 Markdown 附件请求。
 

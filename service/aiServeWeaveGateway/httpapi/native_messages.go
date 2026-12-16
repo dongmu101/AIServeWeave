@@ -98,6 +98,12 @@ func conversationChatCapability(stream bool) runtime.Capability {
 	return runtime.CapabilityChat
 }
 
+func hasBridgeResult(ids []string) bool {
+	return slices.ContainsFunc(ids, func(id string) bool {
+		return strings.HasPrefix(id, "toolu_aisw_")
+	})
+}
+
 // Select the route from the same node view that ended the availability check.
 // A round answering bridge tools must keep using Messages even without a live candidate.
 func (h *handlers) awaitAnthropicMessagesCapability(ctx context.Context, req anthropicMessagesRequest) (runtime.Capability, error) {
@@ -105,9 +111,7 @@ func (h *handlers) awaitAnthropicMessagesCapability(ctx context.Context, req ant
 		return runtime.CapabilityMessagesNative, h.sched.AwaitModel(ctx, req.Model, runtime.CapabilityChatStream)
 	}
 	chat := conversationChatCapability(req.Stream)
-	if len(req.Safeguards) > 0 || slices.ContainsFunc(req.resultIDs, func(id string) bool {
-		return strings.HasPrefix(id, "toolu_aisw_")
-	}) {
+	if len(req.Safeguards) > 0 || hasBridgeResult(req.resultIDs) {
 		return runtime.CapabilityMessages, h.sched.AwaitModel(ctx, req.Model, runtime.CapabilityMessages, chat)
 	}
 	return h.sched.AwaitModelCapability(ctx, req.Model, runtime.CapabilityMessagesNative, runtime.CapabilityMessages, chat)
@@ -189,10 +193,18 @@ func (h *handlers) nativeMessages(w http.ResponseWriter, r *http.Request, req an
 	}
 	path, reason := h.selectClaudeExecutionPath(r, req, document, passthrough)
 	guarded := len(req.Safeguards) > 0
-	if passthrough || guarded {
-		h.logger.Info("Messages route", "request_id", requestIDFrom(r.Context()), "path", path, "bridge", path == claudeMCPBridge, "reason", reason)
+	if path == messagesAPI || (path == claudeMCPBridge && passthrough) {
+		r = r.WithContext(scheduler.WithMessagesBackend(r.Context(), path == claudeMCPBridge))
 	}
-	if path == claudeNative {
+	h.logger.Info("Messages route", "request_id", requestIDFrom(r.Context()), "path", path, "bridge", path == claudeMCPBridge, "reason", reason)
+	switch path {
+	case bridgeRejected:
+		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "Claude subscription bridge does not support this request: "+reason)
+		return
+	case messagesAPI:
+		h.nativeMessagesOutput(w, r, req, raw, start, nil, !guarded, nil)
+		return
+	case claudeNative:
 		// Safeguards select native execution on their own. Keep the original
 		// document and leave the separate native passthrough flag unset.
 		// 非空策略本身即指定原生执行，保留原文，不另设隧道直通标志。
@@ -438,7 +450,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if h.messagesSessions == nil && !nativeProtocol {
-		fail(503, "api_error", "session_unavailable", "native Messages requires shared Redis session coordination")
+		fail(503, "api_error", "session_unavailable", "Messages bridge requires shared Redis session coordination")
 		return
 	}
 	if len(raw) > maxMessagesRequestBytes {

@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,7 +18,9 @@ import (
 	"AIServeWeave/service/aiServeWeaveGateway/httpapi"
 	"AIServeWeave/service/aiServeWeaveGateway/internal/gatewaytest"
 	"AIServeWeave/service/aiServeWeaveGateway/messagesession"
+	"AIServeWeave/service/aiServeWeaveGateway/routing"
 	"AIServeWeave/service/aiServeWeaveGateway/scheduler"
+	"AIServeWeave/service/aiServeWeaveGateway/tunnelserver"
 )
 
 func TestClaudeMessagesRouting(t *testing.T) {
@@ -52,21 +55,25 @@ func TestClaudeMessagesRouting(t *testing.T) {
 		{"empty safeguards", dsh, "", strings.Replace(title, "{", `{"safeguards":[],`, 1), "", false, true, 200, "msg_1"},
 		{"null safeguards", dsh, "", strings.Replace(title, "{", `{"safeguards":null,`, 1), "", false, true, 200, "msg_1"},
 		{"malformed safeguards", dsh, "", strings.Replace(title, "{", `{"safeguards":[{}],`, 1), "", false, false, 400, "safeguards must contain"},
-		{"Harness plugin with context", cli, dsh, strings.Replace(title, "{", `{"context_management":{"edits":[]},`, 1), "", false, false, 200, "msg_1"},
-		{"guarded", "cline/3", "", strings.Replace(title, "{", `{"safeguards":[{"type":"dangerous_tool_use","classifier_context":{}}],`, 1), "", false, false, 200, "msg_1"},
-		{"historical tool no longer declared", "Cline/3", "", strings.Replace(title, `"messages":[`, `"messages":[{"role":"assistant","content":[{"type":"tool_use","name":"old","id":"toolu_old","input":{}}]},`, 1), "", false, false, 200, "msg_1"},
-		{"native history", "opencode/1", "", strings.Replace(title, `"messages":[`, `"messages":[{"role":"assistant","content":[{"type":"server_tool_use","name":"web_search","id":"srvtoolu_1","input":{}}]},`, 1), "", false, false, 200, "msg_1"},
-		{"citations", "Anthropic/JS 1", "", strings.Replace(title, `"hello"`, `[{"type":"text","text":"hello","citations":[]}]`, 1), "", false, false, 200, "msg_1"},
+		{"official with context", cli, "", strings.Replace(title, "{", `{"context_management":{"edits":[]},`, 1), "", false, false, 200, "msg_1"},
+		{"Harness plugin with context", cli, dsh, strings.Replace(title, "{", `{"context_management":{"edits":[]},`, 1), "", false, false, 400, "context_management"},
+		{"official guarded", cli, "", strings.Replace(title, "{", `{"safeguards":[{"type":"dangerous_tool_use","classifier_context":{}}],`, 1), "", false, false, 200, "msg_1"},
+		{"guarded", "cline/3", "", strings.Replace(title, "{", `{"safeguards":[{"type":"dangerous_tool_use","classifier_context":{}}],`, 1), "", false, false, 400, "safeguards"},
+		{"historical tool no longer declared", "Cline/3", "", strings.Replace(title, `"messages":[`, `"messages":[{"role":"assistant","content":[{"type":"tool_use","name":"old","id":"toolu_old","input":{}}]},`, 1), "", false, false, 400, "native_content"},
+		{"native history", "opencode/1", "", strings.Replace(title, `"messages":[`, `"messages":[{"role":"assistant","content":[{"type":"server_tool_use","name":"web_search","id":"srvtoolu_1","input":{}}]},`, 1), "", false, false, 400, "native_content"},
+		{"citations", "Anthropic/JS 1", "", strings.Replace(title, `"hello"`, `[{"type":"text","text":"hello","citations":[]}]`, 1), "", false, false, 400, "native_content"},
 		{"VS Code product", "Claude-VSCode/2", "", title, "", false, false, 200, "msg_1"},
 		{"unrelated attribution", cli, "other-product/1", title, rt.KindAnthropic, false, false, 200, "msg_1"},
 		{"unknown model", dsh, "", strings.Replace(title, model, "unknown", 1), "", false, false, 404, "not available"},
-		{"structured output stays native", "Anthropic/JS 1", "", strings.Replace(title, "{", `{"output_config":{"format":{"type":"json_schema","schema":{"type":"object"}}},`, 1), "", false, false, 200, "msg_1"},
-		{"context edits stay native", dsh, "", strings.Replace(title, "{", `{"context_management":{"edits":[]},`, 1), "", false, false, 200, "msg_1"},
-		{"server tool stays native", dsh, "", strings.Replace(title, "{", `{"tools":[{"type":"web_search_20250305","name":"web_search"}],`, 1), "", false, false, 200, "msg_1"},
-		{"native tool result", dsh, "", strings.Replace(title, `"hello"`, `[{"type":"tool_result","tool_use_id":"toolu_old","content":"ok"}]`, 1), "", false, false, 200, "msg_1"},
-		{"forced tool", dsh, "", strings.Replace(title, "{", `{"tool_choice":{"type":"any"},`, 1), "", false, false, 200, "msg_1"},
-		{"strict tool", dsh, "", strings.Replace(main, `"name":"get_weather"`, `"name":"read","strict":true`, 1), "", false, false, 200, "msg_1"},
-		{"deferred tool", dsh, "", strings.Replace(main, `"name":"get_weather"`, `"name":"read","defer_loading":true`, 1), "", false, false, 200, "msg_1"},
+		{"structured output", "Anthropic/JS 1", "", strings.Replace(title, "{", `{"output_config":{"format":{"type":"json_schema","schema":{"type":"object"}}},`, 1), "", false, false, 400, "output_config"},
+		{"context edits", dsh, "", strings.Replace(title, "{", `{"context_management":{"edits":[]},`, 1), "", false, false, 400, "context_management"},
+		{"server tool", dsh, "", strings.Replace(title, "{", `{"tools":[{"type":"web_search_20250305","name":"web_search"}],`, 1), "", false, false, 400, "native_tool_type"},
+		{"native tool result", dsh, "", strings.Replace(title, `"hello"`, `[{"type":"tool_result","tool_use_id":"toolu_old","content":"ok"}]`, 1), "", false, false, 400, "native_tool_result"},
+		{"forced tool", dsh, "", strings.Replace(title, "{", `{"tool_choice":{"type":"any"},`, 1), "", false, false, 400, "tool_choice"},
+		{"strict tool", dsh, "", strings.Replace(main, `"name":"get_weather"`, `"name":"read","strict":true`, 1), "", false, false, 400, "native_tool_strict"},
+		{"deferred tool", dsh, "", strings.Replace(main, `"name":"get_weather"`, `"name":"hidden","defer_loading":true,"input_schema":{"type":"object"}},{"name":"read"`, 1), "", false, true, 200, `"name":"read"`},
+		{"unsupported tool option", dsh, "", strings.Replace(main, `"name":"get_weather"`, `"name":"read","future_option":true`, 1), "", false, false, 400, "native_tool_extension"},
+		{"official server tool", cli, "", strings.Replace(title, "{", `{"tools":[{"type":"web_search_20250305","name":"web_search"}],`, 1), "", false, false, 200, "msg_1"},
 		{"cache hint", dsh, "", strings.Replace(title, "{", `{"cache_control":{"type":"ephemeral"},`, 1), "", false, true, 200, "msg_1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -78,6 +85,9 @@ func TestClaudeMessagesRouting(t *testing.T) {
 				events, _, _, _ := nativeScenario(1)
 				handle := messagesEventsHandler(events, nil, nil)
 				connectNode(t, h, "cli", "subscription", sub, func(req *tunnelv1.RequestHeaders, body [][]byte, reply func(*tunnelv1.AgentFrame) error) error {
+					if tc.status != http.StatusOK {
+						t.Error("rejected request entered the tunnel")
+					}
 					got, err := tunnelwire.UnmarshalMessagesRequest(req.Payload)
 					if err != nil || len(got.Headers) != 0 || strings.Contains(string(got.JSON), "private-marker") {
 						return errors.New("caller metadata or headers reached the subscription")
@@ -93,6 +103,9 @@ func TestClaudeMessagesRouting(t *testing.T) {
 						return errors.New("unexpected Chat marker or cache policy")
 					}
 					if tc.bridge && strings.Contains(tc.body, `"tools"`) {
+						if strings.Contains(string(got.JSON), "hidden") {
+							return errors.New("unreferenced deferred tool was activated")
+						}
 						for _, want := range []string{`"name":"read"`, `"system":"custom"`, `"type":"enabled"`, `"effort":"high"`} {
 							if !strings.Contains(string(got.JSON), want) {
 								return errors.New("subscription lost tool or inference fields")
@@ -143,48 +156,90 @@ func TestClaudeMessagesRouting(t *testing.T) {
 	}
 }
 
-// A Chat-only API does not compete for Messages. An API advertising
-// Messages, however, must never receive the subscription bridge document.
+// A third-party request keeps the configured backend priority. Only the
+// API backend can receive an unchanged document, even on retry.
 func TestClaudeMessagesRoutingMixedCandidates(t *testing.T) {
-	const model = "claude-x"
-	srv, h := newServer(t, httpapi.Config{Verifier: acceptingVerifier(), MessagesSessions: discardingStore{}})
-	events, _, _, _ := nativeScenario(1)
-	handle := messagesEventsHandler(events, nil, nil)
-	for _, kind := range []rt.Kind{rt.KindClaude, rt.KindAnthropic} {
-		id := string(kind)
-		snapshot := nativeSnapshot(id, model, true)
-		snapshot.Descriptor.Kind = kind
-		connectNode(t, h, id, id, snapshot, func(headers *tunnelv1.RequestHeaders, body [][]byte, reply func(*tunnelv1.AgentFrame) error) error {
-			got, err := tunnelwire.UnmarshalMessagesRequest(headers.Payload)
-			if err != nil || !got.Native || !strings.Contains(string(got.JSON), `"cache_control"`) {
-				return errors.New("mixed Messages request was converted to the CLI bridge")
+	const body = `{"model":"claude-x","max_tokens":128,"messages":[{"role":"user","content":"hello"}],"cache_control":{"type":"ephemeral"}}`
+	for _, tc := range []struct {
+		name        string
+		first, want rt.Kind
+		body        string
+	}{
+		{"bridge first", rt.KindClaude, rt.KindClaude, body},
+		{"API first", rt.KindAnthropic, rt.KindAnthropic, body},
+		{"API only feature", rt.KindClaude, rt.KindAnthropic, strings.Replace(body, "{", `{"tool_choice":{"type":"any"},`, 1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := gatewaytest.NewHarness(t, tunnelserver.Config{})
+			sched := scheduler.New(h.Srv, scheduler.Config{Clock: h.Clock})
+			events, _, _, _ := nativeScenario(1)
+			handle := messagesEventsHandler(events, nil, nil)
+			var targets []routing.Target
+			for _, kind := range []rt.Kind{rt.KindClaude, rt.KindAnthropic} {
+				id := string(kind)
+				target := routing.Target{RuntimeModel: id, Priority: 2}
+				if kind == tc.first {
+					target.Priority = 1
+				}
+				targets = append(targets, target)
+				snapshot := nativeSnapshot(id, id, true)
+				snapshot.Descriptor.Kind = kind
+				connectNode(t, h, id, id, snapshot, func(headers *tunnelv1.RequestHeaders, frames [][]byte, reply func(*tunnelv1.AgentFrame) error) error {
+					got, err := tunnelwire.UnmarshalMessagesRequest(headers.Payload)
+					api := kind == rt.KindAnthropic
+					if err != nil || kind != tc.want || got.Native != api || strings.Contains(string(got.JSON), `"cache_control"`) != api {
+						t.Errorf("wrong Messages document or backend: %s, want %s", kind, tc.want)
+						return errors.New("wrong Messages route")
+					}
+					return handle(headers, frames, reply)
+				})
 			}
-			return handle(headers, body, reply)
+			routes, err := routing.New([]routing.Route{{Model: "claude-x", Targets: targets}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sched.SetRoutes(routes)
+			front := httpapi.New(sched, httpapi.Config{Verifier: acceptingVerifier(), MessagesSessions: discardingStore{}})
+			defer front.Close()
+			req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(tc.body))
+			req.Header.Set("X-API-Key", goodKey)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("User-Agent", "future-assistant/1")
+			resp := httptest.NewRecorder()
+			front.ServeHTTP(resp, req)
+			if resp.Code != http.StatusOK {
+				t.Fatalf("mixed Messages route returned HTTP %d: %s", resp.Code, resp.Body)
+			}
 		})
 	}
-	const body = `{"model":"claude-x","max_tokens":128,"messages":[{"role":"user","content":"hello"}],"cache_control":{"type":"ephemeral"}}`
-	req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/messages", strings.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("X-API-Key", goodKey)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "future-assistant/1")
+}
+
+func TestHarnessWithoutSessionStoreCannotUseClaudeNative(t *testing.T) {
+	srv, h := newServer(t, httpapi.Config{Verifier: acceptingVerifier()})
+	sub := nativeSnapshot("subscription", "claude-x", true)
+	sub.Descriptor.Kind = rt.KindClaude
+	connectNode(t, h, "cli", "subscription", sub, func(*tunnelv1.RequestHeaders, [][]byte, func(*tunnelv1.AgentFrame) error) error {
+		t.Error("missing session store must not trigger native dispatch")
+		return errors.New("unexpected dispatch")
+	})
+	req := nativeMessagesRequest(t, srv.URL, false)
+	req.Header.Set("User-Agent", "deepseek-harness/0.3.0")
 	resp, err := srv.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		t.Fatalf("mixed Messages route returned HTTP %d", resp.StatusCode)
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(body), "Redis") {
+		t.Fatalf("expected session error, got HTTP %d: %s (%v)", resp.StatusCode, body, err)
 	}
 }
 
-func TestHarnessRateLimitDoesNotSwitchPaths(t *testing.T) {
+func TestClaudeRateLimitDoesNotSwitchPaths(t *testing.T) {
 	for _, native := range []bool{false, true} {
 		var logs strings.Builder
 		cfg := httpapi.Config{Verifier: acceptingVerifier(), Logger: slog.New(slog.NewJSONHandler(&logs, nil))}
-		path, reason := "native", "no_session_store"
+		path, reason := "native", "claude_code"
 		if !native {
 			cfg.MessagesSessions = discardingStore{}
 			path, reason = "mcp_bridge", "claude_bridge"
@@ -206,7 +261,11 @@ func TestHarnessRateLimitDoesNotSwitchPaths(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("X-API-Key", goodKey)
-		req.Header.Set("User-Agent", "deepseek-harness/0.3.0-rc.2 private-marker")
+		if native {
+			req.Header.Set("User-Agent", "claude-cli/fixture private-marker")
+		} else {
+			req.Header.Set("User-Agent", "deepseek-harness/0.3.0-rc.2 private-marker")
+		}
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := srv.Client().Do(req)
 		if err != nil {

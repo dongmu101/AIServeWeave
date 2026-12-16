@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"AIServeWeave/common/runtime"
+	"AIServeWeave/service/aiServeWeaveGateway/scheduler"
 )
 
 // These product names are compatibility hints only, never authentication.
@@ -34,48 +35,60 @@ type claudeExecutionPath string
 const (
 	claudeNative    claudeExecutionPath = "native"
 	claudeMCPBridge claudeExecutionPath = "mcp_bridge"
+	messagesAPI     claudeExecutionPath = "api"
+	bridgeRejected  claudeExecutionPath = "rejected"
 )
 
 // Decide once, before shaping the document. A guarded request uses the
 // original Messages capability and must bypass cache rewrites and the bridge.
 // 首次派发前选路。非空安全策略使用原 Messages 能力，保留原文并跳过缓存改写。
 func (h *handlers) selectClaudeExecutionPath(r *http.Request, req anthropicMessagesRequest, doc map[string]json.RawMessage, passthrough bool) (claudeExecutionPath, string) {
-	switch {
-	case len(req.Safeguards) > 0:
-		return claudeNative, "safeguards"
-	case !passthrough:
-		// Existing bridge IDs and older nodes already selected Messages.
-		// 已有桥接 ID 和旧节点由能力选择阶段固定在 Messages 路径。
-		return claudeMCPBridge, "messages_only"
-	case len(req.resultIDs) > 0:
-		return claudeNative, "native_tool_result"
-	case isOfficialClaudeClient(r.Header):
+	guarded := len(req.Safeguards) > 0
+	if isOfficialClaudeClient(r.Header) {
+		if guarded {
+			return claudeNative, "safeguards"
+		}
+		if !passthrough {
+			return claudeMCPBridge, "messages_only"
+		}
 		return claudeNative, "claude_code"
-	case h.messagesSessions == nil:
-		return claudeNative, "no_session_store"
 	}
-	if reason := requiresNativeFeatures(req, doc); reason != "" {
-		return claudeNative, reason
+	if guarded && hasBridgeResult(req.resultIDs) {
+		// A bridge lease cannot be continued by a stateless API backend.
+		return bridgeRejected, "safeguards"
 	}
 
-	// Never reshape a document that may be dispatched to another backend.
-	// 可能交给其他运行时的请求保持原有协议。
-	candidates := h.sched.MessagesCandidates(r.Context(), req.Model)
-	if len(candidates) == 0 {
-		return claudeNative, "no_bridge_candidate"
+	// Honor the preferred backend before shaping the document. An API
+	// backend can also serve a feature the subscription bridge cannot.
+	var candidates []scheduler.Candidate
+	if guarded {
+		candidates = h.sched.MessagesCandidates(r.Context(), req.Model)
+	} else if passthrough {
+		candidates = h.sched.MessagesNativeCandidates(r.Context(), req.Model)
+	}
+	if len(candidates) > 0 && candidates[0].Kind != runtime.KindClaude {
+		return messagesAPI, "other_runtime"
+	}
+	reason := thirdPartyBridgeRejection(req, doc)
+	if reason == "" {
+		return claudeMCPBridge, "claude_bridge"
 	}
 	for _, c := range candidates {
 		if c.Kind != runtime.KindClaude {
-			return claudeNative, "other_runtime"
+			return messagesAPI, "other_runtime"
 		}
 	}
-	return claudeMCPBridge, "claude_bridge"
+	return bridgeRejected, reason
 }
 
-// Return a fixed reason for native-only semantics. An empty reason means
-// that the bridge can represent the request, regardless of the client.
-// 返回必须保留原生语义的原因。空字符串表示桥接能够表达该请求。
-func requiresNativeFeatures(req anthropicMessagesRequest, doc map[string]json.RawMessage) string {
+// Only fixed classifications may reach the caller or the route log.
+func thirdPartyBridgeRejection(req anthropicMessagesRequest, doc map[string]json.RawMessage) string {
+	if len(req.Safeguards) > 0 {
+		return "safeguards"
+	}
+	if len(req.resultIDs) > 0 && !hasBridgeResult(req.resultIDs) {
+		return "native_tool_result"
+	}
 	if _, ok := doc["context_management"]; ok {
 		return "context_management"
 	}
@@ -100,8 +113,10 @@ func requiresNativeFeatures(req anthropicMessagesRequest, doc map[string]json.Ra
 			return "output_config"
 		}
 	}
-	if raw, ok := doc["tools"]; ok && !claudeBridgeTools(raw) {
-		return "native_tool"
+	if raw, ok := doc["tools"]; ok {
+		if reason := bridgeToolRejection(raw); reason != "" {
+			return reason
+		}
 	}
 	toolNames := make(map[string]bool, len(req.Tools))
 	for _, tool := range req.Tools {
@@ -118,31 +133,29 @@ func requiresNativeFeatures(req anthropicMessagesRequest, doc map[string]json.Ra
 	return ""
 }
 
-// nativeBridgeShape retains only the name, description and schema.
-// nativeBridgeShape 只保留名称、说明和参数结构，不丢弃影响行为的额外配置。
-func claudeBridgeTools(raw json.RawMessage) bool {
+// nativeBridgeShape applies defer_loading via anthropicActiveTools before
+// retaining only the name, description and schema.
+func bridgeToolRejection(raw json.RawMessage) string {
 	var tools []map[string]json.RawMessage
 	if json.Unmarshal(raw, &tools) != nil {
-		return false
+		return "native_tool"
 	}
 	for _, tool := range tools {
-		for key, value := range tool {
+		if _, ok := tool["type"]; ok && blockType(tool) != "custom" {
+			return "native_tool_type"
+		}
+		if strict, ok := tool["strict"]; ok && string(strict) != "false" {
+			return "native_tool_strict"
+		}
+		for key := range tool {
 			switch key {
-			case "name", "description", "input_schema", "cache_control":
-			case "type":
-				if blockType(tool) != "custom" {
-					return false
-				}
-			case "defer_loading", "strict":
-				if string(value) != "false" {
-					return false
-				}
+			case "name", "description", "input_schema", "cache_control", "defer_loading", "type", "strict":
 			default:
-				return false
+				return "native_tool_extension"
 			}
 		}
 	}
-	return true
+	return ""
 }
 
 // Leave server tool history, citations and other native blocks intact.

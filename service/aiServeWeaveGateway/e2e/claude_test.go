@@ -333,6 +333,15 @@ func testClaudeToolContinuation(t *testing.T, factory runtime.Factory, agent str
 	}
 	messages := []any{map[string]string{"role": "user", "content": "multiple-tool-rounds claude-sonnet-4-6"}}
 	tools := []any{map[string]any{"name": "read_file", "input_schema": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]string{"type": "string"}}}}}
+	if agent != "" {
+		// Match the observed Harness tool count with synthetic definitions.
+		for i := 1; i < 38; i++ {
+			tools = append(tools, map[string]any{
+				"name": fmt.Sprintf("fixture_tool_%d", i), "type": "custom",
+				"input_schema": map[string]string{"type": "object"}, "defer_loading": i == 1,
+			})
+		}
+	}
 	for round := 0; round < 3; round++ {
 		body, _ := json.Marshal(map[string]any{"model": "claude-sonnet-4-6", "max_tokens": 1024, "messages": messages, "tools": tools})
 		req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, servers[round%2].URL+"/v1/messages", bytes.NewReader(body))
@@ -563,6 +572,7 @@ func TestClaudeMessagesThroughTunnel(t *testing.T) {
 					path = "/v1/messages"
 				}
 				req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, servers[index].URL+path, bytes.NewReader(body))
+				req.Header.Set("User-Agent", "claude-cli/fixture")
 				req.Header.Set("X-Api-Key", "claude-live-first")
 				req.Header.Set("Content-Type", "application/json")
 				resp, err := http.DefaultClient.Do(req)

@@ -244,6 +244,7 @@ func TestNativeMessagesWithBrowserAccessHeader(t *testing.T) {
 			})
 
 			req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(document))
+			req.Header.Set("User-Agent", "claude-cli/fixture")
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("X-API-Key", goodKey)
 			req.Header.Set("Anthropic-Version", "2023-06-01")
@@ -295,6 +296,7 @@ func TestClaudePrivacyRejectsBeforeTunnel(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		req.Header.Set("User-Agent", "claude-cli/fixture")
 		req.Header.Set("Authorization", "Bearer "+goodKey)
 		response, err := http.DefaultClient.Do(req)
 		if err != nil {
@@ -415,6 +417,7 @@ func TestNativeClaudeMessagesUsesTenantCacheTTL(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			req.Header.Set("User-Agent", "claude-cli/fixture")
 			req.Header.Set("Authorization", "Bearer "+goodKey)
 			resp, err := http.DefaultClient.Do(req)
 			if err != nil {
@@ -848,6 +851,7 @@ func TestMessagesMissingNodeLog(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			req.Header.Set("User-Agent", "claude-cli/fixture")
 			req.Header.Set("X-API-Key", goodKey)
 			res, err := http.DefaultClient.Do(req)
 			if err != nil {
@@ -891,6 +895,7 @@ func TestClaudeFilterLogCorrelatesWithHTTPResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	req.Header.Set("User-Agent", "claude-cli/fixture")
 	req.Header.Set("Authorization", "Bearer "+goodKey)
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
