@@ -38,7 +38,7 @@ func TestAgentNativeMessages(t *testing.T) {
 	}
 	defer stream.Close()
 	first, err := stream.Recv()
-	if err != nil || first.Header.Get("Request-Id") != "req-x" || len(first.Header) != 1 || str(object(object(first.JSON)["message"]), "model") != agentAlias {
+	if err != nil || len(first.Header) != 0 || str(object(object(first.JSON)["message"]), "model") != agentAlias {
 		t.Fatalf("bad first event %v %v", first, err)
 	}
 	for {
@@ -81,12 +81,16 @@ func TestAgentCallerTools(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, ev := range []string{
 			`{"type":"message_start","message":{"id":"msg","model":"deepseek-flash","usage":{"input_tokens":5}}}`,
-			`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","name":"Bash","id":"t1","input":{}}}`,
-			`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"id\":"}}`,
-			`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"1}"}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"private"}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"deepseek-flash"}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig"}}`,
 			`{"type":"content_block_stop","index":0}`,
-			`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","name":"Bash","id":"t2","input":{}}}`,
+			`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","name":"Bash","id":"t1","input":{}}}`,
+			`{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"id\":"}}`,
+			`{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"1}"}}`,
 			`{"type":"content_block_stop","index":1}`,
+			`{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","name":"Bash","id":"t2","input":{}}}`,
+			`{"type":"content_block_stop","index":2}`,
 			`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":2}}`,
 			`{"type":"message_stop"}`,
 		} {
@@ -97,6 +101,9 @@ func TestAgentCallerTools(t *testing.T) {
 	maxTokens := 200
 	req := runtime.ChatRequest{Model: agentAlias, MaxTokens: &maxTokens, Tools: []runtime.Tool{{Type: "function", Function: runtime.FunctionDefinition{Name: "Bash"}}}, ToolChoice: `{"type":"function","function":{"name":"Bash"}}`, Messages: []runtime.ChatMessage{{Role: "user", ContentParts: []runtime.ContentPart{{Type: "file", File: &runtime.ContentFile{URL: "data:text/plain;base64,aGk=", Filename: "doc.txt"}}}}}}
 	res, err := r.Chat(t.Context(), req)
+	if res.Message.ReasoningContent != "" || len(res.Message.ReasoningBlocks) > 0 {
+		t.Error("private reasoning returned")
+	}
 	calls := res.Message.ToolCalls
 	if err != nil || res.Usage.TotalTokens != 7 || res.Model != agentAlias || res.FinishReason != "tool_calls" || len(calls) != 2 || calls[0].ID != "t1" || calls[0].Function.Arguments != `{"id":1}` || calls[1].ID != "t2" || calls[1].Function.Arguments != "{}" {
 		t.Fatalf("bad response %+v, error %v", res, err)
@@ -172,13 +179,61 @@ func TestDirectIdentityPreservesSystemBlocks(t *testing.T) {
 	r := agentRuntime(t, func(http.ResponseWriter, *http.Request) { t.Error("unexpected network request") })
 	raw := json.RawMessage(`[{"type":"text","text":"caller","cache_control":{"type":"ephemeral"}}]`)
 	doc := map[string]json.RawMessage{"system": raw}
-	r.addDirectIdentity(doc, "deepseek-v4-pro-agent")
+	r.addDirectIdentity(doc, "deepseek-v4-pro-agent", "")
 	if string(doc["system"]) != string(raw) {
 		t.Fatal("changed system without an explicit alias")
 	}
-	r.addDirectIdentity(doc, agentAlias)
+	r.addDirectIdentity(doc, agentAlias, "")
 	var blocks []json.RawMessage
 	if json.Unmarshal(doc["system"], &blocks) != nil || len(blocks) != 2 || string(blocks[0]) != string(raw[1:len(raw)-1]) || !strings.Contains(string(blocks[1]), agentAlias) || strings.Contains(string(blocks[1]), "Claude Code") {
 		t.Fatal("incorrect direct identity or modified caller block")
+	}
+}
+
+func TestNativePublicBlocks(t *testing.T) {
+	r := agentRuntime(t, func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, data := range []string{
+			`{"type":"message_start","message":{"id":"msg","model":"deepseek-flash","reasoning_content":"private","content":[]}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"private"}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"private"}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"content_block_start","index":1,"content_block":{"type":"redacted_thinking","data":"private"}}`,
+			`{"type":"content_block_stop","index":1}`,
+			`{"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}`,
+			`{"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"visible","reasoning_content":"private"}}`,
+			`{"type":"content_block_stop","index":2}`,
+			`{"type":"provider_debug","model":"private"}`,
+			`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":9}}`,
+			`{"type":"message_stop"}`,
+		} {
+			fmt.Fprintf(w, "data: %s\n\n", data)
+		}
+	})
+	r.models = map[string]bool{agentAlias: true}
+	stream, err := r.Messages(t.Context(), runtime.MessagesRequest{Model: agentAlias, PublicModel: "catalog-id", Native: true, TenantID: "tenant", KeyID: "key", JSON: json.RawMessage(`{"messages":[{"role":"user","content":"test"}],"max_tokens":50}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	var result strings.Builder
+	for {
+		ev, err := stream.Recv()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		result.Write(ev.JSON)
+	}
+	out := result.String()
+	for _, bad := range []string{"private", "deepseek-flash", "thinking", "provider_debug", agentAlias} {
+		if strings.Contains(out, bad) {
+			t.Errorf("unexpected %s in %s", bad, out)
+		}
+	}
+	if strings.Count(out, `"index":0`) != 3 || !strings.Contains(out, "visible") || !strings.Contains(out, "catalog-id") || !strings.Contains(out, `"output_tokens":9`) {
+		t.Fatal(out)
 	}
 }

@@ -30,7 +30,7 @@ Gateway 在 Codex 成功响应（JSON、SSE 或 NDJSON）的首部中明确报�
 
 ```http
 X-Gateway-Ignored-Parameters: max_completion_tokens
-Warning: 299 AIServeWeave "Codex compatibility mode: output token limit is not enforced"
+Warning: 299 - "output token limit is not enforced"
 ```
 
 被忽略参数名称使用调用方的实际字段：Chat 的 `max_tokens` / `max_completion_tokens`（同时提供则都列出）、Responses 的 `max_output_tokens`、Anthropic Messages 的 `max_tokens`、Ollama 的 `options.num_predict`。未发送上限时不添加提示。提示取决于实际派发成功的后端，不通过模型名前缀猜测；其他后端继续收到原有上限，不添加 Codex 提示。Agent 同时记录不含请求内容的固定警告；生成的结束原因与用量保持真实后端结果，不伪造 `length` 或截断工具参数。

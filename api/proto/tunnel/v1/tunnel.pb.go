@@ -2596,8 +2596,10 @@ type MessagesRequest struct {
 	Native bool `protobuf:"varint,7,opt,name=native,proto3" json:"native,omitempty"`
 	// Additional Anthropic inference selectors, validated on both ends.
 	AnthropicHeaders []*UpstreamHeader `protobuf:"bytes,8,rep,name=anthropic_headers,json=anthropicHeaders,proto3" json:"anthropic_headers,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Gateway catalogue ID for display only. Never selects a runtime or upstream.
+	PublicModel   string `protobuf:"bytes,9,opt,name=public_model,json=publicModel,proto3" json:"public_model,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *MessagesRequest) Reset() {
@@ -2684,6 +2686,13 @@ func (x *MessagesRequest) GetAnthropicHeaders() []*UpstreamHeader {
 		return x.AnthropicHeaders
 	}
 	return nil
+}
+
+func (x *MessagesRequest) GetPublicModel() string {
+	if x != nil {
+		return x.PublicModel
+	}
+	return ""
 }
 
 // MessagesEvent contains exactly one bounded native SSE data document.
@@ -6513,7 +6522,9 @@ type ChatRequest struct {
 	// reasoning asks the model to think, or not to; unset leaves the backend's
 	// own default. A hint, not a capability requirement — see
 	// runtime.ChatRequest.Reasoning.
-	Reasoning     *ReasoningConfig `protobuf:"bytes,12,opt,name=reasoning,proto3" json:"reasoning,omitempty"`
+	Reasoning *ReasoningConfig `protobuf:"bytes,12,opt,name=reasoning,proto3" json:"reasoning,omitempty"`
+	// Gateway catalogue ID for display only. Never selects a runtime or upstream.
+	PublicModel   string `protobuf:"bytes,13,opt,name=public_model,json=publicModel,proto3" json:"public_model,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6630,6 +6641,13 @@ func (x *ChatRequest) GetReasoning() *ReasoningConfig {
 		return x.Reasoning
 	}
 	return nil
+}
+
+func (x *ChatRequest) GetPublicModel() string {
+	if x != nil {
+		return x.PublicModel
+	}
+	return ""
 }
 
 type ChatMessage struct {
@@ -9865,7 +9883,7 @@ const file_api_proto_tunnel_v1_tunnel_proto_rawDesc = "" +
 	"\n" +
 	"TraceEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa6\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc9\x02\n" +
 	"\x0fMessagesRequest\x12\x14\n" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x1b\n" +
 	"\ttenant_id\x18\x02 \x01(\tR\btenantId\x12\x15\n" +
@@ -9875,7 +9893,8 @@ const file_api_proto_tunnel_v1_tunnel_proto_rawDesc = "" +
 	"apiVersion\x12#\n" +
 	"\rbeta_features\x18\x06 \x01(\tR\fbetaFeatures\x12\x16\n" +
 	"\x06native\x18\a \x01(\bR\x06native\x12F\n" +
-	"\x11anthropic_headers\x18\b \x03(\v2\x19.tunnel.v1.UpstreamHeaderR\x10anthropicHeaders\"t\n" +
+	"\x11anthropic_headers\x18\b \x03(\v2\x19.tunnel.v1.UpstreamHeaderR\x10anthropicHeaders\x12!\n" +
+	"\fpublic_model\x18\t \x01(\tR\vpublicModel\"t\n" +
 	"\rMessagesEvent\x12\x1d\n" +
 	"\n" +
 	"event_json\x18\x01 \x01(\fR\teventJson\x12D\n" +
@@ -10174,7 +10193,7 @@ const file_api_proto_tunnel_v1_tunnel_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x123\n" +
 	"\x05value\x18\x02 \x01(\v2\x1d.tunnel.v1.CapabilityEvidenceR\x05value:\x028\x01\"5\n" +
 	"\tModelList\x12(\n" +
-	"\x06models\x18\x01 \x03(\v2\x10.tunnel.v1.ModelR\x06models\"\xd4\x04\n" +
+	"\x06models\x18\x01 \x03(\v2\x10.tunnel.v1.ModelR\x06models\"\xf7\x04\n" +
 	"\vChatRequest\x12\x14\n" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x122\n" +
 	"\bmessages\x18\x02 \x03(\v2\x16.tunnel.v1.ChatMessageR\bmessages\x12%\n" +
@@ -10190,7 +10209,8 @@ const file_api_proto_tunnel_v1_tunnel_proto_rawDesc = "" +
 	"\x0fresponse_format\x18\n" +
 	" \x01(\v2\x19.tunnel.v1.ResponseFormatR\x0eresponseFormat\x127\n" +
 	"\x05extra\x18\v \x03(\v2!.tunnel.v1.ChatRequest.ExtraEntryR\x05extra\x128\n" +
-	"\treasoning\x18\f \x01(\v2\x1a.tunnel.v1.ReasoningConfigR\treasoning\x1a8\n" +
+	"\treasoning\x18\f \x01(\v2\x1a.tunnel.v1.ReasoningConfigR\treasoning\x12!\n" +
+	"\fpublic_model\x18\r \x01(\tR\vpublicModel\x1a8\n" +
 	"\n" +
 	"ExtraEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +

@@ -364,8 +364,10 @@ type Model struct {
 // Chat vs ChatStream, and the openai conversion layer sets the wire-level
 // "stream"/"stream_options" fields accordingly.
 type ChatRequest struct {
-	Model    string
-	Messages []ChatMessage
+	// PublicModel is the Gateway catalogue ID for display only. Model selects the runtime model.
+	PublicModel string `json:"-"`
+	Model       string
+	Messages    []ChatMessage
 
 	// Sampling parameters use pointers so "caller did not set this" can be
 	// distinguished from "caller explicitly set this to the zero value";

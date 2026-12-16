@@ -177,6 +177,9 @@ func (s *Scheduler) Messages(ctx context.Context, c Candidate, req runtime.Messa
 			return nil, err
 		}
 	}
+	if c.Kind == runtime.KindClaudeCodeAgent && req.Model != c.Model {
+		req.PublicModel = req.Model
+	}
 	req.Model = c.Model
 	return s.server.Runtime(c.NodeID, c.RuntimeID).Messages(ctx, req)
 }

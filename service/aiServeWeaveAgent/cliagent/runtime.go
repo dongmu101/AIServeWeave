@@ -584,6 +584,10 @@ func (r *Runtime) chatStream(parent context.Context, req runtime.ChatRequest, li
 		r.deps.Logger.Warn(r.spec.Label + " compatibility mode: output token limit is not enforced / 兼容模式：输出 token 上限不生效")
 	}
 	id := string(r.spec.Kind) + "-" + randomHex()
+	responseModel := req.Model
+	if agent && req.PublicModel != "" {
+		responseModel = req.PublicModel
+	}
 	return startCLIStream(r, parent, "chat_stream", model, func(ctx context.Context, touch func(), s *chatStream[runtime.ChatEvent]) error {
 		var round *cliphase.Round
 		if r.spec.Kind == runtime.KindAntigravity {
@@ -595,7 +599,7 @@ func (r *Runtime) chatStream(parent context.Context, req runtime.ChatRequest, li
 			if round != nil && first {
 				round.Mark(cliphase.FirstEvent)
 			}
-			event.ID, event.Model = id, req.Model
+			event.ID, event.Model = id, responseModel
 			if first {
 				event.Delta.Role = "assistant"
 				first = false

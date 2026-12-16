@@ -111,8 +111,9 @@ func TestConvertChatRequestRoundTrip(t *testing.T) {
 		{
 			name: "minimal chat",
 			req: runtime.ChatRequest{
-				Model:    "llama3",
-				Messages: []runtime.ChatMessage{{Role: "user", Content: "hi"}},
+				PublicModel: "public-test",
+				Model:       "llama3",
+				Messages:    []runtime.ChatMessage{{Role: "user", Content: "hi"}},
 			},
 		},
 		{

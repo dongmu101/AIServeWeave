@@ -68,9 +68,17 @@ curl "$GATEWAY_URL/v1/chat/completions" \
 
 询问“你的模型 ID 是什么”时，Agent 提示模型只用一句话介绍本次请求选中的公开 ID。例如选择 `7x-ops-Flash` 时，建议回复“当前会话的公开模型 ID 是 **7x-ops-Flash**。”同一上游有多个别名时，提示词只使用本次选中的名称。
 
-普通 Chat 和 Responses 在 CLI 提示词中加入这条说明。原生 Messages、调用方工具等直连请求配置了 `model_aliases` 时，在原有 `system` 文本或内容块后追加说明，保留原始内容和缓存标记。
+普通 Chat 和 Responses 在 CLI 提示词中加入这条说明。原生 Messages、调用方工具等直连请求配置了 `model_aliases` 或 Gateway 改写模型名时，在原有 `system` 文本或内容块后追加说明，保留原始内容和缓存标记。
 
 公开 ID 仅用于标识服务对外发布的模型。别名不改变实际推理模型。提示词引导模型省略实现细节，回复仍由模型生成，无法保证固定措辞或隐藏所有上游信息。
+
+当 Gateway 再次映射别名时，客户端选中的 ID 优先于 Agent 的本地别名。Gateway 通过隧道的 `public_model` 单独传递它，推理仍使用原有路由。包含换行等不安全字符的公开名称不会插入提示词。模型生成的正文、用户引用和工具参数不做字符串替换。
+
+### 思考内容与响应头
+
+`claude_code_agent` 的 Chat、Responses 和原生 Messages 不返回上游的 `reasoning_content`、思考块或签名增量。Messages 保留可见内容块的相对顺序，索引从 0 连续编号，跳过未知事件，过滤已知的上游模型和提供方元数据。上游 HTTP 响应头（包括请求 ID 和限流信息）不透传。排查请求时使用 Gateway 的请求 ID。
+
+如果上游要求工具续接时回传签名思考块，调用方无法从过滤后的响应重建这些块。上线前请用目标上游验证开启思考后的多轮工具调用。
 
 ## 接口和工具执行位置
 
@@ -79,7 +87,7 @@ curl "$GATEWAY_URL/v1/chat/completions" \
 | 宿主机模式的 Chat Completions 或 Responses，使用文本、内联图片或文档 | 本机 Claude Code，禁用本机工具 | 主会话公开文本，支持流式返回，计量取自上游 |
 | Docker 模式的 Chat Completions 或 Responses，使用文本、内联图片或文档 | 临时容器里的 Claude Code，可调用预置工具和技能 | 返回主会话每轮的公开文本，含工具调用前的说明，轮次之间以空行分隔。`stream: true` 逐段返回，普通请求一次返回同一份文本 |
 | 请求声明 `tools`、指定 `tool_choice: "none"` 或历史含工具调用、结果 | Agent 直连上游，调用方执行自己的工具 | Chat 返回 `tool_calls`，Responses 返回 `function_call`。流式参数按调用序号拼接 |
-| `/v1/messages` | Agent 原生转发，调用方执行 `tool_use` | 保留内容块顺序、工具 ID、扩展字段及用量。按 `stream` 返回 SSE 或聚合后的 JSON |
+| `/v1/messages` | Agent 原生转发，调用方执行 `tool_use` | 保留可见内容块顺序、工具 ID 及用量。按 `stream` 返回 SSE 或聚合后的 JSON |
 | Chat 或 Responses 使用远程图片 URL | Agent 转发给上游解析 URL | 不启动容器，Agent 不下载远程图片 |
 
 容器使用 Claude Code 的 `stream-json` 和 `--include-partial-messages`。文本增量按 CLI 到达的粒度转发，一条 SSE 可以包含多个 token。工具参数、执行记录、思考和 Hooks 输出不作为容器文本增量转发。任务成功后汇总用量，不重复发送最终文本。CLI 未产生增量时，回退为最终结果文本。runner 拒绝非 JSON 输出行和超过 32 MiB 的单行。

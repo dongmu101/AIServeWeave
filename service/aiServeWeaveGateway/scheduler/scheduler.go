@@ -441,7 +441,7 @@ func (s *Scheduler) attemptChat(ctx context.Context, req runtime.ChatRequest, at
 			continue
 		}
 		(*attempts)++
-		resp, err := s.server.Runtime(c.NodeID, c.RuntimeID).Chat(ctx, withModel(req, c.Model))
+		resp, err := s.server.Runtime(c.NodeID, c.RuntimeID).Chat(ctx, withModel(req, c))
 		err = dispatchFailure(c, err)
 		s.record(c, err)
 		s.metrics.Dispatch(c, err)
@@ -451,6 +451,9 @@ func (s *Scheduler) attemptChat(ctx context.Context, req runtime.ChatRequest, at
 		}
 		if err == nil {
 			s.notePin(ctx, key, c)
+			if c.Model != req.Model || c.Kind == runtime.KindClaudeCodeAgent {
+				resp.Model = req.Model
+			}
 			return resp, c, nil, false
 		}
 		lastErr = err
@@ -660,7 +663,7 @@ func (s *Scheduler) attemptChatStream(ctx context.Context, req runtime.ChatReque
 			continue
 		}
 		(*attempts)++
-		stream, err := s.server.Runtime(c.NodeID, c.RuntimeID).ChatStream(ctx, withModel(req, c.Model))
+		stream, err := s.server.Runtime(c.NodeID, c.RuntimeID).ChatStream(ctx, withModel(req, c))
 		err = dispatchFailure(c, err)
 		if err != nil {
 			s.record(c, err)
@@ -687,6 +690,10 @@ func (s *Scheduler) attemptChatStream(ctx context.Context, req runtime.ChatReque
 			s.notePin(ctx, key, c)
 			if runtime.IsManagedCLI(c.Kind) {
 				stream = trackQuota(s, c, stream)
+			}
+			if c.Model != req.Model || c.Kind == runtime.KindClaudeCodeAgent {
+				first.Model = req.Model
+				stream = &publicChatStream{Stream: stream, model: req.Model}
 			}
 			return &prefetchStream[runtime.ChatEvent]{first: first, hasFirst: true, underlying: stream}, c, nil, false
 		}
@@ -1241,17 +1248,35 @@ func nodeHasCapacity(node *tunnelserver.SchedNode, minBytes int64) bool {
 	return node.Resources.GpuMemoryBytes >= minBytes
 }
 
+// Keep the display ID stable across every chunk, including older Agents.
+type publicChatStream struct {
+	runtime.Stream[runtime.ChatEvent]
+	model string
+}
+
+func (s *publicChatStream) Recv() (runtime.ChatEvent, error) {
+	event, err := s.Stream.Recv()
+	if err == nil {
+		event.Model = s.model
+	}
+	return event, err
+}
+
 // withModel returns req rewritten to the runtime model a candidate serves.
 // The caller's request is never mutated: one request may be tried against
 // several candidates, and each has to see its own model id.
 //
 // withModel 返回被改写为某候选所服务的运行时模型的 req。调用方的请求从不被修改：一个
 // 请求可能被投向多个候选，而每个候选都必须看到属于它自己的模型 id。
-func withModel(req runtime.ChatRequest, model string) runtime.ChatRequest {
+func withModel(req runtime.ChatRequest, c Candidate) runtime.ChatRequest {
+	model := c.Model
 	if model == "" || model == req.Model {
 		return req
 	}
 	out := req
+	if c.Kind == runtime.KindClaudeCodeAgent {
+		out.PublicModel = req.Model
+	}
 	out.Model = model
 	return out
 }

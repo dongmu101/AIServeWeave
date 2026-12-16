@@ -1,5 +1,9 @@
 # 7x-agent
 
+## 公开模型 ID 与响应过滤（2026-12-16）
+
+Claude Code Agent 自我介绍优先使用 Gateway 传入的公开 ID。直连请求过滤上游思考和响应头。签名思考块续接限制见 [适配器说明](cliagent/CLAUDE_AGENT.md#思考内容与响应头)。本地回归及本机 CLI 配合模拟上游的隧道测试通过。未部署，未验证真实上游。
+
 ## Claude Code Agent 一对多别名（2026-12-16）
 
 [模型别名](cliagent/CLAUDE_AGENT.md#模型别名) 支持字符串及非空列表。仅需升级 Agent。配置读写、设置页保存、本机 Claude Code CLI 与模拟上游的 Gateway 隧道测试已通过，覆盖模型列表、Chat 和原生 Messages。未部署，未调用真实上游。

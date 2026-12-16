@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## 公开模型 ID 与响应过滤（2026-12-16）
+
+Gateway 与 Claude Code Agent 支持二次别名，过滤上游思考和响应头。先升级 Gateway，再升级 Agent。本地回归及本机 CLI 配合模拟上游的隧道测试通过。未部署，未验证真实上游。
+
 ## Claude Code Agent 一对多别名（2026-12-16）
 
 [模型别名](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#模型别名) 支持字符串及非空列表。仅需升级 Agent。配置读写、设置页保存、本机 Claude Code CLI 与模拟上游的 Gateway 隧道测试已通过，覆盖模型列表、Chat 和原生 Messages。未部署，未调用真实上游。

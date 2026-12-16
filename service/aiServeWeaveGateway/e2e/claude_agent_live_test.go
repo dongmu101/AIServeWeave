@@ -21,6 +21,7 @@ import (
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveAgent/cliagent"
 	"AIServeWeave/service/aiServeWeaveGateway/httpapi"
+	"AIServeWeave/service/aiServeWeaveGateway/routing"
 	"AIServeWeave/service/aiServeWeaveGateway/scheduler"
 )
 
@@ -222,11 +223,16 @@ func testClaudeAgentAPIRoutes(t *testing.T, mode string) {
 			t.Error("wrong upstream model or stream")
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Request-Id", "provider-private-id")
+		w.Header().Set("X-Ratelimit-Model", "deepseek-flash")
 		send := func(kind, fields string) { fmt.Fprintf(w, "event: %s\ndata: {\"type\":%q%s}\n\n", kind, kind, fields) }
 		send("message_start", `,"message":{"id":"msg_stream","type":"message","role":"assistant","model":"deepseek-flash","content":[],"stop_reason":null,"usage":{"input_tokens":8,"output_tokens":0}}`)
 		stop := "end_turn"
 		switch {
 		case bytes.Contains(b, []byte("inline-test")):
+			if !bytes.Contains(b, []byte("当前会话的公开模型 ID 是 **public-fast**")) {
+				t.Error("CLI prompt lost public model ID")
+			}
 			if mode == runtime.AgentModeNative && (len(body.Tools) != 0 || bytes.Contains(b, []byte("workspace-check"))) {
 				t.Error("native runtime exposed workspace tools or skills")
 			}
@@ -257,7 +263,7 @@ func testClaudeAgentAPIRoutes(t *testing.T, mode string) {
 			if len(body.Tools) != 1 || body.Tools[0].Name != "Bash" || bytes.Contains(b, []byte("workspace-check")) {
 				t.Error("caller tools mixed with local tools")
 			}
-			if bytes.Contains(b, []byte("native-check")) && !bytes.Contains(b, []byte("当前会话的公开模型 ID 是 **7x-ops-Fast**")) {
+			if bytes.Contains(b, []byte("native-check")) && !bytes.Contains(b, []byte("当前会话的公开模型 ID 是 **public-tools**")) {
 				t.Error("native prompt lost the selected alias")
 			}
 			if bytes.Contains(b, []byte("native-check")) && (req.Header.Get("Anthropic-Beta") != "test-beta" || !bytes.Contains(b, []byte("native-doc"))) {
@@ -276,12 +282,19 @@ func testClaudeAgentAPIRoutes(t *testing.T, mode string) {
 	f := newFleetWithBackend(t, 1, runtime.KindClaudeCodeAgent, func(cfg runtime.Config, deps runtime.Dependencies) (runtime.Runtime, error) {
 		cfg.AgentMode = mode
 		cfg.BaseURL = provider.URL
-		cfg.ModelAliases = map[string][]string{"deepseek-flash": {"7x-ops-Flash", "7x-ops-Fast"}}
+		cfg.ModelAliases = map[string][]string{"deepseek-flash": {"runtime-fast", "runtime-tools"}}
 		deps.HTTPClient = provider.Client()
 		return cliagent.New(cfg, deps)
 	})
 	f.awaitReady(f.replicas...)
-	api := httpapi.New(scheduler.New(f.replicas[0].server, scheduler.Config{}), httpapi.Config{Verifier: claudeLiveVerifier{}})
+	table, err := routing.New([]routing.Route{
+		{Model: "public-fast", Targets: []routing.Target{{RuntimeModel: "runtime-fast"}}},
+		{Model: "public-tools", Targets: []routing.Target{{RuntimeModel: "runtime-tools"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := httpapi.New(scheduler.New(f.replicas[0].server, scheduler.Config{Routes: table}), httpapi.Config{Verifier: claudeLiveVerifier{}})
 	defer api.Close()
 	server := httptest.NewServer(api)
 	defer server.Close()
@@ -299,6 +312,12 @@ func testClaudeAgentAPIRoutes(t *testing.T, mode string) {
 			t.Fatal(err)
 		}
 		defer resp.Body.Close()
+		if resp.Header.Get("Request-Id") == "provider-private-id" || resp.Header.Get("X-Ratelimit-Model") != "" {
+			t.Error("provider headers exposed")
+		}
+		if strings.Contains(body, "inline-test") && resp.Header.Get("Warning") != `299 - "output token limit is not enforced"` {
+			t.Errorf("unexpected warning: %s", resp.Header.Get("Warning"))
+		}
 		var out strings.Builder
 		scan := bufio.NewScanner(resp.Body)
 		for scan.Scan() {
@@ -312,38 +331,38 @@ func testClaudeAgentAPIRoutes(t *testing.T, mode string) {
 			}
 			out.WriteString(line)
 		}
-		if scan.Err() != nil || resp.StatusCode != 200 || strings.Contains(out.String(), "deepseek-flash") {
+		if scan.Err() != nil || resp.StatusCode != 200 || strings.Contains(out.String(), "deepseek-flash") || strings.Contains(out.String(), "runtime-fast") || strings.Contains(out.String(), "runtime-tools") {
 			t.Fatalf("%s HTTP %d %s %v", path, resp.StatusCode, out.String(), scan.Err())
 		}
 		return out.String()
 	}
-	chat := post("chat/completions", `{"model":"7x-ops-Flash","stream":true,"messages":[{"role":"user","content":[{"type":"text","text":"inline-test"},{"type":"image_url","image_url":{"url":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}},{"type":"file","file":{"filename":"a.txt","file_data":"data:text/plain;base64,aGVsbG8tZG9j"}}]}]}`)
-	if strings.Count(chat, "first-token") != 1 || strings.Count(chat, "second-token") != 1 || !strings.Contains(chat, "[DONE]") {
+	chat := post("chat/completions", `{"model":"public-fast","max_tokens":128,"stream":true,"messages":[{"role":"user","content":[{"type":"text","text":"inline-test"},{"type":"image_url","image_url":{"url":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}},{"type":"file","file":{"filename":"a.txt","file_data":"data:text/plain;base64,aGVsbG8tZG9j"}}]}]}`)
+	if !strings.Contains(chat, "public-fast") || strings.Count(chat, "first-token") != 1 || strings.Count(chat, "second-token") != 1 || !strings.Contains(chat, "[DONE]") {
 		t.Fatal(chat)
 	}
-	tools := post("chat/completions", `{"model":"7x-ops-Flash","messages":[{"role":"user","content":"client-tool"}],"tools":[{"type":"function","function":{"name":"Bash","parameters":{"type":"object"}}}],"tool_choice":"required"}`)
-	for _, want := range []string{"tool_calls", "tool_1", `"arguments":"{\"x\":1}"`} {
+	tools := post("chat/completions", `{"model":"public-fast","messages":[{"role":"user","content":"client-tool"}],"tools":[{"type":"function","function":{"name":"Bash","parameters":{"type":"object"}}}],"tool_choice":"required"}`)
+	for _, want := range []string{"public-fast", "tool_calls", "tool_1", `"arguments":"{\"x\":1}"`} {
 		if !strings.Contains(tools, want) {
 			t.Fatal(tools)
 		}
 	}
-	result := post("chat/completions", `{"model":"7x-ops-Flash","messages":[{"role":"user","content":"go"},{"role":"assistant","tool_calls":[{"id":"tool_1","type":"function","function":{"name":"Bash","arguments":"{\"x\":1}"}}]},{"role":"tool","tool_call_id":"tool_1","content":"client-value"}]}`)
+	result := post("chat/completions", `{"model":"public-fast","messages":[{"role":"user","content":"go"},{"role":"assistant","tool_calls":[{"id":"tool_1","type":"function","function":{"name":"Bash","arguments":"{\"x\":1}"}}]},{"role":"tool","tool_call_id":"tool_1","content":"client-value"}]}`)
 	if !strings.Contains(result, "accepted") {
 		t.Fatal(result)
 	}
-	responses := post("responses", `{"model":"7x-ops-Flash","store":false,"stream":true,"input":[{"role":"user","content":[{"type":"input_file","filename":"info.txt","file_data":"data:text/plain;base64,aGVsbG8tZG9j"}]}],"tools":[{"type":"function","name":"Bash","parameters":{"type":"object"}}]}`)
-	for _, want := range []string{"response.function_call_arguments.delta", "tool_1", "response.completed"} {
+	responses := post("responses", `{"model":"public-fast","store":false,"stream":true,"input":[{"role":"user","content":[{"type":"input_file","filename":"info.txt","file_data":"data:text/plain;base64,aGVsbG8tZG9j"}]}],"tools":[{"type":"function","name":"Bash","parameters":{"type":"object"}}]}`)
+	for _, want := range []string{"public-fast", "response.function_call_arguments.delta", "tool_1", "response.completed"} {
 		if !strings.Contains(responses, want) {
 			t.Fatal(responses)
 		}
 	}
-	native := post("messages", `{"model":"7x-ops-Fast","max_tokens":100,"system":"native-check","messages":[{"role":"user","content":[{"type":"document","source":{"type":"text","media_type":"text/plain","data":"native-doc"}}]}],"tools":[{"name":"Bash","input_schema":{"type":"object"}}]}`)
-	for _, want := range []string{"7x-ops-Fast", "tool_use", "tool_1", `"x":1`} {
+	native := post("messages", `{"model":"public-tools","max_tokens":100,"system":"native-check","messages":[{"role":"user","content":[{"type":"document","source":{"type":"text","media_type":"text/plain","data":"native-doc"}}]}],"tools":[{"name":"Bash","input_schema":{"type":"object"}}]}`)
+	for _, want := range []string{"public-tools", "tool_use", "tool_1", `"x":1`} {
 		if !strings.Contains(native, want) {
 			t.Fatal(native)
 		}
 	}
-	streamed := post("messages", `{"model":"7x-ops-Fast","max_tokens":100,"stream":true,"messages":[{"role":"user","content":"go"},{"role":"assistant","content":[{"type":"tool_use","id":"tool_1","name":"Bash","input":{"x":1}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool_1","content":"client-value"}]}]}`)
+	streamed := post("messages", `{"model":"public-tools","max_tokens":100,"stream":true,"messages":[{"role":"user","content":"go"},{"role":"assistant","content":[{"type":"tool_use","id":"tool_1","name":"Bash","input":{"x":1}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool_1","content":"client-value"}]}]}`)
 	if !strings.Contains(streamed, "accepted") || !strings.Contains(streamed, "message_stop") {
 		t.Fatal(streamed)
 	}
