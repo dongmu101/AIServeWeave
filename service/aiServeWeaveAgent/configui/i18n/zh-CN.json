@@ -1,4 +1,6 @@
 {
+  "agent.mode": "运行模式",
+  "agent.native": "宿主机 CLI（禁用本机工具）",
   "a0000": "7x-AI Agent 设置",
   "a0001": "Agent · 本地配置",
   "a0002": "配置分组",

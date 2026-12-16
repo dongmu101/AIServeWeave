@@ -362,3 +362,19 @@ func TestInlineKeySettings(t *testing.T) {
 		})
 	}
 }
+
+func TestNativeClaudeSettings(t *testing.T) {
+	for _, mode := range []string{"native", "docker", ""} {
+		cfg := &agentconfig.Config{Runtimes: []agentconfig.RuntimeConfig{{ID: "deepseek-agent", Kind: "claude_code_agent", AgentMode: mode, Models: "deepseek-flash", ModelAliases: map[string]string{"deepseek-flash": "7x-ops-Flash"}}}}
+		path := filepath.Join(t.TempDir(), "agent.yaml")
+		next := formValuesFromConfig(cfg).toConfig()
+		keepFileOnlyRuntimeFields(next.Runtimes, cfg.Runtimes)
+		if err := agentconfig.Save(path, next); err != nil {
+			t.Fatal(err)
+		}
+		reloaded, err := agentconfig.Load(path)
+		if err != nil || !reflect.DeepEqual(reloaded.Runtimes, cfg.Runtimes) {
+			t.Fatalf("lost mode %q or model aliases: %v", mode, err)
+		}
+	}
+}

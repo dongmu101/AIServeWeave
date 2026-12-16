@@ -1,4 +1,6 @@
 {
+  "agent.mode": "執行模式",
+  "agent.native": "主機 CLI（停用本機工具）",
   "a0000": "7x-AI Agent 設定",
   "a0001": "Agent · 本機設定",
   "a0002": "設定群組",

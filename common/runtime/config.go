@@ -67,7 +67,10 @@ func (c Config) Normalize() Config {
 	n.BaseURL = normalizeBaseURL(n.BaseURL)
 
 	if n.Kind == KindClaudeCodeAgent {
-		if n.AgentImage == "" {
+		if n.AgentMode == "" {
+			n.AgentMode = AgentModeDocker
+		}
+		if n.AgentMode == AgentModeDocker && n.AgentImage == "" {
 			n.AgentImage = "aisw-claude-code:local"
 		}
 		if n.AgentMaxTurns == 0 {
@@ -248,7 +251,10 @@ func (c Config) Validate() error {
 		if c.APIKey == "" || strings.ContainsAny(c.APIKey, "\r\n") || c.APIKey != strings.TrimSpace(c.APIKey) {
 			problems = append(problems, "claude_code_agent requires a local API key")
 		}
-		if c.AgentImage == "" || strings.HasPrefix(c.AgentImage, "-") || strings.ContainsAny(c.AgentImage, " \t\r\n") {
+		if c.AgentMode != AgentModeNative && c.AgentMode != AgentModeDocker {
+			problems = append(problems, "agent_mode must be docker or native")
+		}
+		if (c.AgentMode == AgentModeDocker && c.AgentImage == "") || strings.HasPrefix(c.AgentImage, "-") || strings.ContainsAny(c.AgentImage, " \t\r\n") {
 			problems = append(problems, "agent_image must name a locally installed Docker image")
 		}
 		if _, _, err := c.ClaudeAgentModels(); err != nil {
@@ -260,8 +266,8 @@ func (c Config) Validate() error {
 		if c.MaxConcurrent < 1 || c.RequestTimeout <= 0 || c.StreamIdleTimeout <= 0 {
 			problems = append(problems, "claude_code_agent requires positive concurrency and deadlines")
 		}
-	} else if c.AgentImage != "" || c.AgentMaxTurns != 0 || len(c.ModelAliases) != 0 {
-		problems = append(problems, "agent_image, agent_max_turns and model_aliases require claude_code_agent")
+	} else if c.AgentMode != "" || c.AgentImage != "" || c.AgentMaxTurns != 0 || len(c.ModelAliases) != 0 {
+		problems = append(problems, "agent_mode, agent_image, agent_max_turns and model_aliases require claude_code_agent")
 	}
 
 	seenModels := make(map[string]bool, len(c.Models))

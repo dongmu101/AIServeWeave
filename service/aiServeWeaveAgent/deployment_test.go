@@ -1,6 +1,7 @@
 package main
 
 import (
+	"AIServeWeave/service/aiServeWeaveAgent/agentconfig"
 	"AIServeWeave/service/aiServeWeaveAgent/internal/localstate"
 	"os"
 	"path/filepath"
@@ -49,5 +50,51 @@ func TestPrivateEnvironmentLoadsWithoutEchoingValues(t *testing.T) {
 	}
 	if err := loadEnvironment(path); err == nil || strings.Contains(err.Error(), "secret-fixture") {
 		t.Fatalf("invalid environment error=%v, want generic failure", err)
+	}
+}
+
+func TestNativeClaudeDeployment(t *testing.T) {
+	dir := t.TempDir()
+	for _, k := range []string{"HOME", "USERPROFILE"} {
+		t.Setenv(k, dir)
+	}
+	for _, k := range []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CONFIG_DIR"} {
+		t.Setenv(k, "")
+	}
+	path := filepath.Join(dir, "agent.yaml")
+	opts := &tunnelOptions{gateway: "gateway.example:9090", registry: "registry.example:9090", nodeID: "node-one", certFile: filepath.Join(dir, "node.crt"), keyFile: filepath.Join(dir, "node.key"), caFile: filepath.Join(dir, "ca.crt"), bootstrapToken: filepath.Join(dir, "bootstrap.token")}
+	if err := initializeDeployment(path, opts); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := agentconfig.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Runtimes = []agentconfig.RuntimeConfig{{ID: "deepseek-agent", Kind: "claude_code_agent", AgentMode: "native", Models: "deepseek-flash"}}
+	if err := agentconfig.Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkDeployment(path); err == nil || !strings.Contains(err.Error(), "settings.json") {
+		t.Fatal("missing native credentials not diagnosed")
+	}
+	profile := filepath.Join(dir, ".claude")
+	if err := os.Mkdir(profile, 0700); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{"env":{"ANTHROPIC_BASE_URL":"https://api.deepseek.com/anthropic","ANTHROPIC_API_KEY":"fixture-credential"}}`
+	if err := os.WriteFile(filepath.Join(profile, "settings.json"), []byte(settings), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkDeployment(path); err != nil {
+		t.Fatal(err)
+	}
+	if runtimesFromConfig(cfg.Runtimes)[0].APIKey != "fixture-credential" {
+		t.Fatal("missing settings key")
+	}
+	if err := agentconfig.Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := os.ReadFile(path); err != nil || strings.Contains(string(raw), "fixture-credential") {
+		t.Fatal("configuration did not remain credential-free")
 	}
 }

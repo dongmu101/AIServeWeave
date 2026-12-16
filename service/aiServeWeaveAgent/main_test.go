@@ -617,3 +617,54 @@ func TestInlineKeyDeployment(t *testing.T) {
 	rc.APIKey = ""
 	check("from-env")
 }
+
+func TestNativeClaudeConfig(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	for _, k := range []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "AISW_MISSING"} {
+		t.Setenv(k, "")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"env":{"ANTHROPIC_BASE_URL":"https://api.deepseek.com/anthropic/","ANTHROPIC_AUTH_TOKEN":"settings-key"},"hooks":{}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "agent.yaml")
+	if err := os.WriteFile(path, []byte("runtimes:\n  - id: deepseek-agent\n    kind: claude_code_agent\n    agent_mode: native\n    models: [deepseek-flash]\n    model_aliases: {deepseek-flash: 7x-ops-Flash}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := agentconfig.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolve := func() runtime.Config { return runtimesFromConfig(cfg.Runtimes)[0].Normalize() }
+	if c := resolve(); c.AgentMode != "native" || c.APIKey != "settings-key" || c.Validate() != nil || c.ModelAliases["deepseek-flash"] != "7x-ops-Flash" {
+		t.Fatal("native YAML or CLI settings not resolved")
+	}
+	rc := &cfg.Runtimes[0]
+	rc.BaseURL = "https://other.example/anthropic"
+	if resolve().APIKey != "" {
+		t.Fatal("forwarded key to different endpoint")
+	}
+	rc.BaseURL = ""
+	t.Setenv("ANTHROPIC_API_KEY", "environment-key")
+	if resolve().APIKey == "environment-key" {
+		t.Fatal("used unbound Anthropic key")
+	}
+	t.Setenv("ANTHROPIC_BASE_URL", "https://api.deepseek.com/anthropic")
+	if resolve().APIKey != "environment-key" {
+		t.Fatal("matching environment credentials ignored")
+	}
+	rc.APIKeyEnv = "AISW_MISSING"
+	if resolve().APIKey != "" {
+		t.Fatal("overrode explicit missing credential")
+	}
+	rc.APIKeyEnv = ""
+	rc.APIKey = "inline"
+	if resolve().APIKey != "inline" {
+		t.Fatal("inline key ignored")
+	}
+	rc.APIKey = ""
+	rc.AgentMode = ""
+	if resolve().APIKey != "" {
+		t.Fatal("Docker inherited local CLI key")
+	}
+}

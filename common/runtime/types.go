@@ -9,6 +9,11 @@ import (
 type Kind string
 
 const (
+	AgentModeDocker = "docker"
+	AgentModeNative = "native"
+)
+
+const (
 	KindVLLM    Kind = "vllm"
 	KindSGLang  Kind = "sglang"
 	KindOllama  Kind = "ollama"
@@ -25,7 +30,7 @@ const (
 	// KindClaude names the locally declared Claude Code Messages adapter.
 	// KindClaude 表示本地声明的 Claude Code Messages 适配器。
 	KindClaude Kind = "claude"
-	// KindClaudeCodeAgent runs Claude Code in a disposable local container.
+	// KindClaudeCodeAgent runs Claude Code with a locally configured upstream.
 	KindClaudeCodeAgent Kind = "claude_code_agent"
 
 	// Agent-local headless CLI text adapters live in
@@ -208,6 +213,7 @@ type Config struct {
 	// 发布的正是这些 ID，而不是端点返回的列表。仅限本地，从不通过隧道接收。
 	Models []string
 	// Local-only Claude Code sandbox policy, never populated from tunnel specs.
+	AgentMode     string
 	AgentImage    string
 	AgentMaxTurns int
 	// ModelAliases maps upstream IDs to the exact IDs advertised by this local Agent.

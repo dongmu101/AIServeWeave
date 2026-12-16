@@ -126,6 +126,17 @@ func TestClaudeAgentAliasThroughTunnel(t *testing.T) {
 	if os.Getenv("AISW_CLAUDE_AGENT_TEST") != "1" {
 		t.Skip("requires local Claude Code container image")
 	}
+	testClaudeAgentAliasThroughTunnel(t, runtime.AgentModeDocker)
+}
+
+func TestNativeClaudeAgentAliasThroughTunnel(t *testing.T) {
+	if os.Getenv("AISW_NATIVE_CLAUDE_TEST") != "1" {
+		t.Skip("requires local Claude Code CLI")
+	}
+	testClaudeAgentAliasThroughTunnel(t, runtime.AgentModeNative)
+}
+
+func testClaudeAgentAliasThroughTunnel(t *testing.T, mode string) {
 	const public = "7x-ops-Flash"
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		var data struct{ Model string }
@@ -148,6 +159,7 @@ func TestClaudeAgentAliasThroughTunnel(t *testing.T) {
 	}))
 	defer provider.Close()
 	f := newFleetWithBackend(t, 1, runtime.KindClaudeCodeAgent, func(cfg runtime.Config, deps runtime.Dependencies) (runtime.Runtime, error) {
+		cfg.AgentMode = mode
 		cfg.BaseURL = provider.URL
 		cfg.ModelAliases = map[string]string{"deepseek-flash": public}
 		deps.HTTPClient = provider.Client()
@@ -181,6 +193,17 @@ func TestClaudeAgentAPIRoutes(t *testing.T) {
 	if os.Getenv("AISW_CLAUDE_AGENT_TEST") != "1" {
 		t.Skip("requires local Claude Code container image")
 	}
+	testClaudeAgentAPIRoutes(t, runtime.AgentModeDocker)
+}
+
+func TestNativeClaudeAgentAPIRoutes(t *testing.T) {
+	if os.Getenv("AISW_NATIVE_CLAUDE_TEST") != "1" {
+		t.Skip("requires local Claude Code CLI")
+	}
+	testClaudeAgentAPIRoutes(t, runtime.AgentModeNative)
+}
+
+func testClaudeAgentAPIRoutes(t *testing.T, mode string) {
 	first := make(chan struct{})
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		b, _ := io.ReadAll(req.Body)
@@ -198,7 +221,13 @@ func TestClaudeAgentAPIRoutes(t *testing.T) {
 		stop := "end_turn"
 		switch {
 		case bytes.Contains(b, []byte("inline-test")):
-			for _, want := range []string{`"type":"image"`, `image/png`, "hello-doc", "workspace-check"} {
+			if mode == runtime.AgentModeNative && (len(body.Tools) != 0 || bytes.Contains(b, []byte("workspace-check"))) {
+				t.Error("native runtime exposed workspace tools or skills")
+			}
+			if mode == runtime.AgentModeDocker && !bytes.Contains(b, []byte("workspace-check")) {
+				t.Error("missing container workspace skill")
+			}
+			for _, want := range []string{`"type":"image"`, `image/png`, "hello-doc"} {
 				if !bytes.Contains(b, []byte(want)) {
 					t.Errorf("missing %s in CLI request", want)
 				}
@@ -236,6 +265,7 @@ func TestClaudeAgentAPIRoutes(t *testing.T) {
 	}))
 	defer provider.Close()
 	f := newFleetWithBackend(t, 1, runtime.KindClaudeCodeAgent, func(cfg runtime.Config, deps runtime.Dependencies) (runtime.Runtime, error) {
+		cfg.AgentMode = mode
 		cfg.BaseURL = provider.URL
 		cfg.ModelAliases = map[string]string{"deepseek-flash": "7x-ops-Flash"}
 		deps.HTTPClient = provider.Client()

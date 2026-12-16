@@ -367,6 +367,9 @@ func formValuesFromConfig(cfg *agentconfig.Config) formValues {
 		if runtime.Kind(rc.Kind).UsesProviderKey() && (rc.APIKeyEnv != "" || rc.Models != "") {
 			line += "," + rc.APIKeyEnv + "," + strings.Join(rc.Models.IDs(), " ")
 		}
+		if rc.Kind == string(runtime.KindClaudeCodeAgent) && rc.AgentMode != "" {
+			line += ",agent_mode=" + rc.AgentMode
+		}
 		runtimeLines = append(runtimeLines, line)
 	}
 	v.Runtimes = strings.Join(runtimeLines, "\n")
@@ -537,6 +540,8 @@ func parseLabels(s string) map[string]string {
 // "id,kind,account_dir"。缺失必填字段的行被略过，而不是让整次保存失败。CLI 运行时
 // 没有 base_url；托管供应商可留空以使用官方端点，但两种 compatible 没有官方端点，
 // 必须填写。
+// claude_code_agent optionally appends ",agent_mode=native" or ",agent_mode=docker".
+// claude_code_agent 可在最后一列标明运行模式。
 func parseRuntimes(s string) []agentconfig.RuntimeConfig {
 	var out []agentconfig.RuntimeConfig
 	for _, line := range strings.Split(s, "\n") {
@@ -553,6 +558,9 @@ func parseRuntimes(s string) []agentconfig.RuntimeConfig {
 		rc := agentconfig.RuntimeConfig{ID: id, Kind: kind, BaseURL: strings.TrimSpace(rest)}
 		if hasAccountDir(k) {
 			rc.BaseURL, rc.AccountDir = "", strings.TrimSpace(rest)
+		}
+		if k == runtime.KindClaudeCodeAgent {
+			rest, rc.AgentMode, _ = strings.Cut(rest, ",agent_mode=")
 		}
 		if k.UsesProviderKey() {
 			fields := append(strings.SplitN(rest, ",", 3), "", "")

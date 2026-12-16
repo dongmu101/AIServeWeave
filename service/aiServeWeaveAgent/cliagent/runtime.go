@@ -117,7 +117,15 @@ func NewFactoryWithAttachments(executable string, processor *attachments.Process
 			}
 			upstreams = resolved
 			local := *spec
-			local.Discover = func(c *call) ([]string, error) { return discoverAgent(c, cfg.AgentImage, ids) }
+			if cfg.AgentMode == runtime.AgentModeNative {
+				local.Executables = []string{"claude"}
+				local.HomeBin = ".local/bin"
+				local.Setup = nativeClaudeEnv
+				local.WorkspaceTools = false
+				local.Discover = func(c *call) ([]string, error) { return discoverNativeAgent(c, ids) }
+			} else {
+				local.Discover = func(c *call) ([]string, error) { return discoverAgent(c, cfg.AgentImage, ids) }
+			}
 			spec = &local
 		}
 		if cfg.Kind == runtime.KindAntigravity {
@@ -270,7 +278,15 @@ func (r *Runtime) wrap(operation string, err error) error {
 	case errors.Is(err, ErrTurn), errors.Is(err, ErrRPC):
 		code = runtime.ErrorUpstream
 	}
-	return &runtime.RuntimeError{Code: code, StatusCode: status, RuntimeID: r.cfg.ID, Kind: r.spec.Kind, Operation: operation, Message: r.spec.Label + " CLI operation failed: " + string(code), Cause: err}
+	message := r.spec.Label + " CLI operation failed: " + string(code)
+	if operation == "discover" && code == runtime.ErrorConnection && r.cfg.Kind == runtime.KindClaudeCodeAgent {
+		if r.cfg.AgentMode == runtime.AgentModeNative {
+			message = "native Claude Code probe failed; check claude --version as the Agent service user"
+		} else {
+			message = "Docker Claude Code probe failed; check Docker access and the local image, or set agent_mode: native for a host CLI"
+		}
+	}
+	return &runtime.RuntimeError{Code: code, StatusCode: status, RuntimeID: r.cfg.ID, Kind: r.spec.Kind, Operation: operation, Message: message, Cause: err}
 }
 
 // inspect reads the model catalogue without running inference and remembers
@@ -613,6 +629,9 @@ func (r *Runtime) chatStream(parent context.Context, req runtime.ChatRequest, li
 		return withHome(r.spec, r.executable, r.env, func(c *call) error {
 			c.ctx, c.touch = ctx, touch
 			if r.spec.Kind == runtime.KindClaudeCodeAgent {
+				if r.cfg.AgentMode == runtime.AgentModeNative {
+					return r.runNativeAgent(c, model, input, emit)
+				}
 				return r.runAgent(c, model, input, emit)
 			}
 			c.round = round

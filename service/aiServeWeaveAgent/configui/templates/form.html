@@ -180,8 +180,9 @@ button:hover { background: #1d4ed8; }
 <div class="field"><label><span data-i18n="a0040">{{$.Text.Text "a0040"}}</span><select class="runtime-kind">
 <optgroup data-i18n-label="a0041" label="{{$.Text.Text "a0041"}}"><option value="ollama">Ollama</option><option value="vllm">vLLM</option><option value="sglang">SGLang</option><option value="trtllm">TensorRT-LLM</option><option value="tokenspeed">TokenSpeed</option><option value="comfyui">ComfyUI</option></optgroup>
 <optgroup data-i18n-label="a0042" label="{{$.Text.Text "a0042"}}"><option value="codex" data-group="cli" data-account="1">Codex CLI</option><option value="claude" data-group="cli" data-account="1">Claude Code CLI</option><option value="gemini-cli" data-group="cli" data-i18n="a0043">{{$.Text.Text "a0043"}}</option><option value="grok" data-group="cli">Grok CLI</option><option value="opencode" data-group="cli">OpenCode</option><option value="cursor" data-group="cli">Cursor</option><option value="codebuddy" data-group="cli">CodeBuddy Code</option><option value="qoder" data-group="cli">Qoder</option><option value="pi" data-group="cli">Pi Coding Agent</option><option value="antigravity" data-group="cli">Antigravity CLI</option></optgroup>
-<optgroup data-i18n-label="a0044" label="{{$.Text.Text "a0044"}}"><option value="anthropic" data-group="hosted">Claude (Anthropic API)</option><option value="openai" data-group="hosted">OpenAI</option><option value="gemini" data-group="hosted">Gemini</option><option value="deepseek" data-group="hosted">DeepSeek</option><option value="claude_code_agent" data-group="hosted">DeepSeek + Claude Code Agent (Docker)</option><option value="kimi" data-group="hosted">Kimi</option><option value="qwen" data-group="hosted">Qwen</option><option value="zhipu" data-group="hosted">Zhipu</option><option value="minimax" data-group="hosted">MiniMax</option><option value="anthropic_compatible" data-group="hosted" data-url-required="1" data-i18n="a0045">{{$.Text.Text "a0045"}}</option><option value="openai_compatible" data-group="hosted" data-url-required="1" data-i18n="a0046">{{$.Text.Text "a0046"}}</option></optgroup>
+<optgroup data-i18n-label="a0044" label="{{$.Text.Text "a0044"}}"><option value="anthropic" data-group="hosted">Claude (Anthropic API)</option><option value="openai" data-group="hosted">OpenAI</option><option value="gemini" data-group="hosted">Gemini</option><option value="deepseek" data-group="hosted">DeepSeek</option><option value="claude_code_agent" data-group="hosted">DeepSeek + Claude Code Agent</option><option value="kimi" data-group="hosted">Kimi</option><option value="qwen" data-group="hosted">Qwen</option><option value="zhipu" data-group="hosted">Zhipu</option><option value="minimax" data-group="hosted">MiniMax</option><option value="anthropic_compatible" data-group="hosted" data-url-required="1" data-i18n="a0045">{{$.Text.Text "a0045"}}</option><option value="openai_compatible" data-group="hosted" data-url-required="1" data-i18n="a0046">{{$.Text.Text "a0046"}}</option></optgroup>
 </select></label></div>
+<div class="field runtime-agent" hidden><label><span data-i18n="agent.mode">{{$.Text.Text "agent.mode"}}</span><select class="runtime-agent-mode"><option value="docker">Docker</option><option value="native" data-i18n="agent.native">{{$.Text.Text "agent.native"}}</option></select></label></div>
 <div class="field wide"><label><span data-i18n="a0047">{{$.Text.Text "a0047"}}</span><input type="url" class="runtime-url" placeholder="http://127.0.0.1:11434" required pattern="https?://[^,\s]+"></label><p class="hint runtime-auth" hidden><span data-i18n="a0048">{{$.Text.Text "a0048"}}</span></p></div>
 <div class="field wide runtime-account" hidden><label><span data-i18n="a0108">{{$.Text.Text "a0108"}}</span><input type="text" class="runtime-account-dir" placeholder="~/.codex-work" pattern="[^,]*"></label><p class="hint"><span data-i18n="a0109">{{$.Text.Text "a0109"}}</span></p></div>
 <div class="field wide runtime-hosted" hidden><label><span data-i18n="a0110">{{$.Text.Text "a0110"}}</span><input type="password" class="runtime-key" autocomplete="off" spellcheck="false" placeholder="{{$.Text.Text "a0111"}}"></label><p class="hint"><span data-i18n="a0112">{{$.Text.Text "a0112"}}</span></p><label class="checkbox runtime-key-saved" hidden><input type="checkbox" class="runtime-key-clear" value="1"><span data-i18n="a0113">{{$.Text.Text "a0113"}}</span></label></div>
@@ -399,6 +400,7 @@ function syncRuntimes() {
     const keyEnv = row.querySelector('.runtime-key-env').value.trim();
     const models = row.querySelector('.runtime-models').value.trim().split(/\s+/).filter(Boolean).join(' ');
     if (keyEnv || models) fields.push(keyEnv, models);
+    if (kind.value === 'claude_code_agent') fields.push('agent_mode=' + row.querySelector('.runtime-agent-mode').value);
     // Keys travel in their own fields named after the id, never in the
     // declarations text, which the server echoes back into the page; a key is
     // saved only under the id it was shown for. / Key 走按 id 命名的独立字段，从不
@@ -430,6 +432,9 @@ function addRuntime(id = '', kind = 'ollama', rest = '') {
   // 其他种类与以往一样，行的剩余部分就是 URL。
   const option = kindInput.selectedOptions[0];
   const fields = option && option.dataset.group === 'hosted' ? rest.split(',') : [rest];
+  if (kind === 'claude_code_agent' && fields.at(-1).startsWith('agent_mode=')) {
+    row.querySelector('.runtime-agent-mode').value = fields.pop().slice('agent_mode='.length);
+  }
   // Codex and Claude Code put their account directory where the URL would be.
   // Codex 与 Claude Code 把账户目录放在 URL 所在的列。
   const accountInput = row.querySelector('.runtime-account-dir');
@@ -441,6 +446,7 @@ function addRuntime(id = '', kind = 'ollama', rest = '') {
     const option = kindInput.selectedOptions[0];
     const group = option ? option.dataset.group : undefined;
     const cli = group === 'cli', hosted = group === 'hosted';
+    row.querySelector('.runtime-agent').hidden = kindInput.value !== 'claude_code_agent';
     row.querySelector('.runtime-models').required = kindInput.value === 'claude_code_agent';
     const urlRequired = !cli && (!hosted || (option && option.dataset.urlRequired === '1'));
     urlInput.disabled = cli;

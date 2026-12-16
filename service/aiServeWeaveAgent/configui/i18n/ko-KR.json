@@ -1,4 +1,6 @@
 {
+  "agent.mode": "실행 모드",
+  "agent.native": "호스트 CLI (로컬 도구 비활성화)",
   "a0000": "7x-AI Agent 설정",
   "a0001": "Agent · 로컬 설정",
   "a0002": "설정 그룹",

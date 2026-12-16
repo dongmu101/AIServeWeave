@@ -225,7 +225,7 @@ func runtimesFromConfig(declared []agentconfig.RuntimeConfig) []runtime.Config {
 	for i, rc := range declared {
 		out[i] = runtime.Config{
 			ID: rc.ID, Kind: runtime.Kind(rc.Kind), BaseURL: rc.BaseURL,
-			AgentImage: rc.AgentImage, AgentMaxTurns: rc.AgentMaxTurns, ModelAliases: rc.ModelAliases,
+			AgentMode: rc.AgentMode, AgentImage: rc.AgentImage, AgentMaxTurns: rc.AgentMaxTurns, ModelAliases: rc.ModelAliases,
 			ReasoningParser: rc.ReasoningParser, AccountDir: expandHome(rc.AccountDir),
 			EnableCLITelemetry: rc.CLITelemetry != nil && *rc.CLITelemetry}
 		// agentconfig.Load has already rejected an invalid value.
@@ -241,6 +241,8 @@ func runtimesFromConfig(declared []agentconfig.RuntimeConfig) []runtime.Config {
 			out[i].APIKey = string(rc.APIKey)
 		case rc.APIKeyEnv != "":
 			out[i].APIKey = os.Getenv(rc.APIKeyEnv)
+		case out[i].Kind == runtime.KindClaudeCodeAgent && rc.AgentMode == runtime.AgentModeNative:
+			out[i].APIKey = nativeClaudeKey(rc.BaseURL)
 		}
 		for _, id := range rc.Models.IDs() {
 			if !slices.Contains(out[i].Models, id) {

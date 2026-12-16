@@ -70,8 +70,9 @@ type cliSpec struct {
 	// up on PATH and then in HomeBin under $HOME (when set) before the next.
 	// Executables 是按优先级排列的候选名称；每个名称先在 PATH 中查找，再在
 	// $HOME 下的 HomeBin（若设置）中查找，然后才轮到下一个。
-	Executables []string
-	HomeBin     string
+	Executables    []string
+	HomeBin        string
+	WorkspaceTools bool // Only the disposable Docker workspace may run local tools.
 	// PassEnv lists extra variables passed through; PassEnvPrefixes and
 	// PassEnvSuffixes pass whole families (for example "CODEBUDDY_" or
 	// "_API_KEY").

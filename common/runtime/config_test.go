@@ -252,3 +252,18 @@ func TestClaudeCodeAgentValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeAgentMode(t *testing.T) {
+	cfg := Config{ID: "local", Kind: KindClaudeCodeAgent, Models: []string{"deepseek-flash"}, APIKey: "key"}
+	if c := cfg.Normalize(); c.AgentMode != "docker" || c.AgentImage == "" || c.Validate() != nil {
+		t.Fatal("lost Docker default")
+	}
+	cfg.AgentMode = "native"
+	if c := cfg.Normalize(); c.AgentImage != "" || c.Validate() != nil {
+		t.Fatal("native requires an image")
+	}
+	cfg.AgentMode = "automatic"
+	if cfg.Normalize().Validate() == nil {
+		t.Fatal("accepted unknown mode")
+	}
+}

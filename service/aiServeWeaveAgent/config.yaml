@@ -41,15 +41,18 @@ runtimes:
     base_url: ""
     # account_dir: ~/.codex
 
-  # 容器内 Claude Code + DeepSeek。先构建镜像，再把 deepseek-agent 加入 gateway.allowed_runtimes。
+  # Claude Code + DeepSeek。白名单加入 deepseek-agent。
+  # native 使用宿主机 CLI，禁用本机工具。复用服务账户的 DeepSeek 配置时省略凭据字段。
+  # 省略 agent_mode 默认为 docker，需预先构建镜像并配置凭据。
   # - id: deepseek-agent
   #   kind: claude_code_agent
+  #   agent_mode: native
   #   base_url: https://api.deepseek.com/anthropic
-  #   api_key: "sk-REPLACE-ME"  # 仅在私有配置中替换，勿提交真实 Key
+  #   # api_key: "sk-REPLACE-ME"  # 可选，勿提交真实 Key
   #   models: [deepseek-flash]
   #   model_aliases:
   #     deepseek-flash: 7x-ops-Flash
-  #   agent_image: aisw-claude-code:local
+  #   # agent_image: aisw-claude-code:local  # 仅 Docker 模式
   #   agent_max_turns: 12
 
   # 托管 API 与 claude_code_agent 按 api_key_file > api_key > api_key_env 选取凭据。模型列表按需指定。

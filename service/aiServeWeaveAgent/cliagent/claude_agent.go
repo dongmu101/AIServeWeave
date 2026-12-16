@@ -23,7 +23,7 @@ import (
 var agentRunner string
 
 func init() {
-	register(&cliSpec{Kind: runtime.KindClaudeCodeAgent, Label: "Claude Code Agent", Executables: []string{"docker"}})
+	register(&cliSpec{Kind: runtime.KindClaudeCodeAgent, Label: "Claude Code Agent", Executables: []string{"docker"}, WorkspaceTools: true})
 }
 
 // An isolated container cannot read the host's /etc/localtime. Pass only a
@@ -240,6 +240,16 @@ func (r *Runtime) relayMessages(c *call, model string, body map[string]json.RawM
 	// result event originating inside it cannot be authoritative for billing.
 	stream := &agentResponse{enc: enc, touch: c.touch}
 	reader := io.TeeReader(resp.Body, stream)
+	if err := meterAgentResponse(reader, sse, total); err != nil {
+		return err
+	}
+	if enc.Encode(map[string]bool{"end": true}) != nil {
+		return ErrProcess
+	}
+	return nil
+}
+
+func meterAgentResponse(reader io.Reader, sse bool, total *runtime.Usage) error {
 	usage, err := agentUsage(reader, sse)
 	if err != nil {
 		return err
@@ -252,9 +262,6 @@ func (r *Runtime) relayMessages(c *call, model string, body map[string]json.RawM
 	total.TotalTokens += usage.TotalTokens
 	for k, n := range usage.Details {
 		total.AddDetail(k, n)
-	}
-	if enc.Encode(map[string]bool{"end": true}) != nil {
-		return ErrProcess
 	}
 	return nil
 }

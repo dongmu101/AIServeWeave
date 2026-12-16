@@ -120,7 +120,7 @@ func buildPrompt(spec *cliSpec, req runtime.ChatRequest, turn antigravityOutput)
 		return "", ErrRequest
 	}
 	prompt := "You are answering through the AIServeWeave " + spec.Label + " CLI adapter. "
-	if spec.Kind == runtime.KindClaudeCodeAgent {
+	if spec.WorkspaceTools {
 		prompt += "Use the available workspace tools and skills when helpful. Include findings and any changes in your final answer. "
 	} else {
 		prompt += "Do not use tools, read or write files, browse, or run commands. "

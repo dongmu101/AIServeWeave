@@ -301,6 +301,7 @@ type RuntimeConfig struct {
 	// 写法见 ModelList。
 	Models        ModelList         `yaml:"models,omitempty"`
 	ModelAliases  map[string]string `yaml:"model_aliases,omitempty"`
+	AgentMode     string            `yaml:"agent_mode,omitempty"`
 	AgentImage    string            `yaml:"agent_image,omitempty"`
 	AgentMaxTurns int               `yaml:"agent_max_turns,omitempty"`
 	// ReasoningParser is runtime.Config.ReasoningParser: "think_tags" or
@@ -565,6 +566,9 @@ func Save(path string, cfg *Config) error {
 				return fmt.Errorf("agentconfig: runtime %q: %w", rc.ID, err)
 			}
 			entry["model_aliases"] = rc.ModelAliases
+		}
+		if rc.AgentMode != "" {
+			entry["agent_mode"] = rc.AgentMode
 		}
 		if rc.AgentImage != "" {
 			entry["agent_image"] = rc.AgentImage

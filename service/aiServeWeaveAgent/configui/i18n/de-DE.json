@@ -1,4 +1,6 @@
 {
+  "agent.mode": "Ausführungsmodus",
+  "agent.native": "Host-CLI (lokale Tools deaktiviert)",
   "a0000": "7x-AI Agent einrichten",
   "a0001": "Agent · Lokale Konfiguration",
   "a0002": "Konfigurationsgruppen",
