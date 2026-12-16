@@ -16,7 +16,7 @@ import (
 
 func (h *handlers) useNativeChat(ctx context.Context, req chatCompletionRequest) bool {
 	for i := len(req.Messages) - 1; i >= 0 && req.Messages[i].Role == "tool"; i-- {
-		if strings.HasPrefix(req.Messages[i].ToolCallID, "toolu_aisw_") {
+		if strings.HasPrefix(req.Messages[i].ToolCallID, "toolu_aisw_") || strings.HasPrefix(req.Messages[i].ToolCallID, antigravityToolIDPrefix) {
 			return true
 		}
 	}

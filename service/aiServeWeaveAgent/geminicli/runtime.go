@@ -5,11 +5,13 @@ package geminicli
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"sync"
 	"time"
 
 	"AIServeWeave/common/runtime"
+	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
 
 // ImageModelID is the image-only alias; the upstream version is selected locally.
@@ -17,6 +19,7 @@ import (
 const ImageModelID = "gemini-image"
 
 var (
+	errInvalidRequest = errors.New("geminicli: image request rejected")
 	errProcess        = errors.New("geminicli: local extension unavailable")
 	errProtocol       = errors.New("geminicli: invalid extension response")
 	errAuthentication = errors.New("geminicli: image API authentication failed")
@@ -30,6 +33,7 @@ var (
 type Runtime struct {
 	cfg     runtime.Config
 	clock   runtime.Clock
+	logger  *slog.Logger
 	node    string
 	env     []string
 	root    context.Context
@@ -37,6 +41,8 @@ type Runtime struct {
 	limiter *runtime.Limiter
 	mu      sync.Mutex
 	closed  bool
+	backoff time.Duration
+	until   time.Time
 	wg      sync.WaitGroup
 }
 
@@ -60,7 +66,7 @@ func NewFactory(node string) runtime.Factory {
 			return nil, &runtime.RuntimeError{Code: runtime.ErrorInvalidConfig, RuntimeID: cfg.ID, Kind: cfg.Kind, Operation: "new", Message: "Gemini CLI requires its local kind, executable and clock"}
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		return &Runtime{cfg: cfg, clock: deps.Clock, node: node, env: os.Environ(), root: ctx, cancel: cancel, limiter: runtime.NewLimiter(cfg.MaxConcurrent)}, nil
+		return &Runtime{cfg: cfg, clock: deps.Clock, logger: deps.Logger, node: node, env: os.Environ(), root: ctx, cancel: cancel, limiter: runtime.NewLimiter(cfg.MaxConcurrent)}, nil
 	}
 }
 
@@ -116,7 +122,16 @@ func (r *Runtime) wrap(op string, err error) error {
 		return nil
 	}
 	code := runtime.ErrorProtocol
+	status := 0
 	switch {
+	case errors.Is(err, cliprocess.ErrRequestTooLarge):
+		code = runtime.ErrorResponseTooLarge
+		status = 413
+	case errors.Is(err, cliprocess.ErrOverloaded):
+		code = runtime.ErrorUpstream
+		status = 503
+	case errors.Is(err, errInvalidRequest):
+		code = runtime.ErrorInvalidConfig
 	case errors.Is(err, runtime.ErrRuntimeClosed):
 		code = runtime.ErrorClosed
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
@@ -126,13 +141,13 @@ func (r *Runtime) wrap(op string, err error) error {
 	case errors.Is(err, errAuthentication):
 		code = runtime.ErrorUnauthorized
 	case errors.Is(err, errRateLimited):
-		code = runtime.ErrorRateLimited
+		return &runtime.RuntimeError{Code: runtime.ErrorRateLimited, Kind: runtime.KindGeminiCLI, RuntimeID: r.cfg.ID, Operation: op, StatusCode: 429, Message: runtime.CLITemporaryLimit, RetryAfter: r.cooldown(true), Cause: err}
 	case errors.Is(err, errUpstream):
 		code = runtime.ErrorUpstream
 	case errors.Is(err, runtime.ErrCapabilityUnsupported):
 		code = runtime.ErrorCapability
 	}
-	return &runtime.RuntimeError{Code: code, RuntimeID: r.cfg.ID, Kind: runtime.KindGeminiCLI, Operation: op, Message: "Gemini CLI image operation failed: " + string(code), Cause: err}
+	return &runtime.RuntimeError{Code: code, StatusCode: status, RuntimeID: r.cfg.ID, Kind: runtime.KindGeminiCLI, Operation: op, Message: "Gemini CLI image operation failed: " + string(code), Cause: err}
 }
 
 func capabilities() runtime.CapabilitySet {
@@ -187,4 +202,24 @@ func (r *Runtime) Discover(ctx context.Context) (runtime.Discovery, error) {
 		return runtime.Discovery{}, err
 	}
 	return runtime.Discovery{Models: []runtime.Model{{ID: ImageModelID, Capabilities: capabilities()}}, Capabilities: capabilities(), DiscoveredAt: r.clock.Now()}, nil
+}
+
+// The extension has no subscription quota provider. This runtime serves
+// only one image model, so one protected timer covers the whole scope.
+func (r *Runtime) cooldown(refused bool) time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.clock.Now()
+	if now.Before(r.until) {
+		return r.until.Sub(now)
+	}
+	if !refused {
+		return 0
+	}
+	if !now.Before(r.until.Add(time.Hour)) {
+		r.backoff = 0
+	}
+	r.backoff = min(time.Hour, max(time.Minute, 2*r.backoff))
+	r.until = now.Add(r.backoff)
+	return r.backoff
 }

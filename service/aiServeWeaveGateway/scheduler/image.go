@@ -75,6 +75,7 @@ func (s *Scheduler) GenerateImage(ctx context.Context, req runtime.ImageRequest)
 	}
 	var lastErr error
 	var cooled cooledCandidates
+	attempts := 0
 	for _, c := range candidates {
 		if !s.candidateAllowed(ctx, c) {
 			lastErr = ErrNodeNotAllowed
@@ -83,6 +84,7 @@ func (s *Scheduler) GenerateImage(ctx context.Context, req runtime.ImageRequest)
 		if s.skipCooling(c, &cooled) {
 			continue
 		}
+		attempts++
 		attempt := req
 		attempt.Model = c.Model
 		stream, err := s.server.Runtime(c.NodeID, c.RuntimeID).GenerateImage(ctx, attempt)
@@ -98,16 +100,23 @@ func (s *Scheduler) GenerateImage(ctx context.Context, req runtime.ImageRequest)
 			if err == nil {
 				s.record(c, nil)
 				s.metrics.Dispatch(c, nil)
-				s.logDispatchDecision(ctx, "image_generate", c, nil)
+				s.logDispatchAttempt(ctx, "image_generate", c, nil, attempts)
+				if runtime.IsManagedCLI(c.Kind) {
+					stream = trackQuota(s, c, stream)
+				}
 				return *first.Meta, stream, c, nil
 			}
 			_ = stream.Close()
 		}
+		err = dispatchFailure(c, err)
 		s.record(c, err)
 		s.metrics.Dispatch(c, err)
-		s.logDispatchDecision(ctx, "image_generate", c, err)
+		s.logDispatchAttempt(ctx, "image_generate", c, err, attempts)
+		if cooled.heldBeforeStart(err) {
+			continue
+		}
 		lastErr = err
-		if c.Model == runtime.APIMartModel || req.Studio != nil || !retryable(err) {
+		if c.Model == runtime.APIMartModel || req.Studio != nil || !allowRetry(c, err, retryable(err)) {
 			return runtime.ImageMeta{}, nil, c, err
 		}
 		s.metrics.Retry(capability)

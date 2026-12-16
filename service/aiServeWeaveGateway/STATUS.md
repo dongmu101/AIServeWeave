@@ -1,5 +1,9 @@
 # aiserveweave-gateway
 
+## Codex、Antigravity 与 Gemini CLI（2026-12-16）
+
+[派发规则](README.md#codexantigravity-与-gemini-cli-派发) 防止 CLI 在途断线、限流和过载后重放。新请求跳过冷却节点。Antigravity 的工具结果按运行时类型续接。本地默认回归和模拟隧道测试通过。未部署，真实账户待验收。
+
 ## Claude 原生 Messages（2026-12-16）
 
 [订阅原生回合日志](README.md#原生回合日志)支持短时会话标签、首个有效内容耗时和可核验的缓存用量。订阅过载停止派发，SSE 只在隧道成功结束后发出 `message_stop`。Gateway 全包测试通过，覆盖响应头前、心跳后、内容输出后及结束帧后的失败。未部署，未验证生产订阅。
@@ -862,13 +866,13 @@ P10 的合成后端长稳与同版逐副本替换不能校准这些值，因此�
 
 两个运行时的模型目录都包含同一个模型时，可以直接请求这个模型。两端公布的 ID 不同时，可在同一条模型路由里把真实 ID 都映射到同一个公开模型名。配置里的优先级、节点授权、冷却和会话排序照常生效。只有两个账户都具备目标模型和租户访问权限时，才能一起参与调度。购买的独享账号仍受原授权范围限制。
 
-Antigravity 在首个模型事件前返回额度拒绝时，Gateway 仍可尝试下一个候选。订阅 Claude 返回限流时，本次请求不再派发。发出模型事件后，限流会结束本轮，并让后续请求跳过进入冷却的账户。两端额度都不足时返回限流答复。Antigravity 的输出在 Gateway 转为当前前门协议，公开模型名与请求一致。兼容文本工具结果可随完整历史继续，已绑定的 Claude Code 工具回合遇到限流时保留原节点。
+Antigravity 或订阅 Claude 返回额度拒绝时，本次请求不再派发。发出模型事件后，限流会结束本轮，并让后续请求跳过进入冷却的账户。两端额度都不足时返回限流答复。Antigravity 的输出在 Gateway 转为当前前门协议，公开模型名与请求一致。Antigravity 的工具结果须随完整历史交由 Antigravity 续接，已绑定的 Claude Code 工具回合遇到限流时保留原节点。
 
 适用范围为两边都能表达的文本及调用方工具请求，包含 Anthropic Messages 和复用其桥接的 Chat Completions、Responses、Gemini 生成请求。带 Anthropic `safeguards`、签名思考、多媒体或其他仅原生支持的字段时，继续使用支持这些能力的 Messages 候选。Chat 兼容前门对 Claude Code 的现有 Redis 会话要求照常适用。
 
 运维可在控制面「模型路由」或 Gateway `-model-routes` 中配置。实际模型 ID 从对应 Agent 的目录取值。若两端同名且需要明确优先级，可以用不同节点的标签指定 target。
 
-已用模拟 Claude 和模拟 `agy` 通过真实 mTLS 测试，覆盖双向额度拒绝、冷却、流开始后的拒绝和在 Claude 中续接 Antigravity 的工具结果。真实账号的 Opus 额度耗尽和恢复待验收。限流停止派发需更新 Gateway，工具投递回执另需更新 Claude Agent。
+已用模拟 Claude 和模拟 `agy` 通过真实 mTLS 测试，覆盖双向额度拒绝、冷却、流开始后的拒绝和阻止 Antigravity 工具结果交给 Claude。真实账号的 Opus 额度耗尽和恢复待验收。限流停止派发需更新 Gateway，工具投递回执另需更新 Claude Agent。
 
 ## 后端限流冷却
 

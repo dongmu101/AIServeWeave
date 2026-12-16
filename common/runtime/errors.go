@@ -73,12 +73,8 @@ type RuntimeError struct {
 	StatusCode int // 0 when not applicable
 	Message    string
 	Retryable  bool
-	// RetryAfter is how long the backend asked to be left alone, set only on
-	// an ErrorRateLimited whose backend reported when its quota resets. Zero
-	// means unknown, not "retry immediately".
-	//
-	// RetryAfter 是后端要求的冷却时长，只在后端报告了额度重置时间的
-	// ErrorRateLimited 上设置。零值表示未知，而不是「立即重试」。
+	// RetryAfter gives the remaining reset or local backoff on a rate limit.
+	// RetryAfter 是限流时的重置或本地退避剩余时长。零值表示未知。
 	RetryAfter time.Duration
 	// ToolDelivery is an explicit continuation acknowledgement. Zero means unknown.
 	ToolDelivery ToolDelivery
@@ -204,3 +200,14 @@ func Redact(s string, secrets ...string) string {
 	}
 	return s
 }
+
+// IsManagedCLI identifies the CLI adapters with a one-dispatch contract.
+// Claude has its own native and session-aware dispatch policy.
+func IsManagedCLI(kind Kind) bool {
+	return kind == KindCodex || kind == KindAntigravity || kind == KindGeminiCLI
+}
+
+const (
+	CLITemporaryLimit = "cli_temporary_limit"
+	CLIResetLimit     = "cli_reset_limit"
+)

@@ -224,6 +224,7 @@ func (d *Dispatcher) Handle(ctx context.Context, req *Request, sink ResponseSink
 // run 对 rt 执行一次操作。它以 req.ID 为键记一条起始与一条结束事件，通过这一个
 // 统一入口覆盖全部操作，而不是在下面每个 case 里各写一次日志调用。
 func (d *Dispatcher) run(ctx context.Context, rt runtime.Runtime, spec tunnelwire.OperationSpec, req *Request, sink ResponseSink) (err error) {
+	ctx = reqid.WithValue(ctx, req.ID)
 	started := d.clock.Now()
 	runtimeID := req.Headers.GetRuntimeId()
 	d.logger.Info("backend call started",
@@ -231,7 +232,20 @@ func (d *Dispatcher) run(ctx context.Context, rt runtime.Runtime, spec tunnelwir
 		slog.String("runtime_id", runtimeID),
 		slog.String("operation", spec.Operation.String()))
 	defer func() {
-		d.logger.Info("backend call finished",
+		logger := d.logger
+		var failure *runtime.RuntimeError
+		if errors.As(err, &failure) && runtime.IsManagedCLI(failure.Kind) {
+			source := "cli"
+			switch failure.Message {
+			case string(runtime.QuotaReset), string(runtime.QuotaSpent), string(runtime.QuotaBackoff):
+				source = "agent_hold"
+			}
+			if failure.Code == runtime.ErrorBackpressure {
+				source = "agent_capacity"
+			}
+			logger = logger.With("runtime_kind", failure.Kind, "error_code", failure.Code, "error_source", source, "status", failure.StatusCode, "retry_after_ms", failure.RetryAfter.Milliseconds())
+		}
+		logger.Info("backend call finished",
 			slog.String("request_id", req.ID),
 			slog.String("runtime_id", runtimeID),
 			slog.String("operation", spec.Operation.String()),
@@ -309,7 +323,7 @@ func (d *Dispatcher) run(ctx context.Context, rt runtime.Runtime, spec tunnelwir
 		if err != nil {
 			return err
 		}
-		stream, err := mr.Messages(reqid.WithValue(ctx, req.ID), messageReq)
+		stream, err := mr.Messages(ctx, messageReq)
 		if err != nil {
 			return err
 		}

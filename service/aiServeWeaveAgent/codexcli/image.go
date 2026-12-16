@@ -17,6 +17,8 @@ import (
 	"unicode/utf8"
 
 	"AIServeWeave/common/runtime"
+	"AIServeWeave/service/aiServeWeaveAgent/internal/cliphase"
+	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
 
 // ImageModelID is the one image model this adapter publishes. Codex's
@@ -79,16 +81,22 @@ func (r *Runtime) GenerateImage(parent context.Context, req runtime.ImageRequest
 	if req.Model != ImageModelID {
 		return nil, r.wrap("image_generate", errUnsupported)
 	}
-	if strings.TrimSpace(req.Prompt) == "" || len(req.Prompt) > runtime.MaxImagePromptBytes || !utf8.ValidString(req.Prompt) ||
+	if len(req.Prompt) > runtime.MaxImagePromptBytes {
+		return nil, r.wrap("image_generate", cliprocess.ErrRequestTooLarge)
+	}
+	if strings.TrimSpace(req.Prompt) == "" || !utf8.ValidString(req.Prompt) ||
 		!runtime.ValidImageSize(req.Size) || !runtime.ValidImageInputs(req.Images) {
-		return nil, r.wrap("image_generate", ErrProtocol)
+		return nil, r.wrap("image_generate", ErrConfig)
 	}
 	text := req.Prompt
 	if hint := runtime.ImageSizeHint(req.Size); hint != "" {
 		text += "\n\n" + hint
 	}
-	if wait, held := r.deps.QuotaHold(r.cfg.ID, req.Model); held {
-		return nil, r.quotaHeld("image_generate", wait)
+	if len(text) > runtime.MaxImagePromptBytes {
+		return nil, r.wrap("image_generate", cliprocess.ErrRequestTooLarge)
+	}
+	if held := cliprocess.Held(r.deps, runtime.KindCodex, r.cfg.ID, req.Model, "image_generate"); held != nil {
+		return nil, held
 	}
 	release, err := r.limiter.Acquire()
 	if err != nil {
@@ -102,8 +110,15 @@ func (r *Runtime) GenerateImage(parent context.Context, req runtime.ImageRequest
 		return nil, err
 	}
 	defer finish()
+	started := r.deps.Clock.Now()
 	var image generatedImage
-	err = withServerMode(ctx, r.executable, r.env, true, func(p *protocol, dir string) error {
+	round := cliphase.NewRound(r.deps.Clock)
+	round.HistoryBytes, round.Images = len(text), len(req.Images)
+	for _, img := range req.Images {
+		round.ImageBytes += len(img.Data)
+	}
+	err = startServer(ctx, r.executable, r.env, true, false, round.Timeline, func(p *protocol, dir string) error {
+		defer func() { round.Retries = p.retries }()
 		p.activity = touch
 		// The files live in the process's private directory, which
 		// startServer removes once the process has been reaped.
@@ -114,15 +129,28 @@ func (r *Runtime) GenerateImage(parent context.Context, req runtime.ImageRequest
 		}
 		var runErr error
 		image, runErr = runImage(p, dir, text, references, accountInstructions(r.env))
+		if runErr == nil {
+			round.Mark(cliphase.FirstEvent)
+		}
 		return runErr
 	})
 	removeSavedImages(r.env, image.threadID)
 	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, errFinished) {
 		err = cause
 	}
-	if err != nil {
-		return nil, r.wrap("image_generate", err)
+	scope := "image"
+	if errors.Is(err, errQuotaExhausted) {
+		scope = "account"
 	}
+	err = r.wrap("image_generate", err)
+	if err == nil {
+		round.Mark(cliphase.Done)
+	}
+	round.Log(ctx, r.deps.Logger, "Codex image round finished", r.cfg.ID, runtime.KindCodex, ImageModelID, scope, err)
+	if err != nil {
+		return nil, err
+	}
+	cliprocess.Succeeded(r.deps, r.cfg.ID, ImageModelID, started)
 	meta := runtime.ImageMeta{ContentType: image.contentType, Size: int64(len(image.data)), RevisedPrompt: image.revisedPrompt}
 	return &imageStream{meta: &meta, data: image.data}, nil
 }
@@ -312,9 +340,11 @@ func runImage(p *protocol, dir, text string, references []referenceImage, instru
 			return out, ErrUnexpectedTool
 		}
 		var n struct {
-			ThreadID string `json:"threadId"`
-			TurnID   string `json:"turnId"`
-			Item     struct {
+			ThreadID  string          `json:"threadId"`
+			Error     json.RawMessage `json:"error"`
+			WillRetry bool            `json:"willRetry"`
+			TurnID    string          `json:"turnId"`
+			Item      struct {
 				Type          string               `json:"type"`
 				Status        string               `json:"status"`
 				Result        string               `json:"result"`
@@ -323,8 +353,9 @@ func runImage(p *protocol, dir, text string, references []referenceImage, instru
 				InputImages   []reportedInputImage `json:"inputImages"`
 			} `json:"item"`
 			Turn struct {
-				ID     string `json:"id"`
-				Status string `json:"status"`
+				ID     string          `json:"id"`
+				Error  json.RawMessage `json:"error"`
+				Status string          `json:"status"`
 			} `json:"turn"`
 		}
 		if json.Unmarshal(msg.Params, &n) != nil {
@@ -359,9 +390,16 @@ func runImage(p *protocol, dir, text string, references []referenceImage, instru
 			if n.Turn.ID != turn.Turn.ID {
 				return out, ErrProtocol
 			}
+			if n.Turn.Status == "failed" {
+				return out, turnFailure(p, n.Turn.Error)
+			}
 			return out, errNoImage
 		case "error":
-			return out, ErrTurn
+			if n.WillRetry {
+				p.retries++
+				continue
+			}
+			return out, turnFailure(p, n.Error)
 		}
 	}
 }
@@ -375,8 +413,17 @@ func imageFailure(raw json.RawMessage) error {
 	var failure struct {
 		Type string `json:"type"`
 	}
-	if json.Unmarshal(raw, &failure) == nil && failure.Type == "usageLimitExceeded" {
-		return errRateLimited
+	if json.Unmarshal(raw, &failure) == nil {
+		switch failure.Type {
+		case "usageLimitExceeded", "rateLimitExceeded":
+			return errRateLimited
+		case "serverOverloaded":
+			return errTurnOverloaded
+		case "unauthorized":
+			return ErrAuthentication
+		case "badRequest":
+			return errTurnRejected
+		}
 	}
 	return ErrTurn
 }

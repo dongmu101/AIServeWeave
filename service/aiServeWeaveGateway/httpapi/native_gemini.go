@@ -20,7 +20,7 @@ import (
 // Messages，与 useNativeChat 对 Chat Completions 的处理相同。
 func (h *handlers) useNativeGemini(ctx context.Context, chat runtime.ChatRequest) bool {
 	for i := len(chat.Messages) - 1; i >= 0 && chat.Messages[i].Role == "tool"; i-- {
-		if strings.HasPrefix(chat.Messages[i].ToolCallID, "toolu_aisw_") {
+		if strings.HasPrefix(chat.Messages[i].ToolCallID, "toolu_aisw_") || strings.HasPrefix(chat.Messages[i].ToolCallID, antigravityToolIDPrefix) {
 			return true
 		}
 	}

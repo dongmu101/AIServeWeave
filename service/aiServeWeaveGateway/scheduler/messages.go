@@ -199,7 +199,7 @@ func (s *Scheduler) MessagesContinue(ctx context.Context, c Candidate, req runti
 			s.metrics.Dispatch(c, nil)
 			s.logDispatchDecision(ctx, "messages_continue", c, nil)
 			return &prefetchStream[runtime.MessagesEvent]{first: first, hasFirst: err == nil, eof: err == io.EOF,
-				underlying: s.trackMessagesQuota(c, stream)}, nil
+				underlying: trackQuota(s, c, stream)}, nil
 		}
 		stream.Close()
 	}
@@ -209,22 +209,9 @@ func (s *Scheduler) MessagesContinue(ctx context.Context, c Candidate, req runti
 	return nil, err
 }
 
-// MessagesStart opens a new native Messages session on the best candidate.
-// Until the first event arrives no client has seen the session, so a node
-// that is full, closing or unreachable hands the request to the next
-// candidate; once an event arrives the stream belongs to the caller, the same
-// Committed rule ChatStream follows. CLI capacity reports are hints. An admission
-// failure can still try another candidate, but a Claude rate limit is final. A
-// lost tunnel permits one failover except for subscription Claude (see lostSlot). When
-// every candidate is full and Config.ChatQueue is set, it waits
-// for one to free up (see WaitQueue) before answering.
-//
-// MessagesStart 在最佳候选上开启一个新的原生 Messages 会话。首个事件到达之前，
-// 没有客户端见过这个会话，因此节点已满、正在关闭或不可达时，请求交给下一个候选；
-// 一旦有事件到达，流就归调用方所有，与 ChatStream 遵循的 Committed 规则相同。CLI
-// 容量上报仅辅助排序，容量不足仍可换节点，但订阅 Claude 限流后停止派发。
-// 订阅 Claude 的在途请求断线不再派发，其他候选可因断线换一次节点。所有候选都已满且设置了 Config.ChatQueue 时，它会等待
-// 某个候选空出来（见 WaitQueue）再作答。
+// MessagesStart may queue local saturation and retry undelivered requests.
+// CLI refusals and ambiguous in-flight disconnects end the current dispatch.
+// 仅本机容量不足可排队。CLI 已拒绝或在途断线时，本轮不再派发。
 func (s *Scheduler) MessagesStart(ctx context.Context, req runtime.MessagesRequest) (runtime.Stream[runtime.MessagesEvent], Candidate, error) {
 	return s.MessagesStartWithAntigravity(ctx, req, nil, nil)
 }
@@ -233,6 +220,7 @@ func (s *Scheduler) MessagesStart(ctx context.Context, req runtime.MessagesReque
 // front door's conversion of a Chat response stream back to Messages.
 // AntigravityChat 保存 Messages 请求的兼容形式，以及前门将 Chat 输出转换回 Messages 的方法。
 type AntigravityChat struct {
+	Only    bool // A stateless tool result belongs to this kind, not to a particular node.
 	Request runtime.ChatRequest
 	Wrap    func(runtime.Stream[runtime.ChatEvent]) runtime.Stream[runtime.MessagesEvent]
 }
@@ -285,6 +273,7 @@ func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.Messag
 	var pass busyPass
 	var lost lostSlot
 	skippedOversized := false
+	mixed := chat != nil && slices.ContainsFunc(candidates, isAntigravityCandidate)
 	for _, c := range candidates {
 		target := req
 		if len(claudeJSON) > 0 && c.Kind == runtime.KindClaude {
@@ -294,7 +283,7 @@ func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.Messag
 			}
 			target.JSON = claudeJSON
 		}
-		if c.Kind == runtime.KindClaude {
+		if c.Kind == runtime.KindClaude && !mixed {
 			var pinned cooledCandidates
 			if s.skipCooling(c, &pinned) {
 				return nil, c, pinned.earliest, false
@@ -313,13 +302,17 @@ func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.Messag
 				s.logDispatchAttempt(ctx, "messages", c, nil, *attempts)
 				s.notePin(ctx, key, c)
 				return &prefetchStream[runtime.MessagesEvent]{first: first, hasFirst: err == nil, eof: err == io.EOF,
-					underlying: s.trackMessagesQuota(c, stream)}, c, nil, false
+					underlying: trackQuota(s, c, stream)}, c, nil, false
 			}
 			stream.Close()
 		}
+		err = dispatchFailure(c, err)
 		s.record(c, err)
 		s.metrics.Dispatch(c, err)
 		s.logDispatchAttempt(ctx, "messages", c, err, *attempts)
+		if cooled.heldBeforeStart(err) {
+			continue
+		}
 		// A Claude subscription refusal is final even before the first event.
 		// 订阅限流沿原路退避，不改投其他账号或计费后端。
 		var failure *runtime.RuntimeError
@@ -328,10 +321,7 @@ func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.Messag
 		}
 		lastErr = err
 		pass.record(err)
-		// A failed first Recv delivered nothing, so the stream is never
-		// Committed here and the session can still start elsewhere.
-		// 首次 Recv 失败意味着什么都没交付，此处的流不可能已 Committed，会话仍可在别处开启。
-		if !messagesStartRetryable(err) && !lost.failover(ctx, c.Kind, err) {
+		if !allowRetry(c, err, messagesStartRetryable(err) || lost.failover(ctx, c.Kind, err)) {
 			return nil, c, err, false
 		}
 		s.metrics.Retry(capability)
@@ -359,10 +349,10 @@ func (s *Scheduler) messagesStartCandidates(ctx context.Context, model string, c
 			if snap.Descriptor.Kind == runtime.KindAntigravity {
 				return stream(snap) && (len(chat.Request.Tools) == 0 || tools(snap))
 			}
-			return messages(snap)
+			return !chat.Only && messages(snap)
 		})
 	})
-	if !slices.ContainsFunc(candidates, func(c Candidate) bool { return c.Kind == runtime.KindClaude }) {
+	if !chat.Only && !slices.ContainsFunc(candidates, func(c Candidate) bool { return c.Kind == runtime.KindClaude }) {
 		candidates = slices.DeleteFunc(candidates, isAntigravityCandidate)
 	}
 	return candidates
@@ -384,19 +374,21 @@ func (s *Scheduler) openMessagesCandidate(ctx context.Context, c Candidate, req 
 	return chat.Wrap(stream), nil
 }
 
-type messagesQuotaStream struct {
-	runtime.Stream[runtime.MessagesEvent]
+type quotaStream[T any] struct {
+	runtime.Stream[T]
+	candidate Candidate
 	onRefusal func(error)
 }
 
-// trackMessagesQuota updates cooling for future requests if the account is
+// trackQuota updates cooling for future requests if the account is
 // reported spent after the first event. This stream itself is committed.
-func (s *Scheduler) trackMessagesQuota(c Candidate, stream runtime.Stream[runtime.MessagesEvent]) runtime.Stream[runtime.MessagesEvent] {
-	return &messagesQuotaStream{Stream: stream, onRefusal: func(err error) { s.record(c, err) }}
+func trackQuota[T any](s *Scheduler, c Candidate, stream runtime.Stream[T]) runtime.Stream[T] {
+	return &quotaStream[T]{Stream: stream, candidate: c, onRefusal: func(err error) { s.record(c, err) }}
 }
 
-func (s *messagesQuotaStream) Recv() (runtime.MessagesEvent, error) {
+func (s *quotaStream[T]) Recv() (T, error) {
 	event, err := s.Stream.Recv()
+	err = dispatchFailure(s.candidate, err)
 	if _, limited := rateLimitedError(err); limited && s.onRefusal != nil {
 		s.onRefusal(err)
 		s.onRefusal = nil

@@ -26,9 +26,8 @@ var (
 	// errTurnRejected 表示上游因请求本身拒绝的回合：超出模型上下文窗口、格式错误或违反内容
 	// 政策。换任何节点都会同样拒绝，因此需要调用方修改，也从不计入本节点的失败。
 	errTurnRejected = fmt.Errorf("%w: upstream rejected the request", ErrTurn)
-	// errTurnOverloaded is a turn refused because the upstream is overloaded;
-	// another node, or this one a little later, may serve it.
-	// errTurnOverloaded 表示上游过载而被拒绝的回合；另一个节点或稍后的本节点可能可以处理。
+	// The CLI has reached its upstream. This is never local backpressure.
+	// 上游过载已有投递，不能按本地容量不足重试。
 	errTurnOverloaded = fmt.Errorf("%w: upstream overloaded", ErrTurn)
 )
 
@@ -198,6 +197,8 @@ func (r *Runtime) wrap(operation string, err error) error {
 		code = runtime.ErrorUnauthorized
 	case errors.Is(err, ErrProcess):
 		code = runtime.ErrorConnection
+	case errors.Is(err, cliprocess.ErrRequestTooLarge):
+		code = runtime.ErrorResponseTooLarge
 	case errors.Is(err, ErrConfig):
 		code = runtime.ErrorInvalidConfig
 	case errors.Is(err, errUnsupported):
@@ -209,7 +210,7 @@ func (r *Runtime) wrap(operation string, err error) error {
 		// 属于请求错误而非节点故障：以 400 应答，从不计入熔断。
 		code = runtime.ErrorInvalidConfig
 	case errors.Is(err, errTurnOverloaded):
-		code = runtime.ErrorBackpressure
+		code = runtime.ErrorUpstream
 	case errors.Is(err, ErrRPC), errors.Is(err, ErrTurn), errors.Is(err, errNoImage):
 		code = runtime.ErrorUpstream
 	case errors.Is(err, ErrProtocol), errors.Is(err, ErrUnexpectedTool), errors.Is(err, ErrIsolation):
@@ -225,59 +226,24 @@ func (r *Runtime) wrap(operation string, err error) error {
 		// 只有固定分类；CLI 的文本留在 Agent 内。
 		rtErr.Message += " (cli_stderr: " + note.category + ")"
 	}
-	if code == runtime.ErrorBackpressure {
-		// Busy, not broken: an uncommitted request may move to another node.
-		// 忙而非坏：尚未提交的请求可以换到另一个节点。
-		rtErr.Retryable = true
+	if errors.Is(err, errTurnOverloaded) {
+		rtErr.StatusCode = 503
+	}
+	if errors.Is(err, cliprocess.ErrRequestTooLarge) {
+		rtErr.StatusCode = 413
 	}
 	if code == runtime.ErrorRateLimited {
-		// Another account may still have quota, so the Gateway may move an
-		// uncommitted request on; RetryAfter tells it how long to leave this one.
-		// 别的账户可能还有额度，因此 Gateway 可以把尚未提交的请求挪走；RetryAfter
-		// 告诉它这个账户要搁置多久。
-		rtErr.Retryable = true
+		scope := ""
+		var reset time.Time
 		var quota *quotaError
-		switch {
-		case errors.As(err, &quota):
-			if !quota.resetsAt.IsZero() {
-				rtErr.RetryAfter = max(quota.resetsAt.Sub(r.deps.Clock.Now()), 0)
-			}
-			// Codex's limits are the account's (its general metering bucket
-			// covers every model), so the whole account is held until the
-			// reset rather than asked again (see quotaHeld); without a
-			// readable reset the guard holds it for a backoff.
-			// Codex 的限额属于整个账户（其通用计量桶覆盖所有模型），因此整个账户被搁置到
-			// 重置，而不是再去询问（见 quotaHeld）；读不到重置时刻时，守卫按退避时长搁置。
-			r.deps.QuotaRefused(r.cfg.ID, "", quota.resetsAt)
-		case errors.Is(err, errRateLimited):
-			// The image allowance is spent and Codex gives no reset: only
-			// image turns are held, for the guard's backoff.
-			// 生图额度用完且 Codex 不给出重置时刻：只搁置生图回合，时长为守卫的退避时长。
-			r.deps.QuotaRefused(r.cfg.ID, ImageModelID, time.Time{})
+		if errors.As(err, &quota) {
+			reset = quota.resetsAt
+		} else if errors.Is(err, errRateLimited) {
+			scope = ImageModelID
 		}
-		// The refusal is news the reported quota snapshot should carry now,
-		// not at the next periodic pass.
-		// 这次拒绝应该立即反映到上报的额度快照中，而不是等下一次定时刷新。
-		r.deps.NoticeQuota(r.cfg.ID)
+		return cliprocess.Refused(r.deps, runtime.KindCodex, r.cfg.ID, scope, operation, reset, err)
 	}
 	return rtErr
-}
-
-// quotaHeld answers a turn the account is known to refuse until its quota
-// may be back, wait from now (runtime.QuotaGuard.Hold), the way wrap answers
-// the CLI's own refusal — a retryable rate_limited whose RetryAfter runs to
-// the reset — without starting the CLI.
-//
-// quotaHeld 回答一个已知会被账户拒绝的回合（额度可能在 wait 之后恢复，见
-// runtime.QuotaGuard.Hold），方式与 wrap 回答 CLI 自己的拒绝相同——一个可重试、RetryAfter
-// 指向重置时刻的 rate_limited——而不启动 CLI。
-func (r *Runtime) quotaHeld(operation string, wait time.Duration) error {
-	if r.deps.Logger != nil {
-		r.deps.Logger.Info("Codex turn held: the account's quota is spent; not starting the CLI",
-			"runtime_id", r.cfg.ID, "operation", operation, "retry_after", wait)
-	}
-	return &runtime.RuntimeError{Code: runtime.ErrorRateLimited, RuntimeID: r.cfg.ID, Kind: runtime.KindCodex, Operation: operation,
-		Message: "Codex operation failed: " + string(runtime.ErrorRateLimited), Retryable: true, RetryAfter: wait}
 }
 
 // inspect reads the model catalog and whether the account may generate
@@ -689,8 +655,8 @@ func (r *Runtime) ChatStream(parent context.Context, req runtime.ChatRequest) (r
 		return nil, r.wrap("chat_stream", err)
 	}
 	input.effort, input.summary = r.reasoningFor(req.Model, req.Reasoning)
-	if wait, held := r.deps.QuotaHold(r.cfg.ID, req.Model); held {
-		return nil, r.quotaHeld("chat_stream", wait)
+	if held := cliprocess.Held(r.deps, runtime.KindCodex, r.cfg.ID, req.Model, "chat_stream"); held != nil {
+		return nil, held
 	}
 	if req.MaxTokens != nil && r.deps.Logger != nil {
 		r.deps.Logger.Warn("Codex compatibility mode: output token limit is not enforced / Codex 兼容模式：输出 token 上限不生效")
@@ -707,50 +673,37 @@ func (r *Runtime) ChatStream(parent context.Context, req runtime.ChatRequest) (r
 		return nil, err
 	}
 	s := &chatStream{items: make(chan streamResult), ctx: ctx, cancel: cancel, done: make(chan struct{}), runtime: r}
-	phases := cliphase.New(r.deps.Clock)
+	round := cliphase.NewRound(r.deps.Clock)
+	round.HistoryBytes, round.Tools, round.SchemaBytes = input.historyBytes, len(input.tools), input.schemaBytes
 	go func() {
 		defer close(s.done)
 		defer release()
 		defer finish()
 		defer close(s.items)
-		err := withServer(ctx, r.executable, r.env, phases, func(p *protocol, dir string) error {
+		started := r.deps.Clock.Now()
+		err := withServer(ctx, r.executable, r.env, round.Timeline, func(p *protocol, dir string) error {
+			p.round = round
+			defer func() { round.Retries = p.retries }()
 			p.activity = touch
 			return runChat(p, dir, req, input, accountInstructions(r.env), s.send)
 		})
 		if cause := context.Cause(ctx); cause != nil {
 			err = cause
 		}
-		r.logRound(phases, input.historyBytes, err)
+		if err == nil {
+			cliprocess.Succeeded(r.deps, r.cfg.ID, "", started)
+		}
+		err = r.wrap("chat_stream", err)
+		round.Observe(r.deps.Metrics, r.cfg.ID, runtime.KindCodex)
+		round.Log(ctx, r.deps.Logger, "Codex round finished", r.cfg.ID, runtime.KindCodex, req.Model, "account", err)
 		if err != nil {
 			select {
-			case s.items <- streamResult{err: r.wrap("chat_stream", err)}:
+			case s.items <- streamResult{err: err}:
 			case <-ctx.Done():
 			}
 		}
 	}()
 	return s, nil
-}
-
-// logRound records one chat round's outcome and phase timings (see
-// cliphase), never its content. A stream the consumer closed early counts
-// as canceled.
-// logRound 记录一个对话回合的结果与阶段耗时（见 cliphase），从不记录其内容。被消费方提前
-// 关闭的流计为 canceled。
-func (r *Runtime) logRound(phases *cliphase.Timeline, historyBytes int, err error) {
-	phases.Observe(r.deps.Metrics, r.cfg.ID, runtime.KindCodex)
-	if r.deps.Logger == nil {
-		return
-	}
-	outcome := "completed"
-	switch {
-	case err == nil, errors.Is(err, errFinished):
-	case errors.Is(err, context.Canceled), errors.Is(err, runtime.ErrStreamClosed):
-		outcome = "canceled"
-	default:
-		outcome = "failed"
-	}
-	attrs := append([]any{"runtime_id", r.cfg.ID, "outcome", outcome, "history_bytes", historyBytes}, phases.LogAttrs()...)
-	r.deps.Logger.Info("Codex round finished", attrs...)
 }
 
 // Chat collects a bounded non-streaming response using the same protocol

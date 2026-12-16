@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"AIServeWeave/common/runtime"
+	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
 
 const maxAntigravityTools = 64
@@ -86,7 +87,7 @@ func antigravityToolOutput(choice string, tools []runtime.Tool) (antigravityOutp
 		}
 		inputBytes += len(f.Name) + len(f.Description) + len(f.Parameters)
 		if inputBytes > maxPromptBytes {
-			return antigravityOutput{}, ErrRequest
+			return antigravityOutput{}, cliprocess.ErrRequestTooLarge
 		}
 		seen[f.Name] = true
 		if forced != "" && f.Name != forced {
@@ -119,7 +120,10 @@ func antigravityToolOutput(choice string, tools []runtime.Tool) (antigravityOutp
 		schema = map[string]any{"type": "object", "anyOf": branches}
 	}
 	encoded, err := json.Marshal(schema)
-	if err != nil || len(encoded) > maxPromptBytes {
+	if len(encoded) > maxPromptBytes {
+		return antigravityOutput{}, cliprocess.ErrRequestTooLarge
+	}
+	if err != nil {
 		return antigravityOutput{}, ErrRequest
 	}
 	out.schema = encoded
@@ -138,7 +142,10 @@ func isJSONObject(raw []byte) bool {
 }
 
 func validateAntigravitySchema(schema json.RawMessage, allowLocalRefs bool) error {
-	if len(schema) > maxPromptBytes || !isJSONObject(schema) {
+	if len(schema) > maxPromptBytes {
+		return cliprocess.ErrRequestTooLarge
+	}
+	if !isJSONObject(schema) {
 		return ErrRequest
 	}
 	var parsed map[string]any

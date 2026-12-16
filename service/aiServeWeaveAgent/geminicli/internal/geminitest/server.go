@@ -90,10 +90,10 @@ func Serve(script string) int {
 			case "rpc-error", "auth", "quota":
 				message := "SECRET_PROMPT fixture-key /operator/private"
 				if mode == "auth" {
-					message += " authentication failed"
+					message = "authentication failed: " + message
 				}
 				if mode == "quota" {
-					message += " quota exceeded"
+					message = "quota exceeded: " + message
 				}
 				_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "error": map[string]any{"code": -32603, "message": message}})
 				continue

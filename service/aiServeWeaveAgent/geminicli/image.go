@@ -10,6 +10,8 @@ import (
 	"unicode/utf8"
 
 	"AIServeWeave/common/runtime"
+	"AIServeWeave/service/aiServeWeaveAgent/internal/cliphase"
+	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
 
 // GenerateImage calls generate_image once and returns bounded image chunks.
@@ -21,7 +23,10 @@ func (r *Runtime) GenerateImage(parent context.Context, req runtime.ImageRequest
 	if req.Model != ImageModelID || len(req.Images) > 0 {
 		return nil, r.wrap("image_generate", runtime.ErrCapabilityUnsupported)
 	}
-	if strings.TrimSpace(req.Prompt) == "" || len(req.Prompt) > runtime.MaxImagePromptBytes || !utf8.ValidString(req.Prompt) {
+	if len(req.Prompt) > runtime.MaxImagePromptBytes {
+		return nil, r.wrap("image_generate", cliprocess.ErrRequestTooLarge)
+	}
+	if strings.TrimSpace(req.Prompt) == "" || !utf8.ValidString(req.Prompt) {
 		return nil, &runtime.RuntimeError{Code: runtime.ErrorInvalidConfig, RuntimeID: r.cfg.ID, Kind: runtime.KindGeminiCLI, Operation: "image_generate", Message: "image prompt must be non-empty UTF-8 within the byte limit"}
 	}
 	if !runtime.ValidImageSize(req.Size) {
@@ -34,6 +39,13 @@ func (r *Runtime) GenerateImage(parent context.Context, req runtime.ImageRequest
 	if hint := runtime.ImageSizeHint(req.Size); hint != "" {
 		prompt += "\n\n" + hint
 	}
+	if len(prompt) > runtime.MaxImagePromptBytes {
+		return nil, r.wrap("image_generate", cliprocess.ErrRequestTooLarge)
+	}
+	if wait := r.cooldown(false); wait > 0 {
+		return nil, &runtime.RuntimeError{Code: runtime.ErrorRateLimited, RuntimeID: r.cfg.ID, Kind: runtime.KindGeminiCLI, Operation: "image_generate", StatusCode: 429, RetryAfter: wait, Message: string(runtime.QuotaBackoff)}
+	}
+	started := r.clock.Now()
 	release, err := r.limiter.Acquire()
 	if err != nil {
 		return nil, err
@@ -46,10 +58,14 @@ func (r *Runtime) GenerateImage(parent context.Context, req runtime.ImageRequest
 	defer finish()
 	var data []byte
 	var contentType string
+	round := cliphase.NewRound(r.clock)
+	round.HistoryBytes, round.Tools = len(prompt), 1
 	err = r.withServer(ctx, func(p *protocol, dir string) error {
+		round.Mark(cliphase.ProcessStarted)
 		if err := p.initialize(); err != nil {
 			return err
 		}
+		round.Mark(cliphase.CLIReady)
 		var result struct {
 			IsError bool `json:"isError"`
 			Content []struct {
@@ -60,12 +76,14 @@ func (r *Runtime) GenerateImage(parent context.Context, req runtime.ImageRequest
 		if err := p.request(3, "tools/call", map[string]any{"name": "generate_image", "arguments": args}, &result); err != nil {
 			return err
 		}
+		round.Mark(cliphase.FirstEvent)
 		if result.IsError {
-			var text strings.Builder
-			for _, c := range result.Content {
-				text.WriteString(c.Text)
+			for _, item := range result.Content {
+				if err := upstreamError(item.Text); err != errUpstream {
+					return err
+				}
 			}
-			return upstreamError(text.String())
+			return errUpstream
 		}
 		// No file path from the MCP response is ever opened. Reap before inspecting output.
 		// 从不打开 MCP 响应提供的文件路径；检查输出前先回收进程。
@@ -77,9 +95,21 @@ func (r *Runtime) GenerateImage(parent context.Context, req runtime.ImageRequest
 	if cause := context.Cause(ctx); cause != nil {
 		err = cause
 	}
-	if err != nil {
-		return nil, r.wrap("image_generate", err)
+	err = r.wrap("image_generate", err)
+	if err == nil {
+		round.Mark(cliphase.Done)
+		round.Images = 1
+		round.ImageBytes = len(data)
 	}
+	round.Log(ctx, r.logger, "Gemini image round finished", r.cfg.ID, runtime.KindGeminiCLI, ImageModelID, "image", err)
+	if err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	if !started.Before(r.until) {
+		r.backoff = 0
+	}
+	r.mu.Unlock()
 	return &imageStream{meta: runtime.ImageMeta{ContentType: contentType, Size: int64(len(data))}, data: data}, nil
 }
 

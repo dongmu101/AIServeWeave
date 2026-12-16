@@ -301,7 +301,9 @@ func (r *breakerRegistry) record(c Candidate, err error, now time.Time) {
 		// A success proves the quota is back, whatever the reset time said
 		// — on every replica, when cooldowns are shared.
 		// 一次成功证明额度已经恢复，不管重置时间怎么说——共享冷却时对所有副本都是如此。
-		if err == nil && !r.cooldownLocked(c).Until.IsZero() {
+		// A concurrent CLI turn may succeed after a newer refusal.
+		// Preserve that hold until its deadline or a verified quota recovery.
+		if err == nil && !runtime.IsManagedCLI(c.Kind) && !r.cooldownLocked(c).Until.IsZero() {
 			dropped = r.setLimitedLocked(c, Cooldown{})
 		}
 	} else {

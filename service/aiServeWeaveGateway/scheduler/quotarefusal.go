@@ -74,6 +74,9 @@ func (s *Scheduler) record(c Candidate, err error) {
 // 本地退避时长不能用来匹配账户重置时间，只有已满的额度快照能影响其他模型。
 func quotaResetHint(err error, wait time.Duration) time.Duration {
 	var e *runtime.RuntimeError
+	if errors.As(err, &e) && runtime.IsManagedCLI(e.Kind) && e.Message != runtime.CLIResetLimit && e.Message != string(runtime.QuotaReset) && e.Message != string(runtime.QuotaSpent) {
+		return 0
+	}
 	if errors.As(err, &e) && e.Kind == runtime.KindClaude &&
 		(e.Message == runtime.ClaudeTemporaryLimit || e.Message == string(runtime.QuotaBackoff)) {
 		return 0

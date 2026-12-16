@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"AIServeWeave/common/runtime"
+	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
 
 const (
@@ -49,6 +50,7 @@ func buildPrompt(spec *cliSpec, req runtime.ChatRequest, turn antigravityOutput)
 		return "", errUnsupported
 	}
 	entries := make([]transcriptEntry, 0, len(req.Messages))
+	pending := 0
 	calls := make(map[string]bool)
 	for _, m := range req.Messages {
 		if m.Name != "" || !agy && (m.ToolCallID != "" || len(m.ToolCalls) > 0) {
@@ -83,6 +85,9 @@ func buildPrompt(spec *cliSpec, req runtime.ChatRequest, turn antigravityOutput)
 		}
 		entry.Content = text
 		if agy {
+			if pending > 0 && entry.Role != "tool" {
+				return "", ErrRequest
+			}
 			if err := addAntigravityToolHistory(&entry, m); err != nil {
 				return "", err
 			}
@@ -91,15 +96,20 @@ func buildPrompt(spec *cliSpec, req runtime.ChatRequest, turn antigravityOutput)
 					return "", ErrRequest
 				}
 				calls[call.ID] = true
+				pending++
 			}
 			if entry.Role == "tool" {
 				if !calls[entry.ToolCallID] {
 					return "", ErrRequest
 				}
 				calls[entry.ToolCallID] = false
+				pending--
 			}
 		}
 		entries = append(entries, entry)
+	}
+	if pending != 0 {
+		return "", ErrRequest
 	}
 	last := entries[len(entries)-1]
 	if !(last.Role == "user" && strings.TrimSpace(last.Content) != "" || agy && last.Role == "tool") {
@@ -126,6 +136,9 @@ func buildPrompt(spec *cliSpec, req runtime.ChatRequest, turn antigravityOutput)
 		prompt += "Follow the system and developer messages, then reply only to the final user message as the assistant.\n\n"
 	}
 	prompt += string(data) + "\n"
+	if agy && len(prompt) > maxPromptBytes {
+		return "", cliprocess.ErrRequestTooLarge
+	}
 	if len(prompt) > maxPromptBytes {
 		return "", ErrRequest
 	}

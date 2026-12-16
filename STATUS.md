@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Codex、Antigravity 与 Gemini CLI（2026-12-16）
+
+[Gateway](service/aiServeWeaveGateway/README.md#codexantigravity-与-gemini-cli-派发) 和 [Agent](service/aiServeWeaveAgent/README.md#额度耗尽与限流) 已调整 CLI 限流、工具续接、大小检查及脱敏诊断。Gemini 仅涉及生图。先升级 Gateway 再升级 Agent，无需迁移。本地默认回归和模拟隧道测试通过。未部署，真实账户待验收。
+
 ## Claude 原生 Messages（2026-12-16）
 
 [Gateway](service/aiServeWeaveGateway/README.md#原生回合日志) 与 [Agent](service/aiServeWeaveAgent/claudecode/README.md#订阅请求的关联日志) 增加订阅原生错误分类、流式终态保护、大小诊断和短时会话关联。本地全包回归和 CLI 2.1.346 模拟上游契约通过。先更新 Gateway，再更新 Agent，无需数据库迁移。未部署，真实订阅的限流恢复与缓存表现待验收。
@@ -141,7 +145,7 @@ Antigravity 的 Chat 兼容路径支持通过 `agy --json-schema` 输出 JSON �
 
 ## Claude Code 与 Antigravity 额度回退（2026-12-07）
 
-两种运行时同时服务同一个公开模型时，Gateway 对可转换的请求按现有调度优先级选择上游。自 2026-12-16 起，仅 Antigravity 在首个模型事件前返回限流时可回退到 Claude。Antigravity Agent 也用额度快照和 CLI 的结构化限流错误参与现有冷却机制。需升级 Gateway 和运行 Antigravity 的 Agent。模拟上游的双向隧道验收通过，真实 Opus 额度耗尽场景待验收。见 [Gateway 路由说明](service/aiServeWeaveGateway/STATUS.md#claude-code-与-antigravity-额度回退)。
+两种运行时同时服务同一个公开模型时，Gateway 对可转换的请求按现有调度优先级选择上游。自 2026-12-16 起，任一端上游限流后停止本轮派发，独立新请求跳过冷却节点。Antigravity Agent 也用额度快照和 CLI 的结构化限流错误参与现有冷却机制。需升级 Gateway 和运行 Antigravity 的 Agent。模拟上游的双向隧道验收通过，真实 Opus 额度耗尽场景待验收。见 [Gateway 路由说明](service/aiServeWeaveGateway/STATUS.md#claude-code-与-antigravity-额度回退)。
 
 ## Antigravity 账户额度（2026-12-06）
 

@@ -740,7 +740,7 @@ func TestMessagesLostTunnelDispatchCount(t *testing.T) {
 		kind runtime.Kind
 		want int32
 	}{
-		{runtime.KindClaude, 1}, {runtime.KindAnthropic, 2},
+		{runtime.KindClaude, 1}, {runtime.KindAntigravity, 1}, {runtime.KindCodex, 1}, {runtime.KindGeminiCLI, 1}, {runtime.KindAnthropic, 2},
 	} {
 		t.Run(string(tc.kind), func(t *testing.T) {
 			h := gatewaytest.NewHarness(t, tunnelserver.Config{})
@@ -764,6 +764,77 @@ func TestMessagesLostTunnelDispatchCount(t *testing.T) {
 			_, _, err := sched.MessagesStart(ctx, runtime.MessagesRequest{Model: "sonnet", TenantID: "tenant", KeyID: "key", JSON: []byte("{\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}],\"max_tokens\":16}")})
 			if !errors.Is(err, tunnelserver.ErrSlotClosed) || calls.Load() != tc.want {
 				t.Fatalf("dispatches=%d want=%d error=%v", calls.Load(), tc.want, err)
+			}
+		})
+	}
+}
+
+func TestManagedCLIDispatchThroughTunnel(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		kind      runtime.Kind
+		operation string
+		code      runtime.ErrorCode
+		status    int32
+		second    bool
+	}{
+		{"codex-chat", runtime.KindCodex, "chat", runtime.ErrorRateLimited, 429, false},
+		{"codex-stream", runtime.KindCodex, "stream", runtime.ErrorUpstream, 503, false},
+		{"codex-image", runtime.KindCodex, "image", runtime.ErrorRateLimited, 429, false},
+		{"agy-stream", runtime.KindAntigravity, "stream", runtime.ErrorRateLimited, 429, false},
+		{"agy-saturation", runtime.KindAntigravity, "chat", runtime.ErrorBackpressure, 0, true},
+		{"gemini-image", runtime.KindGeminiCLI, "image", runtime.ErrorRateLimited, 429, false},
+		{"gemini-overload", runtime.KindGeminiCLI, "image", runtime.ErrorUpstream, 503, false},
+		{"gemini-saturation", runtime.KindGeminiCLI, "image", runtime.ErrorBackpressure, 429, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := gatewaytest.NewHarness(t, tunnelserver.Config{})
+			var calls atomic.Int32
+			snap := chatCapableSnapshot("cli", "model")
+			snap.Descriptor.Kind = tc.kind
+			snap.Discovery.Models[0].Capabilities[runtime.CapabilityImageGeneration] = runtime.CapabilityEvidence{Level: runtime.SupportSupported}
+			handler := func(_ *tunnelv1.RequestHeaders, _ [][]byte, _ func(*tunnelv1.AgentFrame) error) error {
+				n := calls.Add(1)
+				// Deliberately omit Kind and set the legacy retry flag.
+				return &gatewaytest.WireError{Code: string(tc.code), StatusCode: tc.status, Message: "SECRET /private", Retryable: true, RetryAfter: time.Minute / time.Duration(n)}
+			}
+			connectNode(t, h, "node-a", "cli", snap, handler, handler)
+			connectNode(t, h, "node-b", "cli", snap, handler)
+			sched := scheduler.New(h.Srv, scheduler.Config{Clock: h.Clock})
+			run := func() error {
+				var err error
+				switch tc.operation {
+				case "chat":
+					_, _, err = sched.Chat(t.Context(), runtime.ChatRequest{Model: "model"})
+				case "stream":
+					_, _, err = sched.ChatStream(t.Context(), runtime.ChatRequest{Model: "model"})
+				case "image":
+					_, _, _, err = sched.GenerateImage(t.Context(), runtime.ImageRequest{Model: "model", Prompt: "test"})
+				}
+				return err
+			}
+			var re *runtime.RuntimeError
+			err := run()
+			if !errors.As(err, &re) || re.Kind != tc.kind || re.Code != tc.code || strings.Contains(err.Error(), "SECRET") {
+				t.Fatalf("first: %v", err)
+			}
+			want := int32(1)
+			if tc.second {
+				want = 2
+			}
+			if calls.Load() != want {
+				t.Fatalf("dispatches=%d, want %d", calls.Load(), want)
+			}
+			if tc.code == runtime.ErrorRateLimited {
+				if re.RetryAfter != time.Minute {
+					t.Fatalf("initial wait=%v", re.RetryAfter)
+				}
+				if err = run(); !errors.As(err, &re) || calls.Load() != 2 || re.RetryAfter != 30*time.Second {
+					t.Fatalf("second: %v calls=%d", err, calls.Load())
+				}
+				if err = run(); !errors.As(err, &re) || calls.Load() != 2 || re.Operation != "schedule" || re.RetryAfter != 30*time.Second {
+					t.Fatalf("all cooling: %+v calls=%d", re, calls.Load())
+				}
 			}
 		})
 	}

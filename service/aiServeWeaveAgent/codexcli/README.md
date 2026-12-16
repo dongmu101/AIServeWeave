@@ -65,14 +65,15 @@ app-server 发来的单帧最多 1 MiB，一个回合的生成文本（回复加
 
 | `codexErrorInfo` | 运行时错误 | Gateway 应答 | 说明 |
 | --- | --- | --- | --- |
-| `usageLimitExceeded`、`rateLimitExceeded` | `rate_limited`（可重试，带恢复时长） | 429 | 见 [额度耗尽与限流](../README.md#额度耗尽与限流) |
-| `contextWindowExceeded`、`badRequest`、`cyberPolicy`、`misalignmentPolicyViolation` | `invalid_config` | 400 | 针对请求本身，换节点结果相同；不计入熔断 |
-| `serverOverloaded` | `backpressure`（可重试） | 429 | 尚未提交的请求换下一个候选 |
+| `usageLimitExceeded`、`rateLimitExceeded` | `rate_limited`（带等待时长） | 429 | 见 [额度耗尽与限流](../README.md#额度耗尽与限流) |
+| `contextWindowExceeded`、`sessionBudgetExceeded`、`badRequest`、`cyberPolicy`、`misalignmentPolicyViolation` | `invalid_config` | 400 | 针对请求本身，换节点结果相同；不计入熔断 |
+| `serverOverloaded` | `upstream_error` | 503 | 本次请求停止派发 |
+| `unauthorized` | `unauthorized` | 503 | 检查 CLI 登录或上游权限 |
 | 其他（含断流、连接失败、`internalServerError`） | `upstream_error` | 502 | 计入熔断 |
 
 回合之外的本机失败：协议流损坏（`ErrProtocol`）、出现未放行的条目或审批请求（`ErrUnexpectedTool`）、加载了未获准的指令文件（`ErrIsolation`），2026-11-18 起都按 `upstream_error` 报告，与 Claude 运行时对同类失败的处理一致。此前它们以 400 `protocol_error` 应答，客户端会误以为是自己的请求有问题。请求本身不合法（`ErrConfig`）仍是 400。
 
-app-server 失败时，Agent 只保留其标准错误的最后 8 KiB，并归入固定分类，例如 `Codex operation failed: upstream_error (cli_stderr: login_required)`。这条信息会出现在健康状态与 Gateway 日志中，原文从不离开 Agent。分类有 `login_required`、`node_missing`、`unknown_option`、`config_invalid`、`database_locked`、`disk_full`、`out_of_memory`、`too_many_open_files`、`permission_denied`、`network`、`crashed`，无法识别时为 `other`。
+app-server 失败时，Agent 只保留其标准错误的最后 8 KiB，并归入固定分类，例如 `Codex operation failed: upstream_error (cli_stderr: login_required)`。健康状态可以显示固定分类，Gateway 只按错误码和状态记录推理失败，原文从不离开 Agent。分类有 `login_required`、`node_missing`、`unknown_option`、`config_invalid`、`database_locked`、`disk_full`、`out_of_memory`、`too_many_open_files`、`permission_denied`、`network`、`crashed`，无法识别时为 `other`。
 
 2026-11-18 之前，额度以外的失败一律是 `upstream_error`。上下文过长这类调用方造成的错误也会以 502 应答并计入熔断，同一用户反复重试可能让整个节点被熔断。
 
@@ -113,7 +114,7 @@ app-server 失败时，Agent 只保留其标准错误的最后 8 KiB，并归入
 - Codex 会另存一份到 `CODEX_HOME/generated_images/<thread_id>/`。进程回收后，Agent 删除这个目录。目录由校验过的线程 ID（只允许 `[A-Za-z0-9_-]`）拼出来，不使用 app-server 报回的 `savedPath`，因此不可能删到别处。
 - 生图期间 app-server 可能静默二三十秒，所以只受 `RequestTimeout`（默认 5 分钟）和 Gateway 下发的期限约束，不使用流空闲期限。与 Chat 共用并发限额。
 - 每个请求冷启动一个独立的 app-server 进程。Go 适配器的 `runtime.Config.MaxConcurrent` 默认 8，可设为 1～7 调低。同一 Agent 进程内，同一 Codex 登录目录的聊天、生图、探测、版本和额度查询合计最多占用 8 个名额，详见[单账号并发](../README.md#单账号并发)。
-- 账户生图额度耗尽（`usageLimitExceeded`）映射为可重试的 `rate_limited`，对话回合的额度耗尽同样如此，并附带额度恢复时长（见 [额度耗尽与限流](../README.md#额度耗尽与限流)）；回合结束仍没有图映射为 `upstream_error`；格式、大小或关联校验失败映射为 `protocol_error`。错误文本不含提示词。
+- 账户生图额度耗尽（`usageLimitExceeded`）映射为仅暂停 `codex-image` 的 `rate_limited`，对话回合的额度耗尽同样如此，并附带额度恢复时长（见 [额度耗尽与限流](../README.md#额度耗尽与限流)）；回合结束仍没有图映射为 `upstream_error`；超限输入返回 413，损坏的返回帧或关联错误返回 502。错误文本不含提示词。
 
 Codex 内置生图工具不允许调用方选择上游图像模型。`codex-cli 0.162.1` 的 `thread/start`、`turn/start` 都没有相关字段，`image_generation.model`、`tools.image_generation.model` 等候选配置键也都被 CLI 判为无法识别。所以这里只发布一个不标版本的 ID，不发布 `gpt-image-2.5-flare` / `gpt-image-2.5-sunburst` 这类 API 模型 ID，也不要在 Gateway 路由里把它们设成指向 `codex-image` 的别名。质量、背景、输出格式等参数同理，没有协议字段，由 Gateway 按名字拒绝；尺寸是例外，只作为提示词提示（见上）。
 
@@ -163,7 +164,7 @@ report, err := codexcli.Probe(ctx, codexcli.Config{
 - 功能开关一律用 `-c features.<名称>=false/true` 设置，不用 `--disable`/`--enable`。codex-cli 0.169.0 实测：`--disable` 遇到 CLI 不认识的名称会在启动时退出（`Unknown feature flag`），而未知的 `-c` 键会被忽略。新版本删掉某个功能时（`multi_agent` 已标为 deprecated），用 `--disable` 会让所有请求与健康检查失败。两种写法的效果相同，`config/read` 报告的功能一致。
 - 另外关闭 0.169.0 默认开启的宿主工具 `browser_use`、`browser_use_external`、`computer_use`、`in_app_browser`、`sleep_tool`。模型一旦调用它们，回合会因条目未获放行而失败。这一项尚未用真实账户跑工具往返（`TestLiveCallerToolRoundTrip`）复验，需要确认它们不会像 `code_mode_host` 那样连带隐藏客户端动态工具。条目白名单另外放行 `functionCallOutput`：它只记录工具结果，不在本机执行任何操作。
 - 请求被取消（客户端断开、超时、运行时关闭）时，先向进程组发送 SIGTERM，2 秒后再发 SIGKILL，让正在刷新登录的进程有机会保存新令牌。0.169.0 收到 SIGTERM 后约 0.08 秒退出。正常结束与隔离失败仍立即终止。
-- 关闭 `unbounded_connection_retries`（0.169.0 默认开启）。开启时，断网后 app-server 每隔 5 秒到 60 秒重连一次、永不停止，请求只能等到总期限才结束。关闭后改用 CLI 的有限重试，失败的回合交给 Gateway 换节点。
+- 关闭 `unbounded_connection_retries`（0.169.0 默认开启）。开启时，断网后 app-server 每隔 5 秒到 60 秒重连一次、永不停止，请求只能等到总期限才结束。关闭后改用 CLI 的有限重试，Agent 在 `cli_retry_notices` 中记录内部重试通知次数。已经投递的失败回合不会由 Gateway 再派发。
 - 保留本机 Codex 账户目录中原生的 `AGENTS.md` / `AGENTS.override.md`，并报告来源数量；项目和其他来源的指令一律拒绝。账户通用指令会参与实验推理，这不等于空白账户环境。
 - 每帧最多 1 MiB，帧数不设上限（由实验期限约束），每会话仅允许两个指定工具调用。错误仅暴露固定类别；报告不含模型正文、指令内容、文件路径或凭据。
 - 核对线程、turn、工具名、参数与调用 ID；重复或跨会话调用失败。CLI 终态、两个实际回调以及调用方随机结果均满足时才报告通过。

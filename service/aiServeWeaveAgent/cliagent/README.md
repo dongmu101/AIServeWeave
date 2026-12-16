@@ -259,7 +259,7 @@ OpenCode 与 Pi 透传所有 `*_API_KEY`，这同样包括托管供应商用的�
 
 功能需要安装支持 `--json-schema` 的 agy。参数和结果格式见 [Antigravity CLI 官方 headless 文档](https://antigravity.google/docs/cli/headless/)。
 
-同一个公开模型可以同时指向 Claude Code 和 Antigravity。可转换的文本和工具请求在 Antigravity 首个模型事件前限流时仍可回退。订阅 Claude 限流会结束本次派发。也可以用只指向 Antigravity 的模型别名单独调用该运行时。见 [Gateway 额度回退](../../aiServeWeaveGateway/STATUS.md#claude-code-与-antigravity-额度回退)。
+同一个公开模型可以同时指向 Claude Code 和 Antigravity。两端的上游限流均结束本次请求。新请求跳过冷却候选。`toolu_agy_` 结果须关联上一条助手调用并携带完整历史，只能由有权访问的 Antigravity 节点续答。缺失、重复、混用其他类型的结果或无法转换的原生字段返回 400。提示和 Schema 各限 1 MiB，按编码后大小判断。见 [Gateway 调度](../../aiServeWeaveGateway/README.md#codexantigravity-与-gemini-cli-派发)。
 
 `max_tokens` 等正数输出上限作为兼容参数接收，但 CLI 不执行该上限。Gateway 在成功响应中通过 `X-Gateway-Ignored-Parameters` 和 `Warning: 299` 首部明确提示，规则与 [Codex 的输出上限兼容](../codexcli/README.md#harness-与输出上限兼容) 相同。
 

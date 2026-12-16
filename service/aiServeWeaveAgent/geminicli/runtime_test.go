@@ -150,7 +150,7 @@ func TestGenerationRejectsInvalidRequests(t *testing.T) {
 		name, model, prompt string
 		code                runtime.ErrorCode
 	}{
-		{"other model", "gemini-2.5-pro", "fox", runtime.ErrorCapability}, {"empty", "gemini-image", " ", runtime.ErrorInvalidConfig}, {"invalid UTF8", "gemini-image", string([]byte{0xff}), runtime.ErrorInvalidConfig}, {"long", "gemini-image", strings.Repeat("x", runtime.MaxImagePromptBytes+1), runtime.ErrorInvalidConfig},
+		{"other model", "gemini-2.5-pro", "fox", runtime.ErrorCapability}, {"empty", "gemini-image", " ", runtime.ErrorInvalidConfig}, {"invalid UTF8", "gemini-image", string([]byte{0xff}), runtime.ErrorInvalidConfig}, {"long", "gemini-image", strings.Repeat("x", runtime.MaxImagePromptBytes+1), runtime.ErrorResponseTooLarge},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r, dir := geminitest.Fixture(t, "success", nil)
@@ -284,5 +284,16 @@ func TestGenerateImageSizeHintAndReferences(t *testing.T) {
 				t.Fatalf("subprocess stat error=%v,want absent", err)
 			}
 		})
+	}
+}
+
+func TestQuotaStopsNewProcesses(t *testing.T) {
+	r, _ := geminitest.Fixture(t, "quota", nil)
+	for _, want := range []string{runtime.CLITemporaryLimit, string(runtime.QuotaBackoff)} {
+		_, err := r.GenerateImage(t.Context(), runtime.ImageRequest{Model: "gemini-image", Prompt: "test"})
+		var re *runtime.RuntimeError
+		if !errors.As(err, &re) || re.Code != runtime.ErrorRateLimited || re.Message != want || re.RetryAfter <= 0 || re.RetryAfter > time.Minute || re.Retryable {
+			t.Fatalf("quota: %+v", err)
+		}
 	}
 }

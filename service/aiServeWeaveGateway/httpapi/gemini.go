@@ -1221,8 +1221,13 @@ func (h *handlers) geminiGenerateStream(w http.ResponseWriter, r *http.Request, 
 			// The status line is already written, so the failure becomes one
 			// more element of the stream, as chat.go's chatStream reports it.
 			// 状态行已经写出，因此失败作为流中的又一个元素报告，与 chat.go 的 chatStream 一致。
-			h.logger.Error("gemini stream failed", slog.Any("error", err), slog.String("node_id", candidate.NodeID))
-			_ = out.write(geminiErrorBody{Error: geminiErrorJSON{Code: http.StatusInternalServerError, Message: "the stream ended with an error", Status: "INTERNAL"}})
+			status, msg := 500, "the stream ended with an error"
+			if runtime.IsManagedCLI(candidate.Kind) {
+				status, _, _, msg = h.cliStreamFailure(w, r, candidate, err)
+			} else {
+				h.logger.Error("gemini stream failed", slog.Any("error", err), slog.String("node_id", candidate.NodeID))
+			}
+			_ = out.write(geminiErrorBody{Error: geminiErrorJSON{Code: status, Message: msg, Status: geminiStatus(status)}})
 			out.close()
 			flusher.Flush()
 			return

@@ -165,7 +165,15 @@ type protocol struct {
 }
 
 func (p *protocol) write(v any) error {
-	if json.NewEncoder(p.output).Encode(v) != nil {
+	frame, err := json.Marshal(v)
+	if err != nil {
+		return errProtocol
+	}
+	if len(frame) > maxFrameBytes {
+		return cliprocess.ErrRequestTooLarge
+	}
+	frame = append(frame, '\n')
+	if n, err := p.output.Write(frame); err != nil || n != len(frame) {
 		return errProcess
 	}
 	return nil
@@ -189,9 +197,7 @@ func (p *protocol) request(id int, method string, params any, result any) error 
 			ID      *int            `json:"id"`
 			Method  string          `json:"method"`
 			Result  json.RawMessage `json:"result"`
-			Error   *struct {
-				Message string `json:"message"`
-			} `json:"error"`
+			Error   *extensionError `json:"error"`
 		}
 		if json.Unmarshal(raw, &msg) != nil || msg.Version != "2.0" {
 			return errProtocol
@@ -206,6 +212,12 @@ func (p *protocol) request(id int, method string, params any, result any) error 
 			return errProtocol
 		}
 		if msg.Error != nil {
+			if len(msg.Result) > 0 {
+				return errProtocol
+			}
+			if err := msg.Error.classify(); err != errUpstream {
+				return err
+			}
 			return upstreamError(msg.Error.Message)
 		}
 		if len(msg.Result) == 0 || string(msg.Result) == "null" || json.Unmarshal(msg.Result, result) != nil {
@@ -243,21 +255,90 @@ func (p *protocol) initialize() error {
 	if err := p.request(2, "tools/list", map[string]any{}, &list); err != nil {
 		return err
 	}
+	found := false
 	for _, tool := range list.Tools {
 		if tool.Name == "generate_image" {
-			return nil
+			if found {
+				return errProtocol
+			}
+			found = true
 		}
+	}
+	if found {
+		return nil
 	}
 	return runtime.ErrCapabilityUnsupported
 }
 
+type extensionError struct {
+	Code    int             `json:"code"`
+	Status  string          `json:"status"`
+	Message string          `json:"message"`
+	Data    json.RawMessage `json:"data"`
+}
+
+func (e extensionError) classify() error {
+	switch e.Code {
+	case 401, 403:
+		return errAuthentication
+	case 429:
+		return errRateLimited
+	case 503, 529:
+		return cliprocess.ErrOverloaded
+	case 504:
+		return context.DeadlineExceeded
+	case 400, 422:
+		return errInvalidRequest
+	case 413:
+		return cliprocess.ErrRequestTooLarge
+	}
+	switch strings.ToUpper(e.Status) {
+	case "RESOURCE_EXHAUSTED":
+		return errRateLimited
+	case "PERMISSION_DENIED", "UNAUTHENTICATED":
+		return errAuthentication
+	case "UNAVAILABLE":
+		return cliprocess.ErrOverloaded
+	case "INVALID_ARGUMENT":
+		return errInvalidRequest
+	case "DEADLINE_EXCEEDED":
+		return context.DeadlineExceeded
+	}
+	if len(e.Data) > 0 {
+		var nested extensionError
+		if json.Unmarshal(e.Data, &nested) == nil {
+			nested.Data = nil
+			return nested.classify()
+		}
+	}
+	return errUpstream
+}
+
+// Only invoked for an explicit RPC failure or an isError tool result.
+// Do not interpret incidental digits, paths or model content as HTTP status.
 func upstreamError(message string) error {
+	message = strings.TrimSpace(message)
+	if strings.HasPrefix(message, "{") {
+		var obj struct {
+			extensionError
+			Error *extensionError `json:"error"`
+		}
+		if json.Unmarshal([]byte(message), &obj) != nil {
+			return errUpstream
+		}
+		if obj.Error != nil {
+			return obj.Error.classify()
+		}
+		return obj.classify()
+	}
 	message = strings.ToLower(message)
 	switch {
-	case strings.Contains(message, "authentication failed"), strings.Contains(message, "api key not valid"), strings.Contains(message, "permission denied"), strings.Contains(message, "unauthenticated"):
+	case message == "authentication failed", strings.HasPrefix(message, "authentication failed:"), message == "api key not valid", message == "permission denied", message == "unauthenticated":
 		return errAuthentication
-	case strings.Contains(message, "quota exceeded"), strings.Contains(message, "resource_exhausted"), strings.Contains(message, "429"):
+	case message == "quota exceeded", strings.HasPrefix(message, "quota exceeded:"), message == "resource_exhausted", message == "429", strings.HasPrefix(message, "429 too many requests"), strings.HasPrefix(message, "429 resource_exhausted"):
 		return errRateLimited
+	case message == "503 service unavailable":
+		return cliprocess.ErrOverloaded
 	default:
 		return errUpstream
 	}

@@ -149,6 +149,26 @@ func dispatchErrorDetails(logger *slog.Logger, err error) (status int, errType, 
 	if errors.Is(err, scheduler.ErrAmbiguousMessagesDocument) {
 		filter = "ambiguous_original_json"
 	}
+	if runtime.IsManagedCLI(rtErr.Kind) {
+		stage, reason, detail := cliFailureDetails(rtErr)
+		logger.Error("dispatch failed", "kind", rtErr.Kind, "runtime_id", rtErr.RuntimeID, "stage", stage, "reason", reason, "status", rtErr.StatusCode, "retry_after_ms", rtErr.RetryAfter.Milliseconds())
+		if seconds := retryAfterSeconds(rtErr); seconds != "" {
+			return 429, "rate_limit_error", string(rtErr.Code), detail + "; retry in " + seconds + "s"
+		}
+		switch {
+		case rtErr.Code == runtime.ErrorRateLimited:
+			return 429, "rate_limit_error", string(rtErr.Code), detail
+		case rtErr.StatusCode == 413:
+			return 413, "invalid_request_error", "request_too_large", "the request exceeds the CLI size limit"
+		case rtErr.Code == runtime.ErrorUnauthorized:
+			return 503, "api_error", "cli_unavailable", "CLI authentication or permission unavailable"
+		case rtErr.StatusCode == 503 || rtErr.StatusCode == 529:
+			return 503, "overloaded_error", "overloaded_error", "the CLI upstream is temporarily overloaded"
+		case rtErr.Code == runtime.ErrorProtocol:
+			return 502, "api_error", "protocol_error", "the CLI returned an invalid response"
+		}
+		return classify(rtErr.Code)
+	}
 	switch {
 	case filter != "":
 		attrs = append(attrs, "stage", "gateway_filter", "filter_reason", filter)
@@ -223,4 +243,33 @@ func classify(code runtime.ErrorCode) (status int, errType, errCode, message str
 	default:
 		return http.StatusInternalServerError, "api_error", string(code), "internal error"
 	}
+}
+
+func cliFailureDetails(e *runtime.RuntimeError) (stage, reason, message string) {
+	if e.Code == runtime.ErrorBackpressure {
+		return "agent", "capacity", "no node has capacity for this request"
+	}
+	if e.Code != runtime.ErrorRateLimited {
+		return "agent", string(e.Code), ""
+	}
+	if e.Operation == "schedule" {
+		return "gateway_cooldown", "cooldown", "gateway cooldown after a rate limit"
+	}
+	switch e.Message {
+	case runtime.CLITemporaryLimit:
+		return "cli", "temporary_rate_limit", "CLI upstream is temporarily rate limited"
+	case runtime.CLIResetLimit:
+		return "cli", "upstream_rate_limit", "CLI upstream rate limit reached"
+	case string(runtime.QuotaSpent), string(runtime.QuotaReset), string(runtime.QuotaBackoff):
+		return "agent", e.Message, "CLI is cooling down after a rate limit"
+	}
+	return "cli", "rate_limited", "CLI upstream is rate limited"
+}
+
+// The status line may already be committed. Record one safe terminal cause
+// and let each front door use its existing stream envelope.
+func (h *handlers) cliStreamFailure(w http.ResponseWriter, r *http.Request, c scheduler.Candidate, err error) (int, string, string, string) {
+	status, typ, code, msg := dispatchErrorDetails(h.logger.With("request_id", requestIDFrom(r.Context()), "node_id", c.NodeID, "response_stage", "model_event"), err)
+	noteDispatchError(w, code, err)
+	return status, typ, code, msg
 }

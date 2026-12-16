@@ -13,6 +13,8 @@ import (
 
 	"AIServeWeave/common/pricing"
 	"AIServeWeave/common/runtime"
+	"AIServeWeave/service/aiServeWeaveAgent/internal/cliphase"
+	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
 
 // antigravitySettings overrides, for this run only (--settings is never
@@ -134,6 +136,7 @@ func antigravityDiscover(c *call) ([]string, error) {
 // agy 不输出思考文本，只给出 thinking_tokens 计数。任何工具步骤都会中止回合，只有
 // SUCCESS 的 result 才会结束回合。会话 ID 被记下，以便事后删除该回合。
 type antigravityParser struct {
+	round        *cliphase.Round
 	structured   bool
 	output       json.RawMessage
 	failed       bool
@@ -173,6 +176,9 @@ func (p *antigravityParser) line(event []byte, out sink) (bool, error) {
 			return false, ErrProtocol
 		}
 		p.initialized = true
+		if p.round != nil {
+			p.round.Mark(cliphase.CLIReady)
+		}
 		init := object(obj["init"])
 		id, nested := str(obj, "conversation_id"), str(init, "conversation_id")
 		if id == "" {
@@ -228,6 +234,7 @@ func (p *antigravityParser) line(event []byte, out sink) (bool, error) {
 		// includes thinking_tokens.
 		// input_tokens 不含缓存读取，output_tokens 已包含 thinking_tokens。
 		var err error
+		p.round.Tokens(result["usage"], "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")
 		p.usage, err = usageWithDetails(object(result["usage"]),
 			[][]string{{"input_tokens"}, {"cache_read_tokens"}, {"cache_write_tokens"}},
 			[]string{"", pricing.MeterCacheRead, pricing.MeterCacheWrite},
@@ -255,9 +262,9 @@ func (p *antigravityParser) finish() (*runtime.Usage, error) {
 
 var errAntigravityQuota = errors.New("cliagent: Antigravity account rate limited")
 
-// antigravityRateLimited reads only agy's structured stderr error. A model
+// antigravityFailure reads only agy's structured stderr error. A model
 // reply, an error message quoted inside JSON, and other failures are not quota.
-func antigravityRateLimited(stderr []byte) bool {
+func antigravityFailure(stderr []byte) error {
 	for line := range bytes.SplitSeq(stderr, []byte{'\n'}) {
 		raw, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("AGY_ERROR:"))
 		if !ok {
@@ -267,12 +274,38 @@ func antigravityRateLimited(stderr []byte) bool {
 			Status     string `json:"status"`
 			HTTPStatus int    `json:"http_status"`
 		}
-		if json.Unmarshal(raw, &failure) == nil &&
-			(strings.EqualFold(failure.Status, "RESOURCE_EXHAUSTED") || failure.HTTPStatus == 429) {
-			return true
+		if json.Unmarshal(raw, &failure) != nil {
+			continue
+		}
+		switch failure.HTTPStatus {
+		case 429:
+			return errAntigravityQuota
+		case 401, 403:
+			return ErrAuthentication
+		case 400, 422:
+			return ErrRequest
+		case 413:
+			return cliprocess.ErrRequestTooLarge
+		case 503, 529:
+			return cliprocess.ErrOverloaded
+		case 504:
+			return context.DeadlineExceeded
+		case 0:
+			switch strings.ToUpper(failure.Status) {
+			case "RESOURCE_EXHAUSTED":
+				return errAntigravityQuota
+			case "PERMISSION_DENIED", "UNAUTHENTICATED":
+				return ErrAuthentication
+			case "INVALID_ARGUMENT":
+				return ErrRequest
+			case "UNAVAILABLE":
+				return cliprocess.ErrOverloaded
+			case "DEADLINE_EXCEEDED":
+				return context.DeadlineExceeded
+			}
 		}
 	}
-	return false
+	return nil
 }
 
 // antigravityForget deletes the conversation agy saved for this turn — its
@@ -292,7 +325,7 @@ func antigravityForget(c *call, p parser) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), antigravityCleanupTimeout)
 	defer cancel()
 	cleanup := *c
-	cleanup.ctx, cleanup.touch = ctx, nil
+	cleanup.ctx, cleanup.touch, cleanup.round = ctx, nil, nil
 	_, _ = cleanup.run([]string{"conversations", "clean", "--yes", ap.cleanupID}, nil, func([]byte) (bool, error) { return false, nil })
 	if home := envValue(c.env, "HOME"); home != "" {
 		_ = os.RemoveAll(filepath.Join(home, ".gemini", "antigravity-cli", "brain", ap.cleanupID))

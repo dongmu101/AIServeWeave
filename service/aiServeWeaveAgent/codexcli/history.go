@@ -4,10 +4,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
 
 	"AIServeWeave/common/runtime"
+	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
 
 // toolName is what app-server accepts as a dynamic tool name; wireToolName
@@ -169,7 +171,7 @@ type chatInput struct {
 	// historyBytes is the size of the injected history, logged with each
 	// round's phases so slow injections can be told from large ones.
 	// historyBytes 是注入历史的大小，与每个回合的阶段一起记录，以区分注入慢是否因为历史大。
-	historyBytes int
+	historyBytes, schemaBytes int
 }
 
 // clientName maps a tool name app-server called back to the client's name.
@@ -240,6 +242,10 @@ func prepareChat(req runtime.ChatRequest) (chatInput, error) {
 			return out, errUnsupported
 		}
 	}
+	aliases := make(map[string]string, len(out.original))
+	for wire, name := range out.original {
+		aliases[wire] = name
+	}
 	pending := map[string]string{}
 	seen := map[string]bool{}
 	for _, m := range req.Messages {
@@ -268,7 +274,7 @@ func prepareChat(req runtime.ChatRequest) (chatInput, error) {
 			delete(pending, m.ToolCallID)
 			continue
 		}
-		if m.ToolCallID != "" {
+		if m.ToolCallID != "" || len(pending) > 0 {
 			return out, ErrConfig
 		}
 		switch m.Role {
@@ -290,9 +296,14 @@ func prepareChat(req runtime.ChatRequest) (chatInput, error) {
 			out.items = append(out.items, map[string]any{"type": "message", "role": m.Role, "content": []any{map[string]string{"type": contentType, "text": text}}})
 		}
 		for _, call := range m.ToolCalls {
-			if call.ID == "" || len(call.ID) > 256 || seen[call.ID] || call.Type != "function" || !clientToolName.MatchString(call.Function.Name) || !json.Valid([]byte(call.Function.Arguments)) {
+			if call.ID == "" || len(call.ID) > 256 || seen[call.ID] || call.Type != "function" || !clientToolName.MatchString(call.Function.Name) || !strings.HasPrefix(strings.TrimSpace(call.Function.Arguments), "{") || !json.Valid([]byte(call.Function.Arguments)) {
 				return out, ErrConfig
 			}
+			wire := wireToolName(call.Function.Name)
+			if prior, ok := aliases[wire]; ok && prior != call.Function.Name {
+				return out, ErrConfig
+			}
+			aliases[wire] = call.Function.Name
 			seen[call.ID] = true
 			pending[call.ID] = call.Function.Name
 			out.items = append(out.items, map[string]any{"type": "function_call", "call_id": call.ID, "name": wireToolName(call.Function.Name), "arguments": call.Function.Arguments})
@@ -302,9 +313,23 @@ func prepareChat(req runtime.ChatRequest) (chatInput, error) {
 		return out, ErrConfig
 	}
 	data, err := json.Marshal(out.items)
-	if err != nil || len(data) > maxHistoryBytes {
+	if len(data) > maxHistoryBytes {
+		return out, fmt.Errorf("%w: %w", ErrConfig, cliprocess.ErrRequestTooLarge)
+	}
+	if err != nil {
 		return out, ErrConfig
 	}
 	out.historyBytes = len(data)
+	schemas, err := json.Marshal(out.tools)
+	if err != nil {
+		return out, ErrConfig
+	}
+	out.schemaBytes = len(out.schema)
+	if len(out.tools) > 0 {
+		out.schemaBytes += len(schemas)
+	}
+	if len(schemas) > maxWriteFrameBytes || len(out.schema) > maxWriteFrameBytes {
+		return out, cliprocess.ErrRequestTooLarge
+	}
 	return out, nil
 }

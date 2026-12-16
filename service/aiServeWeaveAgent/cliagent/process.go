@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"AIServeWeave/common/runtime"
-
+	"AIServeWeave/service/aiServeWeaveAgent/internal/cliphase"
 	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
 
@@ -174,6 +174,7 @@ func register(s *cliSpec) { specs[s.Kind] = s }
 // call bundles one isolated run's context and lets a cliSpec start processes.
 // call 汇集一次隔离运行的上下文，并让 cliSpec 启动进程。
 type call struct {
+	round  *cliphase.Round
 	ctx    context.Context
 	touch  func()
 	spec   *cliSpec
@@ -198,7 +199,7 @@ func (c *call) rpc(args []string, stdin []byte, onLine func([]byte) (bool, error
 }
 
 func (c *call) start(args []string, stdin []byte, keepOpen bool, onLine func([]byte) (bool, error)) ([]byte, error) {
-	return runCLI(c.ctx, c.exe, c.env, c.dir, args, stdin, keepOpen, func(line []byte) (bool, error) {
+	return runTimedCLI(c.round, c.ctx, c.exe, c.env, c.dir, args, stdin, keepOpen, func(line []byte) (bool, error) {
 		if c.touch != nil {
 			c.touch()
 		}
@@ -372,6 +373,10 @@ func withHome(spec *cliSpec, executable string, source []string, fn func(c *call
 // stderr 开头只用于判断是否未登录，从不对外暴露。完整读完后非零退出报告为
 // errExit。
 func runCLI(ctx context.Context, exe string, env []string, dir string, args []string, stdin []byte, keepOpen bool, onLine func([]byte) (bool, error)) ([]byte, error) {
+	return runTimedCLI(nil, ctx, exe, env, dir, args, stdin, keepOpen, onLine)
+}
+
+func runTimedCLI(round *cliphase.Round, ctx context.Context, exe string, env []string, dir string, args []string, stdin []byte, keepOpen bool, onLine func([]byte) (bool, error)) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, exe, args...)
 	diag := &headCapture{limit: maxDiagBytes}
 	cmd.Dir, cmd.Env, cmd.Stderr = dir, env, diag
@@ -395,6 +400,9 @@ func runCLI(ctx context.Context, exe string, env []string, dir string, args []st
 			return nil, context.Cause(ctx)
 		}
 		return nil, ErrProcess
+	}
+	if round != nil {
+		round.Mark(cliphase.ProcessStarted)
 	}
 	defer cmd.Cancel()
 	written := make(chan struct{})
@@ -571,6 +579,9 @@ func runTurn(c *call, model, prompt string, reasoning *runtime.ReasoningConfig, 
 		structured = &antigravityParser{structured: true}
 		p = structured
 	}
+	if agy, ok := p.(*antigravityParser); ok {
+		agy.round = c.round
+	}
 	textBytes := 0 // reply and thinking together / 回复与思考合计
 	forward := func(s string, delta runtime.ChatMessageDelta) error {
 		if textBytes += len(s); textBytes > maxTextBytes {
@@ -605,16 +616,16 @@ func runTurn(c *call, model, prompt string, reasoning *runtime.ReasoningConfig, 
 		defer c.spec.AfterTurn(c, p)
 	}
 	signedOut := func() bool { return c.signedOut(diag) || c.signedOut(noise.buffer.Bytes()) }
-	quotaFailure := func() bool {
-		return c.spec.Kind == runtime.KindAntigravity && antigravityRateLimited(diag)
+	if c.spec.Kind == runtime.KindAntigravity && (errors.Is(err, errExit) || errors.Is(err, ErrTurn) || errors.Is(err, ErrAuthentication)) {
+		if failure := antigravityFailure(diag); failure != nil {
+			return failure
+		}
 	}
 	if errors.Is(err, errExit) {
 		if signedOut() {
 			return ErrAuthentication
 		}
-		if quotaFailure() {
-			return errAntigravityQuota
-		}
+
 		return ErrTurn
 	}
 	if err != nil {
@@ -627,8 +638,10 @@ func runTurn(c *call, model, prompt string, reasoning *runtime.ReasoningConfig, 
 		if signedOut() {
 			return ErrAuthentication
 		}
-		if errors.Is(err, ErrTurn) && quotaFailure() {
-			return errAntigravityQuota
+		if c.spec.Kind == runtime.KindAntigravity && errors.Is(err, ErrTurn) {
+			if failure := antigravityFailure(diag); failure != nil {
+				return failure
+			}
 		}
 		return err
 	}

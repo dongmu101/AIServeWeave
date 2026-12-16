@@ -101,6 +101,9 @@ func conversationChatCapability(stream bool) runtime.Capability {
 // Select the route from the same node view that ended the availability check.
 // A round answering bridge tools must keep using Messages even without a live candidate.
 func (h *handlers) awaitAnthropicMessagesCapability(ctx context.Context, req anthropicMessagesRequest) (runtime.Capability, error) {
+	if hasAntigravityResult(req.resultIDs) {
+		return runtime.CapabilityMessagesNative, h.sched.AwaitModel(ctx, req.Model, runtime.CapabilityChatStream)
+	}
 	chat := conversationChatCapability(req.Stream)
 	if len(req.Safeguards) > 0 || slices.ContainsFunc(req.resultIDs, func(id string) bool {
 		return strings.HasPrefix(id, "toolu_aisw_")
@@ -178,6 +181,10 @@ func (h *handlers) nativeMessages(w http.ResponseWriter, r *http.Request, req an
 	}
 	if err := runtime.ValidateMessagesSafeguards(document["safeguards"]); err != nil {
 		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
+		return
+	}
+	if hasAntigravityResult(req.resultIDs) {
+		h.nativeMessagesOutput(w, r, req, raw, start, nil, true, nil)
 		return
 	}
 	path, reason := h.selectClaudeExecutionPath(r, req, document, passthrough)
@@ -359,18 +366,16 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		}
 		return true
 	}
-	nativeProtocol := len(req.Safeguards) > 0 || passthrough
-	var ids []string
-	if !nativeProtocol {
-		ids = nativeResultIDs(req)
+	ids := nativeResultIDs(req)
+	agyOnly := hasAntigravityResult(ids)
+	if agyOnly && !validAntigravityResult(req, ids) {
+		fail(400, "invalid_request_error", "invalid_tool_result", "conflicting or unmatched Antigravity tool results")
+		return
 	}
-	statelessToolResults := len(ids) > 0
-	for _, id := range ids {
-		statelessToolResults = statelessToolResults && strings.HasPrefix(id, antigravityToolIDPrefix)
-	}
-	if statelessToolResults {
+	nativeProtocol := len(req.Safeguards) > 0 || passthrough || agyOnly
+	if nativeProtocol {
 		ids = nil
-	} // no live CLI consumes these results; this is a stateless native request / 无存活 CLI 接收结果，按无状态原生请求处理
+	}
 	continuationUnavailable := func() {
 		fail(409, "invalid_request_error", "continuation_unavailable", "Messages continuation unavailable")
 	}
@@ -522,8 +527,15 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 	}
 	if len(ids) == 0 || resume {
 		var chat *scheduler.AntigravityChat
-		if len(req.Safeguards) == 0 && len(native.Headers) == 0 && h.sched.HasAntigravityChat(ctx, req.Model) {
+		if len(req.Safeguards) == 0 && len(native.Headers) == 0 && (agyOnly || h.sched.HasAntigravityChat(ctx, req.Model)) {
 			chat = antigravityMessagesChat(req, raw)
+		}
+		if agyOnly {
+			if chat == nil {
+				fail(400, "invalid_request_error", "invalid_tool_result", "incompatible Antigravity tool continuation")
+				return
+			}
+			chat.Only = true
 		}
 		d := awaitAlive(h.clock, ping, func() dispatched {
 			stream, candidate, err := h.sched.MessagesStartWithAntigravity(ctx, native, chat, claudeJSON)
@@ -652,7 +664,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			// A committed SSE response retains its status. Preserve the safe
 			// failure type in the single terminal event, without retrying.
 			// SSE 开始后仅发送一次分类错误，保留已发送的内容。
-			if !received || (errors.As(err, &re) && (re.Kind == runtime.KindClaude || record.Candidate.Kind == runtime.KindClaude)) {
+			if !received || (errors.As(err, &re) && (re.Kind == runtime.KindClaude || record.Candidate.Kind == runtime.KindClaude || runtime.IsManagedCLI(record.Candidate.Kind))) {
 				committed = committed || !messagesNotApplied(err)
 				dispatchError(err)
 			} else if !upstreamFail(err) {

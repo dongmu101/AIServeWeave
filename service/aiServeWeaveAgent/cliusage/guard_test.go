@@ -143,3 +143,32 @@ func TestClaudeConcurrentRefusalAndSuccess(t *testing.T) {
 		<-done
 	}
 }
+
+func TestCodexAccountRecoveryDoesNotClearImageBackoff(t *testing.T) {
+	m, c := testQuotaMonitor()
+	m.Refused("other", "codex-image", time.Time{})
+	if _, held := m.Hold("other", "chat"); held {
+		t.Fatal("image refusal blocked chat")
+	}
+	m.Refused("other", "", time.Time{})
+	m.Refused("other", "", time.Time{})
+	if wait, held := m.Hold("other", "chat"); !held || wait != time.Minute {
+		t.Fatalf("account delay: %v", wait)
+	}
+	m.Succeeded("other", "", c.now.Add(-time.Second))
+	c.now = c.now.Add(time.Minute)
+	m.Refused("other", "", time.Time{})
+	if wait, _ := m.Hold("other", "chat"); wait != 2*time.Minute {
+		t.Fatalf("streak lost, wait=%v", wait)
+	}
+	c.now = c.now.Add(2 * time.Minute)
+	m.Succeeded("other", "", c.now)
+	m.Refused("other", "", time.Time{})
+	m.Refused("other", "codex-image", time.Time{})
+	if wait, _ := m.Hold("other", "chat"); wait != time.Minute {
+		t.Fatalf("account streak not cleared: %v", wait)
+	}
+	if wait, _ := m.Hold("other", "codex-image"); wait != 2*time.Minute {
+		t.Fatalf("image streak lost: %v", wait)
+	}
+}

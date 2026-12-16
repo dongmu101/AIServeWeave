@@ -74,6 +74,9 @@ case "$prompt" in
     printf '{"event":"result","result":{"status":"ERROR"}}\n'
     printf 'AGY_ERROR: {"status":"RESOURCE_EXHAUSTED","http_status":429}\n' >&2
     exit 3 ;;
+  *healthy-result*)
+    printf '{"event":"result","result":{"status":"SUCCESS","structured_output":{"content":"Antigravity continued"}}}\n'
+    exit ;;
   *agy-call-tool*)
     printf '{"event":"result","result":{"status":"SUCCESS","structured_output":{"tool_call":{"name":"lookup","arguments":{}}}}}\n'
     exit ;;
@@ -87,7 +90,7 @@ printf '{"event":"result","result":{"status":"SUCCESS","response":"Antigravity s
 		{"Claude holds original route", "claude-opus", "agy-opus", "exhaust-claude", "Antigravity served", false},
 		{"Antigravity to Claude", "agy-opus", "claude-opus", "exhaust-agy", "Claude served", false},
 		{"Antigravity quota after output", "agy-opus", "claude-opus", "late-agy", "Claude served", false},
-		{"Continue an Antigravity tool result in Claude", "agy-opus", "claude-opus", "exhaust-agy", "Claude served", true},
+		{"Keep Antigravity tool results on Antigravity", "agy-opus", "claude-opus", "exhaust-agy", "Claude served", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var claudeCalls atomic.Int32
@@ -114,9 +117,9 @@ printf '{"event":"result","result":{"status":"SUCCESS","response":"Antigravity s
 			t.Cleanup(server.Close)
 
 			if tc.tool {
-				assertMixedToolFailover(t, server.URL)
-				if claudeCalls.Load() != 1 {
-					t.Fatalf("Claude handled %d requests, want one tool continuation", claudeCalls.Load())
+				assertAntigravityContinuation(t, server.URL, sched, routes)
+				if claudeCalls.Load() != 0 {
+					t.Fatalf("Claude handled %d requests, want no tool continuation", claudeCalls.Load())
 				}
 				return
 			}
@@ -128,9 +131,9 @@ printf '{"event":"result","result":{"status":"SUCCESS","response":"Antigravity s
 			}
 			for _, streaming := range []bool{false, true} {
 				status, body := postMixedMessages(t, server.URL, tc.spent, streaming, false)
-				if tc.first == "claude-opus" {
+				if tc.spent != "late-agy" && !streaming {
 					if status != 429 || strings.Contains(body, "Antigravity served") {
-						t.Fatalf("Claude limit rerouted: status=%d body=%s", status, body)
+						t.Fatalf("CLI limit rerouted: status=%d body=%s", status, body)
 					}
 					continue
 				}
@@ -142,8 +145,8 @@ printf '{"event":"result","result":{"status":"SUCCESS","response":"Antigravity s
 				}
 			}
 			calls, _ := os.ReadFile(program + ".calls")
-			wantClaude, wantAgy := int32(1), 0
-			if tc.first == "agy-opus" {
+			wantClaude, wantAgy := int32(1), 1
+			if tc.spent == "late-agy" {
 				wantClaude, wantAgy = 2, 1
 			}
 			if claudeCalls.Load() != wantClaude || bytes.Count(calls, []byte("\n")) != wantAgy {
@@ -169,7 +172,7 @@ func postMixedMessages(t *testing.T, url, prompt string, streaming, guarded bool
 	return postMixedDocument(t, url, document)
 }
 
-func assertMixedToolFailover(t *testing.T, url string) {
+func assertAntigravityContinuation(t *testing.T, url string, sched *scheduler.Scheduler, mixed *routing.Table) {
 	t.Helper()
 	user := map[string]any{"role": "user", "content": "agy-call-tool"}
 	document := map[string]any{
@@ -198,9 +201,34 @@ func assertMixedToolFailover(t *testing.T, url string) {
 		user, map[string]any{"role": "assistant", "content": reply.Content},
 		map[string]any{"role": "user", "content": []map[string]string{{"type": "tool_result", "tool_use_id": id, "content": "exhaust-agy"}}},
 	}
-	status, body = postMixedDocument(t, url, document)
-	if status != 200 || !strings.Contains(body, "Claude served") {
-		t.Fatalf("Claude did not continue the Antigravity tool result: status=%d body=%s", status, body)
+	result := document["messages"].([]any)[2].(map[string]any)["content"].([]map[string]string)[0]
+	result["content"] = "healthy-result"
+	for _, tc := range []struct {
+		model string
+		want  int
+	}{{"agy-opus", 200}, {"claude-opus", 503}} {
+		routes, err := routing.New([]routing.Route{{Model: "claude-opus-5-5", Targets: []routing.Target{{RuntimeModel: tc.model, Priority: 1}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sched.SetRoutes(routes)
+		status, body = postMixedDocument(t, url, document)
+		if status != tc.want || status == 200 && !strings.Contains(body, "Antigravity continued") {
+			t.Fatalf("only %s: status=%d body=%s", tc.model, status, body)
+		}
+	}
+	sched.SetRoutes(mixed)
+	result["content"] = "exhaust-agy"
+	for range 2 {
+		status, body = postMixedDocument(t, url, document)
+		if status != 429 || strings.Contains(body, "Claude served") {
+			t.Fatalf("Antigravity continuation: status=%d body=%s", status, body)
+		}
+	}
+	last := document["messages"].([]any)[2].(map[string]any)
+	last["content"] = append(last["content"].([]map[string]string), map[string]string{"type": "tool_result", "tool_use_id": "toolu_aisw_conflict", "content": "other"})
+	if status, _ = postMixedDocument(t, url, document); status != 400 {
+		t.Fatalf("mixed IDs: %d", status)
 	}
 }
 

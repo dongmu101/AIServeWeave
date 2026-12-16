@@ -1,6 +1,7 @@
 package codexcli
 
 import (
+	"context"
 	"encoding/json"
 	"path/filepath"
 	"sort"
@@ -10,6 +11,7 @@ import (
 	"AIServeWeave/common/pricing"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveAgent/internal/cliphase"
+	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
 
 // Each agentMessage completes with its full text. Only send a missing suffix.
@@ -145,7 +147,7 @@ func runChat(p *protocol, dir string, req runtime.ChatRequest, input chatInput, 
 			return ErrProtocol
 		}
 		if len(msg.Error) > 0 && string(msg.Error) != "null" {
-			return ErrRPC
+			return rpcFailure(p, msg.Error)
 		}
 		var result struct {
 			Turn struct {
@@ -295,6 +297,16 @@ func runChat(p *protocol, dir string, req runtime.ChatRequest, input chatInput, 
 				return err
 			}
 		case "thread/tokenUsage/updated":
+			if p.round != nil {
+				var counters struct {
+					Usage struct {
+						Last json.RawMessage `json:"last"`
+					} `json:"tokenUsage"`
+				}
+				if json.Unmarshal(msg.Params, &counters) == nil {
+					p.round.Tokens(counters.Usage.Last, "inputTokens", "outputTokens", "cachedInputTokens", "")
+				}
+			}
 			last := n.TokenUsage.Last
 			if n.ThreadID != thread.Thread.ID || n.TurnID != turnID || last.Input < 0 || last.Cached < 0 || last.Output < 0 || last.Reasoning < 0 || last.Total < 0 {
 				return ErrProtocol
@@ -327,6 +339,7 @@ func runChat(p *protocol, dir string, req runtime.ChatRequest, input chatInput, 
 			// Codex 用 willRetry 报告它自己即将重试的瞬时上游故障（断流、5xx）；回合仍在
 			// 进行，最终结果由它自己的 turn/completed 给出。
 			if n.WillRetry {
+				p.retries++
 				continue
 			}
 			return turnFailure(p, n.Error)
@@ -373,9 +386,36 @@ const rateLimitReadID = 6
 // errTurnRejected；serverOverloaded 成为 errTurnOverloaded。其他失败仍是 ErrTurn。
 // 上游的错误文本从不读取。
 func turnFailure(p *protocol, raw json.RawMessage) error {
-	switch failureCode(raw) {
+	code := failureCode(raw)
+	switch code {
+	case "httpConnectionFailed", "responseStreamConnectionFailed", "responseStreamDisconnected", "responseTooManyFailedAttempts":
+		var info struct {
+			Variants map[string]struct {
+				Status int `json:"httpStatusCode"`
+			} `json:"codexErrorInfo"`
+		}
+		if json.Unmarshal(raw, &info) != nil {
+			return ErrTurn
+		}
+		switch info.Variants[code].Status {
+		case 429:
+		case 401, 403:
+			return ErrAuthentication
+		case 400, 422:
+			return errTurnRejected
+		case 413:
+			return cliprocess.ErrRequestTooLarge
+		case 503, 529:
+			return errTurnOverloaded
+		case 504:
+			return context.DeadlineExceeded
+		default:
+			return ErrTurn
+		}
 	case "usageLimitExceeded", "rateLimitExceeded":
-	case "contextWindowExceeded", "badRequest", "cyberPolicy", "misalignmentPolicyViolation":
+	case "unauthorized":
+		return ErrAuthentication
+	case "contextWindowExceeded", "sessionBudgetExceeded", "badRequest", "cyberPolicy", "misalignmentPolicyViolation":
 		return errTurnRejected
 	case "serverOverloaded":
 		return errTurnOverloaded
@@ -384,10 +424,24 @@ func turnFailure(p *protocol, raw json.RawMessage) error {
 	}
 	failure := &quotaError{}
 	var usage json.RawMessage
-	if p.request(rateLimitReadID, "account/rateLimits/read", map[string]any{}, &usage) == nil {
+	if p != nil && p.request(rateLimitReadID, "account/rateLimits/read", map[string]any{}, &usage) == nil {
 		if account, err := parseAccountUsage(usage); err == nil {
 			failure.resetsAt = exhaustedReset(account)
 		}
 	}
 	return failure
+}
+
+// Some app-server versions put the structured turn failure in RPC error.data.
+func rpcFailure(p *protocol, raw json.RawMessage) error {
+	var failure struct {
+		Data json.RawMessage `json:"data"`
+	}
+	if json.Unmarshal(raw, &failure) == nil && len(failure.Data) > 0 {
+		raw = failure.Data
+	}
+	if code := failureCode(raw); code != "" && code != "other" {
+		return turnFailure(p, raw)
+	}
+	return ErrRPC
 }

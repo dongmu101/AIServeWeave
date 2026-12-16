@@ -8,6 +8,7 @@ import (
 	"math/rand"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -367,8 +368,12 @@ func (s *Scheduler) logDispatchAttempt(ctx context.Context, op string, c Candida
 	if attempt > 0 {
 		logger = logger.With("dispatch_attempt", attempt)
 	}
-	if err != nil && c.Kind == runtime.KindClaude {
-		logger = logger.With("runtime_model", c.Model)
+	if runtime.IsManagedCLI(c.Kind) || c.Kind == runtime.KindClaude {
+		logger = logger.With("runtime_kind", c.Kind, "runtime_model", c.Model)
+		var re *runtime.RuntimeError
+		if errors.As(err, &re) {
+			logger = logger.With("error_code", re.Code, "status", re.StatusCode, "retry_after_ms", re.RetryAfter.Milliseconds())
+		}
 		if _, limited := rateLimitedError(err); limited {
 			if remaining, ok := s.breakers.limited(c, s.clock.Now()); ok {
 				logger = logger.With("cooldown_ms", remaining.Milliseconds())
@@ -395,13 +400,14 @@ func (s *Scheduler) Chat(ctx context.Context, req runtime.ChatRequest) (runtime.
 	if !admitted {
 		return runtime.ChatResponse{}, Candidate{}, ErrModelNotAllowed
 	}
-	resp, c, err, busy := s.attemptChat(ctx, req)
+	attempts := 0
+	resp, c, err, busy := s.attemptChat(ctx, req, &attempts)
 	if err == nil || !busy || s.chatQueue == nil {
 		return resp, c, err
 	}
 	err = s.chatQueue.Wait(ctx, req.Model, err, func() (error, bool) {
 		var err error
-		resp, c, err, busy = s.attemptChat(ctx, req)
+		resp, c, err, busy = s.attemptChat(ctx, req, &attempts)
 		return err, busy
 	})
 	if err != nil {
@@ -416,7 +422,7 @@ func (s *Scheduler) Chat(ctx context.Context, req runtime.ChatRequest) (runtime.
 //
 // attemptChat 对当前候选跑一轮派发。busy 报告它尝试过的每个候选是否都没有空闲容量，这是
 // Chat 唯一会等待的失败。
-func (s *Scheduler) attemptChat(ctx context.Context, req runtime.ChatRequest) (runtime.ChatResponse, Candidate, error, bool) {
+func (s *Scheduler) attemptChat(ctx context.Context, req runtime.ChatRequest, attempts *int) (runtime.ChatResponse, Candidate, error, bool) {
 	candidates, key := s.chatCandidates(ctx, req, runtime.CapabilityChat)
 	s.metrics.Selection(runtime.CapabilityChat, len(candidates))
 	if len(candidates) == 0 {
@@ -434,17 +440,22 @@ func (s *Scheduler) attemptChat(ctx context.Context, req runtime.ChatRequest) (r
 		if s.skipCooling(c, &cooled) {
 			continue
 		}
+		(*attempts)++
 		resp, err := s.server.Runtime(c.NodeID, c.RuntimeID).Chat(ctx, withModel(req, c.Model))
+		err = dispatchFailure(c, err)
 		s.record(c, err)
 		s.metrics.Dispatch(c, err)
-		s.logDispatchDecision(ctx, "chat", c, err)
+		s.logDispatchAttempt(ctx, "chat", c, err, *attempts)
+		if cooled.heldBeforeStart(err) {
+			continue
+		}
 		if err == nil {
 			s.notePin(ctx, key, c)
 			return resp, c, nil, false
 		}
 		lastErr = err
 		pass.record(err)
-		if !retryable(err) && !busyError(err) && !lost.failover(ctx, c.Kind, err) {
+		if !allowRetry(c, err, retryable(err) || busyError(err) || lost.failover(ctx, c.Kind, err)) {
 			return runtime.ChatResponse{}, c, err, false
 		}
 		s.metrics.Retry(runtime.CapabilityChat)
@@ -610,13 +621,14 @@ func (s *Scheduler) ChatStream(ctx context.Context, req runtime.ChatRequest) (ru
 	if !admitted {
 		return nil, Candidate{}, ErrModelNotAllowed
 	}
-	stream, c, err, busy := s.attemptChatStream(ctx, req)
+	attempts := 0
+	stream, c, err, busy := s.attemptChatStream(ctx, req, &attempts)
 	if err == nil || !busy || s.chatQueue == nil {
 		return stream, c, err
 	}
 	err = s.chatQueue.Wait(ctx, req.Model, err, func() (error, bool) {
 		var err error
-		stream, c, err, busy = s.attemptChatStream(ctx, req)
+		stream, c, err, busy = s.attemptChatStream(ctx, req, &attempts)
 		return err, busy
 	})
 	if err != nil {
@@ -629,7 +641,7 @@ func (s *Scheduler) ChatStream(ctx context.Context, req runtime.ChatRequest) (ru
 // streaming counterpart of attemptChat.
 //
 // attemptChatStream 对当前候选跑一轮派发，是 attemptChat 的流式版本。
-func (s *Scheduler) attemptChatStream(ctx context.Context, req runtime.ChatRequest) (runtime.Stream[runtime.ChatEvent], Candidate, error, bool) {
+func (s *Scheduler) attemptChatStream(ctx context.Context, req runtime.ChatRequest, attempts *int) (runtime.Stream[runtime.ChatEvent], Candidate, error, bool) {
 	candidates, key := s.chatCandidates(ctx, req, runtime.CapabilityChatStream)
 	s.metrics.Selection(runtime.CapabilityChatStream, len(candidates))
 	if len(candidates) == 0 {
@@ -647,14 +659,19 @@ func (s *Scheduler) attemptChatStream(ctx context.Context, req runtime.ChatReque
 		if s.skipCooling(c, &cooled) {
 			continue
 		}
+		(*attempts)++
 		stream, err := s.server.Runtime(c.NodeID, c.RuntimeID).ChatStream(ctx, withModel(req, c.Model))
+		err = dispatchFailure(c, err)
 		if err != nil {
 			s.record(c, err)
 			s.metrics.Dispatch(c, err)
-			s.logDispatchDecision(ctx, "chat_stream", c, err)
+			s.logDispatchAttempt(ctx, "chat_stream", c, err, *attempts)
+			if cooled.heldBeforeStart(err) {
+				continue
+			}
 			lastErr = err
 			pass.record(err)
-			if retryable(err) || busyError(err) {
+			if allowRetry(c, err, retryable(err) || busyError(err)) {
 				s.metrics.Retry(runtime.CapabilityChatStream)
 				continue
 			}
@@ -662,11 +679,15 @@ func (s *Scheduler) attemptChatStream(ctx context.Context, req runtime.ChatReque
 		}
 
 		first, err := stream.Recv()
+		err = dispatchFailure(c, err)
 		if err == nil {
 			s.record(c, nil)
 			s.metrics.Dispatch(c, nil)
-			s.logDispatchDecision(ctx, "chat_stream", c, nil)
+			s.logDispatchAttempt(ctx, "chat_stream", c, nil, *attempts)
 			s.notePin(ctx, key, c)
+			if runtime.IsManagedCLI(c.Kind) {
+				stream = trackQuota(s, c, stream)
+			}
 			return &prefetchStream[runtime.ChatEvent]{first: first, hasFirst: true, underlying: stream}, c, nil, false
 		}
 		stream.Close()
@@ -675,19 +696,22 @@ func (s *Scheduler) attemptChatStream(ctx context.Context, req runtime.ChatReque
 			// failed either. Do not retry a successful call.
 			s.record(c, nil)
 			s.metrics.Dispatch(c, nil)
-			s.logDispatchDecision(ctx, "chat_stream", c, nil)
+			s.logDispatchAttempt(ctx, "chat_stream", c, nil, *attempts)
 			return &prefetchStream[runtime.ChatEvent]{eof: true}, c, nil, false
 		}
 		s.record(c, err)
 		s.metrics.Dispatch(c, err)
-		s.logDispatchDecision(ctx, "chat_stream", c, err)
+		s.logDispatchAttempt(ctx, "chat_stream", c, err, *attempts)
+		if cooled.heldBeforeStart(err) {
+			continue
+		}
 		lastErr = err
 		pass.record(err)
 		// Committed() is defined to flip only once an event has been
 		// delivered, so it is necessarily still false here; the check
 		// documents that this is the property being relied on, not an
 		// accident of call order.
-		if !stream.Committed() && (retryable(err) || busyError(err) || lost.failover(ctx, c.Kind, err)) {
+		if !stream.Committed() && allowRetry(c, err, retryable(err) || busyError(err) || lost.failover(ctx, c.Kind, err)) {
 			s.metrics.Retry(runtime.CapabilityChatStream)
 			continue
 		}
@@ -1289,13 +1313,11 @@ func retryable(err error) bool {
 	return false
 }
 
-// One pre-output tunnel failover per pass, except for subscription Claude.
-// Losing the tunnel cannot tell us whether Claude already started inference.
-// 订阅 Claude 的隧道断开时，无法确定上游是否已开始推理，不得重新派发。
+// Only backends without a CLI delivery constraint may fail over once on a lost slot.
 type lostSlot struct{ used bool }
 
 func (l *lostSlot) failover(ctx context.Context, kind runtime.Kind, err error) bool {
-	if kind == runtime.KindClaude || l.used || ctx.Err() != nil || !errors.Is(err, tunnelserver.ErrSlotClosed) {
+	if kind == runtime.KindClaude || runtime.IsManagedCLI(kind) || l.used || ctx.Err() != nil || !errors.Is(err, tunnelserver.ErrSlotClosed) {
 		return false
 	}
 	l.used = true
@@ -1339,4 +1361,65 @@ func (p *prefetchStream[T]) Close() error {
 		return nil
 	}
 	return p.underlying.Close()
+}
+
+// A missing first event does not establish non-delivery. Do not trust an
+// older Agent's Retryable flag after a CLI could have started inference.
+func allowRetry(c Candidate, err error, fallback bool) bool {
+	if !runtime.IsManagedCLI(c.Kind) {
+		return fallback
+	}
+	if busyError(err) {
+		return true
+	}
+	var re *runtime.RuntimeError
+	if errors.As(err, &re) && (re.Code == runtime.ErrorRateLimited || re.StatusCode == 503 || re.StatusCode == 529 || re.Code == runtime.ErrorUnauthorized) {
+		return false
+	}
+	return errors.Is(err, runtime.ErrNotDelivered)
+}
+
+// Bind the failure to the selected adapter, including errors from older agents
+// that lack a kind. Never expose CLI text, raw bodies or arbitrary operations.
+func dispatchFailure(c Candidate, err error) error {
+	if err == nil || err == io.EOF || !runtime.IsManagedCLI(c.Kind) {
+		return err
+	}
+	e := &runtime.RuntimeError{Kind: c.Kind, RuntimeID: c.RuntimeID, Operation: "dispatch", Code: runtime.ErrorUpstream, Cause: err, Message: "CLI request failed"}
+	var re *runtime.RuntimeError
+	if errors.As(err, &re) {
+		switch re.Code {
+		case runtime.ErrorInvalidConfig, runtime.ErrorConnection, runtime.ErrorUnauthorized, runtime.ErrorCapability, runtime.ErrorRateLimited, runtime.ErrorTimeout, runtime.ErrorUpstream, runtime.ErrorProtocol, runtime.ErrorResponseTooLarge, runtime.ErrorClosed, runtime.ErrorBackpressure:
+			e.Code = re.Code
+		}
+		e.StatusCode = re.StatusCode
+		switch re.StatusCode {
+		case 429:
+			if re.Code != runtime.ErrorBackpressure {
+				e.Code = runtime.ErrorRateLimited
+			}
+		case 401, 403:
+			e.Code = runtime.ErrorUnauthorized
+		case 503, 529:
+			e.Code = runtime.ErrorUpstream
+		case 504:
+			e.Code = runtime.ErrorTimeout
+		}
+		if e.Code == runtime.ErrorRateLimited {
+			e.RetryAfter = re.RetryAfter
+		}
+		switch re.Message {
+		case runtime.CLITemporaryLimit, runtime.CLIResetLimit, string(runtime.QuotaReset), string(runtime.QuotaSpent), string(runtime.QuotaBackoff):
+			e.Message = re.Message
+		}
+		// Old Codex Agents marked serverOverloaded as local backpressure.
+		if e.Code == runtime.ErrorBackpressure && c.Kind == runtime.KindCodex && strings.HasPrefix(re.Message, "Codex operation failed: backpressure") {
+			e.Code = runtime.ErrorUpstream
+			e.StatusCode = 503
+		}
+	} else if errors.Is(err, context.DeadlineExceeded) {
+		e.Code = runtime.ErrorTimeout
+	}
+	e.Retryable = allowRetry(c, e, false)
+	return e
 }

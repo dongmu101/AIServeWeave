@@ -26,6 +26,7 @@ import (
 	"AIServeWeave/common/idgen"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveAgent/attachments"
+	"AIServeWeave/service/aiServeWeaveAgent/internal/cliphase"
 	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
 
@@ -237,7 +238,15 @@ func (r *Runtime) wrap(operation string, err error) error {
 		return nil
 	}
 	code := runtime.ErrorProtocol
+	status := 0
+
 	switch {
+	case errors.Is(err, cliprocess.ErrRequestTooLarge):
+		code = runtime.ErrorResponseTooLarge
+		status = 413
+	case errors.Is(err, cliprocess.ErrOverloaded):
+		code = runtime.ErrorUpstream
+		status = 503
 	case errors.Is(err, runtime.ErrRuntimeClosed):
 		code = runtime.ErrorClosed
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
@@ -261,7 +270,7 @@ func (r *Runtime) wrap(operation string, err error) error {
 	case errors.Is(err, ErrTurn), errors.Is(err, ErrRPC):
 		code = runtime.ErrorUpstream
 	}
-	return &runtime.RuntimeError{Code: code, RuntimeID: r.cfg.ID, Kind: r.spec.Kind, Operation: operation, Message: r.spec.Label + " CLI operation failed: " + string(code), Cause: err}
+	return &runtime.RuntimeError{Code: code, StatusCode: status, RuntimeID: r.cfg.ID, Kind: r.spec.Kind, Operation: operation, Message: r.spec.Label + " CLI operation failed: " + string(code), Cause: err}
 }
 
 // inspect reads the model catalogue without running inference and remembers
@@ -551,8 +560,8 @@ func (r *Runtime) chatStream(parent context.Context, req runtime.ChatRequest, li
 	}
 	model := r.cliModel(req.Model, req.Reasoning)
 	if r.spec.Kind == runtime.KindAntigravity {
-		if wait, held := r.deps.QuotaHold(r.cfg.ID, model); held {
-			return nil, r.antigravityQuotaError(wait)
+		if held := cliprocess.Held(r.deps, r.spec.Kind, r.cfg.ID, model, "chat_stream"); held != nil {
+			return nil, held
 		}
 	}
 	if !direct && req.MaxTokens != nil && r.deps.Logger != nil {
@@ -560,8 +569,16 @@ func (r *Runtime) chatStream(parent context.Context, req runtime.ChatRequest, li
 	}
 	id := string(r.spec.Kind) + "-" + randomHex()
 	return startCLIStream(r, parent, "chat_stream", model, func(ctx context.Context, touch func(), s *chatStream[runtime.ChatEvent]) error {
+		var round *cliphase.Round
+		if r.spec.Kind == runtime.KindAntigravity {
+			round = cliphase.NewRound(r.deps.Clock)
+			round.HistoryBytes, round.SchemaBytes, round.Tools = len(prompt), len(output.schema), len(req.Tools)
+		}
 		first := true
 		emit := func(event runtime.ChatEvent) error {
+			if round != nil && first {
+				round.Mark(cliphase.FirstEvent)
+			}
 			event.ID, event.Model = id, req.Model
 			if first {
 				event.Delta.Role = "assistant"
@@ -598,7 +615,15 @@ func (r *Runtime) chatStream(parent context.Context, req runtime.ChatRequest, li
 			if r.spec.Kind == runtime.KindClaudeCodeAgent {
 				return r.runAgent(c, model, input, emit)
 			}
-			return runTurn(c, model, prompt, req.Reasoning, output, emit)
+			c.round = round
+			err := runTurn(c, model, prompt, req.Reasoning, output, emit)
+			if round != nil {
+				if err == nil {
+					round.Mark(cliphase.Done)
+				}
+				round.Log(ctx, r.deps.Logger, "Antigravity round finished", r.cfg.ID, r.spec.Kind, model, "model", err)
+			}
+			return err
 		})
 	})
 }
@@ -621,6 +646,7 @@ func startCLIStream[T any](r *Runtime, parent context.Context, operation, model 
 		defer release()
 		defer finish()
 		defer cancel(errFinished)
+		started := r.deps.Clock.Now()
 		err := run(ctx, touch, s)
 		if cause := context.Cause(ctx); err != nil && cause != nil && !errors.Is(cause, errFinished) {
 			err = cause
@@ -629,19 +655,15 @@ func startCLIStream[T any](r *Runtime, parent context.Context, operation, model 
 			return
 		}
 		if errors.Is(err, errAntigravityQuota) {
-			r.deps.QuotaRefused(r.cfg.ID, model, time.Time{})
-			wait, _ := r.deps.QuotaHold(r.cfg.ID, model)
-			s.CloseWithError(r.antigravityQuotaError(wait))
+			s.CloseWithError(cliprocess.Refused(r.deps, r.spec.Kind, r.cfg.ID, model, operation, time.Time{}, err))
 			return
+		}
+		if err == nil && r.spec.Kind == runtime.KindAntigravity {
+			cliprocess.Succeeded(r.deps, r.cfg.ID, model, started)
 		}
 		s.CloseWithError(r.wrap(operation, err))
 	}()
 	return s, nil
-}
-
-func (r *Runtime) antigravityQuotaError(wait time.Duration) error {
-	return &runtime.RuntimeError{Code: runtime.ErrorRateLimited, StatusCode: 429, Kind: r.spec.Kind,
-		RuntimeID: r.cfg.ID, Operation: "chat_stream", Message: "Antigravity account rate limited", RetryAfter: wait, Retryable: true}
 }
 
 // Chat collects a bounded non-streaming response using the same process

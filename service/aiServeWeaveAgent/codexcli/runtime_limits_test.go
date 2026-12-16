@@ -103,8 +103,8 @@ func TestRetryNoticeIsNotActivity(t *testing.T) {
 }
 
 // TestTurnFailureClassification answers request errors with 400 outside the
-// breaker, overload as a retryable busy node, and anything else as before.
-// TestTurnFailureClassification 把请求错误以不计入熔断的 400 应答，过载作为可重试的繁忙节点，
+// breaker, overload as an upstream failure, and anything else as before.
+// TestTurnFailureClassification 把请求错误以不计入熔断的 400 应答，过载作为上游故障，
 // 其余照旧。
 func TestTurnFailureClassification(t *testing.T) {
 	r := fixtureRuntime(t)
@@ -117,7 +117,7 @@ func TestTurnFailureClassification(t *testing.T) {
 		{`"badRequest"`, runtime.ErrorInvalidConfig, false},
 		{`"cyberPolicy"`, runtime.ErrorInvalidConfig, false},
 		{`"misalignmentPolicyViolation"`, runtime.ErrorInvalidConfig, false},
-		{`"serverOverloaded"`, runtime.ErrorBackpressure, true},
+		{`"serverOverloaded"`, runtime.ErrorUpstream, false},
 		{`"internalServerError"`, runtime.ErrorUpstream, false},
 		{`{"responseStreamDisconnected":{"httpStatusCode":null}}`, runtime.ErrorUpstream, false},
 	} {
@@ -266,5 +266,43 @@ func TestRoundLogsPhases(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), `agent_cli_phase_seconds_count{kind="codex",phase="turn_started",runtime_id="codex-local"} 1`) {
 		t.Fatalf("exposition lacks the turn_started phase:\n%s", out.String())
+	}
+}
+
+func TestHistoryToolAliasesMatchDeclarations(t *testing.T) {
+	req := runtime.ChatRequest{Model: "m"}
+	name := "mcp__" + strings.Repeat("server", 18) + "__lookup"
+	alias := wireToolName(name)
+	req.Tools = []runtime.Tool{{Type: "function", Function: runtime.FunctionDefinition{Name: name, Parameters: json.RawMessage(`{"type":"object"}`)}}}
+	call := runtime.ToolCall{ID: "call1", Type: "function"}
+	call.Function.Name, call.Function.Arguments = name, "{}"
+	req.Messages = []runtime.ChatMessage{{Role: "assistant", ToolCalls: []runtime.ToolCall{call}}, {Role: "tool", ToolCallID: "call1", Content: "ok"}}
+	got, err := prepareChat(req)
+	if err != nil || got.clientName(alias) != name || len(alias) > 64 {
+		t.Fatalf("alias mapping: %v", err)
+	}
+	req.Messages[0].ToolCalls[0].Function.Name = alias
+	if _, err := prepareChat(req); !errors.Is(err, ErrConfig) {
+		t.Fatal("historical alias collision accepted")
+	}
+}
+func TestCodexFailuresKeepScope(t *testing.T) {
+	r := fixtureRuntime(t)
+	for _, tc := range []struct {
+		cause  error
+		code   runtime.ErrorCode
+		status int
+	}{
+		{errTurnOverloaded, runtime.ErrorUpstream, 503},
+		{turnFailure(nil, json.RawMessage(`{"codexErrorInfo":{"httpConnectionFailed":{"httpStatusCode":429}}}`)), runtime.ErrorRateLimited, 429},
+		{turnFailure(nil, json.RawMessage(`{"codexErrorInfo":{"responseTooManyFailedAttempts":{"httpStatusCode":503}}}`)), runtime.ErrorUpstream, 503},
+		{imageFailure(json.RawMessage(`{"type":"rateLimitExceeded"}`)), runtime.ErrorRateLimited, 429},
+		{rpcFailure(nil, json.RawMessage(`{"data":{"codexErrorInfo":"unauthorized"}}`)), runtime.ErrorUnauthorized, 0},
+		{rpcFailure(nil, json.RawMessage(`{"message":"SECRET 429"}`)), runtime.ErrorUpstream, 0},
+	} {
+		var re *runtime.RuntimeError
+		if !errors.As(r.wrap("image_generate", tc.cause), &re) || re.Code != tc.code || re.StatusCode != tc.status || re.Retryable {
+			t.Fatalf("unexpected failure: %+v", re)
+		}
 	}
 }

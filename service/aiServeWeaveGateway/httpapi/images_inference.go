@@ -76,6 +76,17 @@ func (h *handlers) inferenceImages(w http.ResponseWriter, r *http.Request, req i
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", "prompt is required")
 		return
 	}
+	if len(req.Prompt) > runtime.MaxImagePromptBytes {
+		candidates := h.sched.ImageCandidates(r.Context(), req.Model)
+		cliOnly := len(candidates) > 0
+		for _, candidate := range candidates {
+			cliOnly = cliOnly && runtime.IsManagedCLI(candidate.Kind)
+		}
+		if cliOnly {
+			writeOpenAIError(w, http.StatusRequestEntityTooLarge, "invalid_request_error", "request_too_large", "image prompt exceeds the CLI size limit")
+			return
+		}
+	}
 	if len(req.Prompt) > runtime.MaxImagePromptBytes || !utf8.ValidString(req.Prompt) {
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", "prompt is too long or not valid UTF-8")
 		return
@@ -127,7 +138,7 @@ func (h *handlers) answerInferenceImage(w http.ResponseWriter, r *http.Request, 
 				"image generation did not finish before the configured timeout")
 			return
 		}
-		handleDispatchError(w, h.logger, err)
+		handleDispatchError(w, h.logger.With("request_id", requestIDFrom(r.Context()), "model", model), err)
 		return
 	}
 	defer stream.Close()
@@ -143,7 +154,7 @@ func (h *handlers) answerInferenceImage(w http.ResponseWriter, r *http.Request, 
 			break
 		}
 		if err != nil {
-			handleDispatchError(w, h.logger, err)
+			handleDispatchError(w, h.logger.With("request_id", requestIDFrom(r.Context()), "model", model), err)
 			return
 		}
 		if event.Meta != nil || int64(len(data)+len(event.Data)) > meta.Size {

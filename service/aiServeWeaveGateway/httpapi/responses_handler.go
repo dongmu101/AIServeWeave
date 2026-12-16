@@ -361,10 +361,15 @@ func (h *handlers) responsesStream(w http.ResponseWriter, r *http.Request, req r
 		}
 		if recvErr != nil {
 			observedStream(w).fail(recvErr)
-			h.logger.Error("responses stream failed",
-				slog.Any("error", recvErr), slog.String("node_id", candidate.NodeID))
+			code, msg := "server_error", "the stream ended before the response was complete"
+			if runtime.IsManagedCLI(candidate.Kind) {
+				_, _, code, msg = h.cliStreamFailure(w, r, candidate, recvErr)
+			} else {
+				h.logger.Error("responses stream failed",
+					slog.Any("error", recvErr), slog.String("node_id", candidate.NodeID))
+			}
 			obj.Status = "failed"
-			obj.Error = &responsesError{Code: "server_error", Message: "the stream ended before the response was complete"}
+			obj.Error = &responsesError{Code: code, Message: msg}
 			em.event("response.failed", map[string]any{"response": obj})
 			return
 		}

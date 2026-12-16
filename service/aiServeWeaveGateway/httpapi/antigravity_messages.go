@@ -71,7 +71,7 @@ func antigravityMessagesChat(req anthropicMessagesRequest, raw json.RawMessage) 
 
 // antigravityMessagesStream uses the same Anthropic block encoder as the
 // standard Chat adapter. It does not emit message_start before the first
-// actual Chat event; the scheduler can still retry a quota error before it.
+// actual Chat event. A quota refusal ends this request even before it.
 type antigravityMessagesStream struct {
 	runtime.Stream[runtime.ChatEvent]
 	blocks   *anthropicBlocks
@@ -166,4 +166,36 @@ func (s *antigravityMessagesStream) addChatEvent(event runtime.ChatEvent) error 
 		}
 	}
 	return nil
+}
+
+func hasAntigravityResult(ids []string) bool {
+	for _, id := range ids {
+		if strings.HasPrefix(id, antigravityToolIDPrefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// Antigravity produces one caller-executed tool per turn. Its public ID
+// selects a runtime kind only, never a tenant, session or node.
+func validAntigravityResult(req anthropicMessagesRequest, ids []string) bool {
+	n := len(req.Messages)
+	if len(ids) != 1 || len(ids[0]) <= len(antigravityToolIDPrefix) || n < 2 || req.Messages[n-1].Role != "user" || req.Messages[n-2].Role != "assistant" {
+		return false
+	}
+	var blocks []struct{ Type, ID string }
+	if json.Unmarshal(req.Messages[n-2].Content, &blocks) != nil {
+		return false
+	}
+	matched := false
+	for _, b := range blocks {
+		if b.Type == "tool_use" {
+			if matched || b.ID != ids[0] {
+				return false
+			}
+			matched = true
+		}
+	}
+	return matched
 }

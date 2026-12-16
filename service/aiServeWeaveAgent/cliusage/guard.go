@@ -218,7 +218,7 @@ func (m *Monitor) Succeeded(runtimeID, model string, started time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	i := m.providerLocked(runtimeID)
-	if i < 0 || model == "" {
+	if i < 0 || (model == "" && m.providers[i].Kind != runtime.KindCodex) {
 		return
 	}
 	key := holdKey{runtimeID, m.providers[i].Source, model}

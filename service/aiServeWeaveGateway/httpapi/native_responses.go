@@ -18,7 +18,7 @@ func (h *handlers) useNativeResponses(ctx context.Context, req responsesRequest)
 	var items []responsesInputItem
 	_ = json.Unmarshal(req.Input, &items)
 	for i := len(items) - 1; i >= 0 && strings.HasSuffix(items[i].Type, "_call_output"); i-- {
-		if strings.HasPrefix(items[i].CallID, "toolu_aisw_") {
+		if strings.HasPrefix(items[i].CallID, "toolu_aisw_") || strings.HasPrefix(items[i].CallID, antigravityToolIDPrefix) {
 			return true
 		}
 	}

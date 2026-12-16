@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"errors"
 	"hash/fnv"
 
 	"AIServeWeave/common/runtime"
@@ -97,4 +98,21 @@ func (s *Scheduler) sessionAffinity(ctx context.Context) affinity {
 		return affinity{}
 	}
 	return affinity{hash: hash, ok: true, session: true}
+}
+
+// A different Gateway may learn about an existing hold only at the Agent.
+// Only explicit guard tags prove no CLI ran. New upstream refusals are final.
+func (c *cooledCandidates) heldBeforeStart(err error) bool {
+	var e *runtime.RuntimeError
+	if !errors.As(err, &e) || !runtime.IsManagedCLI(e.Kind) || e.Code != runtime.ErrorRateLimited || e.RetryAfter <= 0 {
+		return false
+	}
+	switch e.Message {
+	case string(runtime.QuotaReset), string(runtime.QuotaBackoff), string(runtime.QuotaSpent):
+		if c.earliest == nil || e.RetryAfter < c.earliest.RetryAfter {
+			c.earliest = e
+		}
+		return true
+	}
+	return false
 }

@@ -100,6 +100,17 @@ Gateway 将 Messages 流转换为 OpenAI Chat、Responses 和 Gemini 时，按�
 
 已派发给 `kind: claude` 的请求遇到隧道断开时，Gateway 直接报错。即使还没有收到首个事件，原节点也可能已开始生成，因此 Gateway 不再为此重发请求。新会话在首个事件之前收到容量不足时仍可切换候选。订阅 Claude 返回限流时停止派发，保留等待时间。调用方自行重试可能再次消耗额度。
 
+## Codex、Antigravity 与 Gemini CLI 派发
+
+适用于 `codex` 对话和生图、`antigravity` 对话及 `gemini-cli` 生图。`gemini` 聊天和其他 API 后端保持原有处理方式。
+
+- 只有能确认未送达、本机满载或 Agent 在启动之前报告已有冷却时，才可继续选择候选。CLI 明确限流或过载、在途断线均结束本次请求，即使还没收到首个事件。流开始后仅发送一次对应协议的失败事件。
+- 独立新请求跳过冷却候选，继续使用已有授权和优先级。全部冷却时返回 429 和最短 `Retry-After`，向上取整到秒。兼容的 Claude 与 Antigravity 混合路由遵循相同规则。已有 Claude 会话继续绑定原节点。
+- `toolu_agy_` 的工具结果按类型续接。允许同一授权范围内的其他健康 Antigravity 节点。没有适用节点返回 503，候选全部冷却返回 429，缺失对应调用或混合结果返回 400。
+- 错误按请求不兼容 400、请求过大 413、限流或本机容量不足 429、后端协议异常 502、CLI 权限或上游过载 503、超时 504 分类。按 `request_id` 连接 Gateway 的 `dispatch_attempt` 和 [Agent 回合日志](../aiServeWeaveAgent/README.md#额度耗尽与限流)。本机容量和上游限流的原因分别记录。
+
+先升级 Gateway，再升级 Agent。旧 Agent 可能缺少限流来源或等待时间。无需数据库迁移。
+
 ## Claude Code Agent API 版
 
 `claude_code_agent` 支持 `/v1/chat/completions`、`/v1/responses` 和无状态的 `/v1/messages`。Chat 和 Responses 可传内联图片、文档，设置 `stream: true` 可实时读取文本。携带自定义工具或调用结果时，由客户端负责运行工具。原生 Messages 保留结构化历史并使用已认证的租户和密钥身份。见[请求示例与执行位置](../aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#接口和工具执行位置)。

@@ -308,8 +308,8 @@ func TestGenerateImageRejectsInvalidRequests(t *testing.T) {
 				s.Close()
 				t.Fatal("stream returned, want nil")
 			}
-			if !errors.Is(err, ErrProtocol) {
-				t.Fatalf("error=%v, want ErrProtocol", err)
+			if !errors.Is(err, ErrConfig) {
+				t.Fatalf("error=%v, want ErrConfig", err)
 			}
 			if _, err := os.Stat(recordPath); !os.IsNotExist(err) {
 				t.Fatalf("record stat error=%v, want no app-server started", err)

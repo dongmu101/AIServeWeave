@@ -577,6 +577,12 @@ func (h *handlers) chatStream(w http.ResponseWriter, r *http.Request, canonical 
 			// OpenAI-shaped JSON error body would not parse as an SSE
 			// event, so the failure is reported as an event instead of a
 			// changed status code.
+			if runtime.IsManagedCLI(candidate.Kind) {
+				_, typ, code, msg := h.cliStreamFailure(w, r, candidate, err)
+				_ = writeSSE(w, openAIErrorBody{Error: openAIError{Message: msg, Type: typ, Code: code}})
+				flusher.Flush()
+				return
+			}
 			h.logger.Error("chat stream failed", slog.Any("error", err), slog.String("node_id", candidate.NodeID))
 			_ = writeSSE(w, chatCompletionChunk{
 				Object:  "chat.completion.chunk",

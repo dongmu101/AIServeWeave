@@ -64,6 +64,16 @@ AISW_CLAUDE_CONTRACT_TEST=1 go test ./service/aiServeWeaveAgent/claudecode \
 - [Headless 流式输入输出](https://antigravity.google/docs/cli/headless/)和 [CLI 参数与设置](https://antigravity.google/docs/cli/reference/) 对应 [agy 启动与事件解析](../service/aiServeWeaveAgent/cliagent/antigravity.go)。每次请求只向 stdin 写入一条 `user` 事件并关闭管道。检查 `init.permission_mode`、`step_update.subagent_info`、各事件的 `conversation_id`、终态 `result` 和退出码。Schema 结果取自终态 `structured_output`，见 [结构化输出](../service/aiServeWeaveAgent/cliagent/antigravity_output.go)。
 - [权限规则](https://antigravity.google/docs/permissions/)和 [会话管理](https://antigravity.google/docs/cli/conversations/) 用于核对工具拒绝、子代理及会话清理。不要对共享账号使用 `--continue`。升级后单独检查 `agy models`、[额度输出](../service/aiServeWeaveAgent/cliagent/antigravity_usage.go)和本地残留文件，这些细节可能随版本变化。
 
+## Gemini CLI 生图
+
+[geminicli](../service/aiServeWeaveAgent/geminicli/README.md) 只连接 Nano Banana 扩展。stdio MCP 调用顺序为 `initialize`、`notifications/initialized`、`tools/list`、一次 `tools/call`。工具固定为 `generate_image`，只读取隔离目录内校验通过的一张图片。独立 `gemini` 聊天 API 沿用原实现。
+
+## 三种 CLI 的派发和排查
+
+- [Gateway](../service/aiServeWeaveGateway/README.md#codexantigravity-与-gemini-cli-派发) 在确认未投递、本机满载或 Agent 启动前已有冷却时可换候选。上游限流、过载及在途断线均结束当前请求。
+- [Agent](../service/aiServeWeaveAgent/README.md#额度耗尽与限流) 启动前检查等待时间。Codex 区分通用账户与生图额度，Antigravity 按实际模型及适用的额度组判断，Gemini 生图仅在当前运行时退避。
+- 对照同一 `request_id` 下的 `dispatch_attempt` 与回合日志。`cli_retry_notices` 只统计 Codex 的 `willRetry` 通知。未上报的缓存计数留空。模拟进程和回环隧道验证上述行为，真实配额与限流恢复需另行验收。
+
 ## 本机 PTY
 
 使用 [Agent 的独立终端入口](../service/aiServeWeaveAgent/README.md#本机交互终端)查看交互界面。终端分配与尺寸见 [xpty](https://pkg.go.dev/github.com/charmbracelet/x/xpty)，屏幕、光标和查询应答见 [Charm VT](https://github.com/charmbracelet/cvt)。[会话实现](../service/aiServeWeaveAgent/internal/cliterminal/session.go) 独立于上面的推理协议，不从屏幕猜测模型回复、用量或工具调用。

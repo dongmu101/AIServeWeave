@@ -294,7 +294,9 @@ func noteDispatchError(w http.ResponseWriter, code string, err error) {
 			if lw.note.errorCode == "" && lw.note.detail == "" {
 				lw.note.errorCode = code
 				var re *runtime.RuntimeError
-				if errors.As(err, &re) && re.Kind == runtime.KindClaude {
+				if errors.As(err, &re) && runtime.IsManagedCLI(re.Kind) {
+					_, lw.note.detail, _ = cliFailureDetails(re)
+				} else if re != nil && re.Kind == runtime.KindClaude {
 					lw.note.claude = true
 					// Never persist CLI prose or a caller-provided beta name.
 					lw.note.detail = runtime.MessagesRejectionReason(re)

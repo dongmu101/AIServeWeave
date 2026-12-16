@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"AIServeWeave/service/aiServeWeaveAgent/internal/cliphase"
+	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
 
 // maxFrameBytes bounds one frame app-server sends, and the reply and reasoning
@@ -46,6 +47,8 @@ type frame struct {
 }
 
 type protocol struct {
+	retries  int
+	round    *cliphase.Round
 	scanner  *bufio.Scanner
 	output   io.Writer
 	report   Report
@@ -83,7 +86,10 @@ var (
 
 func (p *protocol) write(v any) error {
 	data, err := json.Marshal(v)
-	if err != nil || len(data) > maxWriteFrameBytes {
+	if len(data) > maxWriteFrameBytes {
+		return cliprocess.ErrRequestTooLarge
+	}
+	if err != nil {
 		return ErrProtocol
 	}
 	data = append(data, '\n')
@@ -193,6 +199,9 @@ func (p *protocol) request(id int, method string, params any, result any) error 
 			return ErrProtocol
 		}
 		if len(msg.Error) > 0 && string(msg.Error) != "null" {
+			if method == "turn/start" || method == "thread/start" {
+				return rpcFailure(p, msg.Error)
+			}
 			return ErrRPC
 		}
 		if len(msg.Result) == 0 || string(msg.Result) == "null" || json.Unmarshal(msg.Result, result) != nil {
