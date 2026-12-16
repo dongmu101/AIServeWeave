@@ -49,11 +49,35 @@ func validateCallerTools(req runtime.ChatRequest) error {
 	return nil
 }
 
+// Direct calls bypass the CLI transcript. Keep caller blocks and cache markers intact.
+func (r *Runtime) addDirectIdentity(doc map[string]json.RawMessage, model string) {
+	alias := r.cfg.ModelAliases[model]
+	if alias == "" {
+		return
+	}
+	hint := agentIdentity(alias, false)
+	raw := doc["system"]
+	var text string
+	if len(raw) == 0 || json.Unmarshal(raw, &text) == nil {
+		if text != "" {
+			text += "\n\n"
+		}
+		doc["system"], _ = json.Marshal(text + hint)
+		return
+	}
+	var blocks []json.RawMessage
+	if json.Unmarshal(raw, &blocks) == nil {
+		block, _ := json.Marshal(map[string]string{"type": "text", "text": hint})
+		doc["system"], _ = json.Marshal(append(blocks, block))
+	}
+}
+
 func (r *Runtime) callerChat(ctx context.Context, model string, req runtime.ChatRequest, touch func(), emit func(runtime.ChatEvent) error) error {
 	doc, err := anthropic.BuildStreamRequest(req)
 	if err != nil {
 		return ErrRequest
 	}
+	r.addDirectIdentity(doc, model)
 	resp, err := r.postMessages(ctx, model, doc, runtime.MessagesRequest{})
 	if err != nil {
 		return err
@@ -128,6 +152,7 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 		if err := r.nativeDocuments(ctx, messages, doc); err != nil {
 			return err
 		}
+		r.addDirectIdentity(doc, model)
 		resp, err := r.postMessages(ctx, model, doc, req)
 		if err != nil {
 			return err

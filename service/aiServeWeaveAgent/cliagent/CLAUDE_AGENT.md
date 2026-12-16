@@ -64,6 +64,14 @@ curl "$GATEWAY_URL/v1/chat/completions" \
   -d '{"model":"7x-ops-Flash","messages":[{"role":"user","content":"调用 workspace-check 技能检查示例工作区。"}]}'
 ```
 
+## 模型自我介绍
+
+普通 Chat 和 Responses 经过 Claude Code 时，Agent 在提示词中使用公开模型 ID。以 `deepseek-flash` 映射为 `7x-ops-Flash` 为例，询问“你是什么模型”时，建议回复“我是通过 Claude Code 提供服务的，当前模型别名为 **7x-ops-Flash**。”
+
+原生 Messages、调用方工具等直连请求跳过 CLI。配置了 `model_aliases` 时，Agent 在原有 `system` 文本或内容块后追加别名说明，保留原始内容和缓存标记。提示词会增加少量输入 token。直连时建议仅说明当前模型别名。
+
+别名不改变上游请求的模型。明确询问实际底层模型时，提示词要求区分真实模型与别名。回复由模型生成，措辞可能变化。
+
 ## 接口和工具执行位置
 
 | 请求 | 执行位置 | 调用方收到的内容 |

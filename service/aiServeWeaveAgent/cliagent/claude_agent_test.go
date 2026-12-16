@@ -31,6 +31,16 @@ func agentRuntime(t *testing.T, h http.HandlerFunc) *Runtime {
 	return rt.(*Runtime)
 }
 
+func TestClaudeAgentIdentityPrompt(t *testing.T) {
+	r := agentRuntime(t, func(http.ResponseWriter, *http.Request) { t.Error("unexpected network request") })
+	for _, id := range []string{"claude-opus-5-5", "7x-ops-Flash"} {
+		prompt, err := buildPrompt(r.spec, chatRequest(id, "你是什么模型"), antigravityOutput{})
+		if err != nil || !strings.Contains(prompt, "我是通过 Claude Code 提供服务的，当前模型别名为 **"+id+"**。") || strings.Contains(prompt, "AIServeWeave") || strings.Contains(prompt, "CLI adapter") {
+			t.Errorf("unexpected identity prompt for %q: %s (%v)", id, prompt, err)
+		}
+	}
+}
+
 func TestAgentRelay(t *testing.T) {
 	var calls atomic.Int32
 	r := agentRuntime(t, func(w http.ResponseWriter, req *http.Request) {

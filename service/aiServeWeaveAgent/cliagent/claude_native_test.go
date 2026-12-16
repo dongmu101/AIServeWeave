@@ -66,7 +66,7 @@ func TestNativeAgentInstalledCLI(t *testing.T) {
 	r := nativeTestRuntime(t, func(w http.ResponseWriter, req *http.Request) {
 		b, _ := io.ReadAll(req.Body)
 		body := object(b)
-		if req.URL.Path != "/anthropic/v1/messages" || req.Header.Get("Authorization") != "Bearer private-native-test-key" || str(body, "model") != "deepseek-flash" || bytes.Contains(b, []byte("private-native-test-key")) || !bytes.Contains(b, []byte("native-test-prompt")) {
+		if req.URL.Path != "/anthropic/v1/messages" || req.Header.Get("Authorization") != "Bearer private-native-test-key" || str(body, "model") != "deepseek-flash" || bytes.Contains(b, []byte("private-native-test-key")) || !bytes.Contains(b, []byte("native-test-prompt")) || !bytes.Contains(b, []byte("当前模型别名为 **7x-ops-Flash**")) {
 			t.Error("incorrect upstream request")
 		}
 		if raw := body["tools"]; len(raw) > 0 && string(raw) != "[]" {

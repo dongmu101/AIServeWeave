@@ -22,7 +22,7 @@ func TestAgentNativeMessages(t *testing.T) {
 		if str(doc, "model") != "deepseek-flash" || string(doc["stream"]) != "true" || req.Header.Get("Anthropic-Version") != "2023-06-01" || req.Header.Get("Anthropic-Beta") != "test" || req.Header.Get("Anthropic-Client") != "sample" {
 			t.Error("selectors, stream or model not forwarded")
 		}
-		if !strings.Contains(string(doc["messages"]), "toolu_check") || str(doc, "system") != "test instructions" {
+		if !strings.Contains(string(doc["messages"]), "toolu_check") || !strings.HasPrefix(str(doc, "system"), "test instructions\n\n") || !strings.Contains(str(doc, "system"), "当前模型别名为 **"+agentAlias+"**") {
 			t.Error("native history changed")
 		}
 		w.Header().Set("Set-Cookie", "secret")
@@ -72,6 +72,9 @@ func TestAgentCallerTools(t *testing.T) {
 	r := agentRuntime(t, func(w http.ResponseWriter, req *http.Request) {
 		raw, _ := io.ReadAll(req.Body)
 		body := object(raw)
+		if !strings.Contains(string(body["system"]), agentAlias) || str(body, "model") != "deepseek-flash" {
+			t.Error("missing caller-tool alias or changed upstream model")
+		}
 		if str(object(body["tool_choice"]), "name") != "Bash" || str(object(body["tool_choice"]), "type") != "tool" || string(body["max_tokens"]) != "200" || !strings.Contains(string(raw), "doc.txt") {
 			t.Error("tool choice, limit or file lost")
 		}
@@ -162,5 +165,20 @@ func TestAgentCallerToolsUpstreamError(t *testing.T) {
 	}
 	if detail := errors.Unwrap(err).Error(); !strings.Contains(detail, "overloaded_error") || strings.Contains(detail, "test-private-key") || strings.Contains(err.Error(), "overloaded") {
 		t.Fatalf("detail %q", detail)
+	}
+}
+
+func TestDirectIdentityPreservesSystemBlocks(t *testing.T) {
+	r := agentRuntime(t, func(http.ResponseWriter, *http.Request) { t.Error("unexpected network request") })
+	raw := json.RawMessage(`[{"type":"text","text":"caller","cache_control":{"type":"ephemeral"}}]`)
+	doc := map[string]json.RawMessage{"system": raw}
+	r.addDirectIdentity(doc, "deepseek-v4-pro")
+	if string(doc["system"]) != string(raw) {
+		t.Fatal("changed system without an explicit alias")
+	}
+	r.addDirectIdentity(doc, "deepseek-flash")
+	var blocks []json.RawMessage
+	if json.Unmarshal(doc["system"], &blocks) != nil || len(blocks) != 2 || string(blocks[0]) != string(raw[1:len(raw)-1]) || !strings.Contains(string(blocks[1]), agentAlias) || strings.Contains(string(blocks[1]), "Claude Code") {
+		t.Fatal("incorrect direct identity or modified caller block")
 	}
 }

@@ -1,5 +1,9 @@
 # 7x-agent
 
+## Claude Code Agent 模型自我介绍（2026-12-16）
+
+[模型自我介绍](cliagent/CLAUDE_AGENT.md#模型自我介绍) 使用公开别名，保留实际上游模型。仅需升级 Agent。本机 Claude Code 与模拟 TLS 上游已验证提示词和模型映射。未部署，真实模型回复待验收。
+
 ## 运行时自动检查（2026-12-16）
 
 [Agent](README.md#运行时热重载) 按当前注册实例处理派发，移除重复的 ID 名单。升级前检查自动发现的本机账号，仅需更新 Agent。Agent 默认测试、核心包竞态测试和 Gateway 端到端测试通过，尚未部署。
