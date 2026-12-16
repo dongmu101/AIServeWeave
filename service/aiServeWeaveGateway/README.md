@@ -35,6 +35,24 @@ Harness 的主请求和异步标题请求与其他客户端遵循相同的模型
 
 使用 Gateway Key 和 `anthropic-messages` 协议。若另设标题模型，请检查它的可用路由。订阅工具续接也执行账号授权和隐私过滤，旧会话缺少运行时类型时会核对当前节点。工具对应关系见 [Agent 工具名称规则](../aiServeWeaveAgent/claudecode/README.md#cli-版本与工具隔离)。
 
+### Claude CLI 订阅的执行路径
+
+Gateway 在首次派发前选择执行路径。`/v1/messages` 对外始终使用 Anthropic Messages 的 JSON 或 SSE。客户端标识只影响协议适配，不能授予节点访问权或更改账号限额。
+
+| 请求 | 处理方式 |
+| --- | --- |
+| 已有工具结果 | `toolu_aisw_` ID 按租户、调用方、模型和工具 ID 集合认领原桥接会话。原生工具结果继续原生处理。切换客户端不改变工具 ID 的归属。 |
+| 携带有效 `safeguards` 的请求 | 保留结构化安全上下文，走 `native_safeguards`。 |
+| Claude Code CLI 和 VS Code 官方插件 | 保留 `native`。按 `User-Agent` 首个产品名 `claude-cli`、`claude-code` 或 `claude-vscode` 识别。另带 `X-DSH-Attribution` 产品名 `deepseek-harness` 时按第三方请求处理。 |
+| 依赖原生功能的 Messages 请求 | 保留 `native`。包括 `context_management`、服务端或延迟加载工具、强制工具选择、严格工具定义、结构化输出、引用和原生工具历史等。 |
+| Harness、Cline、Roo Code、OpenCode、普通 Anthropic SDK 及未识别客户端 | 可转换的普通 Messages 请求优先走 `mcp_bridge`，包括独立的标题请求。 |
+| OpenAI Chat Completions | 继续使用已有的 CLI 桥接转换。 |
+| API Key 后端 | 保留该后端的协议转换和计费方式。 |
+
+自动切换到桥接要求 Gateway 配置共享 Redis 会话存储，且该模型的 Messages 候选均为 `kind: claude`。缺少这些条件时保留已有原生路径。桥接按现有规则把自适应思考转换为预算，关闭提示词缓存，向客户端返回原工具名。客户端原样回传工具 ID，无需为工具添加前缀。
+
+已支持桥接的 Agent 无需升级。按请求编号查看 Gateway 的 `Messages route` 日志，其中 `reason=claude_bridge` 表示选择桥接，`claude_code` 表示识别到 Claude Code，`no_session_store` 表示缺少会话存储，`native_option`、`native_tool`、`native_content` 表示保留原生参数、工具或内容。该日志只记录具备原生直通能力的请求在派发前的选择。实际执行结果见 Agent 的 `Claude Messages round finished`。收到 429 后不会在两种路径之间切换重放。
+
 升级 Gateway 后，旧版针对 Harness 的 `claude_api_required` 拒绝不再触发。上游真实限流仍按原有策略退避。主请求和标题请求可分别产生请求编号，排查 429 时应分别核对是否启动了 CLI 回合。
 
 ## Claude Code 订阅请求排查

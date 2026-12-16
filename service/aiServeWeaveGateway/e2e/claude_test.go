@@ -309,7 +309,18 @@ func TestClaudeBridgePromptRejections(t *testing.T) {
 // TestClaudeLongToolContinuation keeps per-round ID sets across real mTLS tunnels and MCP callbacks.
 // TestClaudeLongToolContinuation 经真实 mTLS 隧道与 MCP 回调验证连续工具回合的独立集合。
 func TestClaudeLongToolContinuation(t *testing.T) {
-	f := newFleetWithBackend(t, 2, runtime.KindClaude, bridgeOnly(claudecode.NewFactory(os.Args[0])))
+	testClaudeToolContinuation(t, bridgeOnly(claudecode.NewFactory(os.Args[0])), "")
+}
+
+// The full Claude runtime advertises both native and bridge capabilities.
+// Harness must get a resumable tool ID on the first round, before any retry.
+func TestHarnessMessagesThroughClaudeTunnel(t *testing.T) {
+	testClaudeToolContinuation(t, claudecode.NewFactory(os.Args[0]), "deepseek-harness/0.3.0-rc.2")
+}
+
+func testClaudeToolContinuation(t *testing.T, factory runtime.Factory, agent string) {
+	t.Helper()
+	f := newFleetWithBackend(t, 2, runtime.KindClaude, factory)
 	f.awaitReady(f.replicas...)
 	store := &fixtureMessagesStore{rounds: make(map[string]messagesession.Record)}
 	var servers []*httptest.Server
@@ -326,6 +337,14 @@ func TestClaudeLongToolContinuation(t *testing.T) {
 		body, _ := json.Marshal(map[string]any{"model": "claude-sonnet-4-6", "max_tokens": 1024, "messages": messages, "tools": tools})
 		req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, servers[round%2].URL+"/v1/messages", bytes.NewReader(body))
 		req.Header.Set("X-Api-Key", "claude-live-first")
+		if agent != "" {
+			// A bridge ID has priority even if a continuation changes clients.
+			if round == 1 {
+				req.Header.Set("User-Agent", "claude-cli/2.1.347 (external, cli)")
+			} else {
+				req.Header.Set("User-Agent", agent)
+			}
+		}
 		req.Header.Set("Content-Type", "application/json")
 		beta := []string{"feature-a,feature-b", "feature-b, feature-a", "feature-a,feature-b,feature-a"}[round]
 		req.Header.Set("Anthropic-Beta", beta)
@@ -340,8 +359,8 @@ func TestClaudeLongToolContinuation(t *testing.T) {
 		}
 		var result struct {
 			Content []struct {
-				Type, ID, Text string
-				Input          map[string]string
+				Type, ID, Name, Text string
+				Input                map[string]string
 			}
 			StopReason string `json:"stop_reason"`
 		}
@@ -353,6 +372,9 @@ func TestClaudeLongToolContinuation(t *testing.T) {
 				t.Fatalf("lost/mixed callback results: %s", data)
 			}
 			break
+		}
+		if !strings.HasPrefix(result.Content[0].ID, "toolu_aisw_") || result.Content[0].Name != "read_file" {
+			t.Fatalf("round %d: expected the caller's tool name and a bridge continuation ID", round)
 		}
 		if result.StopReason != "tool_use" || result.Content[0].Type != "tool_use" || result.Content[0].Input["path"] != []string{"caller-only.txt", "next-only.txt"}[round] {
 			t.Fatalf("round %d: invalid tool round %s", round, data)

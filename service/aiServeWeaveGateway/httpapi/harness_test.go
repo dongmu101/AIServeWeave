@@ -3,8 +3,10 @@ package httpapi_test
 import (
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	tunnelv1 "AIServeWeave/api/proto/tunnel/v1"
@@ -15,7 +17,7 @@ import (
 	"AIServeWeave/service/aiServeWeaveGateway/internal/gatewaytest"
 )
 
-func TestHarnessMessagesRouting(t *testing.T) {
+func TestClaudeMessagesRouting(t *testing.T) {
 	const model = "claude-opus-5-5"
 	const title = `{"model":"claude-opus-5-5","system":[{"type":"text","text":"Generate a title"}],"max_tokens":4096,"messages":[{"role":"user","content":"hello"}]}`
 	const main = `{"model":"claude-opus-5-5","system":"custom","max_tokens":4096,"stream":true,"thinking":{"type":"adaptive"},"output_config":{"effort":"high"},"tools":[{"name":"get_weather","input_schema":{"type":"object"}}],"messages":[{"role":"user","content":"hello"}]}`
@@ -24,23 +26,43 @@ func TestHarnessMessagesRouting(t *testing.T) {
 	for _, tc := range []struct {
 		name, agent, attribution, body string
 		api                            rt.Kind
-		apiOnly                        bool
+		apiOnly, bridge                bool
 		status                         int
 		want                           string
 	}{
-		{"title", dsh, "", title, rt.KindAnthropic, true, 200, "answer to: Generate a title"},
-		{"streamed tool call", "DeepSeek-Harness/0.3.0-rc.1", "", main, rt.KindAnthropicCompatible, true, 200, "call_abc"},
-		{"plugin", cli, dsh, title, rt.KindAnthropic, false, 200, "msg_1"},
-		{"subscription only", dsh, "", title, "", false, 200, "msg_1"},
-		{"subscription only stream", dsh, "", strings.Replace(main, "get_weather", "read", 1), "", false, 200, `"name":"read"`},
-		{"both routes", dsh, "", title, rt.KindAnthropic, false, 200, "msg_1"},
-		{"CLI unaffected", cli, "", title, rt.KindAnthropic, false, 200, "msg_1"},
-		{"SDK unaffected", "other-deepseek-harness/1", "", title, rt.KindAnthropic, false, 200, "msg_1"},
-		{"unrelated attribution", cli, "other-product/1", title, rt.KindAnthropic, false, 200, "msg_1"},
-		{"unknown model", dsh, "", strings.Replace(title, model, "unknown", 1), "", false, 404, "not available"},
+		{"title", dsh, "", title, rt.KindAnthropic, true, false, 200, "answer to: Generate a title"},
+		{"streamed tool call", "DeepSeek-Harness/0.3.0-rc.1", "", main, rt.KindAnthropicCompatible, true, false, 200, "call_abc"},
+		{"plugin", cli, dsh, title, rt.KindAnthropic, false, true, 200, "msg_1"},
+		{"subscription only", dsh, "", title, "", false, true, 200, "msg_1"},
+		{"subscription only stream", dsh, "", strings.Replace(main, "get_weather", "read", 1), "", false, true, 200, `"name":"read"`},
+		{"both routes", dsh, "", title, rt.KindAnthropic, false, true, 200, "msg_1"},
+		{"CLI unaffected", cli, "", title, rt.KindAnthropic, false, false, 200, "msg_1"},
+		{"VS Code", "claude-cli/2.1.347 (external, claude-vscode)", "", title, "", false, false, 200, "msg_1"},
+		{"Cline", "Cline/3", "", title, "", false, true, 200, "msg_1"},
+		{"Roo Code", "Roo-Code/3", "", title, "", false, true, 200, "msg_1"},
+		{"OpenCode", "opencode/1", "", strings.Replace(main, "get_weather", "read", 1), "", false, true, 200, `"name":"read"`},
+		{"Anthropic SDK", "Anthropic/Python 0.72", "", title, rt.KindAnthropic, false, true, 200, "msg_1"},
+		{"SDK API only", "Anthropic/JS 0.63", "", title, rt.KindAnthropic, true, false, 200, "answer to: Generate a title"},
+		{"no user agent", "", "", title, "", false, true, 200, "msg_1"},
+		{"not official", "other-claude-cli/1", "", title, "", false, true, 200, "msg_1"},
+		{"guarded", "cline/3", "", strings.Replace(title, "{", `{"safeguards":[{"type":"dangerous_tool_use","classifier_context":{}}],`, 1), "", false, false, 200, "msg_1"},
+		{"historical tool no longer declared", "Cline/3", "", strings.Replace(title, `"messages":[`, `"messages":[{"role":"assistant","content":[{"type":"tool_use","name":"old","id":"toolu_old","input":{}}]},`, 1), "", false, false, 200, "msg_1"},
+		{"native history", "opencode/1", "", strings.Replace(title, `"messages":[`, `"messages":[{"role":"assistant","content":[{"type":"server_tool_use","name":"web_search","id":"srvtoolu_1","input":{}}]},`, 1), "", false, false, 200, "msg_1"},
+		{"citations", "Anthropic/JS 1", "", strings.Replace(title, `"hello"`, `[{"type":"text","text":"hello","citations":[]}]`, 1), "", false, false, 200, "msg_1"},
+		{"VS Code product", "Claude-VSCode/2", "", title, "", false, false, 200, "msg_1"},
+		{"unrelated attribution", cli, "other-product/1", title, rt.KindAnthropic, false, false, 200, "msg_1"},
+		{"unknown model", dsh, "", strings.Replace(title, model, "unknown", 1), "", false, false, 404, "not available"},
+		{"structured output stays native", "Anthropic/JS 1", "", strings.Replace(title, "{", `{"output_config":{"format":{"type":"json_schema","schema":{"type":"object"}}},`, 1), "", false, false, 200, "msg_1"},
+		{"context edits stay native", dsh, "", strings.Replace(title, "{", `{"context_management":{"edits":[]},`, 1), "", false, false, 200, "msg_1"},
+		{"server tool stays native", dsh, "", strings.Replace(title, "{", `{"tools":[{"type":"web_search_20250305","name":"web_search"}],`, 1), "", false, false, 200, "msg_1"},
+		{"native tool result", dsh, "", strings.Replace(title, `"hello"`, `[{"type":"tool_result","tool_use_id":"toolu_old","content":"ok"}]`, 1), "", false, false, 200, "msg_1"},
+		{"forced tool", dsh, "", strings.Replace(title, "{", `{"tool_choice":{"type":"any"},`, 1), "", false, false, 200, "msg_1"},
+		{"strict tool", dsh, "", strings.Replace(main, `"name":"get_weather"`, `"name":"read","strict":true`, 1), "", false, false, 200, "msg_1"},
+		{"deferred tool", dsh, "", strings.Replace(main, `"name":"get_weather"`, `"name":"read","defer_loading":true`, 1), "", false, false, 200, "msg_1"},
+		{"cache hint", dsh, "", strings.Replace(title, "{", `{"cache_control":{"type":"ephemeral"},`, 1), "", false, true, 200, "msg_1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv, h := newServer(t, httpapi.Config{Verifier: acceptingVerifier()})
+			srv, h := newServer(t, httpapi.Config{Verifier: acceptingVerifier(), MessagesSessions: discardingStore{}})
 			if !tc.apiOnly {
 				sub := nativeSnapshot("subscription", model, true)
 				sub.Descriptor.Kind = rt.KindClaude
@@ -49,11 +71,18 @@ func TestHarnessMessagesRouting(t *testing.T) {
 				handle := messagesEventsHandler(events, nil, nil)
 				connectNode(t, h, "cli", "subscription", sub, func(req *tunnelv1.RequestHeaders, body [][]byte, reply func(*tunnelv1.AgentFrame) error) error {
 					got, err := tunnelwire.UnmarshalMessagesRequest(req.Payload)
-					if err != nil || !got.Native || len(got.Headers) != 0 || strings.Contains(string(got.JSON), "private-marker") {
+					if err != nil || len(got.Headers) != 0 || strings.Contains(string(got.JSON), "private-marker") {
 						return errors.New("caller metadata or headers reached the subscription")
 					}
-					if strings.Contains(tc.body, `"tools"`) {
-						for _, want := range []string{`"name":"read"`, `"system":"custom"`, `"type":"adaptive"`, `"effort":"high"`} {
+					guarded := strings.Contains(tc.body, `"safeguards"`)
+					if guarded != strings.Contains(string(got.JSON), `"safeguards"`) || got.Native != (!tc.bridge && !guarded) {
+						return errors.New("wrong Claude execution path or lost safeguards")
+					}
+					if tc.bridge && (strings.Contains(string(got.JSON), "aisw_chat_completions") || strings.Contains(string(got.JSON), "cache_control")) {
+						return errors.New("unexpected Chat marker or cache policy")
+					}
+					if tc.bridge && strings.Contains(tc.body, `"tools"`) {
+						for _, want := range []string{`"name":"read"`, `"system":"custom"`, `"type":"enabled"`, `"effort":"high"`} {
 							if !strings.Contains(string(got.JSON), want) {
 								return errors.New("subscription lost tool or inference fields")
 							}
@@ -74,9 +103,9 @@ func TestHarnessMessagesRouting(t *testing.T) {
 			}
 			input := tc.body
 			if !tc.apiOnly {
-				input = strings.Replace(input, "{", `{"metadata":{"user_id":"private-marker"},`, 1)
+				input = strings.Replace(input, "{", `{"metadata":{"user_id":"private-marker","aisw_chat_completions":true},`, 1)
 			}
-			req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/messages", strings.NewReader(input))
+			req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/messages?beta=true", strings.NewReader(input))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -100,6 +129,50 @@ func TestHarnessMessagesRouting(t *testing.T) {
 				t.Fatalf("status %d, retry %q, response %s", resp.StatusCode, resp.Header.Get("Retry-After"), clip(string(b)))
 			}
 		})
+	}
+}
+
+func TestHarnessRateLimitDoesNotSwitchPaths(t *testing.T) {
+	for _, native := range []bool{false, true} {
+		var logs strings.Builder
+		cfg := httpapi.Config{Verifier: acceptingVerifier(), Logger: slog.New(slog.NewJSONHandler(&logs, nil))}
+		reason := "no_session_store"
+		if !native {
+			cfg.MessagesSessions = discardingStore{}
+			reason = "claude_bridge"
+		}
+		srv, h := newServer(t, cfg)
+		sub := nativeSnapshot("subscription", "claude-opus-5-5", true)
+		sub.Descriptor.Kind = rt.KindClaude
+		var calls atomic.Int32
+		connectNode(t, h, "cli", "subscription", sub, func(req *tunnelv1.RequestHeaders, _ [][]byte, _ func(*tunnelv1.AgentFrame) error) error {
+			calls.Add(1)
+			got, err := tunnelwire.UnmarshalMessagesRequest(req.Payload)
+			if err != nil || got.Native != native {
+				return errors.New("wrong Claude execution path")
+			}
+			return &gatewaytest.WireError{Code: string(rt.ErrorRateLimited), Message: rt.ClaudeTemporaryLimit, Retryable: true}
+		})
+		req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/messages", strings.NewReader(`{"model":"claude-opus-5-5","max_tokens":128,"messages":[{"role":"user","content":"hello"}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("X-API-Key", goodKey)
+		req.Header.Set("User-Agent", "deepseek-harness/0.3.0-rc.2 private-marker")
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		srv.Close()
+		if !strings.Contains(logs.String(), `"reason":"`+reason+`"`) || strings.Contains(logs.String(), "private-marker") {
+			t.Fatalf("missing route reason %q or leaked client information", reason)
+		}
+		if err != nil || resp.StatusCode != 429 || !strings.Contains(string(data), "rate_limit_error") || calls.Load() != 1 {
+			t.Fatalf("native=%t: calls=%d, HTTP %d, result=%s err=%v", native, calls.Load(), resp.StatusCode, data, err)
+		}
 	}
 }
 
@@ -130,7 +203,14 @@ func TestHarnessOtherEndpointsUseSubscription(t *testing.T) {
 			sub := nativeSnapshot("subscription", "claude-x", true)
 			sub.Descriptor.Kind = rt.KindClaude
 			events, _, _, _ := nativeScenario(1)
-			handler := messagesEventsHandler(events, nil, nil)
+			eventsHandler := messagesEventsHandler(events, nil, nil)
+			handler := func(req *tunnelv1.RequestHeaders, body [][]byte, reply func(*tunnelv1.AgentFrame) error) error {
+				got, err := tunnelwire.UnmarshalMessagesRequest(req.Payload)
+				if err != nil || got.Native {
+					return errors.New("expected CLI bridge")
+				}
+				return eventsHandler(req, body, reply)
+			}
 			want := "toolu_1"
 			if strings.HasSuffix(path, "count_tokens") {
 				// Only runtimes explicitly advertising token counting are eligible.

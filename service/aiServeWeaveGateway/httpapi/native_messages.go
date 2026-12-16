@@ -172,13 +172,19 @@ func (h *handlers) nativeMessages(w http.ResponseWriter, r *http.Request, req an
 		h.nativeMessagesOutput(w, r, req, raw, start, nil, false, nil)
 		return
 	}
+	// Select the CLI path once, before dispatch. Never replay a rejected turn.
+	// 在首次派发前选择执行路径，收到拒绝后不切换路径重放。
 	if passthrough {
-		var claudeJSON json.RawMessage
-		if identity, ok := IdentityFrom(r.Context()); ok && applyClaudePromptCache(document, identity.ClaudePromptCacheTTL) {
-			claudeJSON = encodePromptCacheJSON(document)
+		bridge, reason := h.preferClaudeBridge(r, req, document)
+		h.logger.Info("Messages route", "request_id", requestIDFrom(r.Context()), "bridge", bridge, "reason", reason)
+		if !bridge {
+			var claudeJSON json.RawMessage
+			if identity, ok := IdentityFrom(r.Context()); ok && applyClaudePromptCache(document, identity.ClaudePromptCacheTTL) {
+				claudeJSON = encodePromptCacheJSON(document)
+			}
+			h.nativeMessagesOutput(w, r, req, raw, start, nil, true, claudeJSON)
+			return
 		}
-		h.nativeMessagesOutput(w, r, req, raw, start, nil, true, claudeJSON)
-		return
 	}
 	if len(req.Thinking) > 0 {
 		reasoning, err := reasoningFromAnthropic(req.Thinking, anthropicOutputEffort(req.OutputConfig))
@@ -197,6 +203,11 @@ func (h *handlers) nativeMessages(w http.ResponseWriter, r *http.Request, req an
 		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
 	}
+	// The public Messages bridge owns its cache. Only the Chat converter
+	// can supply the internal Chat continuation marker.
+	// 桥接由 CLI 管理缓存，内部 Chat 续接标记只能由 Chat 转换器设置。
+	delete(document, "cache_control")
+	delete(document, "metadata")
 	raw, _ = json.Marshal(document)
 	h.nativeMessagesOutput(w, r, req, raw, start, nil, false, nil)
 }

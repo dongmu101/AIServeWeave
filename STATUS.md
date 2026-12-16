@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Claude 订阅的 Messages 兼容性（2026-12-16）
+
+[Gateway](service/aiServeWeaveGateway/README.md#claude-cli-订阅的执行路径) 为普通第三方客户端和 SDK 优先选用 Claude CLI 桥接，保留官方客户端及原生专属能力的原有路径。支持桥接且已配置共享会话存储的部署只需更新 Gateway。本地模拟测试通过，未部署，真实订阅的主请求、标题和工具续接待验收。
+
 ## 隧道心跳与推理分开建连（2026-12-15）
 
 更新 [Agent](service/aiServeWeaveAgent/README.md#隧道连接) 即可拆分控制和推理连接。Gateway 另修复控制会话退出时的接收协程泄漏。已通过本机 mTLS 故障注入，未部署，生产 VS Code 多图请求待验收。
