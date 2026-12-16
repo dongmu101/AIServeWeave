@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Claude Code Agent 一对多别名（2026-12-16）
+
+[模型别名](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#模型别名) 支持字符串及非空列表。仅需升级 Agent。配置读写、设置页保存、本机 Claude Code CLI 与模拟上游的 Gateway 隧道测试已通过，覆盖模型列表、Chat 和原生 Messages。未部署，未调用真实上游。
+
 ## Claude Code Agent 模型自我介绍（2026-12-16）
 
 [模型自我介绍](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#模型自我介绍) 使用公开别名，保留实际上游模型。仅需升级 Agent。本机 Claude Code 与模拟 TLS 上游已验证提示词和模型映射。未部署，真实模型回复待验收。

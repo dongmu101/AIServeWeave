@@ -313,7 +313,7 @@ func TestGeminiImageConfigRoundTrip(t *testing.T) {
 }
 
 func TestClaudeCodeAgentSettingsRoundTrip(t *testing.T) {
-	cfg := &agentconfig.Config{Runtimes: []agentconfig.RuntimeConfig{{ID: "local", Kind: "claude_code_agent", Models: "deepseek-flash", ModelAliases: map[string]string{"deepseek-flash": "7x-ops-Flash"}, AgentMaxTurns: 6, AgentImage: "custom:local", APIKey: "fixture"}}}
+	cfg := &agentconfig.Config{Runtimes: []agentconfig.RuntimeConfig{{ID: "local", Kind: "claude_code_agent", Models: "deepseek-flash", ModelAliases: map[string][]string{"deepseek-flash": {"7x-ops-Flash", "7x-ops-Fast"}}, AgentMaxTurns: 6, AgentImage: "custom:local", APIKey: "fixture"}}}
 	next := parseRuntimes(formValuesFromConfig(cfg).Runtimes)
 	keepFileOnlyRuntimeFields(next, cfg.Runtimes)
 	if err := applyAPIKeys(next, url.Values{}); err != nil {
@@ -363,7 +363,7 @@ func TestInlineKeySettings(t *testing.T) {
 
 func TestNativeClaudeSettings(t *testing.T) {
 	for _, mode := range []string{"native", "docker", ""} {
-		cfg := &agentconfig.Config{Runtimes: []agentconfig.RuntimeConfig{{ID: "deepseek-agent", Kind: "claude_code_agent", AgentMode: mode, APIKey: "yaml-fixture", Models: "deepseek-flash deepseek-pro", ModelAliases: map[string]string{"deepseek-flash": "7x-ops-Flash"}}}}
+		cfg := &agentconfig.Config{Runtimes: []agentconfig.RuntimeConfig{{ID: "deepseek-agent", Kind: "claude_code_agent", AgentMode: mode, APIKey: "yaml-fixture", Models: "deepseek-flash deepseek-pro", ModelAliases: map[string][]string{"deepseek-flash": {"7x-ops-Flash", "7x-ops-Fast"}}}}}
 		path := filepath.Join(t.TempDir(), "agent.yaml")
 		next := formValuesFromConfig(cfg).toConfig()
 		keepFileOnlyRuntimeFields(next.Runtimes, cfg.Runtimes)

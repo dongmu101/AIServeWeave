@@ -21,7 +21,7 @@ func nativeTestRuntime(t *testing.T, handler http.HandlerFunc) *Runtime {
 	t.Helper()
 	server := httptest.NewTLSServer(handler)
 	t.Cleanup(server.Close)
-	cfg := runtime.Config{ID: "deepseek-agent", Kind: runtime.KindClaudeCodeAgent, AgentMode: "native", BaseURL: server.URL + "/anthropic", APIKey: "private-native-test-key", Models: []string{"deepseek-flash"}, ModelAliases: map[string]string{"deepseek-flash": "7x-ops-Flash"}}
+	cfg := runtime.Config{ID: "deepseek-agent", Kind: runtime.KindClaudeCodeAgent, AgentMode: "native", BaseURL: server.URL + "/anthropic", APIKey: "private-native-test-key", Models: []string{"deepseek-flash"}, ModelAliases: map[string][]string{"deepseek-flash": {"7x-ops-Flash"}}}
 	rt, err := New(cfg, runtime.Dependencies{Clock: runtime.NewSystemClock(), HTTPClient: server.Client()})
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +66,7 @@ func TestNativeAgentInstalledCLI(t *testing.T) {
 	r := nativeTestRuntime(t, func(w http.ResponseWriter, req *http.Request) {
 		b, _ := io.ReadAll(req.Body)
 		body := object(b)
-		if req.URL.Path != "/anthropic/v1/messages" || req.Header.Get("Authorization") != "Bearer private-native-test-key" || str(body, "model") != "deepseek-flash" || bytes.Contains(b, []byte("private-native-test-key")) || !bytes.Contains(b, []byte("native-test-prompt")) || !bytes.Contains(b, []byte("当前模型别名为 **7x-ops-Flash**")) {
+		if req.URL.Path != "/anthropic/v1/messages" || req.Header.Get("Authorization") != "Bearer private-native-test-key" || str(body, "model") != "deepseek-flash" || bytes.Contains(b, []byte("private-native-test-key")) || !bytes.Contains(b, []byte("native-test-prompt")) || !bytes.Contains(b, []byte("当前会话的公开模型 ID 是 **7x-ops-Flash**")) {
 			t.Error("incorrect upstream request")
 		}
 		if raw := body["tools"]; len(raw) > 0 && string(raw) != "[]" {

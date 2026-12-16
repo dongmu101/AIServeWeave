@@ -217,7 +217,7 @@ type Config struct {
 	AgentImage    string
 	AgentMaxTurns int
 	// ModelAliases maps upstream IDs to the exact IDs advertised by this local Agent.
-	ModelAliases map[string]string
+	ModelAliases map[string][]string
 	// ReasoningParser names a fallback that splits reasoning out of the
 	// reply text for a backend that leaves it inline: ReasoningParserThinkTags
 	// or ReasoningParserThinkTagsPrefilled. Empty means none. It never

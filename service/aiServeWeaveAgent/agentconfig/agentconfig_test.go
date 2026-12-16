@@ -201,7 +201,7 @@ func TestModelAliases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Runtimes[0].ModelAliases["DeepSeek-Flash"] != "7x-ops-Flash" {
+	if !reflect.DeepEqual(cfg.Runtimes[0].ModelAliases["DeepSeek-Flash"], []string{"7x-ops-Flash"}) {
 		t.Fatal("model spelling lost")
 	}
 	if err := Save(path, cfg); err != nil {
@@ -211,7 +211,26 @@ func TestModelAliases(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(again.Runtimes, cfg.Runtimes) {
 		t.Fatalf("round trip: %v", err)
 	}
-	for _, bad := range []string{"{missing: other}", "{pro: default}", "{pro: 'bad alias'}", "{pro: ''}", "{pro: 123}", "{pro: x, DeepSeek-Flash: x}", "{DeepSeek-Flash: pro-agent}", "[foo]"} {
+	cfg, err = read("\n      DeepSeek-Flash:\n        - claude-opus-5-5\n        - claude-sonnet-5-5\n      pro: Pro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]string{"DeepSeek-Flash": {"claude-opus-5-5", "claude-sonnet-5-5"}, "pro": {"Pro"}}
+	if !reflect.DeepEqual(cfg.Runtimes[0].ModelAliases, want) {
+		t.Fatalf("mixed aliases: %v", cfg.Runtimes[0].ModelAliases)
+	}
+	if err := Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	again, err = Load(path)
+	if err != nil || !reflect.DeepEqual(again.Runtimes, cfg.Runtimes) {
+		t.Fatalf("list round trip: %v", err)
+	}
+	for _, bad := range []string{
+		"{pro: []}", "{pro: [a, a]}", "{pro: [a, 3]}", "{pro: [a, default]}",
+		"{pro: [x,y], DeepSeek-Flash: y}", "{pro: 'x,y'}", "{missing: other}", "{pro: default}", "{pro: 'bad alias'}", "{pro: ''}", "{pro: 123}",
+		"{pro: x, DeepSeek-Flash: x}", "{DeepSeek-Flash: pro-agent}", "[foo]",
+	} {
 		if _, err := read(bad); err == nil {
 			t.Errorf("accepted %s", bad)
 		}

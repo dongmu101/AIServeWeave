@@ -458,7 +458,7 @@ func keepFileOnlyRuntimeFields(next, saved []agentconfig.RuntimeConfig) {
 				for _, model := range next[i].Models.IDs() {
 					if alias, ok := old.ModelAliases[model]; ok {
 						if next[i].ModelAliases == nil {
-							next[i].ModelAliases = map[string]string{}
+							next[i].ModelAliases = map[string][]string{}
 						}
 						next[i].ModelAliases[model] = alias
 					}

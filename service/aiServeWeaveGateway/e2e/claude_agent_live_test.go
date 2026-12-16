@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -137,7 +138,7 @@ func TestNativeClaudeAgentAliasThroughTunnel(t *testing.T) {
 }
 
 func testClaudeAgentAliasThroughTunnel(t *testing.T, mode string) {
-	const public = "7x-ops-Flash"
+	aliases := []string{"claude-opus-5-5", "claude-sonnet-5-5"}
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		var data struct{ Model string }
 		if json.NewDecoder(req.Body).Decode(&data) != nil || data.Model != "deepseek-flash" {
@@ -161,7 +162,7 @@ func testClaudeAgentAliasThroughTunnel(t *testing.T, mode string) {
 	f := newFleetWithBackend(t, 1, runtime.KindClaudeCodeAgent, func(cfg runtime.Config, deps runtime.Dependencies) (runtime.Runtime, error) {
 		cfg.AgentMode = mode
 		cfg.BaseURL = provider.URL
-		cfg.ModelAliases = map[string]string{"deepseek-flash": public}
+		cfg.ModelAliases = map[string][]string{"deepseek-flash": aliases}
 		deps.HTTPClient = provider.Client()
 		return cliagent.New(cfg, deps)
 	})
@@ -178,12 +179,17 @@ func testClaudeAgentAliasThroughTunnel(t *testing.T, mode string) {
 	}
 	defer resp.Body.Close()
 	var list struct{ Data []struct{ ID string } }
-	if json.NewDecoder(resp.Body).Decode(&list) != nil || len(list.Data) != 1 || list.Data[0].ID != public {
+	if json.NewDecoder(resp.Body).Decode(&list) != nil || len(list.Data) != len(aliases) {
 		t.Fatalf("unexpected model list: %+v", list)
 	}
-	msg, reason := postAgentChat(t, server.URL, "fixture", public, []claudeChatMessage{{Role: "user", Content: "check"}}, nil, false, 200, false)
-	if msg.Content != "alias confirmed" || reason != "stop" {
-		t.Fatalf("unexpected reply: %+v", msg)
+	for _, alias := range aliases {
+		if !slices.ContainsFunc(list.Data, func(m struct{ ID string }) bool { return m.ID == alias }) {
+			t.Fatalf("missing %s in model list: %+v", alias, list)
+		}
+		msg, reason := postAgentChat(t, server.URL, "fixture", alias, []claudeChatMessage{{Role: "user", Content: "check"}}, nil, false, 200, false)
+		if msg.Content != "alias confirmed" || reason != "stop" {
+			t.Fatalf("unexpected reply for %s: %+v", alias, msg)
+		}
 	}
 }
 
@@ -251,6 +257,9 @@ func testClaudeAgentAPIRoutes(t *testing.T, mode string) {
 			if len(body.Tools) != 1 || body.Tools[0].Name != "Bash" || bytes.Contains(b, []byte("workspace-check")) {
 				t.Error("caller tools mixed with local tools")
 			}
+			if bytes.Contains(b, []byte("native-check")) && !bytes.Contains(b, []byte("当前会话的公开模型 ID 是 **7x-ops-Fast**")) {
+				t.Error("native prompt lost the selected alias")
+			}
 			if bytes.Contains(b, []byte("native-check")) && (req.Header.Get("Anthropic-Beta") != "test-beta" || !bytes.Contains(b, []byte("native-doc"))) {
 				t.Error("native selectors or document lost")
 			}
@@ -267,7 +276,7 @@ func testClaudeAgentAPIRoutes(t *testing.T, mode string) {
 	f := newFleetWithBackend(t, 1, runtime.KindClaudeCodeAgent, func(cfg runtime.Config, deps runtime.Dependencies) (runtime.Runtime, error) {
 		cfg.AgentMode = mode
 		cfg.BaseURL = provider.URL
-		cfg.ModelAliases = map[string]string{"deepseek-flash": "7x-ops-Flash"}
+		cfg.ModelAliases = map[string][]string{"deepseek-flash": {"7x-ops-Flash", "7x-ops-Fast"}}
 		deps.HTTPClient = provider.Client()
 		return cliagent.New(cfg, deps)
 	})
@@ -328,13 +337,13 @@ func testClaudeAgentAPIRoutes(t *testing.T, mode string) {
 			t.Fatal(responses)
 		}
 	}
-	native := post("messages", `{"model":"7x-ops-Flash","max_tokens":100,"system":"native-check","messages":[{"role":"user","content":[{"type":"document","source":{"type":"text","media_type":"text/plain","data":"native-doc"}}]}],"tools":[{"name":"Bash","input_schema":{"type":"object"}}]}`)
-	for _, want := range []string{"7x-ops-Flash", "tool_use", "tool_1", `"x":1`} {
+	native := post("messages", `{"model":"7x-ops-Fast","max_tokens":100,"system":"native-check","messages":[{"role":"user","content":[{"type":"document","source":{"type":"text","media_type":"text/plain","data":"native-doc"}}]}],"tools":[{"name":"Bash","input_schema":{"type":"object"}}]}`)
+	for _, want := range []string{"7x-ops-Fast", "tool_use", "tool_1", `"x":1`} {
 		if !strings.Contains(native, want) {
 			t.Fatal(native)
 		}
 	}
-	streamed := post("messages", `{"model":"7x-ops-Flash","max_tokens":100,"stream":true,"messages":[{"role":"user","content":"go"},{"role":"assistant","content":[{"type":"tool_use","id":"tool_1","name":"Bash","input":{"x":1}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool_1","content":"client-value"}]}]}`)
+	streamed := post("messages", `{"model":"7x-ops-Fast","max_tokens":100,"stream":true,"messages":[{"role":"user","content":"go"},{"role":"assistant","content":[{"type":"tool_use","id":"tool_1","name":"Bash","input":{"x":1}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool_1","content":"client-value"}]}]}`)
 	if !strings.Contains(streamed, "accepted") || !strings.Contains(streamed, "message_stop") {
 		t.Fatal(streamed)
 	}

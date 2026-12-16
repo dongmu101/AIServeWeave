@@ -45,10 +45,13 @@ runtimes:
   #   kind: claude_code_agent
   #   agent_mode: native
   #   base_url: https://api.deepseek.com/anthropic
-  #   # api_key: "sk-REPLACE-ME"  # 可选，勿提交真实 Key
+  #   api_key: "REPLACE_WITH_YOUR_KEY"  # 必填，勿提交真实 Key
   #   models: [deepseek-flash]
   #   model_aliases:
-  #     deepseek-flash: 7x-ops-Flash
+  #     # 单个别名也可写成 deepseek-flash: 7x-ops-Flash
+  #     deepseek-flash:
+  #       - 7x-ops-Flash
+  #       - 7x-ops-Fast
   #   # agent_image: aisw-claude-code:local  # 仅 Docker 模式
   #   agent_max_turns: 12
 

@@ -288,11 +288,11 @@ type RuntimeConfig struct {
 	// accepted spellings.
 	// Models 为无法列出自身模型的托管端点声明模型目录；设置后以它为准。可接受的
 	// 写法见 ModelList。
-	Models        ModelList         `yaml:"models,omitempty"`
-	ModelAliases  map[string]string `yaml:"model_aliases,omitempty"`
-	AgentMode     string            `yaml:"agent_mode,omitempty"`
-	AgentImage    string            `yaml:"agent_image,omitempty"`
-	AgentMaxTurns int               `yaml:"agent_max_turns,omitempty"`
+	Models        ModelList           `yaml:"models,omitempty"`
+	ModelAliases  map[string][]string `yaml:"model_aliases,omitempty"`
+	AgentMode     string              `yaml:"agent_mode,omitempty"`
+	AgentImage    string              `yaml:"agent_image,omitempty"`
+	AgentMaxTurns int                 `yaml:"agent_max_turns,omitempty"`
 	// ReasoningParser is runtime.Config.ReasoningParser: "think_tags" or
 	// "think_tags_prefilled" splits inline <think> reasoning out of the
 	// replies of an OpenAI-compatible backend that does not separate it
@@ -390,9 +390,19 @@ func modelConfigHook(from, to reflect.Type, data any) (any, error) {
 		if !ok {
 			return nil, fmt.Errorf("model_aliases must be a mapping")
 		}
-		for _, value := range aliases {
-			if _, ok := value.(string); !ok {
-				return nil, fmt.Errorf("model_aliases values must be strings")
+		for model, value := range aliases {
+			// Wrap scalars before Viper's comma-separated slice hook runs.
+			switch names := value.(type) {
+			case string:
+				aliases[model] = []string{names}
+			case []any:
+				for _, name := range names {
+					if _, ok := name.(string); !ok {
+						return nil, fmt.Errorf("model_aliases entries must be strings")
+					}
+				}
+			default:
+				return nil, fmt.Errorf("model_aliases values must be strings or lists of strings")
 			}
 		}
 		return data, nil
@@ -441,7 +451,7 @@ func (rc *RuntimeConfig) resolveAliases() error {
 			byKey[key] = id
 		}
 	}
-	aliases := make(map[string]string, len(rc.ModelAliases))
+	aliases := make(map[string][]string, len(rc.ModelAliases))
 	for name, alias := range rc.ModelAliases {
 		id := byKey[strings.ToLower(name)]
 		if _, duplicate := aliases[id]; id == "" || duplicate {
@@ -547,7 +557,15 @@ func Save(path string, cfg *Config) error {
 			if err := rc.resolveAliases(); err != nil {
 				return fmt.Errorf("agentconfig: runtime %q: %w", rc.ID, err)
 			}
-			entry["model_aliases"] = rc.ModelAliases
+			aliases := make(map[string]any, len(rc.ModelAliases))
+			for model, names := range rc.ModelAliases {
+				if len(names) == 1 {
+					aliases[model] = names[0]
+				} else {
+					aliases[model] = names
+				}
+			}
+			entry["model_aliases"] = aliases
 		}
 		if rc.AgentMode != "" {
 			entry["agent_mode"] = rc.AgentMode

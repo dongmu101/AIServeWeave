@@ -542,7 +542,7 @@ runtimes:
 - `id` 非空且在单个 Agent 内唯一。
 - `kind` 只能是已注册值之一：本地服务（vllm、sglang、trtllm、tokenspeed、ollama、comfyui）、本地 CLI（codex、claude、claude_code_agent、grok、opencode、cursor、codebuddy、qoder、pi、antigravity、gemini-cli）或托管供应商（openai、gemini、deepseek、kimi、qwen、zhipu、minimax、openai_compatible、anthropic、anthropic_compatible）。
 - HTTP 后端的 `base_url` 只允许 `http` 或 `https`，拒绝 URL userinfo、query 和 fragment。[Claude Code Agent](../../service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md) 使用本地声明的 HTTPS 端点、Key 和模型。其余本地 CLI 种类的 `base_url`、API Key、Headers 和 TLS 均必须为空，默认探测期限为 60 秒；实现分别位于 `service/aiServeWeaveAgent/codexcli`、`service/aiServeWeaveAgent/claudecode`、`service/aiServeWeaveAgent/cliagent` 和 `service/aiServeWeaveAgent/geminicli`，不会链入 Gateway。托管供应商（`Kind.IsHosted`）的 `base_url` 留空时取 `DefaultBaseURL`（两种 compatible 必填），默认探测期限为 10 秒；实现位于 `runtime/hosted` 与 `runtime/anthropic`，只由 Agent 注册，且 ID 必须在 Agent 本地声明、下发配置的 `base_url` 必须与本地声明一致（Agent 始终使用本地的端点、Key、Headers 与 TLS），否则拒绝创建。
-- `claude_code_agent` 的 `agent_mode` 默认为 `docker`，`native` 直接启动宿主机 CLI 并禁用本机工具。模式只取 Agent 本地声明。默认并发 8，Chat、调用方工具和原生 Messages 共用名额。可用本机 `model_aliases` 将上游 ID 映射为发布 ID，未映射项仍追加 `-agent`。
+- `claude_code_agent` 的 `agent_mode` 默认为 `docker`，`native` 直接启动宿主机 CLI 并禁用本机工具。模式只取 Agent 本地声明。默认并发 8，Chat、调用方工具和原生 Messages 共用名额。本机 [`model_aliases`](../../service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#模型别名) 可为每个上游指定一个字符串或一组公开 ID。Go 字段 `Config.ModelAliases` 使用 `map[string][]string`。未映射项仍追加 `-agent`，展开后最多 256 个公开 ID。
 - `models` 对 `claude_code_agent` 必填，对其他运行时是可选的本地模型目录声明：每项非空、不超过 256 字节且不重复；设置后以它为准，端点没有模型列表路由（404/405）时也能发布。
 - 路径前缀允许存在，但 URL 拼接必须保留前缀，不能用字符串直接相加。
 - 自定义 Header 禁止覆盖 `Host`、`Content-Length`、hop-by-hop headers 和 Agent 链路追踪头。

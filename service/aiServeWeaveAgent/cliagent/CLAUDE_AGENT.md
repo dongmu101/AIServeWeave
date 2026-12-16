@@ -66,11 +66,11 @@ curl "$GATEWAY_URL/v1/chat/completions" \
 
 ## 模型自我介绍
 
-普通 Chat 和 Responses 经过 Claude Code 时，Agent 在提示词中使用公开模型 ID。以 `deepseek-flash` 映射为 `7x-ops-Flash` 为例，询问“你是什么模型”时，建议回复“我是通过 Claude Code 提供服务的，当前模型别名为 **7x-ops-Flash**。”
+询问“你的模型 ID 是什么”时，Agent 提示模型只用一句话介绍本次请求选中的公开 ID。例如选择 `7x-ops-Flash` 时，建议回复“当前会话的公开模型 ID 是 **7x-ops-Flash**。”同一上游有多个别名时，提示词只使用本次选中的名称。
 
-原生 Messages、调用方工具等直连请求跳过 CLI。配置了 `model_aliases` 时，Agent 在原有 `system` 文本或内容块后追加别名说明，保留原始内容和缓存标记。提示词会增加少量输入 token。直连时建议仅说明当前模型别名。
+普通 Chat 和 Responses 在 CLI 提示词中加入这条说明。原生 Messages、调用方工具等直连请求配置了 `model_aliases` 时，在原有 `system` 文本或内容块后追加说明，保留原始内容和缓存标记。
 
-别名不改变上游请求的模型。明确询问实际底层模型时，提示词要求区分真实模型与别名。回复由模型生成，措辞可能变化。
+公开 ID 仅用于标识服务对外发布的模型。别名不改变实际推理模型。提示词引导模型省略实现细节，回复仍由模型生成，无法保证固定措辞或隐藏所有上游信息。
 
 ## 接口和工具执行位置
 
@@ -131,10 +131,27 @@ attachments:
 
 ## 模型别名
 
-`model_aliases` 是仅适用于 `claude_code_agent` 的可选 YAML 映射。左侧填 `models` 中的上游模型 ID，右侧填要发布的完整名称。Agent 保留别名的大小写，调用 Claude Code 和上游时使用左侧的真实 ID。未指定别名的模型沿用 `<上游 ID>-agent`。每个模型只发布一个名称。设置页保存时保留仍在列表中的模型别名。
+`claude_code_agent` 支持将一个上游模型发布为多个名称。在 `model_aliases` 中，每个上游 ID 只写一次。单个别名可继续写成字符串，多个别名写成 YAML 列表。同一运行时的不同上游可以分别使用字符串和列表。
 
-- 别名需与同一运行时的其他公开名称（含默认名称）互不重复。未知上游、空名称、含空格或保留名 `default` 会导致配置校验失败。YAML 映射键忽略大小写，不能用别名区分仅大小写不同的上游 ID。
-- 如已启用 Gateway 路由表，在 Console 的「模型路由」把「运行时模型」更新为 `7x-ops-Flash`。要保留同名对外 ID，「模型别名」也填 `7x-ops-Flash`。按最终对外名称检查授权和价格。未启用路由表时无需新增路由。
+```yaml
+runtimes:
+  - id: claude
+    kind: claude_code_agent
+    agent_mode: native
+    api_key: "REPLACE_WITH_YOUR_KEY"
+    models: [deepseek-flash]
+    model_aliases:
+      deepseek-flash:
+        - claude-opus-5-5
+        - claude-sonnet-5-5
+```
+
+以上两个名称都是 `deepseek-flash` 的公开别名。它们使用同一个上游、API Key 和运行时并发额度。Agent 按本次请求选中的名称返回模型 ID 并生成自我介绍提示，调用 Claude Code 和上游时使用真实 ID。别名不会改变模型能力。
+
+- **单个名称**可写为 `deepseek-flash: 7x-ops-Flash`。未指定别名时发布 `<上游 ID>-agent`。指定别名后只发布列出的名称。如需保留原来的默认名称，也要把它写入列表。
+- **校验**要求上游 ID 已列在 `models` 中，且能忽略大小写唯一匹配。公开名称保留大小写，同一运行时内不能重复，包括与其他模型默认名称冲突。列表不能为空，名称必须是非空字符串，不能含空格或使用保留名 `default`。展开后每个运行时最多发布 256 个名称。
+- **配置与升级**只需更新 Agent。旧版 Agent 无法解析列表，请先升级再修改 YAML。设置页保存时会保留仍在模型列表中的全部别名。修改配置文件后可发送 `SIGHUP` 热重载运行时。
+- **Gateway 路由**未启用路由表时，用有权限的调用凭据查询 `/v1/models` 即可核对两个名称。启用路由表时，在 Console 的「模型路由」为每个名称分别配置对应的「运行时模型」。若希望客户端看到同名 ID，将「模型别名」也设为对应名称。按最终对外名称检查授权和价格。
 
 ## Docker 模式的工具、技能和记忆
 

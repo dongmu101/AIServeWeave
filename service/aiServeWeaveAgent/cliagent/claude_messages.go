@@ -50,12 +50,11 @@ func validateCallerTools(req runtime.ChatRequest) error {
 }
 
 // Direct calls bypass the CLI transcript. Keep caller blocks and cache markers intact.
-func (r *Runtime) addDirectIdentity(doc map[string]json.RawMessage, model string) {
-	alias := r.cfg.ModelAliases[model]
-	if alias == "" {
+func (r *Runtime) addDirectIdentity(doc map[string]json.RawMessage, publicID string) {
+	if _, ok := r.cfg.ModelAliases[r.upstreams[publicID]]; !ok {
 		return
 	}
-	hint := agentIdentity(alias, false)
+	hint := agentIdentity(publicID)
 	raw := doc["system"]
 	var text string
 	if len(raw) == 0 || json.Unmarshal(raw, &text) == nil {
@@ -77,7 +76,7 @@ func (r *Runtime) callerChat(ctx context.Context, model string, req runtime.Chat
 	if err != nil {
 		return ErrRequest
 	}
-	r.addDirectIdentity(doc, model)
+	r.addDirectIdentity(doc, req.Model)
 	resp, err := r.postMessages(ctx, model, doc, runtime.MessagesRequest{})
 	if err != nil {
 		return err
@@ -152,7 +151,7 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 		if err := r.nativeDocuments(ctx, messages, doc); err != nil {
 			return err
 		}
-		r.addDirectIdentity(doc, model)
+		r.addDirectIdentity(doc, req.Model)
 		resp, err := r.postMessages(ctx, model, doc, req)
 		if err != nil {
 			return err
