@@ -65,7 +65,7 @@ func TestNativeStreamFailureStages(t *testing.T) {
 			}
 			base := h.Clock.PendingTimers()
 			req := nativeMessagesRequest(t, srv.URL, true)
-			req.Header.Set("User-Agent", "claude-cli/fixture")
+			setClaudeClientHeaders(req.Header)
 			type result struct {
 				resp *http.Response
 				err  error

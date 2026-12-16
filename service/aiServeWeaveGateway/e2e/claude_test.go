@@ -25,6 +25,15 @@ import (
 	"AIServeWeave/service/aiServeWeaveGateway/scheduler"
 )
 
+const clientSessionID = "c2dbb7fc-d95a-4552-a8f4-6b524d2aff77"
+
+func setClaudeClientHeaders(headers http.Header) {
+	headers.Set("User-Agent", "claude-cli/2.1.348 (external, cli)")
+	headers.Set("X-Claude-Code-Session-Id", clientSessionID)
+	headers.Set("X-Claude-Code-Agent-Id", "agent-"+clientSessionID)
+	headers.Set("X-Claude-Code-Parent-Agent-Id", "parent-"+clientSessionID)
+}
+
 func claudeProcessFixture() {
 	if os.Args[1] == "auth" {
 		fmt.Println(`{"loggedIn":true,"authMethod":"claude.ai"}`)
@@ -121,8 +130,13 @@ func claudeProcessFixture() {
 		fmt.Println(`{"type":"result","subtype":"success","is_error":true}`)
 		os.Exit(1)
 	}
+	extraBody := claudeFixtureExtraBody()
+	if bytes.Contains(extraBody, []byte(clientSessionID)) || bytes.Contains(prompt, []byte(clientSessionID)) ||
+		strings.Contains(strings.Join(os.Args, "\n"), clientSessionID) || strings.Contains(strings.Join(os.Environ(), "\n"), clientSessionID) {
+		os.Exit(3)
+	}
 	var extra map[string]json.RawMessage
-	if json.Unmarshal(claudeFixtureExtraBody(), &extra) == nil && len(extra["safeguards"]) > 0 {
+	if json.Unmarshal(extraBody, &extra) == nil && len(extra["safeguards"]) > 0 {
 		claudeSafeguardsProcessFixture(prompt, extra)
 		return
 	}
@@ -349,7 +363,7 @@ func testClaudeToolContinuation(t *testing.T, factory runtime.Factory, agent str
 		if agent != "" {
 			// A bridge ID has priority even if a continuation changes clients.
 			if round == 1 {
-				req.Header.Set("User-Agent", "claude-cli/2.1.347 (external, cli)")
+				setClaudeClientHeaders(req.Header)
 			} else {
 				req.Header.Set("User-Agent", agent)
 			}
@@ -566,13 +580,14 @@ func TestClaudeMessagesThroughTunnel(t *testing.T) {
 				}
 			}
 			post := func(index int, stream bool) []byte {
-				body, _ := json.Marshal(map[string]any{"model": tc.model, "max_tokens": 1024, "messages": messages, "tools": tools, "stream": stream})
+				body, _ := json.Marshal(map[string]any{"model": tc.model, "max_tokens": 1024, "messages": messages, "tools": tools, "stream": stream,
+					"metadata": map[string]string{"user_id": "fixture_session_" + clientSessionID}})
 				path := tc.path
 				if index == 1 {
 					path = "/v1/messages"
 				}
 				req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, servers[index].URL+path, bytes.NewReader(body))
-				req.Header.Set("User-Agent", "claude-cli/fixture")
+				setClaudeClientHeaders(req.Header)
 				req.Header.Set("X-Api-Key", "claude-live-first")
 				req.Header.Set("Content-Type", "application/json")
 				resp, err := http.DefaultClient.Do(req)

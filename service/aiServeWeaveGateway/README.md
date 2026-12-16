@@ -45,7 +45,9 @@ Gateway 在首次派发前[选择执行路径](httpapi/claude_messages_route.go)
 | DeepSeek Harness、其他第三方客户端、SDK、未知或缺少标识的客户端 | 主请求和标题请求都只能走 `mcp_bridge`。缺少共享 Redis 会话存储时返回 503。 |
 | 桥接工具续接 | `toolu_aisw_` 按租户、调用方、模型和工具 ID 集合认领原会话。切换客户端后继续走桥接。 |
 
-官方客户端按 `User-Agent` 首个产品名 `claude-cli`、`claude-code` 或 `claude-vscode` 识别。`X-DSH-Attribution` 标明 `deepseek-harness` 时优先按第三方处理。请求头只用于协议适配，身份和权限由鉴权流程校验。
+Gateway 要求同时具备单个 `User-Agent`（首个产品名为 `claude-cli`、`claude-code` 或 `claude-vscode`）和单个 `X-Claude-Code-Session-Id`。会话 ID 按带连字符的 36 位非零 UUID 格式检查。缺失、重复或格式异常时按第三方处理，通用会话头和 `metadata.user_id` 仅能提供调度线索。`X-DSH-Attribution` 标明 `deepseek-harness` 时优先按第三方处理。请求头只用于协议适配，身份和权限由鉴权流程校验。
+
+客户端会话 ID 在 Gateway 内用于识别、会话亲和哈希及短时诊断标签。发往 Claude 订阅的隧道请求会过滤客户端 `metadata`，并排除 `X-Claude-Code-Session-Id`、`X-Claude-Code-Agent-Id` 和 `X-Claude-Code-Parent-Agent-Id`。详见[客户端信息隔离](../aiServeWeaveAgent/claudecode/README.md#客户端信息隔离)。
 
 桥接将自适应思考转换为预算，关闭提示词缓存，保留客户端工具名。自定义工具支持 `defer_loading`，引用后才会启用。空数组和 null 表示未启用 `safeguards`。第三方订阅请求使用非空策略、服务端工具、严格工具、强制工具选择、结构化输出、上下文管理或原生工具续接时，无法桥接的请求返回 400。原生工具结果需要由原生客户端续接。
 

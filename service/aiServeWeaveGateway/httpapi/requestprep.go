@@ -22,14 +22,17 @@ import (
 // （用于会话亲和），以及以后缀形式写进模型名的思考档位——"model(high)" 或
 // "model(16384)"——供只能设置模型名的客户端使用。
 
+const claudeSessionHeader = "X-Claude-Code-Session-Id"
+
 // sessionHeaders are the request headers that name a conversation, in the
 // order they are consulted: a generic one any client can send, then the ones
-// Codex and Claude Code send on their own. Each value is used only as a hash
-// input and is never logged.
+// Codex and Claude Code send on their own. Affinity hashes the selected
+// value. Claude Code routing separately checks its dedicated header.
 //
 // sessionHeaders 是点名一段对话的请求头，按查阅顺序排列：任何客户端都可以发的通用头，
-// 然后是 Codex 与 Claude Code 自己会发的头。每个值只作为哈希输入，从不写进日志。
-var sessionHeaders = []string{"X-Session-Id", "Session_id", "X-Claude-Code-Session-Id", "Conversation_id"}
+// 然后是 Codex 与 Claude Code 自己会发的头。亲和调度对选中的值做哈希，
+// Claude Code 选路单独检查专用头，原值不写入日志。
+var sessionHeaders = []string{"X-Session-Id", "Session_id", claudeSessionHeader, "Conversation_id"}
 
 // maxSessionKeyBytes bounds a session key; a longer one is not a session name
 // but some other payload, and is ignored.

@@ -16,7 +16,7 @@
 
 ## Claude 订阅的 Messages 兼容性（2026-12-16）
 
-[Gateway](service/aiServeWeaveGateway/README.md#claude-cli-订阅的执行路径) 只允许识别为官方客户端的请求使用 Claude 订阅原生路径。第三方订阅请求使用 `mcp_bridge`，需要共享 Redis。仅需更新 Gateway。默认测试通过，未部署，真实 Harness 主请求和工具续接待验收。
+[Gateway](service/aiServeWeaveGateway/README.md#claude-cli-订阅的执行路径) 按官方 UA 和专用会话 UUID 识别 Claude 订阅原生请求。第三方订阅请求使用 `mcp_bridge`，需要共享 Redis。仅需更新 Gateway。默认测试通过，原版 Claude Code 2.1.348 已在本机模拟隧道验证会话 ID 隔离。未部署，真实订阅与 Harness 待验收。
 
 ## 隧道心跳与推理分开建连（2026-12-15）
 

@@ -23,6 +23,56 @@ import (
 	"AIServeWeave/service/aiServeWeaveGateway/tunnelserver"
 )
 
+const clientSessionID = "58993a13-ee10-41ab-8d8f-9ddc1fce917a"
+
+func setClaudeClientHeaders(headers http.Header) {
+	headers.Set("User-Agent", "claude-cli/2.1.348 (external, cli)")
+	headers.Set("X-Claude-Code-Session-Id", clientSessionID)
+}
+
+func TestClaudeUARequiresDedicatedSession(t *testing.T) {
+	srv, h := newServer(t, httpapi.Config{Verifier: acceptingVerifier(), MessagesSessions: discardingStore{}})
+	sub := nativeSnapshot("subscription", "claude-x", true)
+	sub.Descriptor.Kind = rt.KindClaude
+	events, _, _, _ := nativeScenario(1)
+	handle := messagesEventsHandler(events, nil, nil)
+	connectNode(t, h, "cli", "subscription", sub, func(req *tunnelv1.RequestHeaders, body [][]byte, reply func(*tunnelv1.AgentFrame) error) error {
+		got, err := tunnelwire.UnmarshalMessagesRequest(req.Payload)
+		if err != nil || got.Native || strings.Contains(string(req.Payload), clientSessionID) {
+			return errors.New("invalid session selected native or leaked client session")
+		}
+		return handle(req, body, reply)
+	})
+	for _, tc := range []struct {
+		name string
+		ids  []string
+	}{
+		{"missing", nil},
+		{"blank", []string{" "}},
+		{"malformed", []string{"not-a-uuid"}},
+		{"nil UUID", []string{"00000000-0000-0000-0000-000000000000"}},
+		{"duplicate", []string{clientSessionID, clientSessionID}},
+		{"joined", []string{clientSessionID + ", " + clientSessionID}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := nativeMessagesRequest(t, srv.URL, false)
+			req.Header.Set("User-Agent", "claude-cli/2.1.348")
+			req.Header.Set("X-Session-Id", clientSessionID)
+			for _, id := range tc.ids {
+				req.Header.Add("X-Claude-Code-Session-Id", id)
+			}
+			resp, err := srv.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("expected bridge success, got HTTP %d", resp.StatusCode)
+			}
+		})
+	}
+}
+
 func TestClaudeMessagesRouting(t *testing.T) {
 	const model = "claude-opus-5-5"
 	const title = `{"model":"claude-opus-5-5","system":[{"type":"text","text":"Generate a title"}],"max_tokens":4096,"messages":[{"role":"user","content":"hello"}]}`
@@ -39,6 +89,7 @@ func TestClaudeMessagesRouting(t *testing.T) {
 		{"title", dsh, "", title, rt.KindAnthropic, true, false, 200, "answer to: Generate a title"},
 		{"streamed tool call", "DeepSeek-Harness/0.3.0-rc.1", "", main, rt.KindAnthropicCompatible, true, false, 200, "call_abc"},
 		{"plugin", cli, dsh, title, rt.KindAnthropic, false, true, 200, "msg_1"},
+		{"combined attribution", cli, "other/1, " + dsh, title, "", false, true, 200, "msg_1"},
 		{"subscription only", dsh, "", title, "", false, true, 200, "msg_1"},
 		{"subscription only stream", dsh, "", strings.Replace(main, "get_weather", "read", 1), "", false, true, 200, `"name":"read"`},
 		{"both routes", dsh, "", title, rt.KindAnthropic, false, true, 200, "msg_1"},
@@ -89,7 +140,7 @@ func TestClaudeMessagesRouting(t *testing.T) {
 						t.Error("rejected request entered the tunnel")
 					}
 					got, err := tunnelwire.UnmarshalMessagesRequest(req.Payload)
-					if err != nil || len(got.Headers) != 0 || strings.Contains(string(got.JSON), "private-marker") {
+					if err != nil || len(got.Headers) != 0 || strings.Contains(string(req.Payload), clientSessionID) || strings.Contains(string(req.Payload), "private-marker") {
 						return errors.New("caller metadata or headers reached the subscription")
 					}
 					guarded := strings.Contains(tc.body, `"dangerous_tool_use"`)
@@ -127,7 +178,7 @@ func TestClaudeMessagesRouting(t *testing.T) {
 			}
 			input := tc.body
 			if !tc.apiOnly {
-				input = strings.Replace(input, "{", `{"metadata":{"user_id":"private-marker","aisw_chat_completions":true},`, 1)
+				input = strings.Replace(input, "{", `{"metadata":{"user_id":"private-marker_`+clientSessionID+`","aisw_chat_completions":true},`, 1)
 			}
 			req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/messages?beta=true", strings.NewReader(input))
 			if err != nil {
@@ -136,6 +187,9 @@ func TestClaudeMessagesRouting(t *testing.T) {
 			req.Header.Set("X-API-Key", goodKey)
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("User-Agent", tc.agent)
+			req.Header.Set("X-Claude-Code-Session-Id", clientSessionID)
+			req.Header.Set("X-Claude-Code-Agent-Id", "private-marker-agent")
+			req.Header.Set("X-Claude-Code-Parent-Agent-Id", "private-marker-parent")
 			req.Header.Set("Anthropic-Client-Ip", "private-marker")
 			if tc.attribution != "" {
 				req.Header.Set("X-DSH-Attribution", tc.attribution)
@@ -262,6 +316,7 @@ func TestClaudeRateLimitDoesNotSwitchPaths(t *testing.T) {
 		}
 		req.Header.Set("X-API-Key", goodKey)
 		if native {
+			setClaudeClientHeaders(req.Header)
 			req.Header.Set("User-Agent", "claude-cli/fixture private-marker")
 		} else {
 			req.Header.Set("User-Agent", "deepseek-harness/0.3.0-rc.2 private-marker")

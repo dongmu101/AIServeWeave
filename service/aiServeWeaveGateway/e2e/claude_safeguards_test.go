@@ -157,7 +157,7 @@ func TestClaudeSafeguardsNativeRecoveryThroughTunnel(t *testing.T) {
 					}
 					req.Header.Set("Content-Type", "application/json")
 					req.Header.Set("X-Api-Key", "claude-live-first")
-					req.Header.Set("User-Agent", "claude-cli/fixture")
+					setClaudeClientHeaders(req.Header)
 					req.Header.Set("Anthropic-Version", "2023-06-01")
 					req.Header.Set("Anthropic-Beta", "future-feature-2099-01-01,compact-2026-09-04")
 					resp, err := http.DefaultClient.Do(req)
@@ -224,7 +224,7 @@ func TestClaudeSafeguardsThroughTunnel(t *testing.T) {
 				req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, servers[replica].URL+"/v1/messages?beta=true", bytes.NewReader(body))
 				req.Header.Set("X-Api-Key", key)
 				req.Header.Set("Content-Type", "application/json")
-				req.Header.Set("User-Agent", "claude-cli/fixture")
+				setClaudeClientHeaders(req.Header)
 				req.Header.Set("Anthropic-Version", "2023-06-01")
 				req.Header.Set("Anthropic-Beta", "dangerous-tool-use-2026-09-03, future-feature-2099-01-01")
 				response, err := http.DefaultClient.Do(req)

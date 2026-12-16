@@ -3,13 +3,16 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveGateway/scheduler"
 )
 
-// These product names are compatibility hints only, never authentication.
+var claudeSessionUUID = regexp.MustCompile(`(?i)^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+
+// These headers are compatibility hints only, never authentication.
 // A Harness plugin may use Claude Code's User-Agent with separate attribution.
 // 产品名仅用于协议适配，不参与鉴权。Harness 插件可能与 Claude Code 共用 User-Agent。
 func isOfficialClaudeClient(headers http.Header) bool {
@@ -19,13 +22,22 @@ func isOfficialClaudeClient(headers http.Header) bool {
 		return strings.ToLower(name)
 	}
 	for _, value := range headers.Values("X-DSH-Attribution") {
-		if product(value) == "deepseek-harness" {
-			return false
+		for entry := range strings.SplitSeq(value, ",") {
+			if product(entry) == "deepseek-harness" {
+				return false
+			}
 		}
 	}
-	switch product(headers.Get("User-Agent")) {
+	// Read only the dedicated header here. Affinity also accepts generic
+	// session IDs and metadata, which cannot identify Claude Code.
+	agents, sessions := headers.Values("User-Agent"), headers.Values(claudeSessionHeader)
+	if len(agents) != 1 || len(sessions) != 1 {
+		return false
+	}
+	switch product(agents[0]) {
 	case "claude-cli", "claude-code", "claude-vscode":
-		return true
+		id := strings.TrimSpace(sessions[0])
+		return id != "00000000-0000-0000-0000-000000000000" && claudeSessionUUID.MatchString(id)
 	}
 	return false
 }

@@ -38,8 +38,9 @@ func TestNativeRoundLogsStayLocal(t *testing.T) {
 				return handler(headers, data, reply)
 			})
 			req := nativeMessagesRequest(t, srv.URL, tc.stream)
-			req.Header.Set("X-Session-Id", "PRIVATE_SESSION")
-			req.Header.Set("User-Agent", "claude-cli/fixture")
+			setClaudeClientHeaders(req.Header)
+			req.Header.Set("X-Claude-Code-Agent-Id", "PRIVATE_SESSION_AGENT")
+			req.Header.Set("X-Claude-Code-Parent-Agent-Id", "PRIVATE_SESSION_PARENT")
 			if tc.guarded {
 				const guarded = `{"model":"claude-x","max_tokens":1024,"stream":true,"safeguards":[{"type":"dangerous_tool_use","classifier_context":{"hint":"PRIVATE_POLICY"}}],"messages":[{"role":"user","content":"hi"}]}`
 				req.Body = io.NopCloser(strings.NewReader(guarded))
@@ -64,7 +65,8 @@ func TestNativeRoundLogsStayLocal(t *testing.T) {
 			case <-time.After(gatewaytest.Timeout):
 				t.Fatal("no tunnel request")
 			}
-			if strings.Contains(logs.String(), "PRIVATE_") || strings.Contains(tunnel, "PRIVATE_SESSION") {
+			if strings.Contains(logs.String(), "PRIVATE_") || strings.Contains(tunnel, "PRIVATE_SESSION") ||
+				strings.Contains(logs.String(), clientSessionID) || strings.Contains(tunnel, clientSessionID) {
 				t.Fatal("private scope escaped")
 			}
 			count := 0

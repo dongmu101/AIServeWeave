@@ -239,7 +239,7 @@ func postMixedDocument(t *testing.T, url string, document map[string]any) (int, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	request.Header.Set("User-Agent", "claude-cli/fixture")
+	setClaudeClientHeaders(request.Header)
 	request.Header.Set("x-api-key", "claude-live-first")
 	request.Header.Set("Content-Type", "application/json")
 	response, err := http.DefaultClient.Do(request)
