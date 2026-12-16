@@ -113,7 +113,7 @@
   "a0109": "Déjalo vacío para usar el inicio de sesión del propio Agent. Para varias cuentas, indica un directorio para cada una (CODEX_HOME / CLAUDE_CONFIG_DIR) y ejecuta una vez codex login o claude auth login con él.",
   "a0110": "Clave API (opcional)",
   "a0111": "Pega una clave API",
-  "a0112": "Se guarda en keys/ dentro del directorio de configuración local (solo la puede leer el usuario actual); nunca se escribe en el archivo de configuración ni se envía por el túnel. Vuelve a introducirla si cambias la dirección del servicio.",
+  "a0112": "La clave se guarda en texto plano en el archivo YAML privado local y no se envía por el túnel. Vuelve a introducirla si cambia la dirección.",
   "a0113": "Borrar la clave guardada",
   "a0114": "No se pudo guardar la clave API. Comprueba la clave y los permisos del directorio de configuración.",
   "a0115": "Guardada; déjalo vacío para conservarla",

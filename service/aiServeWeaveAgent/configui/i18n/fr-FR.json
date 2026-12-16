@@ -113,7 +113,7 @@
   "a0109": "Laissez vide pour utiliser la connexion propre de l'Agent. Pour plusieurs comptes, indiquez un répertoire par compte (CODEX_HOME / CLAUDE_CONFIG_DIR) et exécutez une fois codex login ou claude auth login avec celui-ci.",
   "a0110": "Clé API (facultative)",
   "a0111": "Collez une clé API",
-  "a0112": "Enregistrée sous keys/ dans le répertoire de configuration local (lisible par l’utilisateur actuel uniquement), jamais écrite dans le fichier de configuration ni envoyée par le tunnel. Saisissez-la de nouveau après avoir modifié l’adresse du service.",
+  "a0112": "La clé est enregistrée en clair dans le fichier YAML privé local et ne passe pas par le tunnel. Saisissez-la à nouveau après un changement d’adresse.",
   "a0113": "Effacer la clé enregistrée",
   "a0114": "La clé API n’a pas pu être enregistrée. Vérifiez la clé et les autorisations du répertoire de configuration.",
   "a0115": "Enregistrée ; laissez vide pour la conserver",

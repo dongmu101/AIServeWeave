@@ -43,7 +43,7 @@ runtimes:
     api_key_env: AISW_OPENAI_KEY     # 只存环境变量名
   - id: deepseek
     kind: deepseek
-    api_key_file: /etc/aisw/keys/deepseek.key   # 私有文件路径，优先于 api_key_env
+    api_key_env: AISW_DEEPSEEK_KEY
   - id: my-gateway
     kind: openai_compatible
     base_url: https://llm.example.com/v1
@@ -53,7 +53,7 @@ runtimes:
 
 ### Key 只留在 Agent 本机
 
-Agent 启动和运行时重新加载时，按 `api_key_file` > `api_key` > `api_key_env` 选择凭据。指定文件后读取失败不会回退。可直接在私有 YAML 中写 `api_key: "sk-REPLACE-ME"`，配置和备份应限制为 `0600`。本地设置页不回显 Key，重新输入时改存到配置目录下的 `keys/<id>.key`（0600），并移除原来的明文值。本地声明的 Key 不经过隧道。这三种凭据来源也适用于 `claude_code_agent`。
+托管 API 和 `claude_code_agent` 优先读取 `api_key`，其次读取 `api_key_env` 指定的环境变量。本地设置页将输入的 Key 以明文保存在本机私有 YAML 中，页面不回显 Key，Key 不经过隧道。配置和备份应限制为 `0600`。
 
 建议给这些变量起 Agent 专用的名字（例如 `AISW_OPENAI_KEY`），不要直接用 `OPENAI_API_KEY`：本机 CLI 中的 OpenCode 与 Pi 会透传所有 `*_API_KEY` 变量，用通用名字会让它们也拿到这把 Key。
 

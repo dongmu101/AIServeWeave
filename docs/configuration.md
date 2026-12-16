@@ -76,7 +76,7 @@
 | --- | --- |
 | 节点接入 | `gateway` 下的地址、证书、白名单、标签、隧道数和直连兜底 |
 | 后端发现 | `auto_discover`、`auto_discover_interval`、`runtimes` 的 ID、种类、端点、模型与探测参数 |
-| 账号与凭据 | `account_dir` 仅用于 Claude 和 Codex。托管 API 优先读取 `api_key_file`，其次为 `api_key_env` |
+| 账号与凭据 | `account_dir` 仅用于 Claude 和 Codex。托管 API 优先读取 `api_key`，其次为 `api_key_env` |
 | 资源与排队 | `admission` 的并发、等待、CPU 与内存阈值 |
 | 附件转换 | `attachments` 的工具路径、模型和限额，见[完整字段](../service/aiServeWeaveAgent/attachments/README.md#agent-本地配置) |
 | 观测 | `log_level`、`metrics_addr`，后者默认监听 `127.0.0.1:9092`，设为空字符串可关闭指标端口，修改后需重启 Agent |

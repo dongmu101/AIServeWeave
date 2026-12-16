@@ -602,13 +602,6 @@ func TestInlineKeyDeployment(t *testing.T) {
 	t.Setenv("AISW_TEST_KEY", "from-env")
 	rc.APIKeyEnv = "AISW_TEST_KEY"
 	check("sk-MixedCase-test")
-	rc.APIKeyFile = filepath.Join(dir, "key")
-	check("")
-	if err := agentconfig.WriteAPIKeyFile(rc.APIKeyFile, "from-file"); err != nil {
-		t.Fatal(err)
-	}
-	check("from-file")
-	rc.APIKeyFile = ""
 	rc.Kind = "deepseek"
 	check("sk-MixedCase-test")
 	rc.Kind = "claude"

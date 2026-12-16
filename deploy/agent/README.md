@@ -111,7 +111,7 @@ arm64 使用对应文件。在线安装将 `--file ... --checksums ...` 换成 `
 
 - 版本二进制：`/usr/local/lib/7x-agent/releases/<version>/`；稳定入口：`/usr/local/bin/7x-agent`。
 - 可写配置：`/var/lib/7x-agent/agent.yaml`；身份：该目录下 `identity/`。普通服务账户必须能创建和替换文件；身份 0600、目录 0700。
-- 服务环境：`/etc/7x-agent/agent.env`，root:root 0600，systemd EnvironmentFile 语法。HOME、PATH 已显式设置。按需添加托管 API 环境变量；不把密钥写入命令行或工单。
+- 服务环境：`/etc/7x-agent/agent.env`，root:root 0600，systemd EnvironmentFile 语法。Linux 安装和升级时，候选版本通过 `systemd-run` 以服务账户执行 `-check-config`，读取同一可选环境文件。临时校验单元不继承 `7x-agent.service` 专属的 drop-in 配置，请将校验需要的变量放入该文件。HOME、PATH 已显式设置。按需添加托管 API 环境变量；不把密钥写入命令行或工单。
 - CLI 以 `--user` 对应账户登录；nvm/asdf 等非标准安装目录须显式加入 `--path`。后续修改 `/usr/local/lib/7x-agent/cli-path` 后重新 install/upgrade，或在 agent.env 覆盖 PATH。不依赖 shell profile。脚本不读取、复制或清理 CLI 登录。
 - 日志：`journalctl -u 7x-agent -f`，容量由系统 journald 策略控制。
 

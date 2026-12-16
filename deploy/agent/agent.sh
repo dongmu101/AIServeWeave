@@ -97,6 +97,18 @@ run_agent() {
     runuser -u "$service_user" -- env HOME="$user_home" PATH="$cli_path" "$@"
   else "$@"; fi
 }
+# Let systemd parse the same optional credential file as the installed service.
+# 由 systemd 按正式服务的规则读取可选环境文件，密钥不经过命令行。
+check_candidate_config() {
+  if [ "$goos" = linux ]; then
+    systemd-run --quiet --wait --pipe --collect --uid="$service_user" \
+      --setenv="HOME=$user_home" --setenv="PATH=$cli_path" \
+      --property=EnvironmentFile=-/etc/7x-agent/agent.env \
+      "$candidate" -config "$config" -check-config
+  else
+    run_agent "$candidate" -config "$config" -check-config
+  fi
+}
 load_environment() {
   if [ "$goos" = linux ]; then
     if [ -f "$root/service-user" ]; then
@@ -286,7 +298,7 @@ if [ ! -f "$config" ];then
     run_agent "$candidate" -config "$config" -init-config -node-id "$node_id" -registry "$registry" -gateway "$gateway" -ca-file "$state/identity/ca.crt" -bootstrap-token-file "$state/identity/bootstrap.token" -cert-file "$state/identity/node.crt" -key-file "$state/identity/node.key"
   fi
 fi
-if ! $stage;then run_agent "$candidate" -config "$config" -check-config;fi
+if ! $stage; then check_candidate_config; fi
 mkdir -p "$release_dir"
 if [ ! -f "$release_dir/$asset" ];then cp "$candidate" "$release_dir/$asset";fi
 chmod 755 "$release_dir/$asset"

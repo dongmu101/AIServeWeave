@@ -314,10 +314,10 @@ func TestGeminiImageConfigRoundTrip(t *testing.T) {
 }
 
 func TestClaudeCodeAgentSettingsRoundTrip(t *testing.T) {
-	cfg := &agentconfig.Config{Runtimes: []agentconfig.RuntimeConfig{{ID: "local", Kind: "claude_code_agent", Models: "deepseek-flash", ModelAliases: map[string]string{"deepseek-flash": "7x-ops-Flash"}, AgentMaxTurns: 6, AgentImage: "custom:local", APIKeyFile: "secret.key"}}}
+	cfg := &agentconfig.Config{Runtimes: []agentconfig.RuntimeConfig{{ID: "local", Kind: "claude_code_agent", Models: "deepseek-flash", ModelAliases: map[string]string{"deepseek-flash": "7x-ops-Flash"}, AgentMaxTurns: 6, AgentImage: "custom:local", APIKey: "fixture"}}}
 	next := parseRuntimes(formValuesFromConfig(cfg).Runtimes)
 	keepFileOnlyRuntimeFields(next, cfg.Runtimes)
-	if err := applyAPIKeys("", next, url.Values{}); err != nil {
+	if err := applyAPIKeys(next, url.Values{}); err != nil {
 		t.Fatal(err)
 	}
 	if len(next) != 1 || !reflect.DeepEqual(next[0], cfg.Runtimes[0]) {
@@ -344,20 +344,19 @@ func TestInlineKeySettings(t *testing.T) {
 				values.Set(apiKeyField+"local", "replacement")
 			}
 			keepFileOnlyRuntimeFields(next, cfg.Runtimes)
-			if err := applyAPIKeys(filepath.Join(t.TempDir(), "agent.yaml"), next, values); err != nil {
+			if err := applyAPIKeys(next, values); err != nil {
 				t.Fatal(err)
 			}
 			if action == "keep" {
 				if next[0].APIKey != "sk-ui-test" {
 					t.Fatal("inline key lost")
 				}
+			} else if action == "replace" {
+				if next[0].APIKey != "replacement" {
+					t.Fatal("replacement must be inline")
+				}
 			} else if next[0].APIKey != "" {
 				t.Fatal("stale inline key retained")
-			}
-			if action == "replace" {
-				if key, err := agentconfig.ReadAPIKeyFile(next[0].APIKeyFile); err != nil || key != "replacement" {
-					t.Fatal("missing replacement")
-				}
 			}
 		})
 	}

@@ -214,9 +214,8 @@ func applyConfig(cfg *agentconfig.Config, explicit map[string]bool, opts *tunnel
 //
 // probe_timeout 转为 ProbeTimeout；留空则使用该种类的默认值。
 //
-// Hosted providers and claude_code_agent use the local key file first,
-// then the inline key or named environment variable, and deduplicate declared model IDs.
-// 托管供应商和 claude_code_agent 依次选用本地 Key 文件、明文 Key 或指定环境变量。模型 ID 去重。
+// Hosted providers and claude_code_agent use the inline key or named environment variable, and deduplicate declared model IDs.
+// 托管供应商和 claude_code_agent 依次选用明文 Key 或指定环境变量。模型 ID 去重。
 func runtimesFromConfig(declared []agentconfig.RuntimeConfig) []runtime.Config {
 	if len(declared) == 0 {
 		return nil
@@ -235,8 +234,6 @@ func runtimesFromConfig(declared []agentconfig.RuntimeConfig) []runtime.Config {
 			continue
 		}
 		switch {
-		case rc.APIKeyFile != "":
-			out[i].APIKey, _ = agentconfig.ReadAPIKeyFile(expandHome(rc.APIKeyFile))
 		case rc.APIKey != "":
 			out[i].APIKey = string(rc.APIKey)
 		case rc.APIKeyEnv != "":

@@ -113,7 +113,7 @@
   "a0109": "Leave blank to use the Agent's own login. For several accounts give each its own directory (CODEX_HOME / CLAUDE_CONFIG_DIR) and run codex login or claude auth login with it once.",
   "a0110": "API Key (optional)",
   "a0111": "Paste an API Key",
-  "a0112": "Stored under keys/ in the local config directory (readable by the current user only); never written to the config file or sent through the tunnel. Enter it again after changing the service address.",
+  "a0112": "Stored as plain text in the private local YAML file. The key stays off the tunnel. Enter it again after changing the service address.",
   "a0113": "Clear the saved Key",
   "a0114": "The API Key could not be saved. Check the Key and the config directory permissions.",
   "a0115": "Saved; leave blank to keep it",

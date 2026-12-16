@@ -205,9 +205,9 @@ type formValues struct {
 	Labels             string
 	MaxGateways        string
 	Runtimes           string
-	// KeyedRuntimes lists the hosted runtime ids with a saved key file. The
+	// KeyedRuntimes lists the hosted runtime ids with a saved key. The
 	// page shows only that a key is saved, never the key.
-	// KeyedRuntimes 列出已保存 Key 文件的托管运行时 id。页面只显示已保存，从不显示 Key。
+	// KeyedRuntimes 列出已保存 Key的托管运行时 id。页面只显示已保存，从不显示 Key。
 	KeyedRuntimes        []string
 	AutoDiscover         bool
 	AutoDiscoverInterval string
@@ -272,10 +272,7 @@ func newIndexHandler(logger *slog.Logger, configPath string, sources Sources) ht
 				keepFileOnlyRuntimeFields(cfg.Runtimes, saved)
 			}
 			values.KeyedRuntimes = keyedRuntimes(saved)
-			// Keys are written before the YAML that points at them, and
-			// replaced files are removed only after the YAML no longer does.
-			// 先写 Key 文件再写指向它的 YAML；被替换的文件等 YAML 不再指向它之后才删除。
-			if err := applyAPIKeys(configPath, cfg.Runtimes, r.PostForm); err != nil {
+			if err := applyAPIKeys(cfg.Runtimes, r.PostForm); err != nil {
 				logger.Error("API key not saved", slog.String("error_kind", "api_key_failed"))
 				values.ErrorKey = "a0114"
 				values.Error = values.Text.Format("a0083", map[string]any{"error": values.Text.Text(values.ErrorKey)})
@@ -288,7 +285,6 @@ func newIndexHandler(logger *slog.Logger, configPath string, sources Sources) ht
 				render(w, values)
 				return
 			}
-			removeUnusedKeyFiles(configPath, saved, cfg.Runtimes)
 			values.KeyedRuntimes = keyedRuntimes(cfg.Runtimes)
 			logger.Info("config saved", slog.String("config_path", configPath))
 			values.MessageKey = "a0084"
@@ -448,15 +444,15 @@ func keepFileOnlyGatewayFields(next *agentconfig.GatewayConfig, saved agentconfi
 
 // keepFileOnlyRuntimeFields copies the runtime fields the form cannot show
 // (ReasoningParser, ProbeTimeout, ShareUpstreamConnections,
-// CacheStartupRequests, CLITelemetry, APIKey and APIKeyFile) from the saved file onto the matching
+// CacheStartupRequests, CLITelemetry, APIKey) from the saved file onto the matching
 // runtimes, matched by id and kind, so saving from the page never silently
-// drops them. APIKey and APIKeyFile are kept only while base_url is unchanged too: a
+// drops them. APIKey is kept only while base_url is unchanged too: a
 // saved key never follows its runtime to a different endpoint, so a new
 // endpoint needs the key entered again.
 //
 // keepFileOnlyRuntimeFields 把表单无法展示的运行时字段（ReasoningParser、
-// ProbeTimeout、ShareUpstreamConnections、CacheStartupRequests、CLITelemetry、APIKey 与 APIKeyFile）从已保存的文件复制到按 id 与 kind 匹配的运行时上，使从页面保存永远不会
-// 悄悄丢掉它们。APIKey 和 APIKeyFile 还要求 base_url 未变才保留：已保存的 Key 从不跟随运行时
+// ProbeTimeout、ShareUpstreamConnections、CacheStartupRequests、CLITelemetry、APIKey）从已保存的文件复制到按 id 与 kind 匹配的运行时上，使从页面保存永远不会
+// 悄悄丢掉它们。APIKey 还要求 base_url 未变才保留：已保存的 Key 从不跟随运行时
 // 换到另一个端点，换端点需要重新填写 Key。
 func keepFileOnlyRuntimeFields(next, saved []agentconfig.RuntimeConfig) {
 	for i := range next {
@@ -478,7 +474,6 @@ func keepFileOnlyRuntimeFields(next, saved []agentconfig.RuntimeConfig) {
 				next[i].CLITelemetry = old.CLITelemetry
 				if old.BaseURL == next[i].BaseURL {
 					next[i].APIKey = old.APIKey
-					next[i].APIKeyFile = old.APIKeyFile
 				}
 				break
 			}
