@@ -48,6 +48,11 @@ func TestClaudeMessagesRouting(t *testing.T) {
 		{"SDK API only", "Anthropic/JS 0.63", "", title, rt.KindAnthropic, true, false, 200, "answer to: Generate a title"},
 		{"no user agent", "", "", title, "", false, true, 200, "msg_1"},
 		{"not official", "other-claude-cli/1", "", title, "", false, true, 200, "msg_1"},
+		{"unknown client defaults to bridge", "future-assistant/1", "", title, "", false, true, 200, "msg_1"},
+		{"empty safeguards", dsh, "", strings.Replace(title, "{", `{"safeguards":[],`, 1), "", false, true, 200, "msg_1"},
+		{"null safeguards", dsh, "", strings.Replace(title, "{", `{"safeguards":null,`, 1), "", false, true, 200, "msg_1"},
+		{"malformed safeguards", dsh, "", strings.Replace(title, "{", `{"safeguards":[{}],`, 1), "", false, false, 400, "safeguards must contain"},
+		{"Harness plugin with context", cli, dsh, strings.Replace(title, "{", `{"context_management":{"edits":[]},`, 1), "", false, false, 200, "msg_1"},
 		{"guarded", "cline/3", "", strings.Replace(title, "{", `{"safeguards":[{"type":"dangerous_tool_use","classifier_context":{}}],`, 1), "", false, false, 200, "msg_1"},
 		{"historical tool no longer declared", "Cline/3", "", strings.Replace(title, `"messages":[`, `"messages":[{"role":"assistant","content":[{"type":"tool_use","name":"old","id":"toolu_old","input":{}}]},`, 1), "", false, false, 200, "msg_1"},
 		{"native history", "opencode/1", "", strings.Replace(title, `"messages":[`, `"messages":[{"role":"assistant","content":[{"type":"server_tool_use","name":"web_search","id":"srvtoolu_1","input":{}}]},`, 1), "", false, false, 200, "msg_1"},
@@ -77,9 +82,12 @@ func TestClaudeMessagesRouting(t *testing.T) {
 					if err != nil || len(got.Headers) != 0 || strings.Contains(string(got.JSON), "private-marker") {
 						return errors.New("caller metadata or headers reached the subscription")
 					}
-					guarded := strings.Contains(tc.body, `"safeguards"`)
+					guarded := strings.Contains(tc.body, `"dangerous_tool_use"`)
 					if guarded != strings.Contains(string(got.JSON), `"safeguards"`) || got.Native != (!tc.bridge && !guarded) {
 						return errors.New("wrong Claude execution path or lost safeguards")
+					}
+					if strings.Contains(tc.body, `"context_management"`) && !strings.Contains(string(got.JSON), `"context_management":{"edits":[]}`) {
+						return errors.New("lost caller context policy")
 					}
 					if tc.bridge && (strings.Contains(string(got.JSON), "aisw_chat_completions") || strings.Contains(string(got.JSON), "cache_control")) {
 						return errors.New("unexpected Chat marker or cache policy")
@@ -135,14 +143,51 @@ func TestClaudeMessagesRouting(t *testing.T) {
 	}
 }
 
+// A Chat-only API does not compete for Messages. An API advertising
+// Messages, however, must never receive the subscription bridge document.
+func TestClaudeMessagesRoutingMixedCandidates(t *testing.T) {
+	const model = "claude-x"
+	srv, h := newServer(t, httpapi.Config{Verifier: acceptingVerifier(), MessagesSessions: discardingStore{}})
+	events, _, _, _ := nativeScenario(1)
+	handle := messagesEventsHandler(events, nil, nil)
+	for _, kind := range []rt.Kind{rt.KindClaude, rt.KindAnthropic} {
+		id := string(kind)
+		snapshot := nativeSnapshot(id, model, true)
+		snapshot.Descriptor.Kind = kind
+		connectNode(t, h, id, id, snapshot, func(headers *tunnelv1.RequestHeaders, body [][]byte, reply func(*tunnelv1.AgentFrame) error) error {
+			got, err := tunnelwire.UnmarshalMessagesRequest(headers.Payload)
+			if err != nil || !got.Native || !strings.Contains(string(got.JSON), `"cache_control"`) {
+				return errors.New("mixed Messages request was converted to the CLI bridge")
+			}
+			return handle(headers, body, reply)
+		})
+	}
+	const body = `{"model":"claude-x","max_tokens":128,"messages":[{"role":"user","content":"hello"}],"cache_control":{"type":"ephemeral"}}`
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/messages", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-API-Key", goodKey)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "future-assistant/1")
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("mixed Messages route returned HTTP %d", resp.StatusCode)
+	}
+}
+
 func TestHarnessRateLimitDoesNotSwitchPaths(t *testing.T) {
 	for _, native := range []bool{false, true} {
 		var logs strings.Builder
 		cfg := httpapi.Config{Verifier: acceptingVerifier(), Logger: slog.New(slog.NewJSONHandler(&logs, nil))}
-		reason := "no_session_store"
+		path, reason := "native", "no_session_store"
 		if !native {
 			cfg.MessagesSessions = discardingStore{}
-			reason = "claude_bridge"
+			path, reason = "mcp_bridge", "claude_bridge"
 		}
 		srv, h := newServer(t, cfg)
 		sub := nativeSnapshot("subscription", "claude-opus-5-5", true)
@@ -170,7 +215,7 @@ func TestHarnessRateLimitDoesNotSwitchPaths(t *testing.T) {
 		data, err := io.ReadAll(resp.Body)
 		resp.Body.Close()
 		srv.Close()
-		if !strings.Contains(logs.String(), `"reason":"`+reason+`"`) || strings.Contains(logs.String(), "private-marker") {
+		if !strings.Contains(logs.String(), `"path":"`+path+`"`) || !strings.Contains(logs.String(), `"reason":"`+reason+`"`) || strings.Contains(logs.String(), "private-marker") {
 			t.Fatalf("missing route reason %q or leaked client information", reason)
 		}
 		if err != nil || resp.StatusCode != 429 || !strings.Contains(string(data), "rate_limit_error") || calls.Load() != 1 {

@@ -10,7 +10,7 @@
 
 ## Claude 订阅客户端选路（2026-12-16）
 
-[Messages 选路](README.md#claude-cli-订阅的执行路径)按客户端、请求能力和工具会话选择原生执行或 CLI 桥接。已在本机用模拟隧道验证官方 CLI、VS Code、Harness、Cline、Roo Code、OpenCode、普通 SDK 的请求样例，以及 API 后端、原生扩展、隐私过滤和单节点限流。模拟 CLI 在两个 Gateway 副本间连续调用工具，中途切换客户端后仍能续接。未部署，真实客户端与订阅限流待验收。
+[Messages 选路](README.md#claude-cli-订阅的执行路径)在 Gateway 集中判断执行路径。已有工具结果按原路径续接，官方客户端与原生专属能力保留原生执行，其他可桥接的新请求默认使用 `mcp_bridge`。空策略数组与 null 不再单独触发原生路径。此次调整仅需更新 Gateway。已在本机用模拟隧道验证官方 CLI、VS Code、Harness、Cline、Roo Code、OpenCode、普通 SDK 的请求样例，以及 API 后端、原生扩展、隐私过滤和单节点限流。模拟 CLI 在两个 Gateway 副本间连续调用工具，中途切换客户端后仍能续接。未部署，真实客户端与订阅限流待验收。
 
 ## 控制流退出清理（2026-12-15）
 

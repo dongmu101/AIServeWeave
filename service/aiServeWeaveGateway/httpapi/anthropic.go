@@ -901,6 +901,11 @@ func (h *handlers) anthropicMessages(w http.ResponseWriter, r *http.Request) {
 		defer stream.finish()
 		w = stream
 	}
+	// Reuse the final turn across capability selection, routing and continuation.
+	// 能力选择、选路和会话续接共用末轮 ID，避免重复扫描图片等大块。
+	if len(req.Safeguards) == 0 {
+		req.resultIDs = nativeResultIDs(req)
+	}
 	capability, err := h.awaitAnthropicMessagesCapability(r.Context(), req)
 	if err != nil {
 		handleAnthropicDispatchError(w, h.logger.With("request_id", requestIDFrom(r.Context()), "model", req.Model), err)

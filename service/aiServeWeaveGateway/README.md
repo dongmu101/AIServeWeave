@@ -37,21 +37,23 @@ Harness 的主请求和异步标题请求与其他客户端遵循相同的模型
 
 ### Claude CLI 订阅的执行路径
 
-Gateway 在首次派发前选择执行路径。`/v1/messages` 对外始终使用 Anthropic Messages 的 JSON 或 SSE。客户端标识只影响协议适配，不能授予节点访问权或更改账号限额。
+Gateway 在首次派发前[选择一次执行路径](httpapi/claude_messages_route.go)。API Key 后端沿用自己的协议和计费方式。已有工具结果按原路径续接，`toolu_aisw_` ID 仍需按租户、调用方、模型和 ID 集合认领原会话。切换客户端不改变工具 ID 的归属。
 
-| 请求 | 处理方式 |
+对支持两条路径的 Claude 订阅新请求，`/v1/messages` 按以下规则执行。对外始终使用 Anthropic Messages 的 JSON 或 SSE。
+
+| 请求 | 执行路径 |
 | --- | --- |
-| 已有工具结果 | `toolu_aisw_` ID 按租户、调用方、模型和工具 ID 集合认领原桥接会话。原生工具结果继续原生处理。切换客户端不改变工具 ID 的归属。 |
-| 携带有效 `safeguards` 的请求 | 保留结构化安全上下文，走 `native_safeguards`。 |
-| Claude Code CLI 和 VS Code 官方插件 | 保留 `native`。按 `User-Agent` 首个产品名 `claude-cli`、`claude-code` 或 `claude-vscode` 识别。另带 `X-DSH-Attribution` 产品名 `deepseek-harness` 时按第三方请求处理。 |
-| 依赖原生功能的 Messages 请求 | 保留 `native`。包括 `context_management`、服务端或延迟加载工具、强制工具选择、严格工具定义、结构化输出、引用和原生工具历史等。 |
-| Harness、Cline、Roo Code、OpenCode、普通 Anthropic SDK 及未识别客户端 | 可转换的普通 Messages 请求优先走 `mcp_bridge`，包括独立的标题请求。 |
-| OpenAI Chat Completions | 继续使用已有的 CLI 桥接转换。 |
-| API Key 后端 | 保留该后端的协议转换和计费方式。 |
+| Claude Code 官方 CLI、VS Code 官方插件 | `native` |
+| 有效非空 `safeguards`、`context_management` 或其他原生专属能力 | `native`。保留安全策略原文，带策略回合在 Agent 记为 `native_safeguards`。 |
+| 其余普通请求，包括第三方客户端、SDK、标题请求和未知客户端 | `mcp_bridge`。`safeguards: []` 和 `safeguards: null` 表示未启用策略。 |
 
-自动切换到桥接要求 Gateway 配置共享 Redis 会话存储，且该模型的 Messages 候选均为 `kind: claude`。缺少这些条件时保留已有原生路径。桥接按现有规则把自适应思考转换为预算，关闭提示词缓存，向客户端返回原工具名。客户端原样回传工具 ID，无需为工具添加前缀。
+官方客户端按 `User-Agent` 首个产品名 `claude-cli`、`claude-code` 或 `claude-vscode` 识别。若 `X-DSH-Attribution` 标明 `deepseek-harness`，即使共用官方请求头也按第三方处理。客户端标识只用于协议适配，不授予访问权。
 
-已支持桥接的 Agent 无需升级。按请求编号查看 Gateway 的 `Messages route` 日志，其中 `reason=claude_bridge` 表示选择桥接，`claude_code` 表示识别到 Claude Code，`no_session_store` 表示缺少会话存储，`native_option`、`native_tool`、`native_content` 表示保留原生参数、工具或内容。该日志只记录具备原生直通能力的请求在派发前的选择。实际执行结果见 Agent 的 `Claude Messages round finished`。收到 429 后不会在两种路径之间切换重放。
+服务端工具、延迟加载、严格工具定义、强制工具选择、结构化输出、引用和无法转换的原生历史等均保留原生处理。未知参数保留原有协议校验与隐私过滤。无效安全策略仍返回 400。
+
+自动选择桥接需要共享 Redis 会话存储，且该模型的 Messages 候选均为 `kind: claude`。缺少这些条件时，支持原生直通的请求保留原路径。旧节点按已有能力执行。桥接将自适应思考转换为预算，关闭提示词缓存，向客户端返回原工具名。OpenAI Chat Completions 继续使用已有的桥接转换。
+
+本次选路调整仅需升级 Gateway。可用 `request_id` 查询 `Messages route` 的 `path` 和 `reason`，原有 `bridge` 字段保留。日志覆盖支持原生直通的请求和带有效策略的请求。`claude_bridge` 表示默认桥接，`claude_code` 表示官方客户端，`safeguards`、`context_management`、`native_tool` 等表示原生要求，`no_session_store` 表示缺少会话存储。实际执行结果见 Agent 的 `Claude Messages round finished`。收到 429 后不会切换路径重放。
 
 升级 Gateway 后，旧版针对 Harness 的 `claude_api_required` 拒绝不再触发。上游真实限流仍按原有策略退避。主请求和标题请求可分别产生请求编号，排查 429 时应分别核对是否启动了 CLI 回合。
 

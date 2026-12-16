@@ -12,7 +12,7 @@
 
 ## Claude 订阅的 Messages 兼容性（2026-12-16）
 
-[Gateway](service/aiServeWeaveGateway/README.md#claude-cli-订阅的执行路径) 为普通第三方客户端和 SDK 优先选用 Claude CLI 桥接，保留官方客户端及原生专属能力的原有路径。支持桥接且已配置共享会话存储的部署只需更新 Gateway。本地模拟测试通过，未部署，真实订阅的主请求、标题和工具续接待验收。
+[Gateway](service/aiServeWeaveGateway/README.md#claude-cli-订阅的执行路径) 对可桥接的普通订阅请求默认使用 `mcp_bridge`，官方客户端及原生专属能力使用 `native`。已有工具结果按原路径续接。支持桥接且已配置共享会话存储的部署只需更新 Gateway。本地模拟测试通过，未部署，真实订阅的主请求、标题和工具续接待验收。
 
 ## 隧道心跳与推理分开建连（2026-12-15）
 
