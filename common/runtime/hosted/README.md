@@ -40,20 +40,20 @@ Key 以 `Authorization: Bearer` 发送。重定向一律不跟随，以 `protoco
 runtimes:
   - id: openai
     kind: openai
-    api_key_env: AISW_OPENAI_KEY     # 只存环境变量名
+    api_key: "sk-REPLACE-ME"
   - id: deepseek
     kind: deepseek
-    api_key_env: AISW_DEEPSEEK_KEY
+    api_key: "sk-REPLACE-ME"
   - id: my-gateway
     kind: openai_compatible
     base_url: https://llm.example.com/v1
-    api_key_env: MY_GATEWAY_KEY
+    api_key: "sk-REPLACE-ME"
     models: qwen3-coder glm-4.6      # 可选，空格或逗号分隔
 ```
 
 ### Key 只留在 Agent 本机
 
-托管 API 和 `claude_code_agent` 优先读取 `api_key`，其次读取 `api_key_env` 指定的环境变量。本地设置页将输入的 Key 以明文保存在本机私有 YAML 中，页面不回显 Key，Key 不经过隧道。配置和备份应限制为 `0600`。
+托管 API 和 `claude_code_agent` 只读取本机 YAML 的 `api_key`。本地设置页将输入的 Key 以明文保存在本机私有 YAML 中，页面不回显 Key，Key 不经过隧道。配置和备份应限制为 `0600`。
 
 建议给这些变量起 Agent 专用的名字（例如 `AISW_OPENAI_KEY`），不要直接用 `OPENAI_API_KEY`：本机 CLI 中的 OpenCode 与 Pi 会透传所有 `*_API_KEY` 变量，用通用名字会让它们也拿到这把 Key。
 

@@ -186,7 +186,6 @@ button:hover { background: #1d4ed8; }
 <div class="field wide"><label><span data-i18n="a0047">{{$.Text.Text "a0047"}}</span><input type="url" class="runtime-url" placeholder="http://127.0.0.1:11434" required pattern="https?://[^,\s]+"></label><p class="hint runtime-auth" hidden><span data-i18n="a0048">{{$.Text.Text "a0048"}}</span></p></div>
 <div class="field wide runtime-account" hidden><label><span data-i18n="a0108">{{$.Text.Text "a0108"}}</span><input type="text" class="runtime-account-dir" placeholder="~/.codex-work" pattern="[^,]*"></label><p class="hint"><span data-i18n="a0109">{{$.Text.Text "a0109"}}</span></p></div>
 <div class="field wide runtime-hosted" hidden><label><span data-i18n="a0110">{{$.Text.Text "a0110"}}</span><input type="password" class="runtime-key" autocomplete="off" spellcheck="false" placeholder="{{$.Text.Text "a0111"}}"></label><p class="hint"><span data-i18n="a0112">{{$.Text.Text "a0112"}}</span></p><label class="checkbox runtime-key-saved" hidden><input type="checkbox" class="runtime-key-clear" value="1"><span data-i18n="a0113">{{$.Text.Text "a0113"}}</span></label></div>
-<div class="field runtime-hosted" hidden><label><span data-i18n="a0049">{{$.Text.Text "a0049"}}</span><input type="text" class="runtime-key-env" placeholder="OPENAI_API_KEY" pattern="[A-Za-z_][A-Za-z0-9_]*"></label></div>
 <div class="field runtime-hosted" hidden><label><span data-i18n="a0050">{{$.Text.Text "a0050"}}</span><input type="text" class="runtime-models" data-i18n-placeholder="a0051" placeholder="{{$.Text.Text "a0051"}}" pattern="[^,]*"></label></div>
 </div>
 </section>
@@ -397,9 +396,8 @@ function syncRuntimes() {
     const kind = row.querySelector('.runtime-kind');
     const account = kind.selectedOptions[0]?.dataset.account === '1';
     const fields = [ids[index], kind.value, (account ? row.querySelector('.runtime-account-dir') : row.querySelector('.runtime-url')).value.trim()];
-    const keyEnv = row.querySelector('.runtime-key-env').value.trim();
     const models = row.querySelector('.runtime-models').value.trim().split(/\s+/).filter(Boolean).join(' ');
-    if (keyEnv || models) fields.push(keyEnv, models);
+    if (models) fields.push(models);
     if (kind.value === 'claude_code_agent') fields.push('agent_mode=' + row.querySelector('.runtime-agent-mode').value);
     // Keys travel in their own fields named after the id, never in the
     // declarations text, which the server echoes back into the page; a key is
@@ -427,8 +425,8 @@ function addRuntime(id = '', kind = 'ollama', rest = '') {
     kindInput.add(unknown);
   }
   kindInput.value = kind;
-  // Hosted kinds append ",api_key_env,models"; for other kinds the rest of
-  // the line is the URL, as before. / 托管种类在后面追加 ",api_key_env,models"；
+  // Hosted kinds append ",models"; for other kinds the rest of
+  // the line is the URL, as before. / 托管种类在后面追加 ",models"；
   // 其他种类与以往一样，行的剩余部分就是 URL。
   const option = kindInput.selectedOptions[0];
   const fields = option && option.dataset.group === 'hosted' ? rest.split(',') : [rest];
@@ -440,8 +438,7 @@ function addRuntime(id = '', kind = 'ollama', rest = '') {
   const accountInput = row.querySelector('.runtime-account-dir');
   if (option && option.dataset.account === '1') accountInput.value = rest.trim();
   else urlInput.value = (fields[0] || '').trim();
-  row.querySelector('.runtime-key-env').value = (fields[1] || '').trim();
-  row.querySelector('.runtime-models').value = fields.slice(2).join(' ').trim();
+  row.querySelector('.runtime-models').value = fields.slice(1).join(' ').trim();
   function updateKind() {
     const option = kindInput.selectedOptions[0];
     const group = option ? option.dataset.group : undefined;
@@ -460,7 +457,6 @@ function addRuntime(id = '', kind = 'ollama', rest = '') {
     if (!account) accountInput.value = '';
     if (cli) urlInput.value = '';
     if (!hosted) {
-      row.querySelector('.runtime-key-env').value = '';
       row.querySelector('.runtime-models').value = '';
       row.querySelector('.runtime-key').value = '';
       row.querySelector('.runtime-key-clear').checked = false;

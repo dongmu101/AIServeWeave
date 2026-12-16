@@ -145,7 +145,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 		},
 		Runtimes: []RuntimeConfig{
 			{ID: "ollama-local", Kind: "ollama", BaseURL: "http://127.0.0.1:11434"},
-			{ID: "sandbox", Kind: "claude_code_agent", APIKeyEnv: "AISW_KEY", Models: "deepseek-flash", AgentImage: "custom:1", AgentMaxTurns: 5},
+			{ID: "sandbox", Kind: "claude_code_agent", APIKey: "fixture", Models: "deepseek-flash", AgentImage: "custom:1", AgentMaxTurns: 5},
 		},
 		AutoDiscover: &autoDiscover,
 		MetricsAddr:  &metricsAddr,

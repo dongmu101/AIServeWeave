@@ -78,7 +78,7 @@ Gateway 下发的配置不能创建未在本地声明的 ID，也不能把已声
 
 `CLAUDECODE` 这类变量自然不会传入。
 
-OpenCode 与 Pi 透传所有 `*_API_KEY`，这同样包括托管供应商用的变量。托管运行时的 `api_key_env` 应使用 Agent 专用的名字（例如 `AISW_OPENAI_KEY`），不要用 `OPENAI_API_KEY` 这类通用名字，否则这两个 CLI 也会拿到这把 Key。
+OpenCode 与 Pi 透传所有 `*_API_KEY`。托管运行时的密钥写在 `agent.yaml` 的 `api_key`，无需导出为进程环境变量。
 
 ### 用户级配置仍会加载
 

@@ -539,9 +539,8 @@ func TestAPIMartRegistryDiscovery(t *testing.T) {
 }
 
 func TestClaudeCodeAgentLocalPolicy(t *testing.T) {
-	t.Setenv("AISW_TEST_UPSTREAM", "fake-local-key")
 	local := runtimesFromConfig([]agentconfig.RuntimeConfig{{
-		ID: "local-agent", Kind: "claude_code_agent", APIKeyEnv: "AISW_TEST_UPSTREAM", Models: "deepseek-flash", ModelAliases: map[string]string{"deepseek-flash": "7x-ops-Flash"}, AgentImage: "custom:local", AgentMaxTurns: 4,
+		ID: "local-agent", Kind: "claude_code_agent", APIKey: "fake-local-key", Models: "deepseek-flash", ModelAliases: map[string]string{"deepseek-flash": "7x-ops-Flash"}, AgentImage: "custom:local", AgentMaxTurns: 4,
 	}})
 	cfg := local[0].Normalize()
 	if cfg.ModelAliases["deepseek-flash"] != "7x-ops-Flash" || cfg.BaseURL != "https://api.deepseek.com/anthropic" || cfg.APIKey != "fake-local-key" || cfg.AgentMaxTurns != 4 || cfg.AgentImage != "custom:local" || cfg.MaxConcurrent != 8 || cfg.Validate() != nil {
@@ -599,8 +598,6 @@ func TestInlineKeyDeployment(t *testing.T) {
 			t.Fatal("unexpected key source")
 		}
 	}
-	t.Setenv("AISW_TEST_KEY", "from-env")
-	rc.APIKeyEnv = "AISW_TEST_KEY"
 	check("sk-MixedCase-test")
 	rc.Kind = "deepseek"
 	check("sk-MixedCase-test")
@@ -608,20 +605,20 @@ func TestInlineKeyDeployment(t *testing.T) {
 	check("")
 	rc.Kind = "deepseek"
 	rc.APIKey = ""
-	check("from-env")
+	check("")
 }
 
 func TestNativeClaudeConfig(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", dir)
-	for _, k := range []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "AISW_MISSING"} {
+	for _, k := range []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"} {
 		t.Setenv(k, "")
 	}
 	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"env":{"ANTHROPIC_BASE_URL":"https://api.deepseek.com/anthropic/","ANTHROPIC_AUTH_TOKEN":"settings-key"},"hooks":{}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "agent.yaml")
-	if err := os.WriteFile(path, []byte("runtimes:\n  - id: deepseek-agent\n    kind: claude_code_agent\n    agent_mode: native\n    models: [deepseek-flash]\n    model_aliases: {deepseek-flash: 7x-ops-Flash}\n"), 0600); err != nil {
+	if err := os.WriteFile(path, []byte("runtimes:\n  - id: deepseek-agent\n    kind: claude_code_agent\n    agent_mode: native\n    api_key: yaml-key\n    models: [deepseek-flash]\n    model_aliases: {deepseek-flash: 7x-ops-Flash}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := agentconfig.Load(path)
@@ -629,35 +626,13 @@ func TestNativeClaudeConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	resolve := func() runtime.Config { return runtimesFromConfig(cfg.Runtimes)[0].Normalize() }
-	if c := resolve(); c.AgentMode != "native" || c.APIKey != "settings-key" || c.Validate() != nil || c.ModelAliases["deepseek-flash"] != "7x-ops-Flash" {
-		t.Fatal("native YAML or CLI settings not resolved")
+	if c := resolve(); c.AgentMode != "native" || c.APIKey != "yaml-key" || c.Validate() != nil || c.ModelAliases["deepseek-flash"] != "7x-ops-Flash" {
+		t.Fatal("native YAML not resolved")
 	}
-	rc := &cfg.Runtimes[0]
-	rc.BaseURL = "https://other.example/anthropic"
-	if resolve().APIKey != "" {
-		t.Fatal("forwarded key to different endpoint")
-	}
-	rc.BaseURL = ""
-	t.Setenv("ANTHROPIC_API_KEY", "environment-key")
-	if resolve().APIKey == "environment-key" {
-		t.Fatal("used unbound Anthropic key")
-	}
+	cfg.Runtimes[0].APIKey = ""
 	t.Setenv("ANTHROPIC_BASE_URL", "https://api.deepseek.com/anthropic")
-	if resolve().APIKey != "environment-key" {
-		t.Fatal("matching environment credentials ignored")
-	}
-	rc.APIKeyEnv = "AISW_MISSING"
+	t.Setenv("ANTHROPIC_API_KEY", "environment-key")
 	if resolve().APIKey != "" {
-		t.Fatal("overrode explicit missing credential")
-	}
-	rc.APIKeyEnv = ""
-	rc.APIKey = "inline"
-	if resolve().APIKey != "inline" {
-		t.Fatal("inline key ignored")
-	}
-	rc.APIKey = ""
-	rc.AgentMode = ""
-	if resolve().APIKey != "" {
-		t.Fatal("Docker inherited local CLI key")
+		t.Fatal("unexpected external credential")
 	}
 }

@@ -80,6 +80,7 @@ class DeploymentTests(unittest.TestCase):
             if self.goos == 'darwin':
                 return Path(plistlib.loads((self.root/'7x-agent.plist').read_bytes())['ProgramArguments'][0])
             unit = (self.root/'7x-agent.service').read_text()
+            self.assertNotIn("EnvironmentFile=", unit)
             return Path(unit.split('ExecStart="', 1)[1].split('"', 1)[0])
         self.assertEqual(launch_path(), first)
         # Only staged, never executed. A distinct payload must select a different name.

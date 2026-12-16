@@ -97,18 +97,6 @@ run_agent() {
     runuser -u "$service_user" -- env HOME="$user_home" PATH="$cli_path" "$@"
   else "$@"; fi
 }
-# Let systemd parse the same optional credential file as the installed service.
-# 由 systemd 按正式服务的规则读取可选环境文件，密钥不经过命令行。
-check_candidate_config() {
-  if [ "$goos" = linux ]; then
-    systemd-run --quiet --wait --pipe --collect --uid="$service_user" \
-      --setenv="HOME=$user_home" --setenv="PATH=$cli_path" \
-      --property=EnvironmentFile=-/etc/7x-agent/agent.env \
-      "$candidate" -config "$config" -check-config
-  else
-    run_agent "$candidate" -config "$config" -check-config
-  fi
-}
 load_environment() {
   if [ "$goos" = linux ]; then
     if [ -f "$root/service-user" ]; then
@@ -298,7 +286,7 @@ if [ ! -f "$config" ];then
     run_agent "$candidate" -config "$config" -init-config -node-id "$node_id" -registry "$registry" -gateway "$gateway" -ca-file "$state/identity/ca.crt" -bootstrap-token-file "$state/identity/bootstrap.token" -cert-file "$state/identity/node.crt" -key-file "$state/identity/node.key"
   fi
 fi
-if ! $stage; then check_candidate_config; fi
+if ! $stage;then run_agent "$candidate" -config "$config" -check-config;fi
 mkdir -p "$release_dir"
 if [ ! -f "$release_dir/$asset" ];then cp "$candidate" "$release_dir/$asset";fi
 chmod 755 "$release_dir/$asset"
@@ -331,7 +319,6 @@ if [ "$goos" = linux ];then
     # systemd 不会对 WorkingDirectory 去引号：带引号的路径会被判为非绝对路径。
     printf 'WorkingDirectory=%s\n' "${state//%/%%}"
     printf 'Environment=%s %s\n' "$(systemd_value "HOME=$user_home")" "$(systemd_value "PATH=$cli_path")"
-    echo 'EnvironmentFile=-/etc/7x-agent/agent.env'
     printf 'ExecStart=%s -config %s\n' "$(systemd_value "$service_binary")" "$(systemd_value "$config")"
     printf 'ExecReload=%s -config %s -control reload\n' "$(systemd_value "$entry")" "$(systemd_value "$config")"
     # mixed: a stop signals the Agent only; CLIs serving in-flight requests keep running until it has drained.
@@ -358,8 +345,6 @@ ln -s "$release_dir/$asset" "$work/next"
 mv -f "$work/next" "$entry"
 if ! $stage;then
   if [ "$goos" = linux ];then
-    mkdir -p /etc/7x-agent;chmod 700 /etc/7x-agent
-    if [ ! -f /etc/7x-agent/agent.env ];then install -m 600 /dev/null /etc/7x-agent/agent.env;fi
     install -m 644 "$unit" /etc/systemd/system/7x-agent.service
     systemctl daemon-reload;systemctl enable 7x-agent.service
   else

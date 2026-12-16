@@ -364,7 +364,7 @@ func TestInlineKeySettings(t *testing.T) {
 
 func TestNativeClaudeSettings(t *testing.T) {
 	for _, mode := range []string{"native", "docker", ""} {
-		cfg := &agentconfig.Config{Runtimes: []agentconfig.RuntimeConfig{{ID: "deepseek-agent", Kind: "claude_code_agent", AgentMode: mode, Models: "deepseek-flash", ModelAliases: map[string]string{"deepseek-flash": "7x-ops-Flash"}}}}
+		cfg := &agentconfig.Config{Runtimes: []agentconfig.RuntimeConfig{{ID: "deepseek-agent", Kind: "claude_code_agent", AgentMode: mode, APIKey: "yaml-fixture", Models: "deepseek-flash deepseek-pro", ModelAliases: map[string]string{"deepseek-flash": "7x-ops-Flash"}}}}
 		path := filepath.Join(t.TempDir(), "agent.yaml")
 		next := formValuesFromConfig(cfg).toConfig()
 		keepFileOnlyRuntimeFields(next.Runtimes, cfg.Runtimes)

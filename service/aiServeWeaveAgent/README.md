@@ -1,6 +1,6 @@
 # DeepSeek 与 Claude Code Agent
 
-`kind: claude_code_agent` 默认在独立 Docker 容器内运行 Claude Code，支持内建文件工具、Bash、Skills、Hooks 与 Memory。配置 [`agent_mode: native`](cliagent/CLAUDE_AGENT.md#宿主机模式) 可直接运行本机 CLI，复用服务账户的 DeepSeek 配置，禁用本机工具。支持流式文本、图片、文档和原生 Messages。[PDF 与 Office 解析](attachments/README.md#内置文档解析)已随 Agent 打包，默认无需安装转换程序。自定义工具通过 API 直连上游，由客户端执行。默认并发 8。需显式配置，使用 DeepSeek API Key。现有 `kind: claude` 继续使用订阅登录并隔离本机工具。见[启用步骤与隔离范围](cliagent/CLAUDE_AGENT.md)。
+`kind: claude_code_agent` 默认在独立 Docker 容器内运行 Claude Code，支持内建文件工具、Bash、Skills、Hooks 与 Memory。配置 [`agent_mode: native`](cliagent/CLAUDE_AGENT.md#宿主机模式) 可直接运行本机 CLI，使用 `agent.yaml` 中的 `api_key`，禁用本机工具。支持流式文本、图片、文档和原生 Messages。[PDF 与 Office 解析](attachments/README.md#内置文档解析)已随 Agent 打包，默认无需安装转换程序。自定义工具通过 API 直连上游，由客户端执行。默认并发 8。需显式配置，使用 DeepSeek API Key。现有 `kind: claude` 继续使用订阅登录并隔离本机工具。见[启用步骤与隔离范围](cliagent/CLAUDE_AGENT.md)。
 
 # install.sh 安装目录
 

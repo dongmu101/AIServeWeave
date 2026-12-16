@@ -288,11 +288,8 @@ type RuntimeConfig struct {
 	// endpoint.
 	// BaseURL 对使用登录的 CLI 留空（使用 CLI 自己的登录），对托管供应商可选
 	// （默认使用官方端点）。
-	BaseURL string `yaml:"base_url,omitempty"`
-	// Local provider credentials, in descending priority: inline, environment.
-	// 托管供应商和 claude_code_agent 按明文、环境变量的顺序读取 Key。
-	APIKeyEnv string    `yaml:"api_key_env,omitempty"`
-	APIKey    InlineKey `yaml:"api_key,omitempty" json:"-"`
+	BaseURL string    `yaml:"base_url,omitempty"`
+	APIKey  InlineKey `yaml:"api_key,omitempty" json:"-"`
 	// Models declares the catalogue for a hosted endpoint that cannot list
 	// its own models; when set it is authoritative. See ModelList for the
 	// accepted spellings.
@@ -549,9 +546,6 @@ func Save(path string, cfg *Config) error {
 		entry := map[string]any{"id": rc.ID, "kind": rc.Kind, "base_url": rc.BaseURL}
 		if rc.APIKey != "" {
 			entry["api_key"] = string(rc.APIKey)
-		}
-		if rc.APIKeyEnv != "" {
-			entry["api_key_env"] = rc.APIKeyEnv
 		}
 		if rc.Models != "" {
 			entry["models"] = string(rc.Models)

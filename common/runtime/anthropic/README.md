@@ -26,7 +26,7 @@ Gateway 支持无状态原生 Messages 和依赖 Redis 定位的 CLI 会话。`c
 
 `base_url` 末尾带不带 `/v1` 都可以，不会拼出重复的 `/v1`。
 
-声明方式、`api_key`/`api_key_env`、`models`，以及「只能本地声明、`base_url` 必须与本地一致」的规则，都与 [hosted](../hosted/README.md#声明) 相同。
+声明方式、`api_key`、`models`，以及「只能本地声明、`base_url` 必须与本地一致」的规则，都与 [hosted](../hosted/README.md#声明) 相同。
 
 ## 请求转换
 

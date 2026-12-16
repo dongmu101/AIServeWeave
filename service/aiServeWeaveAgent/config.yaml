@@ -55,11 +55,11 @@ runtimes:
   #   # agent_image: aisw-claude-code:local  # 仅 Docker 模式
   #   agent_max_turns: 12
 
-  # 托管 API 与 claude_code_agent 按 api_key > api_key_env 选取凭据。模型列表按需指定。
+  # 托管 API 与 claude_code_agent 只读取本条目的 api_key，含密钥的配置和备份权限设为 0600。模型列表按需指定。
   # - id: team-api
   #   kind: openai
   #   base_url: https://api.openai.com/v1
-  #   api_key_env: OPENAI_API_KEY
+  #   api_key: "sk-REPLACE-ME"
   #   models: "example-model"
 
   # 本地 HTTP 后端可按需启用思考标签解析。

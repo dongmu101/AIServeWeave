@@ -66,7 +66,7 @@
 
 ## Agent
 
-[Claude Code Agent](../service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md) 使用本地声明的 `claude_code_agent`。默认 `agent_mode: docker`，选择 `agent_mode: native` 可调用本机 CLI 并复用服务账户的 DeepSeek 配置，禁用本机工具。支持 `agent_image`、`agent_max_turns`、`models`、`model_aliases` 和上游地址及 Key。运行时默认并发 8。[PDF 和 Office](../service/aiServeWeaveAgent/attachments/README.md#内置文档解析) 默认使用 Agent 内置解析器。要改用外部程序，可在 `attachments` 中明确配置路径。
+[Claude Code Agent](../service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md) 使用本地声明的 `claude_code_agent`。默认 `agent_mode: docker`，选择 `agent_mode: native` 可调用本机 CLI 并使用本地 YAML 的 `api_key`，禁用本机工具。支持 `agent_image`、`agent_max_turns`、`models`、`model_aliases` 和上游地址及 Key。运行时默认并发 8。[PDF 和 Office](../service/aiServeWeaveAgent/attachments/README.md#内置文档解析) 默认使用 Agent 内置解析器。要改用外部程序，可在 `attachments` 中明确配置路径。
 
 [本机交互终端](../service/aiServeWeaveAgent/README.md#本机交互终端)使用独立命令 `7x-agent -pty claude`、`-pty codex` 或 `-pty antigravity`。该入口不加载服务配置，没有对应的 YAML 字段。
 
@@ -76,7 +76,7 @@
 | --- | --- |
 | 节点接入 | `gateway` 下的地址、证书、白名单、标签、隧道数和直连兜底 |
 | 后端发现 | `auto_discover`、`auto_discover_interval`、`runtimes` 的 ID、种类、端点、模型与探测参数 |
-| 账号与凭据 | `account_dir` 仅用于 Claude 和 Codex。托管 API 优先读取 `api_key`，其次为 `api_key_env` |
+| 账号与凭据 | `account_dir` 仅用于 Claude 和 Codex。托管 API 只读取对应运行时的 `api_key` |
 | 资源与排队 | `admission` 的并发、等待、CPU 与内存阈值 |
 | 附件转换 | `attachments` 的工具路径、模型和限额，见[完整字段](../service/aiServeWeaveAgent/attachments/README.md#agent-本地配置) |
 | 观测 | `log_level`、`metrics_addr`，后者默认监听 `127.0.0.1:9092`，设为空字符串可关闭指标端口，修改后需重启 Agent |

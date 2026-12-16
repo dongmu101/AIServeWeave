@@ -98,7 +98,7 @@ func validateDeployment(cfg *agentconfig.Config) error {
 		}
 		seen[declared.ID] = true
 		if declared.Kind == runtime.KindClaudeCodeAgent && declared.AgentMode == runtime.AgentModeNative && declared.APIKey == "" {
-			return errors.New("native Claude Code requires a local API key or matching DeepSeek credentials in the service environment or Claude settings.json")
+			return errors.New("native Claude Code requires api_key in agent.yaml")
 		}
 		if err := declared.Normalize().Validate(); err != nil {
 			return errors.New("invalid runtime declaration; review local runtime settings")

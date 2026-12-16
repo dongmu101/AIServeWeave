@@ -360,8 +360,8 @@ func formValuesFromConfig(cfg *agentconfig.Config) formValues {
 		if hasAccountDir(runtime.Kind(rc.Kind)) {
 			line = rc.ID + "," + rc.Kind + "," + rc.AccountDir
 		}
-		if runtime.Kind(rc.Kind).UsesProviderKey() && (rc.APIKeyEnv != "" || rc.Models != "") {
-			line += "," + rc.APIKeyEnv + "," + strings.Join(rc.Models.IDs(), " ")
+		if runtime.Kind(rc.Kind).UsesProviderKey() && rc.Models != "" {
+			line += "," + strings.Join(rc.Models.IDs(), " ")
 		}
 		if rc.Kind == string(runtime.KindClaudeCodeAgent) && rc.AgentMode != "" {
 			line += ",agent_mode=" + rc.AgentMode
@@ -522,7 +522,7 @@ func parseLabels(s string) map[string]string {
 // parseRuntimes parses one declaration per line into
 // agentconfig.RuntimeConfig: "id,kind,base_url" for every kind, where
 // base_url is the rest of the line as before, and
-// "id,kind,base_url[,api_key_env[,models]]" for hosted kinds, models being
+// "id,kind,base_url[,models]" for hosted kinds, models being
 // space-separated. Codex and Claude Code, which have no base_url, use the
 // same slot for their account directory: "id,kind,account_dir". A line missing a required field is dropped rather than
 // failing the whole save. CLI runtimes have no base_url; hosted providers
@@ -530,7 +530,7 @@ func parseLabels(s string) map[string]string {
 // kinds, which have none.
 //
 // parseRuntimes 每行解析一条声明：所有种类都是 "id,kind,base_url"，base_url 与
-// 以往一样取该行剩余部分；托管种类为 "id,kind,base_url[,api_key_env[,models]]"，
+// 以往一样取该行剩余部分；托管种类为 "id,kind,base_url[,models]"，
 // models 以空格分隔。没有 base_url 的 Codex 与 Claude Code 用同一列填写账户目录：
 // "id,kind,account_dir"。缺失必填字段的行被略过，而不是让整次保存失败。CLI 运行时
 // 没有 base_url；托管供应商可留空以使用官方端点，但两种 compatible 没有官方端点，
@@ -558,9 +558,9 @@ func parseRuntimes(s string) []agentconfig.RuntimeConfig {
 			rest, rc.AgentMode, _ = strings.Cut(rest, ",agent_mode=")
 		}
 		if k.UsesProviderKey() {
-			fields := append(strings.SplitN(rest, ",", 3), "", "")
-			rc.BaseURL, rc.APIKeyEnv = strings.TrimSpace(fields[0]), strings.TrimSpace(fields[1])
-			rc.Models = agentconfig.ModelList(strings.Join(agentconfig.ModelList(fields[2]).IDs(), " "))
+			baseURL, models, _ := strings.Cut(rest, ",")
+			rc.BaseURL = strings.TrimSpace(baseURL)
+			rc.Models = agentconfig.ModelList(strings.Join(agentconfig.ModelList(models).IDs(), " "))
 		}
 		if id == "" || kind == "" || (rc.BaseURL == "" && !k.IsLocalCLI() && runtime.DefaultBaseURL(k) == "") {
 			continue

@@ -2,7 +2,7 @@
 
 ## Claude Code 宿主机模式（2026-12-16）
 
-[宿主机模式](cliagent/CLAUDE_AGENT.md#宿主机模式) 支持 `agent_mode: native`，按服务账户的 DeepSeek 配置运行本机 CLI，禁用本机工具。旧配置默认使用 Docker。Agent 全包、共享运行时和 Gateway 端到端默认测试通过，关键路径竞态测试和 Linux amd64 交叉编译通过。macOS 上用 Claude Code 2.1.348、本地 Gateway、mTLS 隧道与模拟 HTTPS 上游验证模型别名、流式文本、附件、客户端工具、Messages 和取消。未调用真实 DeepSeek，未部署或在 Linux 服务器实测。
+[宿主机模式](cliagent/CLAUDE_AGENT.md#宿主机模式) 支持 `agent_mode: native`，按 `agent.yaml` 中的 `api_key`运行本机 CLI，禁用本机工具。旧配置默认使用 Docker。Agent 全包、共享运行时和 Gateway 端到端默认测试通过，关键路径竞态测试和 Linux amd64 交叉编译通过。macOS 上用 Claude Code 2.1.348、本地 Gateway、mTLS 隧道与模拟 HTTPS 上游验证模型别名、流式文本、附件、客户端工具、Messages 和取消。未调用真实 DeepSeek，未部署或在 Linux 服务器实测。
 
 ## Agent 进程名（2026-12-16）
 

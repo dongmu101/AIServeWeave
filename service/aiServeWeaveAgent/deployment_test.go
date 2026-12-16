@@ -74,7 +74,7 @@ func TestNativeClaudeDeployment(t *testing.T) {
 	if err := agentconfig.Save(path, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkDeployment(path); err == nil || !strings.Contains(err.Error(), "settings.json") {
+	if err := checkDeployment(path); err == nil || !strings.Contains(err.Error(), "api_key") {
 		t.Fatal("missing native credentials not diagnosed")
 	}
 	profile := filepath.Join(dir, ".claude")
@@ -85,16 +85,19 @@ func TestNativeClaudeDeployment(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(profile, "settings.json"), []byte(settings), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkDeployment(path); err != nil {
-		t.Fatal(err)
+	if err := checkDeployment(path); err == nil {
+		t.Fatal("unexpected settings.json fallback")
 	}
-	if runtimesFromConfig(cfg.Runtimes)[0].APIKey != "fixture-credential" {
-		t.Fatal("missing settings key")
+	t.Setenv("ANTHROPIC_BASE_URL", "https://api.deepseek.com/anthropic")
+	t.Setenv("ANTHROPIC_AUTH_TOKEN", "env-fixture")
+	if err := checkDeployment(path); err == nil {
+		t.Fatal("unexpected environment fallback")
 	}
+	cfg.Runtimes[0].APIKey = "yaml-fixture"
 	if err := agentconfig.Save(path, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if raw, err := os.ReadFile(path); err != nil || strings.Contains(string(raw), "fixture-credential") {
-		t.Fatal("configuration did not remain credential-free")
+	if err := checkDeployment(path); err != nil {
+		t.Fatal(err)
 	}
 }
