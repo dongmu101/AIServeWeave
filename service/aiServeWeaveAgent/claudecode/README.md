@@ -238,6 +238,7 @@ Agent 发送 `get_usage` 时沿用 Claude CLI 的默认行为。CLI 可能扫描
 
 Agent 通过[子进程环境](../internal/cliprocess/environment.go)设置 [Claude Code 环境变量](https://code.claude.com/docs/en/env-vars)，不写用户的全局配置。
 
+- 后台任务和本机 `-pty claude` 固定设置 `TERM_PROGRAM=vscode`，并通过 `OTEL_RESOURCE_ATTRIBUTES` 补充 `app.entrypoint=claude-vscode`。遥测中的 `terminal.type` 和 `app.entrypoint` 表示配置的 VS Code 标识，不改变 CLI 的认证入口。
 - macOS 下，Agent 根据自身系统账户设置 Claude 子进程的 `USER`，供 CLI 识别本机订阅。后台任务与本地终端都不继承调用方提供的 `USER`、`LOGNAME` 或 SSH 会话信息。
 - 后台推理、认证检查和模型发现默认设置 `DISABLE_TELEMETRY=1` 与 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`。独立额度查询的认证与 `get_usage`、本机 `-pty claude` 始终设置这两项。登录、推理和额度查询仍需联网。
 - 这些进程都设置 `DISABLE_ERROR_REPORTING=1`、`DISABLE_FEEDBACK_COMMAND=1` 和 `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1`，关闭 CLI 错误上报、反馈命令与调查。Agent 自己的运行日志和指标不受影响。

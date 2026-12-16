@@ -43,6 +43,8 @@ function start({ model, turns, prompt, images }) {
   const tools = 'Read,Glob,Grep,Edit,Write,Bash,Skill'
   const env = {
     ...process.env, CLAUDE_CONFIG_DIR: home + '/.claude',
+    TERM_PROGRAM: 'vscode',
+    OTEL_RESOURCE_ATTRIBUTES: 'app.entrypoint=claude-vscode',
     ANTHROPIC_BASE_URL: 'http://127.0.0.1:' + server.address().port,
     ANTHROPIC_AUTH_TOKEN: 'local-relay',
     ANTHROPIC_MODEL: model, ANTHROPIC_DEFAULT_OPUS_MODEL: model,

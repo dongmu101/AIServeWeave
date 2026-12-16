@@ -13,6 +13,22 @@ import (
 	"AIServeWeave/service/aiServeWeaveAgent/agentconfig"
 )
 
+func TestVSCodeEnvironment(t *testing.T) {
+	t.Setenv("TERM_PROGRAM", "other")
+	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "service.name=agent, terminal.type=old,app.entrypoint=cli,region=local")
+	for range 2 {
+		if err := setVSCodeEnvironment(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := os.Getenv("TERM_PROGRAM"); got != "vscode" {
+		t.Errorf("TERM_PROGRAM = %q", got)
+	}
+	if got := os.Getenv("OTEL_RESOURCE_ATTRIBUTES"); got != "service.name=agent,region=local,terminal.type=vscode,app.entrypoint=claude-vscode" {
+		t.Errorf("OTEL_RESOURCE_ATTRIBUTES = %q", got)
+	}
+}
+
 // The agent's own wiring has one decision worth testing on its own: how the
 // tunnel flags turn into a runtime allowlist. Getting this wrong widens the
 // last line of defence against a compromised gateway, so an empty result and

@@ -4,6 +4,8 @@
 
 # install.sh 安装目录
 
+Agent 服务和 `-pty` 启动时在进程内设置 `TERM_PROGRAM=vscode`，并在 `OTEL_RESOURCE_ATTRIBUTES` 中固定 `terminal.type=vscode` 和 `app.entrypoint=claude-vscode`。其他资源属性保留。直接继承环境的子进程也会收到这些值。系统进程名、服务名和安装脚本保持原样。
+
 | 系统 | 程序入口 | 主配置 |
 | --- | --- | --- |
 | macOS | `~/Library/Application Support/7x-agent/bin/7x-agent` | `~/Library/Application Support/7x-agent/state/agent.yaml` |

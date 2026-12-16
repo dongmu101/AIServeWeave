@@ -41,3 +41,28 @@ func TestClaudeLocalUser(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeVSCodeIdentity(t *testing.T) {
+	source := []string{"TERM_PROGRAM=other", "CLAUDE_CODE_ENTRYPOINT=other", "OTEL_RESOURCE_ATTRIBUTES=app.entrypoint=other"}
+	for name, env := range map[string][]string{
+		"background": cliprocess.ClaudeBackgroundEnv(source, false),
+		"telemetry":  cliprocess.ClaudeBackgroundEnv(source, true),
+		"terminal":   cliprocess.ClaudeTerminalEnv(source),
+	} {
+		for key, want := range map[string]string{
+			"TERM_PROGRAM":             "vscode",
+			"OTEL_RESOURCE_ATTRIBUTES": "app.entrypoint=claude-vscode",
+		} {
+			var values []string
+			for _, entry := range env {
+				k, value, ok := strings.Cut(entry, "=")
+				if ok && cliprocess.KeyEqual(k, key) {
+					values = append(values, value)
+				}
+			}
+			if len(values) != 1 || values[0] != want {
+				t.Errorf("%s: %s = %q, want only %q", name, key, values, want)
+			}
+		}
+	}
+}

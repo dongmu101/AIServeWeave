@@ -2,6 +2,8 @@
 
 `claude_code_agent` 使用本机配置的 API Key。普通 Chat 和 Responses 请求由容器里的 Claude Code 执行工作区任务。自定义工具请求和原生 Messages 由 Agent 直接向同一上游发起单轮请求，工具留给调用方执行。订阅登录使用独立的 `kind: claude`。
 
+容器启动 Claude CLI 时设置 VS Code 标识（`terminal.type=vscode`、`app.entrypoint=claude-vscode`），遥测仍关闭。直连上游的请求不受影响。
+
 ## 启用
 
 1. 在部署 Agent 的主机上准备可运行 Linux 容器的 Docker，确保 **Agent 服务账户**能访问本机 Docker 引擎。Docker 管理权限很高，建议用专用节点或独立的 rootless 引擎。运行时不自动安装 Docker 或拉取镜像。

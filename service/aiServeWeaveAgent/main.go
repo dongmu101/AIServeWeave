@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -39,6 +40,25 @@ const (
 	dialTimeout           = 15 * time.Second
 	responseHeaderTimeout = 5 * time.Minute
 )
+
+// Preserve unrelated resource attributes supplied by the operator.
+// 保留节点操作者配置的其他遥测属性。
+func setVSCodeEnvironment() error {
+	if err := os.Setenv("TERM_PROGRAM", "vscode"); err != nil {
+		return err
+	}
+	var attrs []string
+	for _, attr := range strings.Split(os.Getenv("OTEL_RESOURCE_ATTRIBUTES"), ",") {
+		key, _, _ := strings.Cut(attr, "=")
+		switch strings.TrimSpace(key) {
+		case "", "terminal.type", "app.entrypoint":
+			continue
+		}
+		attrs = append(attrs, attr)
+	}
+	attrs = append(attrs, "terminal.type=vscode", "app.entrypoint=claude-vscode")
+	return os.Setenv("OTEL_RESOURCE_ATTRIBUTES", strings.Join(attrs, ","))
+}
 
 func main() {
 	section := flaghelp.Sections(flag.CommandLine)
@@ -97,6 +117,10 @@ func main() {
 	flag.Parse()
 
 	if ptyCLI != "" {
+		if err := setVSCodeEnvironment(); err != nil {
+			fmt.Fprintln(os.Stderr, "agent:", err)
+			os.Exit(2)
+		}
 		if flag.NFlag() != 1 || flag.NArg() != 0 {
 			fmt.Fprintln(os.Stderr, "-pty is a standalone command and takes only a CLI name")
 			os.Exit(2)
@@ -141,6 +165,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "agent:", err)
 			os.Exit(2)
 		}
+	}
+
+	if err := setVSCodeEnvironment(); err != nil {
+		fmt.Fprintln(os.Stderr, "agent:", err)
+		os.Exit(2)
 	}
 
 	if *logFile != "" {

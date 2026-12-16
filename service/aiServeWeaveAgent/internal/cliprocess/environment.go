@@ -78,7 +78,11 @@ func claudeEnv(source []string, terminal, enableTelemetry bool) []string {
 	// Leave TZ unset so the CLI reads the host's system zone, independent of
 	// the requesting client or an SSH session's environment.
 	// 不传 TZ，由 CLI 使用宿主机系统时区，避免继承请求或 SSH 会话的时区。
+	// Keep the CLI authentication path intact. The VS Code entrypoint ignores API keys.
+	// 只设置遥测标识，避免 CLI 切换到忽略 API Key 的 VS Code 认证入口。
 	env = append(env, "LANG=C.UTF-8", "LC_ALL=C.UTF-8",
+		"TERM_PROGRAM=vscode",
+		"OTEL_RESOURCE_ATTRIBUTES=app.entrypoint=claude-vscode",
 		"DISABLE_ERROR_REPORTING=1", "DISABLE_FEEDBACK_COMMAND=1", "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1")
 	if !enableTelemetry {
 		env = append(env, "DISABLE_TELEMETRY=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
