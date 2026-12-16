@@ -173,7 +173,7 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 	// 文档的原样内容，因此只有不带 safeguards 的文档才转换本平台扩展附件（见 nativeMessages）。
 	prompt, structured := "Continue the supplied native Messages request.", false
 	var nativeMessages json.RawMessage
-	if native && !guarded {
+	if native && !guarded && (s.request.inputSize.needsConversion() || len(aliases) != 0) {
 		converted, err := s.nativeMessages(s.ctx)
 		if err != nil {
 			return err
@@ -349,7 +349,8 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 	}
 	if len(extra) > 0 {
 		if native {
-			settings, err := nativeInputSettings(extra)
+			settings, size, err := measuredNativeSettings(extra)
+			s.nativeSettingsBytes.Store(int64(size))
 			if err != nil {
 				return err
 			}
@@ -558,7 +559,11 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 		// 回合在本地作答，而不是发给只能拒绝它的上游。
 		if envelope.Type == "rate_limit_event" && envelope.RateLimitInfo.Status == "rejected" &&
 			envelope.RateLimitInfo.ResetsAt > 0 && s.quotaRefused != nil {
-			s.quotaRefused(quotaScope(envelope.RateLimitInfo.RateLimitType, s.request.Model), time.Unix(envelope.RateLimitInfo.ResetsAt, 0))
+			scope := quotaScope(envelope.RateLimitInfo.RateLimitType, s.request.Model)
+			reset := time.Unix(envelope.RateLimitInfo.ResetsAt, 0)
+			if quota == nil || quota.scope != scope || !quota.resetsAt.Equal(reset) {
+				s.quotaRefused(scope, reset)
+			}
 		}
 		// Notifications may surround the result. They must not enter inference
 		// output or invalidate an already successful result. Quota events before
@@ -630,7 +635,13 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 		case "rate_limit_event":
 			if envelope.RateLimitInfo.Status == "rejected" {
 				limit := envelope.RateLimitInfo.RateLimitType
-				quota = &quotaError{scope: quotaScope(limit, s.request.Model), window: quotaWindow(limit)}
+				// A repeated rejection can omit the previously reported reset.
+				// 同一窗口的后续通知可能省略此前已经确认的重置时间。
+				window := quotaWindow(limit)
+				if quota != nil && !quota.resetsAt.IsZero() && window != "unknown" && quota.window == window && envelope.RateLimitInfo.ResetsAt <= 0 {
+					continue
+				}
+				quota = &quotaError{scope: quotaScope(limit, s.request.Model), window: window}
 				if envelope.RateLimitInfo.ResetsAt > 0 {
 					quota.resetsAt = time.Unix(envelope.RateLimitInfo.ResetsAt, 0)
 				}
@@ -647,7 +658,12 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 					return nil, &cliStartupFailure{reason: reason}
 				}
 				if rejection != nil {
-					return nil, rejection
+					return nil, s.terminalAPIError(rejection, quota, "assistant_rate_limit")
+				}
+				if native && envelope.IsError {
+					if failure := nativeStatusError(envelope.APIErrorStatus, s.request.Model); failure != nil {
+						return nil, s.terminalAPIError(failure, quota, "result_status")
+					}
 				}
 				return nil, errCLIResult
 			}
@@ -875,11 +891,30 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 				if !native {
 					continue
 				}
+			case "error":
+				if native {
+					var frame struct {
+						Error struct{ Type, Message string } `json:"error"`
+					}
+					if json.Unmarshal(envelope.Event, &frame) != nil {
+						return nil, protocolError("invalid_stream_event")
+					}
+					status := runtime.UpstreamErrorStatus(frame.Error.Type)
+					if status == 400 || status == 413 {
+						if precise := classifyRejection(s.request, status, frame.Error.Message); precise != nil {
+							return nil, precise
+						}
+					}
+					if failure := nativeStatusError(status, s.request.Model); failure != nil {
+						return nil, s.terminalAPIError(failure, quota, "stream_error")
+					}
+				}
+				return nil, protocolError("unsupported_stream_event")
 			default:
 				// The Messages API may add event types and asks clients to
 				// skip ones they do not know, so a native round forwards
 				// them, except for explicit errors.
-				if !native || event.Type == "error" {
+				if !native {
 					return nil, protocolError("unsupported_stream_event")
 				}
 			}

@@ -83,3 +83,18 @@ func TestMessagesWireBounds(t *testing.T) {
 		})
 	}
 }
+
+func TestNativeWireSizeBoundary(t *testing.T) {
+	raw := make([]byte, MaxMessagesJSONBytes+1)
+	copy(raw, `{"messages":[]}`)
+	for i := len(`{"messages":[]}`); i < len(raw); i++ {
+		raw[i] = ' '
+	}
+	for _, n := range []int{MaxMessagesJSONBytes, MaxMessagesJSONBytes + 1} {
+		_, requestErr := MarshalMessagesRequest(runtime.MessagesRequest{TenantID: "tenant", KeyID: "key", Model: "fixture", Native: true, JSON: raw[:n]})
+		_, eventErr := MarshalMessagesEvent(runtime.MessagesEvent{JSON: raw[:n]})
+		if (requestErr == nil) != (n == MaxMessagesJSONBytes) || (eventErr == nil) != (n == MaxMessagesJSONBytes) {
+			t.Fatalf("wrong wire size decision at %d", n)
+		}
+	}
+}

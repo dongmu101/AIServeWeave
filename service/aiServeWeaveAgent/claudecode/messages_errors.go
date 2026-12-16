@@ -96,6 +96,9 @@ func messagesAPIRejection(raw json.RawMessage, req messagesRequest) error {
 		text, status = body, parsed
 	}
 	if status != 400 && status != 413 && status != 422 {
+		if req.isNative() {
+			return nativeStatusError(status, req.Model)
+		}
 		return nil
 	}
 	text = strings.TrimSpace(text)
@@ -110,6 +113,16 @@ func messagesAPIRejection(raw json.RawMessage, req messagesRequest) error {
 		}
 		text = envelope.Error.Message
 	}
+	if failure := classifyRejection(req, status, text); failure != nil {
+		return failure
+	}
+	if req.isNative() && envelope.APIErrorStatus != 0 {
+		return nativeStatusError(status, req.Model)
+	}
+	return nil
+}
+
+func classifyRejection(req messagesRequest, status int, text string) error {
 	failure := &runtime.RuntimeError{Code: runtime.ErrorCapability, Kind: runtime.KindClaude, Operation: "messages", StatusCode: status}
 	failure.Message = text
 	if runtime.MessagesRejectionMessage(failure) != "" && !strings.HasPrefix(text, "capability_rejected: beta_header:") {
@@ -165,4 +178,47 @@ func messagesAPIRejection(raw json.RawMessage, req messagesRequest) error {
 		return nil
 	}
 	return failure
+}
+
+// Only transport a fixed category. A CLI status belongs to the upstream
+// login, never to the caller's Gateway credentials.
+// 状态码只描述上游登录。原始错误正文不得离开分类器。
+func nativeStatusError(status int, model string) error {
+	code := runtime.ErrorUpstream
+	var reason string
+	switch status {
+	case 400, 422:
+		code, reason = runtime.ErrorCapability, "capability_rejected: invalid_request"
+	case 413:
+		return promptTooLong(413)
+	case 401:
+		reason = "subscription_authentication_failed"
+	case 403:
+		reason = "subscription_permission_denied"
+	case 429:
+		return &quotaError{scope: model}
+	case 504:
+		code, reason = runtime.ErrorTimeout, "upstream_timeout"
+	case 529:
+		reason = "upstream_overloaded"
+	default:
+		return nil
+	}
+	return &runtime.RuntimeError{Kind: runtime.KindClaude, Operation: "messages", Code: code, StatusCode: status, Message: reason}
+}
+
+// A rejected quota window with a reset is more specific than a later 429.
+func (s *messagesSession) terminalAPIError(err error, quota *quotaError, source string) error {
+	if q, ok := err.(*quotaError); ok {
+		if quota != nil {
+			q = quota
+		} else {
+			q.source = source
+		}
+		return s.refusedWithoutReset(q)
+	}
+	if failure, ok := err.(*runtime.RuntimeError); ok && (failure.StatusCode == 401 || failure.StatusCode == 403) {
+		s.authStatus = failure.StatusCode
+	}
+	return err
 }

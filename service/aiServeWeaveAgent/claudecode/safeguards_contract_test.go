@@ -134,11 +134,15 @@ func TestNativeCLISafeguardsContract(t *testing.T) {
 		map[string]any{"role": "assistant", "content": []any{map[string]string{"type": "thinking", "thinking": "CALLER_THINKING_MARKER", "signature": "caller-signature"}, map[string]any{"type": "tool_use", "id": "prior-native-id", "name": "read_file", "input": map[string]string{"path": "prior.txt"}}}},
 		map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": "prior-native-id", "content": []any{pdfTestBlock(), map[string]string{"type": "text", "text": "CALLER_TOOL_RESULT_MARKER"}}}}},
 	}
+	// Same input and name, distinct IDs. Results arrive in reverse order.
+	// 相同参数的并行调用按 ID 匹配，不能按位置或参数去重。
+	messages = append(messages, nativeParallelHistory()...)
 	for round := 0; round < rounds; round++ {
 		if round == rounds/2 {
 			// The client supplies a new compacted transcript; no backend session may restore old turns.
 			// 客户端主动替换压缩后的历史，后端不得恢复旧会话中的回合。
 			messages = []any{map[string]string{"role": "user", "content": "CALLER_COMPACTED_SUMMARY_MARKER"}}
+			messages = append(messages, nativeParallelHistory()...)
 		}
 		document["messages"] = messages
 		document["safeguards"] = []any{map[string]any{"type": "dangerous_tool_use", "classifier_context": map[string]any{"v": 1, "round": round, "opaque": "CALLER_POLICY_MARKER"}}}

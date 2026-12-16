@@ -248,13 +248,16 @@ func (s *Scheduler) MessagesStartWithAntigravity(ctx context.Context, req runtim
 	if !admitted {
 		return nil, Candidate{}, ErrModelNotAllowed
 	}
-	stream, c, err, busy := s.attemptMessagesStart(ctx, req, chat, claudeJSON)
+	// Count scheduler attempts across queue wakeups, independently of CLI retries.
+	// 跨排队唤醒累计候选派发尝试次数，与 CLI 的上游重试分开记录。
+	attempts := 0
+	stream, c, err, busy := s.attemptMessagesStart(ctx, req, chat, claudeJSON, &attempts)
 	if err == nil || !busy || s.chatQueue == nil {
 		return stream, c, err
 	}
 	err = s.chatQueue.Wait(ctx, req.Model, err, func() (error, bool) {
 		var err error
-		stream, c, err, busy = s.attemptMessagesStart(ctx, req, chat, claudeJSON)
+		stream, c, err, busy = s.attemptMessagesStart(ctx, req, chat, claudeJSON, &attempts)
 		return err, busy
 	})
 	if err != nil {
@@ -269,7 +272,7 @@ func (s *Scheduler) MessagesStartWithAntigravity(ctx context.Context, req runtim
 //
 // attemptMessagesStart 对当前候选跑一轮。busy 报告它尝试过的每个候选是否都已满，这是
 // MessagesStart 唯一会等待的失败。
-func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.MessagesRequest, chat *AntigravityChat, claudeJSON json.RawMessage) (runtime.Stream[runtime.MessagesEvent], Candidate, error, bool) {
+func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.MessagesRequest, chat *AntigravityChat, claudeJSON json.RawMessage, attempts *int) (runtime.Stream[runtime.MessagesEvent], Candidate, error, bool) {
 	capability := messagesCapability(req)
 	key := s.withPin(ctx, s.sessionAffinity(ctx))
 	candidates := s.messagesStartCandidates(ctx, req.Model, capability, key, chat)
@@ -299,6 +302,7 @@ func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.Messag
 		} else if s.skipCooling(c, &cooled) {
 			continue
 		}
+		(*attempts)++
 		stream, err := s.openMessagesCandidate(ctx, c, target, chat)
 		if err == nil {
 			var first runtime.MessagesEvent
@@ -306,7 +310,7 @@ func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.Messag
 			if err == nil || err == io.EOF {
 				s.record(c, nil)
 				s.metrics.Dispatch(c, nil)
-				s.logDispatchDecision(ctx, "messages", c, nil)
+				s.logDispatchAttempt(ctx, "messages", c, nil, *attempts)
 				s.notePin(ctx, key, c)
 				return &prefetchStream[runtime.MessagesEvent]{first: first, hasFirst: err == nil, eof: err == io.EOF,
 					underlying: s.trackMessagesQuota(c, stream)}, c, nil, false
@@ -315,10 +319,11 @@ func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.Messag
 		}
 		s.record(c, err)
 		s.metrics.Dispatch(c, err)
-		s.logDispatchDecision(ctx, "messages", c, err)
+		s.logDispatchAttempt(ctx, "messages", c, err, *attempts)
 		// A Claude subscription refusal is final even before the first event.
 		// 订阅限流沿原路退避，不改投其他账号或计费后端。
-		if _, limited := rateLimitedError(err); c.Kind == runtime.KindClaude && limited {
+		var failure *runtime.RuntimeError
+		if c.Kind == runtime.KindClaude && errors.As(err, &failure) && (failure.Code == runtime.ErrorRateLimited || failure.StatusCode == 529) {
 			return nil, c, err, false
 		}
 		lastErr = err

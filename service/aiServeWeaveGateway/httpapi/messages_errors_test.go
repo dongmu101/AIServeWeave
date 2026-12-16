@@ -96,3 +96,28 @@ func TestToolDeliverySurvivesTunnel(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeDispatchDetailPrivacy(t *testing.T) {
+	note := new(requestLogNote)
+	w := &requestLogWriter{statusWriter: &statusWriter{ResponseWriter: httptest.NewRecorder()}, note: note}
+	noteDispatchError(w, "upstream_error", &runtime.RuntimeError{Kind: runtime.KindClaude, Operation: "messages", Message: "PRIVATE_MARKER", Code: runtime.ErrorUpstream})
+	if !note.claude || strings.Contains(note.detail, "PRIVATE_MARKER") {
+		t.Fatal("raw error in search log")
+	}
+}
+
+func TestNativeErrorStatuses(t *testing.T) {
+	for _, tc := range []struct {
+		from, to int
+		kind     string
+	}{
+		{529, 529, "overloaded_error"}, {401, 503, "api_error"}, {403, 503, "api_error"}, {500, 502, "api_error"},
+	} {
+		var logs strings.Builder
+		err := &runtime.RuntimeError{Code: runtime.ErrorUpstream, Kind: runtime.KindClaude, Operation: "messages", StatusCode: tc.from, Message: "PRIVATE_MARKER"}
+		status, kind, _, message := dispatchErrorDetails(slog.New(slog.NewTextHandler(&logs, nil)), tunnelwire.ErrorFromProto(tunnelwire.ErrorToProto(err)))
+		if status != tc.to || kind != tc.kind || strings.Contains(logs.String()+message, "PRIVATE_MARKER") {
+			t.Errorf("status %d -> %d %s", tc.from, status, kind)
+		}
+	}
+}

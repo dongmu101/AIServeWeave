@@ -17,7 +17,7 @@
 
 ### Agent 订阅模式执行参数
 
-2026-12-15 按本仓库 `kind: claude` 实现核对。表中的固定项是 Agent 为流式协议、工具隔离和订阅登录选择的参数。Claude CLI 的其他用法可能不同。[客户端连接 Gateway 的示例](../service/aiServeWeaveAgent/claudecode/README.md#启用)使用 Gateway Key，不能照搬到 Agent 后端。
+2026-12-16 按本仓库 `kind: claude` 实现核对。表中的固定项是 Agent 为流式协议、工具隔离和订阅登录选择的参数。Claude CLI 的其他用法可能不同。[客户端连接 Gateway 的示例](../service/aiServeWeaveAgent/claudecode/README.md#启用)使用 Gateway Key，不能照搬到 Agent 后端。
 
 | 阶段 | 当前 Agent 的执行约定 |
 | --- | --- |
@@ -33,11 +33,17 @@
 - 若上游返回 `context_management: Extra inputs are not permitted`，Gateway 传递规范化错误。实测 2.1.346 和 2.1.347 客户端会移除该字段和相应 beta 后重试，Agent 遵循新请求。其他客户端需自行决定是否降级，服务端不会静默删除调用方的清理策略。
 - `safeguards` 由调用方提供。非空时 Agent 显式传递 `dangerous-tool-use-2026-09-03`。策略里的 `classifier_context.rule_roots.session` 表示规则根目录，可能含客户端目录名。Gateway 和 Agent 都执行[同一过滤规则](../common/runtime/claude_privacy.go)。客户端 auto 模式的开关另见[版本差异](../service/aiServeWeaveAgent/claudecode/README.md#claude-code-auto-服务端安全检查)。
 
-**验证范围**　Claude Code 2.1.346、2.1.347 使用模拟上游验证了省略及显式策略、四种显式思考模式、MCP 工具禁用配置和安全检查。复验时可用 `AISW_CLAUDE_PATH` 指向目标 CLI，确认输出中的版本。此测试不验证真实订阅上游是否接受请求。
+**原生回合的错误与大小限制**
+
+- [Agent](../service/aiServeWeaveAgent/claudecode/messages_errors.go) 从 CLI 标记的合成 API 错误、失败 `result` 的 `api_error_status`、拒绝型 `rate_limit_event` 和 `stream_event` 中的 `error` 对象提取分类。普通回答和工具结果中的错误字样不触发限流。未知 CLI 失败保留通用错误，日志不保存 CLI 原文。
+- CLI 每轮独立启动。客户端提交完整历史，包含工具 ID、结果、思考签名和适用的策略。`--settings` 文件按转换附件、编码并转义 `CLAUDE_CODE_EXTRA_BODY` 后的长度检查，最多 2 MiB。超出时本地拒绝，不截掉工具结果或改发空提示词。隧道的 32 MiB 是单个文档或事件限制，Gateway 的 64 MiB 是响应事件累计限制。
+- [Gateway](../service/aiServeWeaveGateway/README.md#claude-code-订阅请求排查) 通过 `request_id` 关联调度和 CLI 事件。可选的 `native_session` 仅在同一副本的短时日志中关联多轮，不会写入 CLI 设置。
+
+**验证范围**　Claude Code 2.1.346、2.1.347 使用模拟上游验证了省略及显式策略、四种显式思考模式、MCP 工具禁用配置和安全检查。复验时可用 `AISW_CLAUDE_PATH` 指向目标 CLI，确认输出中的版本。本次用 2.1.346 补验四图、倒序并行工具结果、压缩后的 ID 复用和模拟 403、413、429、529。每个状态码用例的回环上游各收到一次推理请求。此测试不验证真实订阅上游是否接受请求。
 
 ```sh
 AISW_CLAUDE_CONTRACT_TEST=1 go test ./service/aiServeWeaveAgent/claudecode \
-  -run '^TestNativeCLI(OmittedContext|ClientContextRetry|OriginalClient|Safeguards)Contract$' -count=1 -v
+  -run '^TestNativeCLI.*Contract$' -count=1 -timeout=260s -v
 ```
 
 ## Codex CLI

@@ -16,6 +16,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"sync/atomic"
 	"time"
@@ -238,6 +239,7 @@ type requestLogNote struct {
 	errorCode string
 	detail    string
 	stream    streamResult
+	claude    bool
 }
 
 type requestLogNoteKey struct{}
@@ -291,7 +293,15 @@ func noteDispatchError(w http.ResponseWriter, code string, err error) {
 		if lw, ok := w.(*requestLogWriter); ok {
 			if lw.note.errorCode == "" && lw.note.detail == "" {
 				lw.note.errorCode = code
-				if err != nil {
+				var re *runtime.RuntimeError
+				if errors.As(err, &re) && re.Kind == runtime.KindClaude {
+					lw.note.claude = true
+					// Never persist CLI prose or a caller-provided beta name.
+					lw.note.detail = runtime.MessagesRejectionReason(re)
+					if re.Code == runtime.ErrorRateLimited {
+						_, lw.note.detail, _ = claudeLimitDetails(re)
+					}
+				} else if err != nil {
 					lw.note.detail = err.Error()
 				}
 			}
@@ -479,6 +489,17 @@ func (h *handlers) serveLogged(endpoint string, start time.Time, w http.Response
 				code = note.errorCode
 			}
 			record.ErrorCode = truncateRunes(code, requestLogErrorCodeMax)
+			if note.claude {
+				switch status {
+				case http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
+					record.Outcome = OutcomeInvalidRequest
+				case 529:
+					record.Outcome = OutcomeUpstreamUnavailable
+				}
+				if note.detail == "beta_header" {
+					message = "capability_rejected: beta_header"
+				}
+			}
 			record.ErrorMessage = truncateRunes(message, requestLogErrorMessageMax)
 			record.ErrorDetail = truncateRunes(note.detail, requestLogErrorDetailMax)
 		} else if outcome, code, message := streamLogError(note.stream); code != "" {

@@ -146,6 +146,9 @@ func nativeExtension(block map[string]json.RawMessage) bool {
 // nativeBlocks 就地转换一个内容数组中的扩展块，并递归进入工具结果；返回是否有改动。被转换
 // 块的 cache_control 移到其转换结果的最后一块上，使调用方的缓存断点位置不变。
 func (s *messagesSession) nativeBlocks(ctx context.Context, raw json.RawMessage) (json.RawMessage, bool, error) {
+	if len(raw) == 0 || raw[0] != '[' {
+		return raw, false, nil
+	}
 	var list []map[string]json.RawMessage
 	if json.Unmarshal(raw, &list) != nil {
 		return raw, false, nil // a string content has no attachments / 字符串内容没有附件
@@ -209,6 +212,12 @@ func (s *messagesSession) nativeMessages(ctx context.Context) (json.RawMessage, 
 	aliases := s.request.toolAliases()
 	changed := false
 	for _, message := range messages {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if raw := message["content"]; len(raw) == 0 || raw[0] != '[' {
+			continue
+		}
 		content, messageChanged, err := s.nativeBlocks(ctx, message["content"])
 		if err != nil {
 			return nil, err

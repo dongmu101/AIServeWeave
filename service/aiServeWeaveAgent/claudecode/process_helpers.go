@@ -47,7 +47,8 @@ var (
 // 该限额重置的时刻，事件没有说明时为零值。
 type quotaError struct {
 	resetsAt time.Time
-	// Empty for an assistant rate_limit without a rejected rate_limit_event.
+	// Only fixed local source names. A rejection event supplies its own window.
+	source string
 	window string
 	// scope is the model the refusal covers, "" for the whole account (see
 	// quotaScope).
@@ -72,7 +73,10 @@ func (e *quotaError) logAttrs() []any {
 	}
 	source, window := "rate_limit_event", e.window
 	if window == "" {
-		source, window = "assistant_rate_limit", "unknown"
+		source, window = e.source, "unknown"
+		if source == "" {
+			source = "assistant_rate_limit"
+		}
 	}
 	attrs := []any{"limit_source", source, "limit_window", window, "hold_scope", scope, "reset_known", !e.resetsAt.IsZero()}
 	if !e.resetsAt.IsZero() {

@@ -95,7 +95,7 @@ func TestNativeRoundSkipsUnknownTopLevelEvents(t *testing.T) {
 // 增量与停止原因；桥接回合与 error 事件仍然失败。
 func TestNativeRoundForwardsUnknownStreamContent(t *testing.T) {
 	var event bytes.Buffer
-	emitFixture(&event, map[string]any{"type": "future_event", "data": "kept"})
+	emitFixture(&event, map[string]any{"type": "future_event", "data": "kept", "error": "metadata"})
 	_, out, err := runBridge(t, nativeRequest(), nativeTextRound(event.String(), "end_turn")+`{"type":"result","subtype":"success"}`+"\n")
 	if err != nil || !strings.Contains(out, `"type":"future_event"`) {
 		t.Fatalf("error=%v output=%s, want the unknown event forwarded", err, out)
@@ -113,7 +113,7 @@ func TestNativeRoundForwardsUnknownStreamContent(t *testing.T) {
 		t.Fatalf("error=%v output=%s, want the unknown delta forwarded", err, out)
 	}
 	var stream bytes.Buffer
-	emitFixture(&stream, map[string]any{"type": "error", "error": map[string]string{"type": "overloaded_error"}})
+	emitFixture(&stream, map[string]any{"type": "error", "error": map[string]string{"type": "unrecognized_failure"}})
 	for _, tc := range []struct {
 		name, reason, wire string
 		req                messagesRequest

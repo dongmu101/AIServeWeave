@@ -89,3 +89,8 @@ func TestLocalCLIFailureIsBackendFailure(t *testing.T) {
 		}
 	}
 }
+
+func nativeInputSettings(extra map[string]any) ([]byte, error) {
+	settings, _, err := measuredNativeSettings(extra)
+	return settings, err
+}

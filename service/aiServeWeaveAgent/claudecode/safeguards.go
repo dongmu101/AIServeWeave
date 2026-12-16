@@ -33,6 +33,7 @@ func decodeMessagesRequest(raw json.RawMessage, native bool, out *messagesReques
 		return errMessages
 	}
 	out.nativeDocument = doc
+	out.inputSize = measureNativeInput(out)
 	out.native = true
 	return nil
 }

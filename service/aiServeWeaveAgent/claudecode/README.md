@@ -179,6 +179,8 @@ Agent 为后台 CLI 设置 `CLAUDE_CODE_MAX_RETRIES=0`、`CLAUDE_CODE_DISABLE_NO
 
 原生回合使用权限为 `0600` 的临时 `--settings` 文件，进程结束后清理。完整设置文件最多 2 MiB，按附件转换、JSON 转义后的实际字节数计算。超限时在启动 CLI 前返回 HTTP 413（`capability_rejected: prompt_too_long`），不截断历史或发送占位请求。可缩短历史或减小附件。
 
+`Claude Messages round started` 的 `request_bytes` 是 Agent 收到的文档长度。原生回合结束时记录转换前的 `history_bytes`、`system_bytes`、`tools_bytes` 及图片、文档、视频的数量与块字节数。媒体统计包含工具结果中的嵌套块，已计入历史长度，不能重复相加。`media_counts_complete=false` 表示无法完整统计。`settings_bytes` 是最终文件所需长度，未到编码阶段为 0。`settings_oversized=true` 表示超过 2 MiB。
+
 ## 推理 Token 用量
 
 Agent 只读取 Claude Code 已有的标准输出。Gateway 将普通输入、缓存读取和缓存写入相加得到总输入，输出单独统计。缓存写入的 5 分钟和 1 小时明细已经包含在写入总数里。
@@ -339,8 +341,9 @@ jq -c --arg id '替换为响应头 X-Request-Id 的值' 'select(.request_id == $
 
 - `Claude Messages request rejected` 保留原来的 `reason`。请求经过隐私过滤被拒时另记 `filter_reason`，不记录实际字段值或客户端目录。
 - `reason=capability_rejected` 会记录 `rejection` 和 `status`。若为 `context_management`，`context_management_provided` 表示进入 Agent 的原生文档是否已带该字段，不能据此推断 CLI 最终发送的完整内容。
-- `reason=temporary_rate_limit` 表示本轮遭到限流，CLI 没有提供可用的未来重置时间。`reason=upstream_rate_limit` 表示上游提供了未来重置时间。`limit_source` 区分 `rate_limit_event` 和 `assistant_rate_limit`，`limit_window` 未识别时记为 `unknown`。`resets_at` 使用 UTC。旧版的 `quota_exhausted` 可能包括临时限流。
+- `reason=temporary_rate_limit` 表示本轮遭到限流，CLI 没有提供可用的未来重置时间。`reason=upstream_rate_limit` 表示上游提供了未来重置时间。`limit_source` 区分 `rate_limit_event`、`assistant_rate_limit`、`result_status` 和 `stream_error`。同一已识别窗口再次拒绝但省略重置时间时保留此前的重置时间，`limit_window` 未识别时记为 `unknown`。`resets_at` 使用 UTC。旧版的 `quota_exhausted` 可能包括临时限流。
 - Agent 在启动 CLI 前拒绝请求时，`quota_backoff` 表示临时退避，`quota_reset` 表示等待上游重置，`quota_spent` 表示相关用量窗口已达 100%。`retry_after_ms` 为本次建议等待的毫秒数。限流策略见[额度耗尽与限流](../README.md#额度耗尽与限流)。
+- 原生订阅的上游认证、权限、过载和超时分别记录 `subscription_authentication_failed`、`subscription_permission_denied`、`upstream_overloaded`、`upstream_timeout`。先检查 `status` 和 `reason`，再查 Gateway 同一请求的 `response_stage`。订阅登录或模型暂停沿用原规则。上游的拒绝正文、工具参数与本地路径不进入这些诊断字段。
 
 ## 生命周期与限额
 

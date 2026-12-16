@@ -60,6 +60,8 @@ Gateway 在订阅 Claude 限流后结束本次派发。Agent 在启动或续接�
 
 `kind: claude` 注册时检查登录并发现模型，之后默认每 60 分钟执行一轮。同一登录目录的所有运行时及额度查询共享 60 分钟登录缓存。额度查询频率仍见上表。切换登录后可能需要等到缓存到期，重启 Agent 可立即刷新。Agent 不再启动本地 HTTPS 代理或重发断线的推理请求。工具名有明确对应时使用 Claude Code 官方拼写，其余保留原名，返回时还原客户端名称。只有带工具的兼容请求才启动本地 MCP 服务。Gateway 也需升级才能阻止在途订阅请求因隧道断线改投其他节点。原生回合的完整 CLI 设置文件上限为 2 MiB，超限在本地返回 413。订阅模式不再支持精确 token 计数或原始 HTTP 响应透传。详见 [CLI 运行时](claudecode/README.md#程序化调用与重试)。
 
+排查原生回合时，按 `request_id` 查看 [Agent 结束日志](claudecode/README.md#订阅请求的关联日志)的 `settings_bytes`、媒体数量和 CLI 重试，再核对 [Gateway 调度与流式错误](../aiServeWeaveGateway/README.md#claude-code-订阅请求排查)。完整诊断需更新两端，建议先升级 Gateway。
+
 ## 启动请求缓存
 
 旧版 `cache_startup_requests` 与 `share_upstream_connections` 仅为读取旧配置而保留。连接与启动查询由 CLI 自行管理。

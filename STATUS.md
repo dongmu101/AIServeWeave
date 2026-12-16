@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Claude 原生 Messages（2026-12-16）
+
+[Gateway](service/aiServeWeaveGateway/README.md#原生回合日志) 与 [Agent](service/aiServeWeaveAgent/claudecode/README.md#订阅请求的关联日志) 增加订阅原生错误分类、流式终态保护、大小诊断和短时会话关联。本地全包回归和 CLI 2.1.346 模拟上游契约通过。先更新 Gateway，再更新 Agent，无需数据库迁移。未部署，真实订阅的限流恢复与缓存表现待验收。
+
 ## Claude 桥接与限流（2026-12-16）
 
 [Gateway](service/aiServeWeaveGateway/README.md#claude-code-订阅工具调用) 收到订阅 Claude 限流后停止本次派发。[Agent](service/aiServeWeaveAgent/claudecode/README.md#生命周期与限额) 支持完整工具结果后附加用户文本、同参并行工具的可靠关联及 CLI 名额上报。完整功能需更新两端，建议先更新 Gateway。相关包本地回归通过，原版 CLI 已用隔离配置和本机模拟上游验证。未部署，真实订阅待验收。

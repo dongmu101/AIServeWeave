@@ -71,7 +71,8 @@ type anthropicMessagesRequest struct {
 
 	// nil = not inspected, non-nil = IDs from the final turn (possibly empty).
 	// nil 表示尚未检查，非 nil 为已提取的末轮工具结果 ID，可以为空。
-	resultIDs []string
+	resultIDs  []string
+	sessionTag string // Local diagnostic only. Never serialized.
 }
 
 // anthropicToolJSON is one element of "tools": Anthropic names a tool
@@ -906,6 +907,9 @@ func (h *handlers) anthropicMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if capability == runtime.CapabilityMessages || capability == runtime.CapabilityMessagesNative {
+		if identity, ok := IdentityFrom(r.Context()); ok && (capability == runtime.CapabilityMessagesNative || len(req.Safeguards) > 0) {
+			req.sessionTag = h.nativeLabels.tag(h.clock.Now(), identity, sessionKey(r, probe))
+		}
 		r = r.WithContext(scheduler.WithMessagesJSONValidation(r.Context(), original))
 		h.nativeMessages(w, r, req, raw, start, capability == runtime.CapabilityMessagesNative)
 		return

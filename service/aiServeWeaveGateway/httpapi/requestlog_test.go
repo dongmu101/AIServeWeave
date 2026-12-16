@@ -339,3 +339,34 @@ func TestRequestLogMiddlewareIsANoOpWhenNoSinkIsConfigured(t *testing.T) {
 		t.Fatalf("status = %d, want 200 (the wrapped handler must still run)", rec.Code)
 	}
 }
+
+func TestNativeFailureSearchLog(t *testing.T) {
+	for _, tc := range []struct {
+		status  int
+		code    runtime.ErrorCode
+		message string
+		outcome string
+	}{
+		{400, runtime.ErrorCapability, "capability_rejected: beta_header:PRIVATE_MARKER", OutcomeInvalidRequest},
+		{413, runtime.ErrorCapability, "capability_rejected: prompt_too_long", OutcomeInvalidRequest},
+		{422, runtime.ErrorCapability, "capability_rejected: invalid_request", OutcomeInvalidRequest},
+		{529, runtime.ErrorUpstream, "PRIVATE_MARKER", OutcomeUpstreamUnavailable},
+	} {
+		sink := &fakeRequestLogSink{}
+		h := &handlers{requestLogs: sink, metrics: newRecorder(nil), clock: runtime.NewSystemClock()}
+		next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			handleAnthropicDispatchError(w, slog.New(slog.DiscardHandler), &runtime.RuntimeError{Kind: runtime.KindClaude, Operation: "messages", StatusCode: tc.status, Code: tc.code, Message: tc.message})
+		})
+		req := httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+		ctx := context.WithValue(req.Context(), identityKey{}, Identity{TenantID: "t", KeyID: "k"})
+		rec := httptest.NewRecorder()
+		h.requestLogMiddleware(next).ServeHTTP(rec, req.WithContext(ctx))
+		if rec.Code != tc.status || len(sink.records) != 1 {
+			t.Fatalf("status=%d records=%d", rec.Code, len(sink.records))
+		}
+		got := sink.records[0]
+		if strings.Contains(got.ErrorDetail+got.ErrorMessage, "PRIVATE_MARKER") || got.Outcome != tc.outcome {
+			t.Errorf("status=%d wrong outcome %s or unsafe detail", tc.status, got.Outcome)
+		}
+	}
+}

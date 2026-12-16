@@ -140,7 +140,7 @@ func dispatchErrorDetails(logger *slog.Logger, err error) (status int, errType, 
 
 	var rtErr *runtime.RuntimeError
 	if !errors.As(err, &rtErr) {
-		logger.Error("dispatch failed with an unclassified error", slog.Any("error", err))
+		logger.Error("dispatch failed with an unclassified error")
 		return http.StatusInternalServerError, "api_error", "internal_error", "internal error"
 	}
 
@@ -164,7 +164,7 @@ func dispatchErrorDetails(logger *slog.Logger, err error) (status int, errType, 
 		if rtErr.RetryAfter > 0 {
 			attrs = append(attrs, "retry_after_ms", rtErr.RetryAfter.Milliseconds())
 		}
-	case rtErr.Kind == runtime.KindClaude && rtErr.Operation == "messages":
+	case rtErr.Kind == runtime.KindClaude:
 		attrs = append(attrs, "stage", "agent", "status", rtErr.StatusCode)
 	default:
 		attrs = append(attrs, "error", rtErr)
@@ -184,6 +184,17 @@ func dispatchErrorDetails(logger *slog.Logger, err error) (status int, errType, 
 		return status, "invalid_request_error", string(rtErr.Code), message
 	}
 
+	if rtErr.Kind == runtime.KindClaude && rtErr.Operation == "account" && rtErr.Code == runtime.ErrorUpstream {
+		return 503, "api_error", "subscription_unavailable", "the Claude subscription is temporarily unavailable"
+	}
+	if rtErr.Kind == runtime.KindClaude && rtErr.Operation == "messages" && rtErr.Code == runtime.ErrorUpstream {
+		switch rtErr.StatusCode {
+		case 529:
+			return 529, "overloaded_error", "overloaded_error", "Claude is temporarily overloaded"
+		case 401, 403:
+			return 503, "api_error", "subscription_unavailable", "the Claude subscription is temporarily unavailable"
+		}
+	}
 	return classify(rtErr.Code)
 }
 

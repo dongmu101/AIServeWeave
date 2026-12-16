@@ -63,6 +63,10 @@ Gateway 在首次派发前选择执行路径。`/v1/messages` 对外始终使用
 | --- | --- |
 | 400，`stage=gateway_filter` | 该次派发在进入隧道前被拒。查看 `filter_reason`。其中 `safeguards_rule_roots_session` 表示安全策略的规则根目录不符合路径格式。旧版会拒绝此字段的所有值，需同时升级 Gateway 和 Agent。`safeguards_client_context` 表示其他客户端信息，`unknown_top_level_field` 表示未审核的顶层字段，`ambiguous_original_json` 表示原始 JSON 有重复键等问题。 |
 | 400，`stage=claude_cli` | 按 `rejection` 查 CLI 拒绝分类，如 `context_management`、`beta_header`。若返回 `capability_rejected: thinking_type:disabled`，模型拒绝关闭思考，调用方可按模型能力省略该设置或选择 adaptive。再查 Agent 的同一请求。 |
+| 413、422 | Agent 的 `settings_oversized=true` 表示本地 CLI 设置超出 2 MiB。检查历史、媒体与工具字节数。上游拒绝按 `status` 与 `rejection` 区分。 |
+| 503，`code=subscription_unavailable` | 订阅登录或模型权限暂不可用。核对 Agent 记录的 401、403 和现有账号暂停状态。 |
+| 529，`overloaded_error` | 上游过载，本次订阅派发结束。不会将其计为额度耗尽或切换账号重放。 |
+| 504、502 | 分别检查超时与未识别的 CLI 失败或事件协议异常。 |
 | 429，`code=rate_limited` | `stage=agent` 表示 Agent 返回限流，`stage=gateway_cooldown` 表示候选仍在冷却。调度记录的 `runtime_model` 是解析别名后的模型，`cooldown_ms` 是当时剩余的冷却毫秒数。失败记录仅在有等待时长时附带 `retry_after_ms`。 |
 | 429，`code=backpressure` | 查并发、排队及 Agent 的 `reason`。单凭 HTTP 429 无法判断订阅额度是否耗尽。 |
 | 503，`stage=gateway_schedule`、`code=node_unavailable` | 原生 Messages 没有符合条件的节点。按 `model`、`guarded` 和时间检查节点发布的模型、能力以及 Agent 的 `Claude Code login check failed`。隧道连接正常时，Claude 运行时仍可能未就绪。这类请求没有派发到 Agent。 |
@@ -71,6 +75,14 @@ Gateway 在首次派发前选择执行路径。`/v1/messages` 对外始终使用
 Claude 的 429 响应保留 `rate_limit_error`。有等待时间时，错误消息和 `Retry-After` 使用相同的向上取整秒数。日志的 `reason` 区分上游临时限流（`temporary_rate_limit`）、上游指定重置（`upstream_rate_limit`）、Agent 暂停（`quota_backoff`、`quota_reset`、`quota_spent`）、网关冷却（`cooldown`）和容量不足（`capacity`）。旧版 Agent 缺少细分原因时只提示限流。Agent 估算的暂停时间不用于推断其他模型的额度重置窗口。
 
 新增字段不包含原始请求体、目录、密钥或 beta 参数值。两端分别升级重启后可查看完整诊断，详见 [Agent 订阅诊断](../aiServeWeaveAgent/claudecode/README.md#订阅请求的关联日志)。
+
+### 原生回合日志
+
+- 同一 `request_id` 的 `scheduler dispatch decided` 里，`dispatch_attempt` 从 1 起累计 Messages 新请求的候选尝试，包括队列唤醒后的尝试。它包含可能在发往 Agent 前就失败的尝试。Agent 的 `cli_api_retries` 只统计 CLI 报告的内部重试。客户端另行提交会生成新的请求 ID。
+- `dispatch failed` 的 `response_stage` 区分 `before_headers`、`heartbeat` 和 `model_event`。发送响应头前，错误走 HTTP JSON，限流有等待时间时带 `Retry-After`。流式响应已经开始时保留原 HTTP 状态，用一个 `error` 事件终止。订阅原生 SSE 等待隧道确认成功后才发送 `message_stop`，其他内容照常逐条发送。
+- `Claude native round` 仅记录 `kind: claude` 的原生回合，含 `safeguards`。`first_content_ms` 从收到请求计到首个有效内容，忽略心跳和空块。`tool_count` 为工具定义数，`tool_call_count` 为收到的 `tool_use` 块数。
+- 已有会话标识时，`native_session` 使用副本内存中的随机 32 字节密钥，对租户、调用主体和会话键做 HMAC-SHA256，保留 128 位。密钥每小时轮换，重启或切换副本后标签失效。该标签仅用于 Gateway 服务日志，不下发给 Agent、客户端、请求检索或指标，不决定路由或工具续接。没有会话键时省略。
+- `cache_usage=reported` 时，`input_tokens`、`cache_read_input_tokens`、`cache_creation_input_tokens` 分别是普通输入、缓存读取、缓存写入。`cache_read_ratio` 为读取量除以三项之和，分母为零时省略。非空 `iterations` 只汇总各次采样。5 分钟和 1 小时写入明细仅在两项完整且与总量一致时展示。缺少可靠计数或回合中断时标记 `unknown`，不估算命中率。计费、缓存策略和 API Key 后端保持原有行为。
 
 ## Claude Code 订阅工具调用
 

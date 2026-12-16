@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	tunnelv1 "AIServeWeave/api/proto/tunnel/v1"
@@ -353,11 +354,14 @@ func HeaderFrame(contentType string, size int64) *tunnelv1.AgentFrame {
 // WireError lets a scripted handler dictate the exact TunnelError an Agent
 // would put on the wire.
 type WireError struct {
-	ToolDelivery tunnelv1.ToolDelivery
-	Code         string
-	Message      string
-	Retryable    bool
-	Cause        string
+	Kind, Operation string
+	StatusCode      int32
+	RetryAfter      time.Duration
+	ToolDelivery    tunnelv1.ToolDelivery
+	Code            string
+	Message         string
+	Retryable       bool
+	Cause           string
 }
 
 func (e *WireError) Error() string { return e.Code + ": " + e.Message }
@@ -371,13 +375,18 @@ func ToTunnelError(err error) *tunnelv1.TunnelError {
 	}
 	var we *WireError
 	if errors.As(err, &we) {
-		return &tunnelv1.TunnelError{
+		pb := &tunnelv1.TunnelError{
+			Kind: we.Kind, Operation: we.Operation, StatusCode: we.StatusCode,
 			Code:         we.Code,
 			ToolDelivery: we.ToolDelivery,
 			Message:      we.Message,
 			Retryable:    we.Retryable,
 			Cause:        we.Cause,
 		}
+		if we.RetryAfter > 0 {
+			pb.RetryAfter = durationpb.New(we.RetryAfter)
+		}
+		return pb
 	}
 	return &tunnelv1.TunnelError{Code: "upstream_error", Message: err.Error()}
 }

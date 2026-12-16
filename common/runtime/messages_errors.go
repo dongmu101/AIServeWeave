@@ -26,7 +26,7 @@ func MessagesRejectionMessage(err error) string {
 		return ""
 	}
 	switch failure.Message {
-	case "capability_rejected: mid_conv_system", "capability_rejected: thinking_signature",
+	case "capability_rejected: invalid_request", "capability_rejected: mid_conv_system", "capability_rejected: thinking_signature",
 		"capability_rejected: thinking_type:enabled", "capability_rejected: thinking_type:adaptive", "capability_rejected: thinking_type:disabled",
 		"capability_rejected: structured_outputs_unsupported", "capability_rejected: effort_unsupported",
 		"capability_rejected: tool_round_limit", "capability_rejected: prompt_too_long", "capability_rejected: max_tokens_context_overflow",

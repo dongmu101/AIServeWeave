@@ -38,6 +38,18 @@ const (
 	maxNativeResponseBytes = 64 << 20
 )
 
+// Charge complete upstream JSON events, excluding generated heartbeats.
+// 仅计算上游事件的 JSON 字节，Gateway 心跳不占用响应预算。
+type nativeResponseBudget int
+
+func (remaining *nativeResponseBudget) take(size int) bool {
+	if size > int(*remaining) {
+		return false
+	}
+	*remaining -= nativeResponseBudget(size)
+	return true
+}
+
 func nativeResultIDs(req anthropicMessagesRequest) []string {
 	if req.resultIDs != nil {
 		return req.resultIDs
@@ -312,6 +324,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		headersApplied = true
 		copyAnthropicUpstreamHeaders(w.Header(), header)
 	}
+	var record messagesession.Record
 	// upstreamFail answers with the upstream's own status, headers and error
 	// document when the Agent captured them. A capability rejection keeps its
 	// fixed recovery message, which clients match on.
@@ -319,7 +332,8 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 	// 能力拒绝保留客户端据以匹配的固定恢复文案。
 	upstreamFail := func(err error) bool {
 		upstream := runtime.UpstreamOf(err)
-		if upstream == nil {
+		var re *runtime.RuntimeError
+		if upstream == nil || record.Candidate.Kind == runtime.KindClaude || (errors.As(err, &re) && re.Kind == runtime.KindClaude) {
 			return false
 		}
 		applyUpstreamHeader(upstream.Header)
@@ -361,6 +375,9 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 	continuationUnavailable := func() {
 		fail(409, "invalid_request_error", "continuation_unavailable", "Messages continuation unavailable")
 	}
+	// A heartbeat may have committed headers before any model event.
+	// 心跳可能先于模型事件提交响应头。
+	received := false
 	dispatchError := func(err error) {
 		if errors.Is(err, scheduler.ErrClaudeCacheBodyTooLarge) {
 			fail(413, "request_too_large", "request_too_large", "the request exceeds the size limit with the configured Claude prompt cache")
@@ -376,11 +393,36 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		if upstreamFail(err) {
 			return
 		}
+		if r.Context().Err() != nil {
+			return
+		}
+		// Old tunnel errors can lack a kind. Use the selected runtime as
+		// the privacy boundary without mutating the shared scheduler error.
+		// 旧节点可能省略运行时类型，按实际候选脱敏，不修改调度器共享的错误。
+		var re *runtime.RuntimeError
+		if record.Candidate.Kind == runtime.KindClaude && errors.As(err, &re) && (re.Kind != runtime.KindClaude || re.Operation == "") {
+			local := *re
+			local.Kind = runtime.KindClaude
+			if local.Operation == "" {
+				local.Operation = "messages"
+			}
+			err = &local
+		}
+		stage := "before_headers"
+		if received {
+			stage = "model_event"
+		} else if started {
+			stage = "heartbeat"
+		}
 		logger := h.logger.With("request_id", requestIDFrom(r.Context()), "model", req.Model,
-			"native", nativeProtocol, "guarded", len(req.Safeguards) > 0)
+			"native", nativeProtocol, "guarded", len(req.Safeguards) > 0, "response_stage", stage)
 		status, errType, code, message := dispatchErrorDetails(logger, err)
-		noteDispatchError(w, code, err)
-		if w.Header().Get("Retry-After") == "" {
+		logErr := err
+		if (nativeProtocol || record.Candidate.Kind == runtime.KindClaude) && !errors.As(err, &re) {
+			logErr = nil
+		}
+		noteDispatchError(w, code, logErr)
+		if !started && w.Header().Get("Retry-After") == "" {
 			setRetryAfter(w, err)
 		}
 		fail(status, errType, code, message)
@@ -405,10 +447,6 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		fail(400, "invalid_request_error", "invalid_request_error", err.Error())
 		return
 	}
-	// received reports whether a model event reached the client; started only
-	// whether response headers went out, which a heartbeat may do first.
-	// received 表示是否已有模型事件送达客户端；started 只表示响应头是否已发出，心跳可能先发出响应头。
-	received := false
 	// openIndex and openType name the content block the client last saw
 	// start and not yet stop (-1 and "" when none), so a heartbeat inside it
 	// can be an empty delta of that block (see blockHeartbeatDelta).
@@ -443,7 +481,6 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		candidate scheduler.Candidate
 		err       error
 	}
-	var record messagesession.Record
 	var finish func(context.Context, bool) error
 	var stream runtime.Stream[runtime.MessagesEvent]
 	var err error
@@ -513,6 +550,11 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			writeOutputLimitWarning(w, candidate, "max_tokens")
 		}
 	}
+	var diagnostics *nativeRoundDiagnostics
+	if nativeProtocol && record.Candidate.Kind == runtime.KindClaude {
+		diagnostics = &nativeRoundDiagnostics{}
+		defer diagnostics.log(h.logger, requestIDFrom(r.Context()), req)
+	}
 	if err != nil {
 		committed = !messagesNotApplied(err)
 		dispatchError(err)
@@ -536,7 +578,8 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 	var calls []string
 	var usage runtime.Usage
 	stopped := false
-	total := 0
+	var pendingStop json.RawMessage
+	remaining := nativeResponseBudget(maxNativeResponseBytes)
 	// lastEvent is the type of the last event that parsed, so a failure log
 	// shows how far the stream got (a failure while handling an event names
 	// that event).
@@ -552,7 +595,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			"node_id", record.Candidate.NodeID, "runtime_id", record.Candidate.RuntimeID,
 			"last_event", lastEvent, "received", received, "stream", req.Stream}
 		if cause != nil {
-			attrs = append(attrs, "error", cause.Error())
+			attrs = append(attrs, "failure_class", runtime.ClassifyTransportError(cause))
 		}
 		// A client that left (Esc in Claude Code, a closed tab) is not a
 		// relay fault, so it does not warn.
@@ -571,6 +614,14 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			if !stopped {
 				err = errors.New("Messages stream ended before message_stop")
 			} else {
+				if pendingStop != nil {
+					if _, err := fmt.Fprintf(w, "event: message_stop\ndata: %s\n\n", pendingStop); err != nil {
+						return
+					}
+					if http.NewResponseController(w).Flush() != nil {
+						return
+					}
+				}
 				endpoint := UsageEndpointAnthropicMessages
 				if out != nil {
 					out.finish(response, content, usage, req.Stream)
@@ -578,6 +629,11 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 				} else if !req.Stream {
 					w.Header().Set("Content-Type", "application/json")
 					_ = json.NewEncoder(w).Encode(response)
+				}
+				if diagnostics != nil {
+					diagnostics.complete = true
+					rawUsage, _ := response["usage"].(map[string]any)
+					diagnostics.cache = nativeCacheDiagnostics(rawUsage)
 				}
 				observed.end(streamCompleted)
 				if passthrough && record.Candidate.Kind == runtime.KindClaude && identity.ClaudePromptCacheTTL == pricing.PromptCacheTTL1h &&
@@ -593,7 +649,11 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 				fail(400, "invalid_request_error", "tool_round_limit", "too many tool calls in one bridge round")
 				return
 			}
-			if !received {
+			var re *runtime.RuntimeError
+			// A committed SSE response retains its status. Preserve the safe
+			// failure type in the single terminal event, without retrying.
+			// SSE 开始后仅发送一次分类错误，保留已发送的内容。
+			if !received || (errors.As(err, &re) && (re.Kind == runtime.KindClaude || record.Candidate.Kind == runtime.KindClaude)) {
 				committed = committed || !messagesNotApplied(err)
 				dispatchError(err)
 			} else if !upstreamFail(err) {
@@ -603,8 +663,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		}
 		committed = true
 		applyUpstreamHeader(item.Header)
-		total += len(item.JSON)
-		if total > maxNativeResponseBytes {
+		if !remaining.take(len(item.JSON)) {
 			protocolError("native Messages response size limit exceeded")
 			return
 		}
@@ -667,6 +726,9 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 					return
 				}
 				calls = append(calls, event.Block.ID)
+				if diagnostics != nil {
+					diagnostics.calls = len(calls)
+				}
 			}
 			// The event is written below before the next heartbeat can run.
 			// 该事件在下面写出，之后下一次心跳才可能执行。
@@ -763,6 +825,16 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 				}
 			}
 			stopped = true
+			if req.Stream && nativeProtocol && record.Candidate.Kind == runtime.KindClaude && out == nil {
+				// A terminal tunnel error may follow the last model event.
+				// 等隧道确认成功才发送结束帧，避免先报成功再报错。
+				if len(response) == 0 {
+					protocolError("native Messages stopped before message_start")
+					return
+				}
+				pendingStop = bytes.Clone(data)
+				continue
+			}
 			response["content"] = content
 			if nativeProtocol && !req.Stream {
 				for i, block := range content {
@@ -779,6 +851,28 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 				response["content"] = originalContent
 			}
 		case "error":
+			if record.Candidate.Kind == runtime.KindClaude {
+				// Older nodes can relay an error frame. Never echo its body.
+				kind, _ := runtime.UpstreamErrorDetail(item.JSON)
+				status := runtime.UpstreamErrorStatus(kind)
+				code := runtime.ErrorUpstream
+				switch status {
+				case 429:
+					code = runtime.ErrorRateLimited
+				case 400, 413:
+					code = runtime.ErrorCapability
+				case 504:
+					code = runtime.ErrorTimeout
+				}
+				failure := &runtime.RuntimeError{Code: code, Kind: runtime.KindClaude, RuntimeID: record.Candidate.RuntimeID, Operation: "messages", StatusCode: status}
+				if status == 413 {
+					failure.Message = "capability_rejected: prompt_too_long"
+				} else if status == 400 {
+					failure.Message = "capability_rejected: invalid_request"
+				}
+				dispatchError(failure)
+				return
+			}
 			// The Agent turns an upstream error event into a failed round that
 			// carries the upstream document, so this event arrives only from an
 			// Agent that relays it as is. A valid upstream document is passed
@@ -799,6 +893,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			protocolError("native Messages stream failed")
 			return
 		default:
+			lastEvent = "extension"
 			known = false
 			if !validAnthropicEventName(event.Type) || (!nativeProtocol && event.Type != "ping") {
 				protocolError("unsupported native Messages event")
@@ -815,6 +910,9 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 				}
 				data = compact.Bytes()
 			}
+		}
+		if diagnostics != nil && effectiveContent && diagnostics.firstContent == 0 {
+			diagnostics.firstContent = time.Since(start)
 		}
 		if req.Stream {
 			if out != nil {

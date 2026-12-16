@@ -901,6 +901,7 @@ func (s *Server) Templates() []workflowview.Template {
 }
 
 type handlers struct {
+	nativeLabels nativeSessionLabels
 	// studioRunner executes Studio flow runs; nil when flows are not mounted.
 	// studioRunner 执行 Studio 编排运行；未挂载编排时为 nil。
 	studioRunner     *studioRunner

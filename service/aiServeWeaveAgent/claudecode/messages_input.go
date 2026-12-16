@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"slices"
 	"strings"
 
@@ -57,25 +58,31 @@ func encodeMessagesJSON(value any) ([]byte, error) {
 
 // The settings file is the only carrier of the native document. Never launch
 // a CLI with just the placeholder prompt if the complete document cannot fit.
-func nativeInputSettings(extra map[string]any) ([]byte, error) {
+// The compact inner JSON has no unescaped control bytes. Quoting it adds
+// one byte per quote/backslash, plus the surrounding quotes. Count before
+// allocating the outer document, including for oversized requests.
+// 内层 JSON 已压紧，精确计算转义后大小，超限时不构造第二份大文件。
+func measuredNativeSettings(extra map[string]any) ([]byte, int, error) {
+	const prefix = `{"disableAllHooks":true,"autoMemoryEnabled":false,"env":{"CLAUDE_CODE_EXTRA_BODY":`
+	const suffix = `}}`
 	body, err := encodeMessagesJSON(extra)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	if len(body) > maxCLISettingsBytes {
-		return nil, promptTooLong(413)
+	size := len(prefix) + len(suffix) + 2 + len(body) + bytes.Count(body, []byte{'"'}) + bytes.Count(body, []byte{'\\'})
+	if size > maxCLISettingsBytes {
+		return nil, size, promptTooLong(413)
 	}
-	settings, err := encodeMessagesJSON(map[string]any{
-		"disableAllHooks": true, "autoMemoryEnabled": false,
-		"env": map[string]string{"CLAUDE_CODE_EXTRA_BODY": string(body)},
-	})
+	out := append(make([]byte, 0, size), prefix...)
+	out, err = jsontext.AppendQuote(out, body)
 	if err != nil {
-		return nil, err
+		return nil, 0, errMessages
 	}
-	if len(settings) > maxCLISettingsBytes {
-		return nil, promptTooLong(413)
+	out = append(out, suffix...)
+	if len(out) != size {
+		return nil, 0, errMessages
 	}
-	return settings, nil
+	return out, size, nil
 }
 
 type bridgeInput struct {

@@ -70,6 +70,7 @@ type messagesRequest struct {
 	apiVersion     string
 	betaFeatures   string
 	nativeDocument map[string]json.RawMessage
+	inputSize      nativeInputSize
 	// native is set for a structured CLI document (see
 	// decodeMessagesRequest): safeguarded, or marked native by the Gateway.
 	// native 表示通过 CLI 设置提交的结构化文档（见 decodeMessagesRequest）：带 safeguards，或由 Gateway 标记为原生。
@@ -326,12 +327,13 @@ type pendingTool struct {
 }
 
 type messagesSession struct {
-	initialized  bool                 // under mu
-	toolDelivery runtime.ToolDelivery // set on admission, before the response stream starts
-	round        bridgeRound
-	loginDigest  string // local only, never logged or sent over the tunnel
-	prepared     *bridgeInput
-	rebuild      bool
+	nativeSettingsBytes atomic.Int64
+	initialized         bool                 // under mu
+	toolDelivery        runtime.ToolDelivery // set on admission, before the response stream starts
+	round               bridgeRound
+	loginDigest         string // local only, never logged or sent over the tunnel
+	prepared            *bridgeInput
+	rebuild             bool
 
 	authStatus           int           // CLI synthetic error only, read after bridgeEvents returns
 	stats                headlessStats // guarded by mu, reset after each public round

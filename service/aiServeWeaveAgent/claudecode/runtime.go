@@ -387,6 +387,9 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 		// A bridge process can span several rounds. Its timings and tool
 		// delivery acknowledgement belong to this round only.
 		// 进程可跨回合，耗时与工具投递状态仅属于当前回合。
+		if parsed.isNative() {
+			finished = append(finished, parsed.inputSize.attrs(&parsed, s.nativeSettingsBytes.Load())...)
+		}
 		finished = append(finished, s.phases.LogAttrs()...)
 		finished = s.reportBridge(r.metrics, r.cfg.ID, finished)
 		stats := s.takeStats()
@@ -454,6 +457,14 @@ func (r *Runtime) roundError(err error, fields ...any) error {
 		logger.Warn("Claude Messages round failed", "runtime_id", r.cfg.ID, "reason", "capability_rejected",
 			"rejection", runtime.MessagesRejectionReason(err), "status", failure.StatusCode)
 		return &runtime.RuntimeError{Code: runtime.ErrorCapability, RuntimeID: r.cfg.ID, Kind: runtime.KindClaude, Operation: "messages", StatusCode: failure.StatusCode, Message: message}
+	}
+	var upstream *runtime.RuntimeError
+	if errors.As(err, &upstream) && upstream.Kind == runtime.KindClaude && upstream.Operation == "messages" {
+		if known, ok := nativeStatusError(upstream.StatusCode, "").(*runtime.RuntimeError); ok && known.Code == upstream.Code {
+			known.RuntimeID = r.cfg.ID
+			logger.Warn("Claude Messages round failed", "runtime_id", r.cfg.ID, "reason", known.Message, "status", known.StatusCode)
+			return known
+		}
 	}
 	if failure := r.attachmentError(logger, err); failure != nil {
 		return failure
