@@ -185,3 +185,12 @@ func TestHasCandidateAgreesWithCandidatesAndSharedViewMatchesFreshView(t *testin
 		}
 	}
 }
+
+func TestSessionPressureOrdersOnlyEligiblePeers(t *testing.T) {
+	c := []scored{{idle: 1, sessionPressure: 2}, {idle: 1, sessionPressure: 1}, {idle: 1}, {idle: 1, pressure: true}}
+	demoteLast(c)
+	if c[0].sessionPressure != 0 || c[1].sessionPressure != 1 || c[2].sessionPressure != 2 || !c[3].pressure ||
+		!lessLoaded(c[0], c[1]) || !lessLoaded(c[1], c[2]) || !lessLoaded(c[2], c[3]) {
+		t.Fatal("expected available, reclaimable, occupied, host pressure")
+	}
+}

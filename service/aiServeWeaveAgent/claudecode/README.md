@@ -45,7 +45,7 @@ AISW_CLAUDE_CONTRACT_TEST=1 go test ./service/aiServeWeaveAgent/claudecode -run 
 
 客户端可保留 OpenAI Chat Completions 类型，Base URL 为 Gateway 地址（通常为 `http://127.0.0.1:8080/v1`），使用控制面签发的 Bearer Key，模型 ID 原样使用目录中的 `claude-sonnet-5-5` 等真实 ID。支持 JSON、SSE、`stream_options.include_usage`、文本、前置 system/developer、function 工具及工具结果续接。Gateway 同样要求身份校验和共享 Redis，工具仍由调用方执行。
 
-普通多轮聊天以带角色标记的 JSON 历史文本作为新 CLI 回合上下文，不伪造 CLI 的 assistant 消息，也不重放历史工具。当前工具链保留原进程，并校验身份、完整历史、全部工具结果和原节点绑定。Chat 将 assistant 文本和工具分别存放，Agent 仅对带内部 `metadata.aisw_chat_completions` 标记的会话按这两个字段校验等价性；文本、工具顺序、ID 和参数仍必须一致。原生 Messages 保持块顺序校验。升级本兼容层后需要同时更新 Gateway 和重启 Agent。
+普通多轮聊天以带角色标记的 JSON 历史文本作为新 CLI 回合上下文，不伪造 CLI 的 assistant 消息，也不重放历史工具。纯工具结果优先保留原进程，校验身份、完整历史、全部工具结果和原节点绑定。Chat 将 assistant 文本和工具分别存放，Agent 仅对带内部 `metadata.aisw_chat_completions` 标记的会话按这两个字段校验等价性；文本、工具顺序、ID 和参数仍必须一致。原生 Messages 保持块顺序校验。升级本兼容层后需要同时更新 Gateway 和重启 Agent。
 
 支持 `max_tokens` 或 `max_completion_tokens`（正整数，默认 4096；同时指定必须相同）、`temperature`（0–1）、`reasoning_effort`（见下文「思考内容」）和自动工具选择。兼容 DeepSeek Harness 等 SDK 默认发送的 `store: false`，不持久化保存 Chat 回复；`store: true` 明确返回 400。接受 OpenCode 等客户端的 `tools[].function.strict: false`（或省略/null），保留工具定义与 schema；`strict: true` 要求严格 schema 保证，明确返回 400。不支持图片/音频、强制工具选择、`top_p`、`seed`、`stop`、输出 schema 或未知参数，明确返回 400；已知但不支持的 SDK 字段（如 `parallel_tool_calls`）会在错误中点名，不回显任意字段名或参数值。Chat 请求及转换后的 Messages 请求均最多 32 MiB，响应上限沿用原生 Messages 的 64 MiB；流式逐事件输出，不缓冲完整回合再伪装流式。Codex 的 Chat/Responses 路径独立，不受此转换影响。真实 `claude-sonnet-5-5` 已验证 JSON/SSE 文本、多轮历史和跨 Gateway 工具续接；原版 Claude 客户端验收范围仍见下文。
 
@@ -114,7 +114,7 @@ Agent 的两条执行路径分别隔离：
 AISW_CLAUDE_CONTRACT_TEST=1 go test ./service/aiServeWeaveAgent/claudecode -run '^TestNativeCLI' -count=1 -timeout=180s -v
 ```
 
-Agent 为后台 CLI 设置 `CLAUDE_CODE_MAX_RETRIES=0`、`CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1` 和 `CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE=1`。连接中断时，Agent 不重放推理 POST。Gateway 派发给订阅 Claude 的请求遇到隧道断线时直接返回错误，即使尚未收到首个事件也不改投其他节点。客户端重新提交、网关的额度回退和不同版本 CLI 的内部行为也可能产生额外请求。
+Agent 为后台 CLI 设置 `CLAUDE_CODE_MAX_RETRIES=0`、`CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1` 和 `CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE=1`。连接中断时，Agent 不重放推理 POST。Gateway 派发给订阅 Claude 的请求遇到隧道断线时直接返回错误，即使尚未收到首个事件也不改投其他节点。订阅 Claude 限流时 Gateway 停止本次派发。客户端重新提交和不同版本 CLI 的内部行为仍可能产生额外请求。
 
 这些进程还都带 `DISABLE_AUTOUPDATER=1`（[官方环境变量](https://code.claude.com/docs/en/env-vars)），不会在仍有请求运行时自行替换已安装的版本。Agent 只向 CLI 传递白名单内的环境变量，用户自己设置的这类变量会被过滤掉，因此由 Agent 显式设置。它管不到同一系统账户下交互使用的 Claude Code（包括 IDE 扩展）：2026-11-18 在开发机上观察到，PATH 上的 CLI 在使用过程中被自动从 `2.1.326` 更新为 `2.1.327`。生产主机应让 Agent 使用固定版本的 CLI，做法见 [Agent README](../README.md#claude-code)，升级时先跑上面的门控测试。
 
@@ -294,7 +294,7 @@ CLI 没有停止序列选项，`stop_sequences` 由桥接在 CLI 流出的文本
 
 Chat Completions 的 `stop` 仍明确返回 400，未接入此模拟。此行为只有离线测试覆盖（含伪造 CLI 的端到端用例），需同时更新 Agent；尚未用真实 CLI 验收。
 
-并行工具只允许可通过名称和规范化参数区分的调用；同轮同名同参数会明确失败，因为公开 MCP 回调没有原生 tool ID，不能可靠消歧。工具仅在调用方执行；Agent 临时目录内无用户项目，内建执行工具、hooks、memory、浏览器与其他 MCP 均关闭。
+同名同参并行工具通过 MCP 回调中的 `_meta["claudecode/toolUseId"]` 匹配 CLI 事件的原始 ID，并同时核对名称和规范化参数。对外继续使用独立的 `toolu_aisw_` ID。缺少回调 ID 时仅允许唯一匹配，无法消歧时拒绝，绝不按回调顺序分配结果。MCP 回调先到时最多等待 10 秒匹配模型事件，匹配后的工具等待时限仍为 1 小时。工具仅在调用方执行；Agent 临时目录内无用户项目，内建执行工具、hooks、memory、浏览器与其他 MCP 均关闭。
 
 ## 终止原因与故障排查
 
@@ -346,25 +346,35 @@ jq -c --arg id '替换为响应头 X-Request-Id 的值' 'select(.request_id == $
 
 以下等待工具、历史恢复、原节点绑定及每回合 64 个 ID 限制适用于兼容桥接（MCP）路径。原生直通与带安全上下文的请求共用运行时并发名额和请求/响应大小限制，每轮结束回收 CLI。
 
-每个运行时的 CLI 会话并发默认值和上限均为 8。Go 适配器的 `runtime.Config.MaxConcurrent` 设为 1～7 可调低该运行时的上限。推理和后台检查共同受登录目录的 8 个名额限制。等待调用方送回工具结果最多 1 小时，CLI 生成阶段无输出最多 10 分钟（与 CLI 自身的 API 请求超时一致；CLI 每输出一行即重新计时，持续输出的长回合不受限），会话总寿命 24 小时；超时的会话被回收后，其续接按孤立回合从文本记录恢复。名额已满时淘汰等待工具结果最久的空闲会话来开启新会话（它之后的续接同样从文本记录恢复），没有可用名额时答复会话已满。与 Messages API 一样，消息、工具、内容块、停止序列、每回合工具调用与并行工具调用的数量都不设上限。隧道请求最多 32 MiB，原生回合的最终 CLI 设置文件最多 2 MiB，CLI 单行最多 256 MiB（仅防范进程异常）；Gateway 侧单次响应最多 64 MiB、续接每回合最多 64 个工具调用。流式事件逐条传递，使用同步背压。
+每个运行时的 CLI 会话并发默认值和上限均为 8。Go 适配器的 `runtime.Config.MaxConcurrent` 设为 1～7 可调低该运行时的上限。推理和后台检查共同受登录目录的 8 个名额限制。等待调用方送回工具结果最多 1 小时，CLI 生成阶段无输出最多 10 分钟（与 CLI 自身的 API 请求超时一致；CLI 每输出一行即重新计时，持续输出的长回合不受限），会话总寿命 24 小时；超时的会话被回收后，其续接按孤立回合从文本记录恢复。运行时或共享登录目录的名额已满时，最多回收本运行时等待工具结果最久的一个空闲会话来开启新会话（它之后的续接同样从文本记录恢复），没有可用名额时答复会话已满。消息、工具定义、内容块和停止序列受请求大小约束。Agent 与 Gateway 对桥接单回合均限制 64 个工具调用，第 65 个调用触发 `tool_round_limit`。隧道请求最多 32 MiB，原生回合的最终 CLI 设置文件最多 2 MiB，CLI 单行最多 256 MiB（仅防范进程异常）；Gateway 侧单次响应最多 64 MiB、续接每回合最多 64 个工具调用。流式事件逐条传递，使用同步背压。
 
-新会话（包括下面恢复孤立回合开启的新会话）的首轮可以换节点。Gateway 的候选按隧道空闲槽排序，看不到 Agent 的 CLI 会话名额，所以首个事件到达之前，如果节点答复会话已满（`backpressure`）、运行时正在关闭（`runtime_closed`）、账户额度耗尽（`rate_limited`，附带恢复时长，见 [额度耗尽与限流](../README.md#额度耗尽与限流)）或带可重试标志的错误，调度器会依次尝试下一个候选。请求格式不合法等错误不换节点。续接不换节点，只有一个例外：原节点在首个事件之前答复 `rate_limited` 时，Gateway 在同一次请求中按新会话把该回合交给别的账户，由新节点从文本记录恢复（与孤立回合相同），见 [Gateway STATUS](../../aiServeWeaveGateway/STATUS.md)。
+心跳按运行时报告 `starting`、`generating`、`waiting_tool`、`closing`、`reclaimable` 和 `available`。可回收数是等待工具的子集，可用名额已扣除该登录目录下的其他进程和后台检查。采样遇到锁竞争时省略本轮。Gateway 只参考这些数据排序。会话已满时新请求可尝试其他候选，订阅 Claude 限流后本次请求停止派发。
 
-Redis 原子保存工具 ID 的完整集合、租户/Key、公共模型及原节点/runtime/实际模型，TTL 1 小时（与 Agent 等待工具的时限一致），不保存消息或工具结果；续接成功后保留已使用标记 24 小时。每次续接重新认证，除上述额度耗尽的情形外不换节点、不自动重试；已应用或结果不确定的工具结果不可重放。Agent 另外在本地记住已投递的工具 ID 24 小时（最多 8192 个，超出丢弃最早的），会话结束后重放同一批已投递的结果仍被拒绝（孤立回合的恢复不属于投递，见下文）。HTTP 断开取消未完成回合；正常完成的工具回合保留进程等待下一请求。Agent 关闭、会话超时及 CLI 退出会清理进程组、MCP 监听和临时文件。
+`agent_claude_cli_sessions` 按状态记录名额。`agent_claude_bridge_events_total` 记录新建、续接、恢复、混合重建、淘汰与容量拒绝。`agent_claude_bridge_phase_seconds` 记录进程启动、首行输出、MCP 初始化、首个公开事件、工具等待、投递和回合时长。阶段随路径而异。日志按 `request_id` 关联 `bridge_mode` 和各阶段的毫秒数，不记录登录摘要、历史、参数或工具结果。
+
+Redis 原子保存工具 ID 的完整集合、租户/Key、公共模型及原节点/runtime/实际模型，TTL 1 小时（与 Agent 等待工具的时限一致），不保存消息或工具结果；续接成功后保留已使用标记 24 小时。每次续接重新认证，限流后不换节点、不自动重试；已应用或结果不确定的工具结果不可重放。Agent 另外在本地记住已投递的工具 ID 24 小时（最多 8192 个，超出丢弃最早的），会话结束后重放同一批已投递的结果仍被拒绝（孤立回合的恢复不属于投递，见下文）。HTTP 断开取消未完成回合；正常完成的工具回合保留进程等待下一请求。Agent 关闭、会话超时及 CLI 退出会清理进程组、MCP 监听和临时文件。
 
 Agent 按最近一轮实际公开的 `tool_use` ID 集合校验结果数量和归属。`pending` 邮箱可暂时保留已投递、但尚待迟到 MCP 回调取走的旧结果；这些旧邮箱不计入新一轮待决工具数量，也不会因开始新一轮而被清空。连续多轮与迟到回调已有跨两个 Gateway、真实 mTLS 隧道和模拟 CLI 的回归覆盖；原来按全部邮箱数量检查会产生的 `continuation_tool_count_mismatch` 已在本地复现并修复，真实长任务仍需更新 Agent 后验收。
 
 `anthropic-beta` 按功能集合比较，顺序、逗号旁空格及重复项不影响续接；[官方 beta 文档](https://platform.claude.com/docs/en/api/beta-headers#multiple-beta-features)支持逗号列表与重复请求头。实际增加或删除功能时，只有归属、完整历史、本轮完整工具 ID 集合以及其他会话配置均匹配，才会终止旧 CLI，使用新 beta 设置开启新 CLI，并从包含已执行工具结果的完整记录恢复；不会把这些结果同时投递给旧 CLI。恢复采用与孤立回合相同的文本记录及媒体输入方式，效果可能略逊于保留原进程。API 版本变化及其他配置/历史不匹配仍明确拒绝，不会把新协议设置静默应用到旧进程。
 
-续接失败按原因区分：
+工具结果后可以附加一段或多段用户文本。所有结果必须排在文本前。Agent 校验原会话、调用方、历史、配置和本机登录摘要，预检完整记录可输入后才替换旧进程。新 CLI 推理前复核登录，登录无法确认时停止。结果只进入新进程的记录，既不发给旧进程，也不把用户文本拼入工具结果。没有可验证原会话时不能混合恢复。预检发现纯文本输入过大时返回 413，保留原进程。
 
-- 孤立回合（Gateway 租约已过期，或 Agent 重启、会话超时、CLI 已退出，没有任何会话还持有这些工具 ID，且这些 ID 未投递过）：不再返回 409，而是开启新会话恢复。新会话把完整历史连同最后的工具结果渲染成文本记录，提示 CLI 从这些结果继续任务、不要重复这些调用；工具已在调用方执行，不会重复执行。新会话看到的是文本记录而不是原进程上下文，效果可能略逊于原会话。租约仍有效时请求回到原节点恢复；租约已过期时按新会话调度到任一节点。恢复不触及存活的 CLI，因此不记录状态：与无状态的 Messages API 一样，以同一批孤立结果结尾的请求可以重复发送——回合失败后的重试，或客户端并发的旁路请求（Claude Code 会复用同一段历史）——各自开启新会话，不会被当作重放拒绝。
+限流时，Gateway 只在本地未派发或 Agent 明确回报工具结果未应用时释放租约。收到已应用回执或无法确认投递状态时消费租约。先升级 Gateway，再升级 Agent，旧 Agent 在限流时没有投递回执。
+
+### 续接失败的处理
+
+- 仅有工具结果的孤立回合（Gateway 租约已过期，或 Agent 重启、会话超时、CLI 已退出，没有任何会话还持有这些工具 ID，且这些 ID 未投递过）：不再返回 409，而是开启新会话恢复。新会话把完整历史连同最后的工具结果渲染成文本记录，提示 CLI 从这些结果继续任务、不要重复这些调用；工具已在调用方执行，不会重复执行。新会话看到的是文本记录而不是原进程上下文，效果可能略逊于原会话。租约仍有效时请求回到原节点恢复；租约已过期时按新会话调度到任一节点。恢复不触及存活的 CLI，因此不记录状态：与无状态的 Messages API 一样，以同一批孤立结果结尾的请求可以重复发送——回合失败后的重试，或客户端并发的旁路请求（Claude Code 会复用同一段历史）——各自开启新会话，不会被当作重放拒绝。
 - 已消费（重放）或被并发认领：返回 409 `continuation_unavailable`。
 - 会话还在，但历史、工具或归属不匹配：返回 400，租约保留，客户端修正后可以重试。
 - 仅 beta 功能集合变化、其余匹配：按上述方式在原节点重建 CLI 并恢复，Gateway 无需修改。
 - 节点失联：返回 503，租约同样被消费。
 
-以上行为需要同时升级 Gateway 和 Agent。只升级 Gateway 时，旧 Agent 仍拒绝多轮追问，重启后的续接仍是 400；只升级 Agent 时，多轮追问可用，但重启后的续接会被旧 Gateway 报成 503。
+桥接继续设置 `DISABLE_PROMPT_CACHING=1`。以下可选测试用隔离目录、测试密钥和本机 HTTP 上游运行已安装的 CLI。测试进程中的对照组仅移除该开关，检查默认 CLI 和桥接发出的缓存标记差异。该测试无法测量实际缓存命中、费用或订阅额度消耗。
+
+```sh
+AISW_CLAUDE_CONTRACT_TEST=1 go test ./service/aiServeWeaveAgent/claudecode -run '^TestBridge.*CLIContract$' -count=1
+```
 
 ## 验证
 

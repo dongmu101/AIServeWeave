@@ -696,16 +696,17 @@ func ErrorToProto(err error) *tunnelv1.TunnelError {
 	var re *runtime.RuntimeError
 	if errors.As(err, &re) {
 		return &tunnelv1.TunnelError{
-			Code:       string(re.Code),
-			RuntimeId:  re.RuntimeID,
-			Kind:       string(re.Kind),
-			Operation:  re.Operation,
-			StatusCode: int32(re.StatusCode),
-			Message:    re.Message,
-			Retryable:  re.Retryable,
-			RetryAfter: retryAfterToProto(re.RetryAfter),
-			Cause:      sentinelWireName(re.Cause),
-			Upstream:   UpstreamResponseToProto(re.Upstream),
+			Code:         string(re.Code),
+			RuntimeId:    re.RuntimeID,
+			Kind:         string(re.Kind),
+			Operation:    re.Operation,
+			StatusCode:   int32(re.StatusCode),
+			Message:      re.Message,
+			Retryable:    re.Retryable,
+			RetryAfter:   retryAfterToProto(re.RetryAfter),
+			ToolDelivery: tunnelv1.ToolDelivery(re.ToolDelivery),
+			Cause:        sentinelWireName(re.Cause),
+			Upstream:     UpstreamResponseToProto(re.Upstream),
 		}
 	}
 
@@ -742,16 +743,17 @@ func ErrorFromProto(pb *tunnelv1.TunnelError) error {
 		return nil
 	}
 	return &runtime.RuntimeError{
-		Code:       runtime.ErrorCode(pb.GetCode()),
-		RuntimeID:  pb.GetRuntimeId(),
-		Kind:       runtime.Kind(pb.GetKind()),
-		Operation:  pb.GetOperation(),
-		StatusCode: int(pb.GetStatusCode()),
-		Message:    pb.GetMessage(),
-		Retryable:  pb.GetRetryable(),
-		RetryAfter: max(durationFromProto(pb.GetRetryAfter()), 0),
-		Cause:      sentinelsByWireName[pb.GetCause()],
-		Upstream:   UpstreamResponseFromProto(pb.GetUpstream()),
+		Code:         runtime.ErrorCode(pb.GetCode()),
+		RuntimeID:    pb.GetRuntimeId(),
+		Kind:         runtime.Kind(pb.GetKind()),
+		Operation:    pb.GetOperation(),
+		StatusCode:   int(pb.GetStatusCode()),
+		Message:      pb.GetMessage(),
+		Retryable:    pb.GetRetryable(),
+		RetryAfter:   max(durationFromProto(pb.GetRetryAfter()), 0),
+		ToolDelivery: toolDelivery(pb.GetToolDelivery()),
+		Cause:        sentinelsByWireName[pb.GetCause()],
+		Upstream:     UpstreamResponseFromProto(pb.GetUpstream()),
 	}
 }
 
@@ -1959,4 +1961,12 @@ func durationFromProto(pb *durationpb.Duration) time.Duration {
 		return 0
 	}
 	return pb.AsDuration()
+}
+
+func toolDelivery(state tunnelv1.ToolDelivery) runtime.ToolDelivery {
+	switch runtime.ToolDelivery(state) {
+	case runtime.ToolNotApplied, runtime.ToolApplied:
+		return runtime.ToolDelivery(state)
+	}
+	return runtime.ToolDeliveryUnknown
 }

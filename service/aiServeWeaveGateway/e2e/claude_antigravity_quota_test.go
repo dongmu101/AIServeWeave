@@ -84,7 +84,7 @@ printf '{"event":"result","result":{"status":"SUCCESS","response":"Antigravity s
 		name, first, second, spent, served string
 		tool                               bool
 	}{
-		{"Claude to Antigravity", "claude-opus", "agy-opus", "exhaust-claude", "Antigravity served", false},
+		{"Claude holds original route", "claude-opus", "agy-opus", "exhaust-claude", "Antigravity served", false},
 		{"Antigravity to Claude", "agy-opus", "claude-opus", "exhaust-agy", "Claude served", false},
 		{"Antigravity quota after output", "agy-opus", "claude-opus", "late-agy", "Claude served", false},
 		{"Continue an Antigravity tool result in Claude", "agy-opus", "claude-opus", "exhaust-agy", "Claude served", true},
@@ -128,6 +128,12 @@ printf '{"event":"result","result":{"status":"SUCCESS","response":"Antigravity s
 			}
 			for _, streaming := range []bool{false, true} {
 				status, body := postMixedMessages(t, server.URL, tc.spent, streaming, false)
+				if tc.first == "claude-opus" {
+					if status != 429 || strings.Contains(body, "Antigravity served") {
+						t.Fatalf("Claude limit rerouted: status=%d body=%s", status, body)
+					}
+					continue
+				}
 				if status != 200 || !strings.Contains(body, tc.served) || strings.Contains(body, "node_unavailable") {
 					t.Fatalf("stream=%v status=%d body=%s", streaming, status, body)
 				}
@@ -136,7 +142,7 @@ printf '{"event":"result","result":{"status":"SUCCESS","response":"Antigravity s
 				}
 			}
 			calls, _ := os.ReadFile(program + ".calls")
-			wantClaude, wantAgy := int32(1), 2
+			wantClaude, wantAgy := int32(1), 0
 			if tc.first == "agy-opus" {
 				wantClaude, wantAgy = 2, 1
 			}

@@ -353,10 +353,11 @@ func HeaderFrame(contentType string, size int64) *tunnelv1.AgentFrame {
 // WireError lets a scripted handler dictate the exact TunnelError an Agent
 // would put on the wire.
 type WireError struct {
-	Code      string
-	Message   string
-	Retryable bool
-	Cause     string
+	ToolDelivery tunnelv1.ToolDelivery
+	Code         string
+	Message      string
+	Retryable    bool
+	Cause        string
 }
 
 func (e *WireError) Error() string { return e.Code + ": " + e.Message }
@@ -371,10 +372,11 @@ func ToTunnelError(err error) *tunnelv1.TunnelError {
 	var we *WireError
 	if errors.As(err, &we) {
 		return &tunnelv1.TunnelError{
-			Code:      we.Code,
-			Message:   we.Message,
-			Retryable: we.Retryable,
-			Cause:     we.Cause,
+			Code:         we.Code,
+			ToolDelivery: we.ToolDelivery,
+			Message:      we.Message,
+			Retryable:    we.Retryable,
+			Cause:        we.Cause,
 		}
 	}
 	return &tunnelv1.TunnelError{Code: "upstream_error", Message: err.Error()}

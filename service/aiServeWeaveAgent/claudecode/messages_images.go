@@ -72,31 +72,28 @@ func inputBlocks(raw json.RawMessage) ([]messageBlock, error) {
 // 历史记录用编号标明每张图的位置，图片字节作为独立图片块只传一次，包含历史工具结果里的图。
 func sessionInput(messages []bridgeMessage) (string, bool) {
 	var images []messageBlock
-	var detach func([]messageBlock) []messageBlock
-	detach = func(list []messageBlock) []messageBlock {
-		list = append([]messageBlock(nil), list...)
+	var detach func([]messageBlock)
+	detach = func(list []messageBlock) {
 		for i, block := range list {
 			switch block.Type {
 			case "image", "document":
 				images = append(images, block)
 				list[i] = messageBlock{Type: "text", Text: fmt.Sprintf("[%s %d attached below]", block.Type, len(images))}
 			case "tool_result":
+				count := len(images)
 				content, _ := inputBlocks(block.Content)
-				list[i].Content, _ = json.Marshal(detach(content))
+				detach(content)
+				if len(images) != count {
+					list[i].Content = mustMarshal(content)
+				}
 			}
 		}
-		return list
 	}
-	history := make([]bridgeMessage, len(messages))
-	for i, message := range messages {
-		list, _ := blocks(message.Content)
-		content, _ := json.Marshal(detach(list))
-		history[i] = bridgeMessage{Role: message.Role, Content: content}
-	}
+	prompt := renderTranscript(messages, detach)
 	if len(images) == 0 {
-		return sessionPrompt(messages), false
+		return prompt, false
 	}
-	content := []messageBlock{{Type: "text", Text: sessionPrompt(history)}}
+	content := []messageBlock{{Type: "text", Text: prompt}}
 	for i, image := range images {
 		content = append(content, messageBlock{Type: "text", Text: fmt.Sprintf("%s %d:", image.Type, i+1)}, image)
 	}

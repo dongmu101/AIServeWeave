@@ -499,6 +499,8 @@ message TunnelError {
   // upstream is set only on a failed native Messages round whose upstream
   // answer the Agent captured; see UpstreamResponse. An older Gateway ignores it.
   UpstreamResponse upstream = 10;
+  // Only explicit NOT_APPLIED permits retrying a rate-limited tool continuation.
+  ToolDelivery tool_delivery = 11;
 }
 
 // -----------------------------------------------------------------------
@@ -578,6 +580,7 @@ message Heartbeat {
   // load is the Agent's live host load and admission verdict. An older Agent
   // leaves it absent, which the Gateway reads as "not reported", never as idle.
   NodeLoad load = 4;
+  repeated CLISessionLoad cli_sessions = 5;
 }
 
 // NodeLoad is one live host-load sample plus the Agent's own admission
@@ -1532,4 +1535,21 @@ message ImageGenerateMeta {
 message MessagesTokenCount {
   optional int64 input_tokens = 1;
   repeated UpstreamHeader upstream_headers = 2;
+}
+
+enum ToolDelivery {
+  TOOL_DELIVERY_UNKNOWN = 0;
+  TOOL_DELIVERY_NOT_APPLIED = 1;
+  TOOL_DELIVERY_APPLIED = 2;
+}
+
+// Per-runtime admission hint, never an authorization or account identifier.
+message CLISessionLoad {
+  string runtime_id = 1;
+  uint32 starting = 2;
+  uint32 generating = 3;
+  uint32 waiting_tool = 4;
+  uint32 reclaimable = 5;
+  uint32 closing = 6;
+  uint32 available = 7;
 }

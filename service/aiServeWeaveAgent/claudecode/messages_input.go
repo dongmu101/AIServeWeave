@@ -2,9 +2,12 @@ package claudecode
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
+
+	"AIServeWeave/service/aiServeWeaveAgent/attachments"
 )
 
 // Claude Code 2.1.319 refuses settings files larger than 2 MiB before emitting any result.
@@ -73,4 +76,43 @@ func nativeInputSettings(extra map[string]any) ([]byte, error) {
 		return nil, promptTooLong(413)
 	}
 	return settings, nil
+}
+
+type bridgeInput struct {
+	prompt     string
+	structured bool
+}
+
+func (s *messagesSession) bridgeInput(ctx context.Context) (bridgeInput, error) {
+	messages, err := s.prepareMessages(ctx)
+	if err != nil {
+		return bridgeInput{}, err
+	}
+	aliases := s.request.toolAliases()
+	for i, m := range messages {
+		if len(m.Content) == 0 || m.Content[0] != '[' {
+			continue
+		}
+		if content, changed := aliases.content(m.Content); changed {
+			messages[i].Content = content
+		}
+	}
+	prompt, structured := sessionInput(messages)
+	if !structured && len(prompt) > maxPipedTextBytes {
+		return bridgeInput{}, promptTooLong(413)
+	}
+	if len(prompt) > maxRequestBytes {
+		return bridgeInput{}, &attachmentFailure{attachments.ErrLimit}
+	}
+	return bridgeInput{prompt, structured}, nil
+}
+
+// No account guard is used in isolated, fixture-only bridges.
+func (b *messagesBridge) sameLogin(digest string) bool {
+	if b.account == nil {
+		return true
+	}
+	b.account.mu.Lock()
+	defer b.account.mu.Unlock()
+	return digest != "" && b.account.login.digest == digest && b.account.login.err == nil && b.account.since.IsZero()
 }

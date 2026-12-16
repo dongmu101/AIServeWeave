@@ -171,15 +171,9 @@ func (s *Scheduler) Messages(ctx context.Context, c Candidate, req runtime.Messa
 
 // MessagesContinue dispatches a tool continuation to c, the node holding its
 // CLI, and waits for the first event before returning, the way MessagesStart
-// does. The outcome is recorded against c, so a continuation that finds its
-// account spent sets c aside exactly as a new session would, and the caller
-// can resume the round elsewhere through MessagesStart without landing on c
-// again. A failure before the first event delivered nothing to the client.
-//
-// MessagesContinue 把工具续接派发给持有其 CLI 的节点 c，并像 MessagesStart 一样等到首个
-// 事件再返回。结果记在 c 上，因此发现账户已用完的续接与新会话一样把 c 搁置，调用方随后
-// 可以经 MessagesStart 在别处恢复该回合，而不会再落到 c 上。首个事件之前的失败没有向
-// 客户端交付任何内容。
+// does. Record cooldown on the pinned candidate. A refusal before the
+// first model event does not prove that tool results were not applied.
+// 首个模型事件前的失败不能证明工具结果尚未投递，续接必须遵守原节点的冷却。
 //
 // A continuation whose account is already cooling down — another session found
 // it spent — is not sent at all: it gets the rate_limited answer the account
@@ -190,6 +184,7 @@ func (s *Scheduler) Messages(ctx context.Context, c Candidate, req runtime.Messa
 func (s *Scheduler) MessagesContinue(ctx context.Context, c Candidate, req runtime.MessagesRequest) (runtime.Stream[runtime.MessagesEvent], error) {
 	var cooled cooledCandidates
 	if s.skipCooling(c, &cooled) {
+		cooled.earliest.ToolDelivery = runtime.ToolNotApplied
 		return nil, cooled.earliest
 	}
 	stream, err := s.Messages(ctx, c, req)
@@ -218,18 +213,17 @@ func (s *Scheduler) MessagesContinue(ctx context.Context, c Candidate, req runti
 // Until the first event arrives no client has seen the session, so a node
 // that is full, closing or unreachable hands the request to the next
 // candidate; once an event arrives the stream belongs to the caller, the same
-// Committed rule ChatStream follows. Candidates rank by tunnel slots,
-// which cannot see an Agent's CLI session limit, so this fallback is what
-// keeps one full node from turning into a 429 while another sits idle. A
+// Committed rule ChatStream follows. CLI capacity reports are hints. An admission
+// failure can still try another candidate, but a Claude rate limit is final. A
 // lost tunnel permits one failover except for subscription Claude (see lostSlot). When
 // every candidate is full and Config.ChatQueue is set, it waits
 // for one to free up (see WaitQueue) before answering.
 //
 // MessagesStart 在最佳候选上开启一个新的原生 Messages 会话。首个事件到达之前，
 // 没有客户端见过这个会话，因此节点已满、正在关闭或不可达时，请求交给下一个候选；
-// 一旦有事件到达，流就归调用方所有，与 ChatStream 遵循的 Committed 规则相同。候选
-// 按隧道槽位排序，看不到 Agent 的 CLI 会话上限，正是这层换节点避免了一个节点已满、
-// 另一个节点空闲时仍返回 429。订阅 Claude 的在途请求断线不再派发，其他候选可因断线换一次节点。所有候选都已满且设置了 Config.ChatQueue 时，它会等待
+// 一旦有事件到达，流就归调用方所有，与 ChatStream 遵循的 Committed 规则相同。CLI
+// 容量上报仅辅助排序，容量不足仍可换节点，但订阅 Claude 限流后停止派发。
+// 订阅 Claude 的在途请求断线不再派发，其他候选可因断线换一次节点。所有候选都已满且设置了 Config.ChatQueue 时，它会等待
 // 某个候选空出来（见 WaitQueue）再作答。
 func (s *Scheduler) MessagesStart(ctx context.Context, req runtime.MessagesRequest) (runtime.Stream[runtime.MessagesEvent], Candidate, error) {
 	return s.MessagesStartWithAntigravity(ctx, req, nil, nil)
@@ -297,7 +291,12 @@ func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.Messag
 			}
 			target.JSON = claudeJSON
 		}
-		if s.skipCooling(c, &cooled) {
+		if c.Kind == runtime.KindClaude {
+			var pinned cooledCandidates
+			if s.skipCooling(c, &pinned) {
+				return nil, c, pinned.earliest, false
+			}
+		} else if s.skipCooling(c, &cooled) {
 			continue
 		}
 		stream, err := s.openMessagesCandidate(ctx, c, target, chat)
@@ -317,6 +316,11 @@ func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.Messag
 		s.record(c, err)
 		s.metrics.Dispatch(c, err)
 		s.logDispatchDecision(ctx, "messages", c, err)
+		// A Claude subscription refusal is final even before the first event.
+		// 订阅限流沿原路退避，不改投其他账号或计费后端。
+		if _, limited := rateLimitedError(err); c.Kind == runtime.KindClaude && limited {
+			return nil, c, err, false
+		}
 		lastErr = err
 		pass.record(err)
 		// A failed first Recv delivered nothing, so the stream is never
@@ -395,17 +399,10 @@ func (s *messagesQuotaStream) Recv() (runtime.MessagesEvent, error) {
 	return event, err
 }
 
-// messagesStartRetryable reports whether a failed session start may move to
-// the next candidate: any Retryable error, plus the codes the Claude adapter
-// sends without that flag when a node cannot take a session now —
-// backpressure while its CLI sessions are all held, closed while it shuts
-// down, rate_limited while its account's quota is spent. Checking codes
-// rather than the flag also covers Agents built before they reported it.
-//
-// messagesStartRetryable 判断一次失败的会话开启能否换到下一个候选：任何 Retryable
-// 错误都可以；另外还有 Claude 适配器在节点暂时无法接收会话时发出、但不带该标志的错误码
-// ——CLI 会话全部占用时的 backpressure、关闭过程中的 closed，以及账户额度用完时的
-// rate_limited。按错误码而不是标志判断，也覆盖了尚不上报该标志的旧版 Agent。
+// Subscription rate limits have already stopped dispatch in attemptMessagesStart.
+// Other candidates retain their retry policy, including older Agents that
+// omitted the Retryable bit for capacity, shutdown and quota errors.
+// 订阅 Claude 的限流在入口已停止派发，其余候选保留原重试规则。
 func messagesStartRetryable(err error) bool {
 	if retryable(err) {
 		return true

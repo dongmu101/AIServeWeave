@@ -80,6 +80,8 @@ type RuntimeError struct {
 	// RetryAfter 是后端要求的冷却时长，只在后端报告了额度重置时间的
 	// ErrorRateLimited 上设置。零值表示未知，而不是「立即重试」。
 	RetryAfter time.Duration
+	// ToolDelivery is an explicit continuation acknowledgement. Zero means unknown.
+	ToolDelivery ToolDelivery
 	// Upstream is the native upstream's own answer to a failed Messages
 	// round — status, response headers and error document — when the Agent
 	// captured it below the CLI. Nil for every other error.

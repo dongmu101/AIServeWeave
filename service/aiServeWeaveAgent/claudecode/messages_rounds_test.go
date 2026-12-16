@@ -212,7 +212,11 @@ func TestContinuationEquivalentBetaHeaders(t *testing.T) {
 	}
 }
 
-func TestContinuationChangedBetaRestartsCLI(t *testing.T) {
+func TestContinuationChangedBetaRestartsCLI(t *testing.T) { checkRebuild(t, false) }
+func TestContinuationMixedTextRestartsCLI(t *testing.T)   { checkRebuild(t, true) }
+
+func checkRebuild(t *testing.T, mixed bool) {
+	t.Helper()
 	b := newMessagesBridge("unused", "sonnet", map[string]principal{"first": {"tenant", "key"}}, runtime.NewSystemClock())
 	defer b.close()
 	started := make(chan *messagesSession, 2)
@@ -224,6 +228,10 @@ func TestContinuationChangedBetaRestartsCLI(t *testing.T) {
 			return
 		}
 		prompt := sessionPrompt(s.messages)
+		if mixed && !strings.Contains(prompt, "new instructions") {
+			_ = s.send(nil, errCLIProtocol)
+			return
+		}
 		if !strings.HasPrefix(prompt, resumeInstruction) || !strings.Contains(prompt, "already executed result") {
 			_ = s.send(nil, errCLIProtocol)
 			return
@@ -235,7 +243,16 @@ func TestContinuationChangedBetaRestartsCLI(t *testing.T) {
 		_ = s.send(final, err)
 	}
 	req := testMessagesRequest()
-	req = continuation(t, req, sendMessagesBeta(b, req, "feature-a,feature-b"), "already executed result")
+	beta := "feature-a,feature-b"
+	if mixed {
+		beta = "feature-a"
+	}
+	req = continuation(t, req, sendMessagesBeta(b, req, beta), "already executed result")
+	if mixed {
+		last := &req.Messages[len(req.Messages)-1]
+		list, _ := blocks(last.Content)
+		last.Content, _ = json.Marshal(append(list, messageBlock{Type: "text", Text: "new instructions"}))
+	}
 	first := <-started
 	response := sendMessagesBeta(b, req, "feature-a")
 	if response.Code != 200 || !strings.Contains(response.Body.String(), "continued from existing result") {

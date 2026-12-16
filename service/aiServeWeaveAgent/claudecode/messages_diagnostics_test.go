@@ -32,10 +32,10 @@ func TestMessagesAdmissionDiagnostics(t *testing.T) {
 			r.System = json.RawMessage(`"private-marker system"`)
 		}},
 		{name: "output budget", reason: "continuation_config_mismatch", changed: "max_tokens", mutate: func(r *messagesRequest) { r.MaxTokens++ }},
-		{name: "extra user text", reason: "continuation_extra_content", mutate: func(r *messagesRequest) {
+		{name: "misplaced user text", reason: "continuation_extra_content", mutate: func(r *messagesRequest) {
 			var list []messageBlock
 			_ = json.Unmarshal(r.Messages[2].Content, &list)
-			list = append(list, messageBlock{Type: "text", Text: "private-marker reminder"})
+			list = append([]messageBlock{{Type: "text", Text: "private-marker reminder"}}, list...)
 			r.Messages[2].Content, _ = json.Marshal(list)
 		}},
 		{name: "duplicate tool result", reason: "duplicate_tool_result", mutate: func(r *messagesRequest) {

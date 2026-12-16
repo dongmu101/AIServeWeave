@@ -304,6 +304,20 @@ func (s *controlSession) sendHeartbeat() error {
 		SentUnixMs:       c.clock.Now().UnixMilli(),
 		InflightRequests: int32(c.inFlight()),
 	}
+	for id := range s.reported {
+		if !c.runtimeAllowed(id) {
+			continue
+		}
+		rt, ok := c.cfg.Manager.Get(id)
+		if !ok {
+			continue
+		}
+		if reporter, ok := rt.(runtime.CLISessionReporter); ok {
+			if l, ok := reporter.CLISessionLoad(); ok {
+				hb.CliSessions = append(hb.CliSessions, &tunnelv1.CLISessionLoad{RuntimeId: id, Starting: l.Starting, Generating: l.Generating, WaitingTool: l.WaitingTool, Reclaimable: l.Reclaimable, Closing: l.Closing, Available: l.Available})
+			}
+		}
+	}
 	if source := c.cfg.Load; source != nil {
 		if report, ok := source.Report(); ok {
 			hb.Load = tunnelwire.NodeLoadToProto(report)

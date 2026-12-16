@@ -86,3 +86,13 @@ func TestClaudeLimitAcrossTunnel(t *testing.T) {
 		})
 	}
 }
+
+func TestToolDeliverySurvivesTunnel(t *testing.T) {
+	for _, state := range []runtime.ToolDelivery{runtime.ToolDeliveryUnknown, runtime.ToolNotApplied, runtime.ToolApplied, 99} {
+		err := &runtime.RuntimeError{Code: runtime.ErrorRateLimited, Kind: runtime.KindClaude, Operation: "messages", Message: runtime.ClaudeTemporaryLimit, RetryAfter: time.Second, ToolDelivery: state}
+		got := tunnelwire.ErrorFromProto(tunnelwire.ErrorToProto(err))
+		if messagesNotApplied(got) != (state == runtime.ToolNotApplied) {
+			t.Fatalf("incorrect lease behavior for delivery %v", state)
+		}
+	}
+}

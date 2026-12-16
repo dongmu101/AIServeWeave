@@ -301,12 +301,14 @@ func (s *Server) serveControl(n *node, session *controlSession) error {
 		case *tunnelv1.AgentControl_Heartbeat:
 			now := s.clock.Now()
 			load, hasLoad := tunnelwire.NodeLoadFromProto(body.Heartbeat.GetLoad())
+			sessions := cliSessionLoads(body.Heartbeat.GetCliSessions())
 			n.mu.Lock()
 			previous := n.lastHeartbeat
 			n.lastHeartbeat = now
 			n.inflight = int(body.Heartbeat.GetInflightRequests())
 			n.reportedIdle = int(body.Heartbeat.GetIdleSlots())
 			n.load, n.hasLoad = load, hasLoad
+			n.cliSessions = sessions
 			pressure := hasLoad && load.Pressure
 			n.mu.Unlock()
 			n.metrics.Pressure(pressure)

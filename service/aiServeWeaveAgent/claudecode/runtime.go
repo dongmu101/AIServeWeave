@@ -76,6 +76,7 @@ func NewFactoryWithAttachments(executable string, processor *attachments.Process
 			bridge.processor = processor
 		}
 		bridge.capacity = cfg.MaxConcurrent
+		bridge.metrics, bridge.runtimeID = deps.Metrics, cfg.ID
 		if deps.Quota != nil {
 			id := cfg.ID
 			bridge.quotaNotice = func() { deps.NoticeQuota(id) }
@@ -321,8 +322,12 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 		return nil, r.quotaHeld(parent, req.Model, wait, "quota_hold")
 	}
 	parsed.cliModel = req.Model
-	s, err := r.bridge.acquire(principal{req.TenantID, req.KeyID}, parsed)
+	s, err := r.bridge.acquireContext(parent, principal{req.TenantID, req.KeyID}, parsed)
 	if err != nil {
+		var attachment *attachmentFailure
+		if errors.As(err, &attachment) {
+			return nil, r.attachmentError(r.logger, err)
+		}
 		if _, ok := err.(*runtime.RuntimeError); ok {
 			return nil, err
 		}
@@ -332,6 +337,7 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 		case errors.Is(err, errCapacity):
 			code = runtime.ErrorBackpressure
 			reason = "capacity"
+			r.bridge.countEvent("capacity_rejected")
 		case errors.Is(err, errClosed):
 			// Closing is not a caller mistake, and a new session may try another node.
 			// 正在关闭不是调用方的错误，新会话可以换节点。
@@ -378,14 +384,17 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 		if ignored := s.ignoredEvents.Load(); ignored > 0 {
 			finished = append(finished, "ignored_cli_events", ignored)
 		}
-		// Phase timings are recorded only for native rounds (see messagesSession.phases).
-		// 只有原生回合记录阶段耗时（见 messagesSession.phases）。
+		// A bridge process can span several rounds. Its timings and tool
+		// delivery acknowledgement belong to this round only.
+		// 进程可跨回合，耗时与工具投递状态仅属于当前回合。
 		finished = append(finished, s.phases.LogAttrs()...)
+		finished = s.reportBridge(r.metrics, r.cfg.ID, finished)
 		stats := s.takeStats()
 		finished = stats.report(r.metrics, r.cfg.ID, finished)
 		s.phases.Observe(r.metrics, r.cfg.ID, runtime.KindClaude)
 		logger.Info("Claude Messages round finished", finished...)
 		s.mu.Lock()
+		delivery := s.toolDelivery
 		s.busy = false
 		keep := err == nil && s.waiting && !s.request.isNative()
 		s.mu.Unlock()
@@ -404,6 +413,14 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 				fields = append(fields, "context_management_provided", provided)
 			}
 			failure := r.roundError(err, fields...)
+			if delivery != runtime.ToolDeliveryUnknown && failure != nil {
+				var re *runtime.RuntimeError
+				if errors.As(failure, &re) {
+					copy := *re
+					copy.ToolDelivery = delivery
+					failure = &copy
+				}
+			}
 			if ctx.Err() == nil {
 				select {
 				case out.items <- nativeItem{err: failure}:
@@ -417,13 +434,13 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 
 // roundError reports a failed round. A quota rejection becomes a retryable
 // rate_limited carrying how long until the limit resets, so the Gateway can
-// start the session on another account and leave this one alone until then;
+// return Retry-After without dispatching the same request again;
 // local CLI setup, isolation, stream and result failures are backend failures;
 // an expired session timer is a timeout. Other failures retain their protocol
 // classification with details withheld.
 //
 // roundError 报告一个失败的回合。额度拒绝成为可重试的 rate_limited，并携带距限额重置
-// 还有多久，使 Gateway 可以在另一个账户上开启会话、并在此之前不再打扰这个账户；
+// 还有多久，让 Gateway 传回 Retry-After 并停止本次派发；
 // 本机 CLI 的设置、隔离、流与结果失败按后端失败报告，会话计时器到期按超时报告，其他失败仍保留
 // 隐去细节的协议错误分类。
 func (r *Runtime) roundError(err error, fields ...any) error {
@@ -537,7 +554,7 @@ func (r *Runtime) quotaHeld(ctx context.Context, model string, wait time.Duratio
 		"runtime_id", r.cfg.ID, "request_id", reqid.FromContext(ctx), "model", model, "reason", reason,
 		"retry_after", wait, "retry_after_ms", wait.Milliseconds())
 	return &runtime.RuntimeError{Code: runtime.ErrorRateLimited, RuntimeID: r.cfg.ID, Kind: runtime.KindClaude, Operation: "messages",
-		Message: string(reason), Retryable: true, RetryAfter: wait}
+		Message: string(reason), Retryable: true, RetryAfter: wait, ToolDelivery: runtime.ToolNotApplied}
 }
 
 // Recv returns one native event with no prefetch queue.
@@ -639,6 +656,7 @@ func (w *nativeWriter) Write(data []byte) (int, error) {
 		if !w.forwarded {
 			w.forwarded = true
 			w.stream.s.phases.Mark(cliphase.FirstEvent)
+			w.stream.s.markBridge("first_event")
 		}
 		select {
 		case w.stream.items <- item:

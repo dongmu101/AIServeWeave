@@ -10,6 +10,10 @@
 
 ---
 
+## Claude CLI 心跳与投递回执
+
+`Heartbeat.cli_sessions` 是按运行时区分的可选容量样本。Gateway 只使用在线节点最近一次心跳的数据，缺失或不合法即清空。该字段不参与身份校验。`TunnelError.tool_delivery` 表示工具结果是否已交给会话。订阅 Claude 续接限流时，只有 `NOT_APPLIED` 允许稍后重试原租约，缺失或未知值均按不确定处理。两个字段均为增量扩展，旧端可忽略。详见[桥接生命周期](../claudecode/README.md#生命周期与限额)。
+
 ## 当前状态
 
 阶段 1 到 7 的实现已落地；Ollama 联调、本机故障注入与逐副本替换已有历史记录，24h 长稳结果尚待核实归档，跨网络部署验收仍待补齐：`api/proto/tunnel/v1/tunnel.proto` 定义了完整线上契约（`Tunnel`、`NodeIdentity`、`GatewayDirectory` 与 `TokenAdmin` 四个服务、数据面帧、控制面帧、全部 `runtime` 类型镜像），`common/tunnelwire` 实现了双向转换与 payload 编解码（阶段 7 从 `tunnel/convert.go` 拆出，与 Gateway 共用），`tunnel/identity.go` 实现了本地密钥生成、向 Registry 换证与轮换、证书落盘与 mTLS 配置，`tunnel/client.go` + `control.go` + `backoff.go` 实现了单条隧道的连接状态机、Control 流与退避重连，`tunnel/pool.go` + `slot.go` 实现了单副本槽池的水位管理与单槽帧循环，`tunnel/dispatch.go` 把十一个 Operation 接到 `runtime.Manager` 上（第十一个 `INPUT_UPLOAD` 是 STATUS.md P04 的新增，晚于首期七个阶段落地，用的正是「后续演进」一节要求的方式——只加 Operation，不改既有帧结构），`tunnel/manager.go` + `roster.go` 实现了多副本连接表与名册处理，`tunnel/metrics.go` 接上了全部 13 个指标，`main.go` 完成装配。Gateway 侧的隧道服务端见 [service/aiServeWeaveGateway/STATUS.md](../../aiServeWeaveGateway/STATUS.md)，三副本端到端联调在 `service/aiServeWeaveGateway/e2e`；阶段 7 剩余项见该阶段的清单。

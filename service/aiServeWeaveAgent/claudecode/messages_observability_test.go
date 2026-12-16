@@ -202,6 +202,9 @@ func TestClaudeTurnBackoffAndRecovery(t *testing.T) {
 		if !errors.As(err, &e) || e.Code != runtime.ErrorRateLimited || e.Message != want || e.RetryAfter != wait {
 			t.Fatalf("got %+v, want %s %s", err, want, wait)
 		}
+		if (e.ToolDelivery == runtime.ToolNotApplied) != (want == string(runtime.QuotaBackoff)) {
+			t.Fatal("only a pre-dispatch hold can acknowledge non-delivery")
+		}
 	}
 	reject := func(s *messagesSession) {
 		_, err := bridgeEvents(strings.NewReader(`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected"}}`+"\n"+`{"type":"result","is_error":true}`+"\n"), s)
@@ -224,4 +227,44 @@ func TestClaudeTurnBackoffAndRecovery(t *testing.T) {
 	}
 	r.bridge.start = reject
 	check(call(), runtime.ClaudeTemporaryLimit, 5*time.Second)
+}
+
+func TestBridgeRateLimitAfterToolDelivery(t *testing.T) {
+	var logs bytes.Buffer
+	rt, err := NewFactory("unused")(runtime.Config{ID: "local", Kind: runtime.KindClaude}, runtime.Dependencies{Clock: runtime.NewSystemClock(), Logger: slog.New(slog.NewJSONHandler(&logs, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := rt.(*Runtime)
+	defer r.Close()
+	r.models = map[string]struct{}{"sonnet": {}}
+	r.bridge.keys = map[string]principal{"first": {"tenant", "key"}}
+	r.bridge.start = func(s *messagesSession) {
+		var wire bytes.Buffer
+		fixtureRound(&wire, "upstream-1", "")
+		if _, err := bridgeEvents(&wire, s); err != nil && !errors.Is(err, errMissingResult) {
+			_ = s.send(nil, err)
+			return
+		}
+		if _, err := s.callToolID(s.ctx, "read_file", json.RawMessage(`{"path":"caller-only.txt"}`), "upstream-1"); err != nil {
+			_ = s.send(nil, err)
+			return
+		}
+		_ = s.send(nil, &quotaError{scope: "sonnet"})
+	}
+	req := testMessagesRequest()
+	req = continuation(t, req, sendMessages(r.bridge, req, "first"), "secret-result")
+	stream, err := r.Messages(t.Context(), runtime.MessagesRequest{Model: req.Model, TenantID: "tenant", KeyID: "key", JSON: mustMarshal(req)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	_, err = stream.Recv()
+	var failure *runtime.RuntimeError
+	if !errors.As(err, &failure) || failure.Code != runtime.ErrorRateLimited || failure.ToolDelivery != runtime.ToolApplied {
+		t.Fatalf("wrong failure after delivery: %+v", err)
+	}
+	if strings.Contains(logs.String(), "secret-result") || !strings.Contains(logs.String(), "bridge_delivery_ms") || !strings.Contains(logs.String(), "bridge_tool_wait_ms") {
+		t.Fatal("missing bridge timings or leaked result")
+	}
 }

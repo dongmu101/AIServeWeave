@@ -77,6 +77,13 @@ func (s *messagesSession) prepareBlocks(ctx context.Context, list []messageBlock
 func (s *messagesSession) prepareMessages(ctx context.Context) ([]bridgeMessage, error) {
 	result := make([]bridgeMessage, len(s.request.Messages))
 	for i, message := range s.request.Messages {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if len(message.Content) > 0 && message.Content[0] == '"' {
+			result[i] = message
+			continue
+		}
 		list, _ := blocks(message.Content)
 		prepared, err := s.prepareBlocks(ctx, list, false)
 		if err != nil {

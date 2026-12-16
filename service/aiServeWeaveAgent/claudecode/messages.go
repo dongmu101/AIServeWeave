@@ -315,13 +315,24 @@ type bridgeEvent struct {
 }
 
 type pendingTool struct {
-	block     messageBlock
-	result    chan toolResult
-	claimed   bool
-	delivered bool
+	upstreamID       string
+	ambiguous        bool
+	claimedWithoutID bool
+	inputHash        [32]byte
+	block            messageBlock
+	result           chan toolResult
+	claimed          bool
+	delivered        bool
 }
 
 type messagesSession struct {
+	initialized  bool                 // under mu
+	toolDelivery runtime.ToolDelivery // set on admission, before the response stream starts
+	round        bridgeRound
+	loginDigest  string // local only, never logged or sent over the tunnel
+	prepared     *bridgeInput
+	rebuild      bool
+
 	authStatus           int           // CLI synthetic error only, read after bridgeEvents returns
 	stats                headlessStats // guarded by mu, reset after each public round
 	processor            *attachments.Processor
@@ -368,6 +379,8 @@ type messagesSession struct {
 }
 
 type messagesBridge struct {
+	runtimeID           string
+	metrics             runtime.Metrics
 	noPermissionPrompts atomic.Bool // negotiated by initialize, without a model turn
 	incompatible        string      // guarded by mu, cleared by successful discovery
 
@@ -555,8 +568,13 @@ func (b *messagesBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.apiVersion, req.betaFeatures = filtered.APIVersion, filtered.BetaFeatures
-	s, err := b.acquire(owner, req)
+	s, err := b.acquireContext(r.Context(), owner, req)
 	if err != nil {
+		var failure *runtime.RuntimeError
+		if errors.As(err, &failure) && failure.StatusCode == http.StatusRequestEntityTooLarge {
+			messagesError(w, 413, "prompt too long")
+			return
+		}
 		messagesError(w, 409, "session unavailable, history changed, or capacity exceeded")
 		return
 	}
@@ -645,8 +663,11 @@ func historyHash(messages []bridgeMessage, toolSets ...[]bridgeTool) [32]byte {
 	if len(toolSets) > 0 {
 		tools = toolSets[0]
 	}
-	normalized := make([]bridgeMessage, len(messages))
-	for i, m := range messages {
+	// Hash fixed-size canonical turn digests in order. No second decoded
+	// copy of the entire chat (including attachments) is retained.
+	// 按顺序累积定长回合摘要，避免同时保留整段历史及其解码副本。
+	h := sha256.New()
+	for _, m := range messages {
 		// Thinking is the CLI's own history: a client may echo it back or
 		// not, and either must match the retained session.
 		// 思考是 CLI 自己的历史：客户端回传与否都必须能匹配保留的会话。
@@ -657,10 +678,15 @@ func historyHash(messages []bridgeMessage, toolSets ...[]bridgeTool) [32]byte {
 				list[j].Input = normalizedToolInput(list[j].Name, list[j].Input, tools)
 			}
 		}
-		content, _ := json.Marshal(list)
-		normalized[i] = bridgeMessage{Role: m.Role, Content: content}
+		digest := canonical(struct {
+			Role    string
+			Content []messageBlock
+		}{m.Role, list})
+		h.Write(digest[:])
 	}
-	return canonical(normalized)
+	var result [32]byte
+	h.Sum(result[:0])
+	return result
 }
 
 // historyHash matches Chat's separate text/tool fields without weakening native block ordering.
@@ -698,8 +724,15 @@ func (s *messagesSession) historyHash(messages []bridgeMessage) [32]byte {
 // acquire atomically validates all tool results before advancing a session.
 // acquire 原子校验全部工具结果后才推进会话。
 func (b *messagesBridge) acquire(owner principal, req messagesRequest) (*messagesSession, error) {
+	return b.acquireContext(context.Background(), owner, req)
+}
+
+func (b *messagesBridge) acquireContext(ctx context.Context, owner principal, req messagesRequest) (*messagesSession, error) {
 	last, _ := blocks(req.Messages[len(req.Messages)-1].Content)
 	results := make(map[string]toolResult)
+	var prepared *bridgeInput
+	var rebuiltLogin string
+	var wait time.Duration
 	for _, block := range last {
 		if block.Type == "tool_result" {
 			if req.isNative() {
@@ -717,6 +750,16 @@ func (b *messagesBridge) acquire(owner principal, req messagesRequest) (*message
 	if b.closed {
 		return nil, errClosed
 	}
+	mixed := len(results) > 0 && len(last) != len(results)
+	if mixed {
+		// Only a contiguous suffix of user text can follow the complete result set.
+		// 仅允许完整工具结果之后的用户文本，绝不将其伪装成工具输出。
+		for i, block := range last {
+			if (i < len(results) && block.Type != "tool_result") || (i >= len(results) && block.Type != "text") {
+				return nil, rejectAdmission(errCallRejected, "continuation_extra_content")
+			}
+		}
+	}
 	if len(results) > 0 {
 		held := false
 		replace := false
@@ -731,7 +774,7 @@ func (b *messagesBridge) acquire(owner principal, req messagesRequest) (*message
 				sessionHeld = sessionHeld || (s.ctx.Err() == nil && s.pending[id] != nil)
 			}
 			held = held || sessionHeld
-			ready := s.owner == owner && !s.busy && s.waiting && s.ctx.Err() == nil && len(results) == len(s.roundTools) && len(last) == len(results)
+			ready := s.owner == owner && !s.busy && s.waiting && s.ctx.Err() == nil && len(results) == len(s.roundTools)
 			if ready {
 				for id := range results {
 					if s.roundTools[id] == nil || s.roundTools[id].delivered {
@@ -740,12 +783,16 @@ func (b *messagesBridge) acquire(owner principal, req messagesRequest) (*message
 				}
 			}
 			ready = ready && s.historyHash(req.Messages[:len(req.Messages)-1]) == s.history
-			if ready && sessionConfig(s.request) == sessionConfig(req) {
+			if ready && !mixed && sessionConfig(s.request) == sessionConfig(req) {
+				s.toolDelivery = runtime.ToolApplied
+				s.startBridge("continued")
+				s.round.phases["tool_wait"] = max(0, b.clock.Now().Sub(s.idleSince))
 				s.busy, s.waiting, s.messages = true, false, req.Messages
 				for id, result := range results {
 					s.roundTools[id].result <- result
 					s.roundTools[id].delivered = true
 				}
+				s.round.phases["delivery"] = time.Since(s.round.start)
 				b.consumeLocked(results)
 				s.signalLocked()
 				s.mu.Unlock()
@@ -756,9 +803,36 @@ func (b *messagesBridge) acquire(owner principal, req messagesRequest) (*message
 				previous := s.request
 				previous.betaFeatures = req.betaFeatures
 				if sessionConfig(previous) == sessionConfig(req) {
-					// A changed feature set needs a fresh CLI. Results were not
-					// applied to the old process; recover from their transcript.
-					// beta 集合变化需要新 CLI；不把结果投递给旧进程，下面从历史恢复。
+					if mixed {
+						if b.incompatible != "" || !b.sameLogin(s.loginDigest) {
+							s.mu.Unlock()
+							return nil, rejectAdmission(errCallRejected, "continuation_identity_unavailable")
+						}
+						// Reserve the round while checking the full rendered input. Do
+						// not block unrelated sessions on attachment conversion.
+						// 在锁外预检完整输入，预检失败时保留旧会话。
+						s.busy = true
+						s.mu.Unlock()
+						b.mu.Unlock()
+						tmp := &messagesSession{request: req, processor: b.processor}
+						input, err := tmp.bridgeInput(ctx)
+						b.mu.Lock()
+						s.mu.Lock()
+						s.busy = false
+						if err != nil {
+							s.mu.Unlock()
+							return nil, err
+						}
+						if b.closed || ctx.Err() != nil || s.ctx.Err() != nil || !b.sameLogin(s.loginDigest) {
+							s.mu.Unlock()
+							return nil, rejectAdmission(errCallRejected, "continuation_canceled")
+						}
+						prepared = &input
+						rebuiltLogin = s.loginDigest
+						wait = max(0, b.clock.Now().Sub(s.idleSince))
+					}
+					// Changed betas or new user text require a fresh CLI. Never
+					// send these results into the old process as well.
 					s.cancel()
 					replace = true
 					s.mu.Unlock()
@@ -789,6 +863,9 @@ func (b *messagesBridge) acquire(owner principal, req messagesRequest) (*message
 		if held && !replace {
 			return nil, mismatch
 		}
+		if !replace && mixed {
+			return nil, rejectAdmission(errCallRejected, "continuation_unavailable")
+		}
 		if !replace && b.consumedLocked(results) {
 			return nil, rejectAdmission(errCallRejected, "continuation_consumed")
 		}
@@ -817,18 +894,49 @@ func (b *messagesBridge) acquire(owner principal, req messagesRequest) (*message
 	if b.incompatible != "" {
 		return nil, cliUnavailable(b.incompatible)
 	}
-	if b.liveLocked() >= b.capacity && !b.evictIdleLocked() {
+	runtimeFull := b.liveLocked() >= b.capacity
+	if runtimeFull && !b.evictIdleLocked() {
 		return nil, errCapacity
 	}
-	ctx, cancelCause := context.WithCancelCause(context.Background())
+	sessionCtx, cancelCause := context.WithCancelCause(context.Background())
 	cancel := func() { cancelCause(context.Canceled) }
-	s := &messagesSession{processor: b.processor, quotaNotice: b.quotaNotice, quotaRefused: b.quotaRefused, owner: owner, request: req, messages: req.Messages, ctx: ctx, cancel: cancel, cancelCause: cancelCause, done: make(chan struct{}), events: make(chan bridgeEvent), busy: true, pending: make(map[string]*pendingTool), changed: make(chan struct{}), activity: make(chan bool, 1)}
+	s := &messagesSession{processor: b.processor, quotaNotice: b.quotaNotice, quotaRefused: b.quotaRefused, owner: owner, request: req, messages: req.Messages, ctx: sessionCtx, cancel: cancel, cancelCause: cancelCause, done: make(chan struct{}), events: make(chan bridgeEvent), busy: true, pending: make(map[string]*pendingTool), changed: make(chan struct{}), activity: make(chan bool, 1)}
 	if req.isNative() {
 		s.phases = cliphase.New(b.clock)
 	}
-	if err := b.account.acquire(s); err != nil {
+	err := b.account.acquire(s)
+	// A sibling runtime can fill the login before this runtime fills its
+	// own capacity. Reclaim at most one local idle session, never a sibling.
+	// 同一登录目录可能先满，每次准入最多回收本运行时的一个空闲会话。
+	if errors.Is(err, errCapacity) && !runtimeFull && b.evictIdleLocked() {
+		err = b.account.acquire(s)
+	}
+	if err != nil {
 		cancel()
 		return nil, err
+	}
+	if b.account != nil {
+		b.account.mu.Lock()
+		s.loginDigest = b.account.login.digest
+		b.account.mu.Unlock()
+	}
+	if prepared != nil {
+		s.prepared, s.rebuild, s.loginDigest = prepared, true, rebuiltLogin
+		b.consumeLocked(results)
+	}
+	if !req.isNative() {
+		mode := "new"
+		if len(results) > 0 {
+			mode = "restored"
+			s.toolDelivery = runtime.ToolApplied
+		}
+		if s.rebuild {
+			mode = "rebuilt"
+		}
+		s.startBridge(mode)
+		if s.rebuild {
+			s.round.phases["tool_wait"] = wait
+		}
 	}
 	b.sessions[s] = true
 	b.wg.Add(1)
@@ -885,6 +993,7 @@ func (b *messagesBridge) evictIdleLocked() bool {
 		return false
 	}
 	victim.cancel()
+	b.countEvent("evicted")
 	return true
 }
 

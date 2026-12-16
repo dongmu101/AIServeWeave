@@ -111,9 +111,10 @@ type affinity struct {
 // scored 是一个有资格的候选及各策略据以排序的负载数据。
 type scored struct {
 	Candidate
-	idle     int
-	queued   int
-	inflight int
+	idle            int
+	sessionPressure uint8 // 0 free or unreported, 1 reclaimable, 2 occupied
+	queued          int
+	inflight        int
 	// pressure means the node reported resource pressure on its last
 	// heartbeat (tunnelserver.SchedNode.Pressure). Every policy tries such a
 	// candidate last; it is not skipped, because the Agent's own admission is
@@ -274,6 +275,9 @@ func lessLoaded(a, b scored) bool {
 	if a.pressure != b.pressure {
 		return !a.pressure
 	}
+	if a.sessionPressure != b.sessionPressure {
+		return a.sessionPressure < b.sessionPressure
+	}
 	if a.idle != b.idle {
 		return a.idle > b.idle
 	}
@@ -432,7 +436,7 @@ func orderCandidates(found []scored, policy Policy, key affinity, intn func(int)
 // 也没有资源紧张时（常见情形）只做一次扫描：此时被钉选账户已经排在所有有空闲槽的候选
 // 之前，而 orderRank 也只会把它提到这些候选之前。
 func demoteLast(found []scored) {
-	if !slices.ContainsFunc(found, func(s scored) bool { return s.pressure || s.quota != quotaOK }) {
+	if !slices.ContainsFunc(found, func(s scored) bool { return s.pressure || s.sessionPressure != 0 || s.quota != quotaOK }) {
 		return
 	}
 	slices.SortStableFunc(found, func(a, b scored) int {
@@ -445,7 +449,7 @@ func demoteLast(found []scored) {
 		}
 		switch {
 		case a.pressure == b.pressure:
-			return 0
+			return int(a.sessionPressure) - int(b.sessionPressure)
 		case a.pressure:
 			return 1
 		default:

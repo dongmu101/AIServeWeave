@@ -2,6 +2,10 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## Claude 桥接与限流（2026-12-16）
+
+[Gateway](service/aiServeWeaveGateway/README.md#claude-code-订阅工具调用) 收到订阅 Claude 限流后停止本次派发。[Agent](service/aiServeWeaveAgent/claudecode/README.md#生命周期与限额) 支持完整工具结果后附加用户文本、同参并行工具的可靠关联及 CLI 名额上报。完整功能需更新两端，建议先更新 Gateway。相关包本地回归通过，原版 CLI 已用隔离配置和本机模拟上游验证。未部署，真实订阅待验收。
+
 ## Claude 订阅的 Messages 兼容性（2026-12-16）
 
 [Gateway](service/aiServeWeaveGateway/README.md#claude-cli-订阅的执行路径) 为普通第三方客户端和 SDK 优先选用 Claude CLI 桥接，保留官方客户端及原生专属能力的原有路径。支持桥接且已配置共享会话存储的部署只需更新 Gateway。本地模拟测试通过，未部署，真实订阅的主请求、标题和工具续接待验收。
@@ -131,9 +135,9 @@ Studio 新增「图片编辑」页 `/media/edit`：同源 iframe 承载 PhotoCra
 
 Antigravity 的 Chat 兼容路径支持通过 `agy --json-schema` 输出 JSON 对象或按 Schema 生成结果，也可请求调用方执行单个函数并用工具结果续接。真实 Antigravity 上游仍待验收。见 [Agent STATUS](service/aiServeWeaveAgent/STATUS.md#编程智能体-cli-接入grok--opencode--cursor--codebuddy--qoder--pi--antigravity)。
 
-## Claude Code 与 Antigravity 双向额度回退（2026-12-07）
+## Claude Code 与 Antigravity 额度回退（2026-12-07）
 
-两种运行时同时服务同一个公开模型时，Gateway 对可转换的请求按现有调度优先级选择上游。收到额度拒绝且还没发出首个模型事件时，Gateway 在同一次请求内尝试另一个可用候选。Antigravity Agent 也用额度快照和 CLI 的结构化限流错误参与现有冷却机制。需升级 Gateway 和运行 Antigravity 的 Agent。模拟上游的双向隧道验收通过，真实 Opus 额度耗尽场景待验收。见 [Gateway 路由说明](service/aiServeWeaveGateway/STATUS.md#claude-code-与-antigravity-双向额度回退)。
+两种运行时同时服务同一个公开模型时，Gateway 对可转换的请求按现有调度优先级选择上游。自 2026-12-16 起，仅 Antigravity 在首个模型事件前返回限流时可回退到 Claude。Antigravity Agent 也用额度快照和 CLI 的结构化限流错误参与现有冷却机制。需升级 Gateway 和运行 Antigravity 的 Agent。模拟上游的双向隧道验收通过，真实 Opus 额度耗尽场景待验收。见 [Gateway 路由说明](service/aiServeWeaveGateway/STATUS.md#claude-code-与-antigravity-额度回退)。
 
 ## Antigravity 账户额度（2026-12-06）
 

@@ -56,6 +56,8 @@ type SchedNode struct {
 	// Pressure 表示节点最近一次心跳声明它因 CPU 或内存越过阈值而拒绝新的重任务。
 	// 未上报负载的节点永远不算资源紧张：未知不等于过载。
 	Pressure bool
+	// Immutable since the last heartbeat. Absence means unknown.
+	CLISessions map[string]runtime.CLISessionLoad
 	// CLIUsage is the node's last-reported CLI subscription quota, shared
 	// with the node like Runtimes and equally read-only: a report replaces
 	// the slice wholesale, never edits it. It is untrusted Agent input: the
@@ -144,6 +146,9 @@ func (n *node) schedView(now time.Time, heartbeatTimeout time.Duration) SchedNod
 	v.Maintenance = n.maintenance
 	v.Live = n.liveLocked(now, heartbeatTimeout)
 	v.Pressure = v.Live && n.hasLoad && n.load.Pressure
+	if v.Live {
+		v.CLISessions = n.cliSessions
+	}
 	v.CLIUsage = n.cliUsage
 	v.CLIUsageAt = n.cliUsageAt
 	v.RTT = n.rttLocked()
@@ -155,4 +160,21 @@ func (n *node) schedView(now time.Time, heartbeatTimeout time.Duration) SchedNod
 		v.Runtimes = st.runtimes
 	}
 	return v
+}
+
+func cliSessionLoads(entries []*tunnelv1.CLISessionLoad) map[string]runtime.CLISessionLoad {
+	if len(entries) == 0 || len(entries) > 1024 {
+		return nil
+	}
+	out := make(map[string]runtime.CLISessionLoad, len(entries))
+	for _, l := range entries {
+		if l.GetRuntimeId() == "" || len(l.RuntimeId) > 256 || l.Reclaimable > l.WaitingTool {
+			return nil
+		}
+		if _, ok := out[l.RuntimeId]; ok {
+			return nil
+		}
+		out[l.RuntimeId] = runtime.CLISessionLoad{Starting: l.Starting, Generating: l.Generating, WaitingTool: l.WaitingTool, Reclaimable: l.Reclaimable, Closing: l.Closing, Available: l.Available}
+	}
+	return out
 }

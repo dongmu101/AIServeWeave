@@ -1163,16 +1163,24 @@ func (s *Scheduler) collect(ctx context.Context, view *nodeView, target routing.
 			if quota.known {
 				s.breakers.applyQuota(candidate, quota, now)
 			}
+			var pressure uint8
+			if l, ok := node.CLISessions[candidate.RuntimeID]; ok && candidate.Kind == runtime.KindClaude && l.Available == 0 {
+				pressure = 2
+				if l.Reclaimable > 0 {
+					pressure = 1
+				}
+			}
 			found = append(found, scored{
-				Candidate:  candidate,
-				idle:       idle,
-				queued:     snap.Health.QueueRunning + snap.Health.QueuePending,
-				inflight:   node.InflightRequests,
-				pressure:   node.Pressure,
-				quota:      quota.tier,
-				used:       quota.usedPercent(),
-				quotaKnown: quota.known,
-				rttBand:    rttBandOf(node.RTT),
+				sessionPressure: pressure,
+				Candidate:       candidate,
+				idle:            idle,
+				queued:          snap.Health.QueueRunning + snap.Health.QueuePending,
+				inflight:        node.InflightRequests,
+				pressure:        node.Pressure,
+				quota:           quota.tier,
+				used:            quota.usedPercent(),
+				quotaKnown:      quota.known,
+				rttBand:         rttBandOf(node.RTT),
 			})
 		}
 	}

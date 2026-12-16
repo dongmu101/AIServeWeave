@@ -1,5 +1,9 @@
 # 7x-agent
 
+## Claude 桥接与限流（2026-12-16）
+
+[桥接](claudecode/README.md#生命周期与限额) 增加工具投递回执、带新文字的续接预检与重建、CLI 容量心跳和分阶段计时。Agent 全包测试通过。本机原版 CLI 对接模拟上游，验证同名同参调用的结果归属与缓存开关。未对真实订阅测量缓存命中率、吞吐或限流恢复。
+
 ## 隧道连接隔离（2026-12-15）
 
 [控制、推理和大文件](README.md#隧道连接) 各自建连。回环测试暂停约 1.2 MB 模拟推理请求六个心跳周期，心跳继续更新，恢复后响应完整，后端只执行一次。未部署，跨网传输待验收。
@@ -244,7 +248,7 @@ APIMart 运行时固定官方地址与模型，支持基础图像调用和 Studi
 - **Antigravity 特例（2026-12-06）**：调用 `agy`（参数、stdin 格式、事件、用量与未登录提示已在 `agy 1.5.25` 实测确认）。提示词作 stream-json user 消息经 stdin 传入；本次运行的 `--settings` 设 strict 并拒全动作命名空间（因 `agy` 仍向模型提供工具，出现工具步骤即中止）；回合结束后按 ID 清理运维账户 `HOME` 下的记录（`agy conversations clean` + `brain/<id>/`）。端到端经 Agent+Gateway 未验收。
 - **Antigravity 基础模型名（2026-12-06）**：Antigravity 应用经 Gateway 的 Gemini 前门请求时会去掉档位后缀（只请求 `gemini-4-hydrogen`，档位放在 `thinkingConfig`），而 `agy models` 只给出带后缀的 ID，因此 Gateway 回 404 `model_not_found`。Agent 现为每组 `<基础名>-<档位>` 额外发布基础名，按请求的思考档位选择变体（规则见 [CLI 包说明](cliagent/README.md)）。默认测试通过；**Antigravity 应用 → Gateway → Agent 的真实链路未验收**，应用在请求体里如何表达 `xhigh` 尚未抓包确认（Gateway 的 Gemini 前门 `thinkingLevel` 只接受 MINIMAL–HIGH）。只需升级 Agent。
 - **Antigravity 账户额度（2026-12-06、2026-12-07）**：`agy usage --json` 将 `5h`/`weekly` 桶映射为 `five_hour`/`seven_day` 窗口，随 `cli_usage` 上报 Gateway。额度按分组名首词匹配模型 ID（如 `Gemini Models` 仅作用于含 `gemini` 的模型）。Agent 对适用窗口已用完的模型本地答复 `rate_limited`，并识别上游结构化的 `AGY_ERROR` 限流，触发刷新和短时退避。真实 Opus 耗尽及 Agent → Gateway → Console 的完整链路待验收。
-- **Antigravity 结构化输出与工具调用（2026-12-07）**：使用 `--json-schema` 处理 JSON 对象、调用方 Schema，以及每回合一个由调用方执行的函数。完整工具历史随下一回合提交，CLI 内建与 MCP 工具仍被拦截。模拟 CLI 测试覆盖结果解析与权限保护，两副本 mTLS 测试通过 JSON 和 SSE 的工具往返，真实上游待验收。兼容文本与调用方工具可参与 [Gateway 双向额度回退](../aiServeWeaveGateway/STATUS.md#claude-code-与-antigravity-双向额度回退)。见 [CLI 包说明](cliagent/README.md#antigravity-结构化输出与工具调用)。
+- **Antigravity 结构化输出与工具调用（2026-12-07）**：使用 `--json-schema` 处理 JSON 对象、调用方 Schema，以及每回合一个由调用方执行的函数。完整工具历史随下一回合提交，CLI 内建与 MCP 工具仍被拦截。模拟 CLI 测试覆盖结果解析与权限保护，两副本 mTLS 测试通过 JSON 和 SSE 的工具往返，真实上游待验收。兼容文本与调用方工具可参与 [Gateway 额度回退](../aiServeWeaveGateway/STATUS.md#claude-code-与-antigravity-额度回退)。见 [CLI 包说明](cliagent/README.md#antigravity-结构化输出与工具调用)。
 
 ---
 

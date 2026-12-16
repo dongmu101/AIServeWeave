@@ -1,5 +1,9 @@
 # aiserveweave-gateway
 
+## Claude 桥接与限流（2026-12-16）
+
+订阅 Claude 限流后停止本次派发。工具续接只向原节点发送，限流时按投递回执处理租约。新会话排序参考可选的 CLI 容量心跳。Gateway 全包回归通过，模拟节点覆盖新旧回执、过期混合续接、容量信号与冷却。生产未验收。见[排查说明](README.md#claude-code-订阅工具调用)。
+
 ## Claude 订阅客户端选路（2026-12-16）
 
 [Messages 选路](README.md#claude-cli-订阅的执行路径)按客户端、请求能力和工具会话选择原生执行或 CLI 桥接。已在本机用模拟隧道验证官方 CLI、VS Code、Harness、Cline、Roo Code、OpenCode、普通 SDK 的请求样例，以及 API 后端、原生扩展、隐私过滤和单节点限流。模拟 CLI 在两个 Gateway 副本间连续调用工具，中途切换客户端后仍能续接。未部署，真实客户端与订阅限流待验收。
@@ -850,17 +854,17 @@ Redis 那一半默认不跑（`go test ./...` 保持自足），设 `AISW_REDIS_
 
 P10 的合成后端长稳与同版逐副本替换不能校准这些值，因此默认值保持不变。真实流量校准的记录要求、长稳 CSV/JSON 归档方法与测试覆盖范围见 [P10 验收手册](../../deploy/p10-acceptance.md)；2026-09-12 的短时实测见 [验收记录](../../docs/acceptance/p10-2026-09-12/README.md)；2026-09-13 使用上述三个新 flag 对比候选参数的真实流量熔断校准见 [验收记录](../../docs/acceptance/p10-breaker-calibration-2026-09-13/README.md)。
 
-## Claude Code 与 Antigravity 双向额度回退
+## Claude Code 与 Antigravity 额度回退
 
 两个运行时的模型目录都包含同一个模型时，可以直接请求这个模型。两端公布的 ID 不同时，可在同一条模型路由里把真实 ID 都映射到同一个公开模型名。配置里的优先级、节点授权、冷却和会话排序照常生效。只有两个账户都具备目标模型和租户访问权限时，才能一起参与调度。购买的独享账号仍受原授权范围限制。
 
-Gateway 在当前请求的首个模型事件前遇到上游额度拒绝时会换候选，两个方向共用同一个重试循环。发出模型事件后，限流会结束本轮，并让后续请求跳过进入冷却的账户。两端额度都不足时返回限流答复。Antigravity 的输出在 Gateway 转为当前前门协议，公开模型名与请求一致。兼容文本工具结果可随完整历史继续，Claude Code 已绑定的工具回合只有在额度拒绝等现有恢复条件下才重新派发。
+Antigravity 在首个模型事件前返回额度拒绝时，Gateway 仍可尝试下一个候选。订阅 Claude 返回限流时，本次请求不再派发。发出模型事件后，限流会结束本轮，并让后续请求跳过进入冷却的账户。两端额度都不足时返回限流答复。Antigravity 的输出在 Gateway 转为当前前门协议，公开模型名与请求一致。兼容文本工具结果可随完整历史继续，已绑定的 Claude Code 工具回合遇到限流时保留原节点。
 
 适用范围为两边都能表达的文本及调用方工具请求，包含 Anthropic Messages 和复用其桥接的 Chat Completions、Responses、Gemini 生成请求。带 Anthropic `safeguards`、签名思考、多媒体或其他仅原生支持的字段时，继续使用支持这些能力的 Messages 候选。Chat 兼容前门对 Claude Code 的现有 Redis 会话要求照常适用。
 
 运维可在控制面「模型路由」或 Gateway `-model-routes` 中配置。实际模型 ID 从对应 Agent 的目录取值。若两端同名且需要明确优先级，可以用不同节点的标签指定 target。
 
-已用模拟 Claude 和模拟 `agy` 通过真实 mTLS 测试，覆盖双向额度拒绝、冷却、流开始后的拒绝和在 Claude 中续接 Antigravity 的工具结果。真实账号的 Opus 额度耗尽和恢复待验收。升级 Gateway 和运行 Antigravity 的 Agent，隧道协议无需变化。
+已用模拟 Claude 和模拟 `agy` 通过真实 mTLS 测试，覆盖双向额度拒绝、冷却、流开始后的拒绝和在 Claude 中续接 Antigravity 的工具结果。真实账号的 Opus 额度耗尽和恢复待验收。限流停止派发需更新 Gateway，工具投递回执另需更新 Claude Agent。
 
 ## 后端限流冷却
 
@@ -870,7 +874,7 @@ Gateway 在当前请求的首个模型事件前遇到上游额度拒绝时会换
 - 冷却中的候选在**派发时跳过**，而不是从候选集删除。同一模型的其他候选（另一个账户、另一个节点）照常服务；所有候选都在冷却时，请求得到合成的 `rate_limited`，`Retry-After` 取最早恢复的那个候选的剩余时间（向上取整到秒），而不是「没有节点能服务这个模型」。有候选实际派发失败时，返回的是真实失败。
 - 各前门（OpenAI、Anthropic、Ollama、原生 Messages）对带 `RetryAfter` 的 `rate_limited` 都写 `Retry-After` 响应头。
 - 转录不是多候选重试循环，只派发给第一个候选，因此 `TranscriptionCandidates` 把冷却中的候选排到最后；全部在冷却时仍派发给第一个。
-- 原生 Messages 首轮在首个事件到达前遇到 `rate_limited` 也会换候选。兼容桥接的续接遇到 `rate_limited` 时改到别处的新会话恢复，见「Messages 续接」一节。
+- 订阅 Claude 的 Messages 首轮与续接遇到 `rate_limited` 都不再换候选。
 - **额度快照延续或结束冷却**（`scheduler/quota.go` 的 `reconcileQuota`）：冷却只能由真实的 `rate_limited` 开启，之后由 Agent 上报的额度快照（`cli_usage`，Agent 用不跑推理的用量查询获取）接管：
   - 冷却期间，若一份**在拒绝之后**获取的快照不再判定该候选用完（窗口已重置、套餐变化），冷却立即解除，不必等到冷却结束。为此冷却记录带开始时刻（`scheduler.Cooldown.Since`）。快照时刻取 Agent 上报的 `CheckedAt`（Agent 时钟）与本副本收到上报的时刻中较早者，偏快的 Agent 时钟不会让一份旧快照被当成拒绝之后的快照。
   - 若一份 15 分钟内的快照仍判定用完，冷却在剩余不足 `-max-rate-limit-cooldown` 一半时延长一步（至多 `-max-rate-limit-cooldown`，不超过窗口重置时刻）。按周的额度因此不再每小时用一次真实请求去试，而是一直搁置到重置或快照显示恢复。每一步都需要一份足够新的快照担保；冷却期间一直没有请求而自然到期时，下一次请求仍会去试一次；对 CLI 账户，这次请求到达 Agent 后，只要 Agent 仍知道该账户已用完，就由 Agent 在本地答复，不会发往服务商（见 [Agent README「额度耗尽与限流」](../aiServeWeaveAgent/README.md#额度耗尽与限流)）。
@@ -1386,9 +1390,9 @@ Claude CLI 模型同样支持 `/v1/responses`（JSON 与 SSE）。Gateway 先按
 - 客户端回退判断仍是单独的非流式请求，带 `stop_sequences: ["</severity>"]`：原生直通时由上游处理，只有落到兼容桥接时才由 Agent 模拟（见 [Claude 运行时说明「停止序列」](../aiServeWeaveAgent/claudecode/README.md#停止序列)）；Gateway 非流式聚合与流式透传都带上 `stop_sequence`。
 - 客户端回退判断的第一阶段固定请求 `claude-sonnet-5`，它不在 CLI 目录里（目录是 `claude-opus-5-5`、`claude-fable-5-1`、`claude-sonnet-5-5`、`claude-haiku-5-5`），会得到 404；Claude Code 随后用当前主模型重发同一请求，判断照常完成。想省掉这次 404，可配置 `claude-sonnet-5` → `claude-sonnet-5-5` 的别名路由，但有路由表时 `GET /v1/models` 只列别名（见「模型别名与节点标签」），需同时为仍要公布的每个模型写一条同名路由。
 
-以下节点续接与 Redis 规则只适用于兼容桥接路径。新会话经 `Scheduler.MessagesStart` 派发：首个事件到达之前，`backpressure`、`runtime_closed` 或带 `Retryable` 的失败换下一个候选，订阅 Claude 的在途请求遇到隧道断开直接报错（见「[隧道断开](#隧道断开换节点与断线原因2026-12-01)」），其余错误原样返回。Claude 适配器报告会话名额已满时不带 `Retryable`，所以这里按错误码判断，也兼容旧版 Agent。候选按隧道空闲槽排序，看不到 Agent 的 CLI 会话上限，没有这层回退时，一个已满的节点会让请求直接 429。续接经 `Scheduler.MessagesContinue` 只发往绑定的节点（它与 `MessagesStart` 一样等到首个事件，并把结果记入熔断与限流冷却；绑定账户已在限流冷却中时不发送，直接按 `rate_limited` 处理）。兼容桥接路径要求控制面校验提供 `TenantID`、`KeyID`，以及所有 Gateway 副本共享 `-redis-addr`；未配置分别返回 401、503（原生直通与带安全上下文的请求只要求前者）。Messages 和 `GET /v1/models` 接受 `x-api-key` 或既有 Bearer 认证（优先级见「API Key 鉴权」），其他端点仍要求 Bearer；凭据不进入隧道。
+以下节点续接与 Redis 规则只适用于兼容桥接路径。新会话经 `Scheduler.MessagesStart` 派发：首个事件到达之前，`backpressure`、`runtime_closed` 或带 `Retryable` 的失败换下一个候选，订阅 Claude 的在途请求遇到限流或隧道断开直接报错（见「[隧道断开](#隧道断开换节点与断线原因2026-12-01)」），其余错误原样返回。Claude 适配器报告会话名额已满时不带 `Retryable`，所以这里按错误码判断，也兼容旧版 Agent。候选排序参考心跳中的 CLI 名额，实际准入仍由 Agent 判定。续接经 `Scheduler.MessagesContinue` 只发往绑定的节点（它与 `MessagesStart` 一样等到首个事件，并把结果记入熔断与限流冷却；绑定账户已在限流冷却中时不发送，直接按 `rate_limited` 处理）。兼容桥接路径要求控制面校验提供 `TenantID`、`KeyID`，以及所有 Gateway 副本共享 `-redis-addr`；未配置分别返回 401、503（原生直通与带安全上下文的请求只要求前者）。Messages 和 `GET /v1/models` 接受 `x-api-key` 或既有 Bearer 认证（优先级见「API Key 鉴权」），其他端点仍要求 Bearer；凭据不进入隧道。
 
-Redis 仅保存工具 ID 到归属、公共模型名及原节点/runtime/目标模型的绑定，不保存提示词或工具结果。每个工具 ID 的 key 都保存整份记录（含该回合完整的 ID 列表），存储量随回合内调用数的平方增长，因此每回合最多 64 个工具调用（`messagesession.maxRoundIDs`）。每回合的全部结果原子认领，绑定 1 小时到期（与 Agent 等待工具时限一致），续接成功后保留已使用标记 24 小时，已投递或结果不确定时拒绝重放（409 `continuation_unavailable`）。续接不会因其他错误换节点；唯一的例外是原节点在首个事件之前答复 `rate_limited`（账户额度用完），或该账户已在限流冷却中：此时客户端什么也没收到，调度器已把该节点搁置，请求在同一次 HTTP 请求中按新会话经 `MessagesStart` 调度到别的账户，由 Agent 以文本记录恢复该回合（与绑定过期相同）。新会话产出内容后原租约被消费；新会话也失败时租约恢复，客户端重试仍可续接。绑定已过期（Redis 中完全没有记录，`messagesession.ErrExpired`）时，请求按新会话经 `MessagesStart` 调度，由 Agent 以文本记录恢复该回合；租约有效但原节点的 CLI 已不存在时，新版 Agent 在原节点就地开新会话恢复（旧版 Agent 仍答复 `runtime_closed`，Gateway 返回 409）。节点失联时返回 503，消费绑定。
+Redis 仅保存工具 ID 到归属、公共模型名及原节点/runtime/目标模型的绑定，不保存提示词或工具结果。每个工具 ID 的 key 都保存整份记录（含该回合完整的 ID 列表），存储量随回合内调用数的平方增长，因此每回合最多 64 个工具调用（`messagesession.maxRoundIDs`）。每回合的全部结果原子认领，绑定 1 小时到期（与 Agent 等待工具时限一致），续接成功后保留已使用标记 24 小时，已投递或结果不确定时拒绝重放（409 `continuation_unavailable`）。续接限流不改投其他账户。只有确认未投递才释放限流续接的租约。带附加用户文本的续接若缺失绑定则返回 409。仅含工具结果且绑定已过期（Redis 中完全没有记录，`messagesession.ErrExpired`）时，请求按新会话经 `MessagesStart` 调度，由 Agent 以文本记录恢复该回合；租约有效但原节点的 CLI 已不存在时，新版 Agent 在原节点就地开新会话恢复（旧版 Agent 仍答复 `runtime_closed`，Gateway 返回 409）。节点失联时返回 503，消费绑定。
 
 原生流式响应（Messages、Chat、Responses 三种输出）静默 15 秒即写一次心跳，避免 Nginx `proxy_read_timeout`（默认 60 秒）等代理在 CLI 启动或首个 token 较慢时断开：Messages 发官方 `event: ping`，Chat 与 Responses 发 SSE 注释 `: keep-alive`（Responses 首次心跳会先发出 `response.created`/`in_progress`）。2026-11-30 起，Messages 在 `text`、`thinking`、`tool_use` 块打开期间的心跳改为该块的空增量（`text_delta` 的 `text:""`、`thinking_delta` 的 `thinking:""`、`input_json_delta` 的 `partial_json:""`），不改变块的文本、参数或签名；首个块之前、块与块之间及其他块类型仍发 `ping`。原因是有的客户端按解析后的内容事件计算空闲超时并丢弃 `ping`：DeepSeek Harness 的 `@huahao/dsh-llm-claude` 插件（pi-ai）默认 5 分钟无内容事件即报 `llm-claude stream idle for more than 300000ms`，而 Agent 允许 CLI 静默 10 分钟。首个块之前的静默（排队、CLI 内部重试、首 token 慢）Gateway 无法在不伪造内容块的前提下覆盖，此类客户端仍需把空闲超时设为不低于 10 分钟（该插件为路由的 `streamIdleTimeoutMs`）。心跳可能在首个事件之前发出响应头，此后的失败只能以 SSE 错误事件返回，不再带 HTTP 状态码和 `Retry-After`；15 秒内完成的派发失败不受影响。非流式请求不发心跳。心跳按「最后一个事件之后的静默」计时。转发循环用一个常驻协程读取上游流并经无缓冲 channel 交付（至多比循环多读一个事件，慢客户端仍向隧道一侧产生背压），不再为每个事件起协程；结束时先取消流的 context 让阻塞中的 `Recv` 返回，再由该协程自己 `Close`——`tunnelserver.Response` 的 `Recv`/`Close` 是单消费者的，二者绝不并行。纯流式响应不累积块内容（只保留块头、用量与 `message_stop` 校验所需状态），非流式聚合用 `strings.Builder`，不再 O(n²) 拼接；20000 事件的长流在基准里每请求分配从约 686 MB 降到约 37 MB（`TestNativeMessagesStreamCost`，`AISW_STREAM_BENCH=1` 开启）。工具名称和参数相同的同轮并行调用无法通过公开 MCP 回调消歧，会明确失败。
 

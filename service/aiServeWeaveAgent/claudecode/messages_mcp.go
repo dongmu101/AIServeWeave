@@ -7,37 +7,90 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"time"
 )
 
 // callTool forwards a matched model call; it never executes submitted arguments.
 // callTool 转发与模型事件匹配的工具调用，从不执行提交的参数。
 func (s *messagesSession) callTool(ctx context.Context, name string, input json.RawMessage) (toolResult, error) {
+	return s.callToolID(ctx, name, input, "")
+}
+
+func (s *messagesSession) toolInputHash(name string, input json.RawMessage) [32]byte {
+	return canonical(normalizedToolInput(name, input, s.request.Tools))
+}
+
+// Cache normalized arguments once per pending call (protected by s.mu).
+func (s *messagesSession) pendingHash(p *pendingTool) [32]byte {
+	if p.inputHash == ([32]byte{}) {
+		p.inputHash = s.toolInputHash(p.block.Name, p.block.Input)
+	}
+	return p.inputHash
+}
+
+// Match the CLI's per-call ID before the public ID rewrite. A JSON-RPC id or
+// arrival order cannot identify parallel equal calls.
+// 仅使用 CLI 提供的调用 ID 关联同名同参工具，绝不按到达顺序猜测。
+func (s *messagesSession) callToolID(ctx context.Context, name string, input json.RawMessage, upstreamID string) (toolResult, error) {
+	hash := s.toolInputHash(name, input)
+	// MCP and CLI stdout are independent streams. A callback can race ahead
+	// of its model event, even while we are publishing the previous round.
+	// 只限制等待模型事件的时间，已匹配的工具仍按普通工具等待时限处理。
+	var deadline <-chan time.Time
 	for {
 		s.mu.Lock()
-		for id, p := range s.pending {
-			if !p.claimed && p.block.Name == name && canonical(normalizedToolInput(name, p.block.Input, s.request.Tools)) == canonical(normalizedToolInput(name, input, s.request.Tools)) {
-				p.claimed = true
-				s.mu.Unlock()
-				select {
-				case result := <-p.result:
-					s.mu.Lock()
-					delete(s.pending, id)
-					s.mu.Unlock()
-					return result, nil
-				case <-ctx.Done():
-					s.mu.Lock()
-					p.claimed = false // a retried MCP call may claim the result again / 允许重试的 MCP 调用重新认领结果
-					s.signalLocked()
-					s.mu.Unlock()
-					return toolResult{}, ctx.Err()
-				case <-s.ctx.Done():
-					return toolResult{}, errClosed
-				}
+		var candidate *pendingTool
+		var id string
+		wrongInput := false
+		for key, p := range s.pending {
+			if upstreamID != "" && upstreamID != p.upstreamID {
+				continue
 			}
+			if p.block.Name != name || s.pendingHash(p) != hash {
+				if upstreamID != "" {
+					wrongInput = true
+				}
+				continue
+			}
+			if p.claimed || candidate != nil || (upstreamID == "" && p.ambiguous) {
+				s.mu.Unlock()
+				return toolResult{}, errCallRejected
+			}
+			candidate, id = p, key
+		}
+		if p := candidate; p != nil {
+			p.claimed, p.claimedWithoutID = true, upstreamID == ""
+			s.mu.Unlock()
+			select {
+			case result := <-p.result:
+				s.mu.Lock()
+				delete(s.pending, id)
+				s.mu.Unlock()
+				return result, nil
+			case <-ctx.Done():
+				s.mu.Lock()
+				p.claimed, p.claimedWithoutID = false, false
+				s.signalLocked()
+				s.mu.Unlock()
+				return toolResult{}, ctx.Err()
+			case <-s.ctx.Done():
+				return toolResult{}, errClosed
+			}
+		}
+		if wrongInput {
+			s.mu.Unlock()
+			return toolResult{}, errCallRejected
 		}
 		changed := s.changed
 		s.mu.Unlock()
+		if deadline == nil {
+			timer := time.NewTimer(10 * time.Second)
+			defer timer.Stop()
+			deadline = timer.C
+		}
 		select {
+		case <-deadline:
+			return toolResult{}, errCallRejected
 		case <-changed:
 		case <-ctx.Done():
 			return toolResult{}, ctx.Err()
@@ -123,7 +176,22 @@ func bridgeMCPHandler(s *messagesSession, token, host string) http.Handler {
 				reply["error"] = rpcError(-32602, "invalid arguments")
 				break
 			}
-			result, err := s.callTool(r.Context(), name, params.Arguments)
+			var meta struct {
+				ToolUseID *string `json:"claudecode/toolUseId"`
+			}
+			if len(params.Meta) > 0 && json.Unmarshal(params.Meta, &meta) != nil {
+				reply["error"] = rpcError(-32602, "invalid metadata")
+				break
+			}
+			var id string
+			if meta.ToolUseID != nil {
+				id = *meta.ToolUseID
+				if id == "" || len(id) > 256 {
+					reply["error"] = rpcError(-32602, "invalid tool ID")
+					break
+				}
+			}
+			result, err := s.callToolID(r.Context(), name, params.Arguments, id)
 			if err != nil {
 				reply["error"] = rpcError(-32602, "tool result unavailable")
 				break

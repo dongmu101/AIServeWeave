@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -15,6 +16,8 @@ import (
 	"AIServeWeave/common/tunnelwire"
 	"AIServeWeave/service/aiServeWeaveGateway/httpapi"
 	"AIServeWeave/service/aiServeWeaveGateway/internal/gatewaytest"
+	"AIServeWeave/service/aiServeWeaveGateway/messagesession"
+	"AIServeWeave/service/aiServeWeaveGateway/scheduler"
 )
 
 func TestClaudeMessagesRouting(t *testing.T) {
@@ -246,6 +249,105 @@ func TestHarnessOtherEndpointsUseSubscription(t *testing.T) {
 			b, err := io.ReadAll(resp.Body)
 			if err != nil || resp.StatusCode != 200 || !strings.Contains(string(b), want) {
 				t.Fatalf("unexpected result %d %s %v", resp.StatusCode, clip(string(b)), err)
+			}
+		})
+	}
+}
+
+type pinnedToolStore struct {
+	discardingStore
+	finished chan bool
+	expired  bool
+}
+
+func (s pinnedToolStore) Claim(_ context.Context, ids []string, tenant, key, model string) (messagesession.Record, func(context.Context, bool) error, error) {
+	if s.expired {
+		return messagesession.Record{}, nil, messagesession.ErrExpired
+	}
+	c := scheduler.Candidate{NodeID: "cli", RuntimeID: "subscription", Kind: rt.KindClaude, Model: model}
+	return messagesession.Record{TenantID: tenant, KeyID: key, Model: model, IDs: ids, Candidate: c}, func(_ context.Context, committed bool) error { s.finished <- committed; return nil }, nil
+}
+
+func TestBridgeContinuationDeliveryOnRateLimit(t *testing.T) {
+	const body = `{"model":"claude-opus-5-5","max_tokens":128,"tools":[{"name":"Read","input_schema":{"type":"object"}}],"messages":[{"role":"user","content":"hello"},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_aisw_one","name":"Read","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_aisw_one","content":"result"},{"type":"text","text":"more"}]}]}`
+	for _, tc := range []struct {
+		name    string
+		state   rt.ToolDelivery
+		expired bool
+		commit  bool
+	}{
+		{"old_agent", rt.ToolDeliveryUnknown, false, true},
+		{"held", rt.ToolNotApplied, false, false},
+		{"already_applied", rt.ToolApplied, false, true},
+		{"expired_mixed", rt.ToolDeliveryUnknown, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := pinnedToolStore{finished: make(chan bool, 2), expired: tc.expired}
+			srv, h := newServer(t, httpapi.Config{Verifier: acceptingVerifier(), MessagesSessions: store})
+			sub := nativeSnapshot("subscription", "claude-opus-5-5", true)
+			sub.Descriptor.Kind = rt.KindClaude
+			var calls atomic.Int32
+			connectNode(t, h, "cli", "subscription", sub, func(*tunnelv1.RequestHeaders, [][]byte, func(*tunnelv1.AgentFrame) error) error {
+				calls.Add(1)
+				return &gatewaytest.WireError{Code: string(rt.ErrorRateLimited), Message: rt.ClaudeTemporaryLimit, Retryable: true, ToolDelivery: tunnelv1.ToolDelivery(tc.state)}
+			})
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/v1/messages", strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("X-API-Key", goodKey)
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := srv.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			_, _ = io.Copy(io.Discard, resp.Body)
+			srv.Close()
+			if tc.expired {
+				if resp.StatusCode != 409 || calls.Load() != 0 || len(store.finished) != 0 {
+					t.Fatalf("expired mixed continuation: HTTP %d, calls %d", resp.StatusCode, calls.Load())
+				}
+			} else if resp.StatusCode != 429 || calls.Load() != 1 || len(store.finished) != 1 || <-store.finished != tc.commit {
+				t.Fatalf("incorrect rate limit/lease: HTTP %d, calls %d", resp.StatusCode, calls.Load())
+			}
+		})
+	}
+}
+
+// All three front doors must stop after the first Claude refusal, even
+// when a second eligible subscription is ready.
+func TestClaudeLimitAcrossConversationEndpoints(t *testing.T) {
+	for path, body := range map[string]string{
+		"/v1/messages":         `{"model":"claude-x","max_tokens":128,"messages":[{"role":"user","content":"hello"}]}`,
+		"/v1/chat/completions": `{"model":"claude-x","messages":[{"role":"user","content":"hello"}]}`,
+		"/v1/responses":        `{"model":"claude-x","input":"hello","store":false}`,
+	} {
+		t.Run(path, func(t *testing.T) {
+			srv, h := newServer(t, httpapi.Config{Verifier: acceptingVerifier(), MessagesSessions: discardingStore{}})
+			var calls atomic.Int32
+			for _, id := range []string{"primary", "secondary"} {
+				snap := nativeSnapshot(id, "claude-x", true)
+				snap.Descriptor.Kind = rt.KindClaude
+				connectNode(t, h, id, id, snap, func(*tunnelv1.RequestHeaders, [][]byte, func(*tunnelv1.AgentFrame) error) error {
+					calls.Add(1)
+					return &gatewaytest.WireError{Code: string(rt.ErrorRateLimited), Message: rt.ClaudeTemporaryLimit, Retryable: true}
+				})
+			}
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+path, strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Authorization", "Bearer "+goodKey)
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := srv.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			data, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != 429 || calls.Load() != 1 {
+				t.Fatalf("HTTP %d calls=%d, %s", resp.StatusCode, calls.Load(), clip(string(data)))
 			}
 		})
 	}

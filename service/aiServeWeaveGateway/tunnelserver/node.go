@@ -116,6 +116,7 @@ type node struct {
 	lastHeartbeat time.Time
 	inflight      int
 	reportedIdle  int
+	cliSessions   map[string]runtime.CLISessionLoad
 	// load is the host load the last heartbeat carried; hasLoad is false when
 	// that heartbeat carried none, so an older Agent stays "not reported".
 	//

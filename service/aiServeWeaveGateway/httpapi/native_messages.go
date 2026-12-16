@@ -449,16 +449,17 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 	var err error
 	committed := false
 	resume := false
-	// spentResume marks a continuation resumed elsewhere because its account
-	// was spent; its lease is still held and must be restored, not consumed,
-	// if the new session fails too, so the client's retry can continue.
-	// spentResume 表示因账户额度用完而改到别处恢复的续接；它的租约仍被持有，若新会话也
-	// 失败，必须恢复而不是消费租约，让客户端的重试可以继续。
-	spentResume := false
 	if len(ids) > 0 {
 		record, finish, err = h.messagesSessions.Claim(r.Context(), ids, identity.TenantID, principal, req.Model)
 		switch {
 		case errors.Is(err, messagesession.ErrExpired):
+			// Extra user content requires the original session to verify its
+			// history and login. Never schedule that transcript elsewhere.
+			var last []struct{ Type string }
+			if len(req.Messages) == 0 || json.Unmarshal(req.Messages[len(req.Messages)-1].Content, &last) != nil || len(last) != len(ids) {
+				continuationUnavailable()
+				return
+			}
 			// Nobody continued this round in time, so its CLI is gone; the
 			// round resumes in a new session that reads the results from the
 			// transcript. Consumed or contested rounds still answer 409 below.
@@ -472,29 +473,15 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			defer func() {
 				ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 				defer cancel()
-				_ = finish(ctx, committed)
+				if finish(ctx, committed) != nil {
+					h.logger.Warn("Messages lease finalization failed", "request_id", requestIDFrom(r.Context()), "committed", committed)
+				}
 			}()
 			d := awaitAlive(h.clock, ping, func() dispatched {
 				stream, err := h.sched.MessagesContinue(ctx, record.Candidate, native)
 				return dispatched{stream: stream, err: err}
 			})
 			stream, err = d.stream, d.err
-			if continuationSpent(err) {
-				// The account holding this CLI ran out of quota before
-				// answering, so nothing reached the client. The round resumes
-				// in a new session elsewhere, reading the results from the
-				// transcript exactly as an expired lease does; the scheduler
-				// has already set this node aside. The lease is consumed once
-				// the new session produces anything, or restored if it fails
-				// without applying the results.
-				// 持有该 CLI 的账户在作答之前额度耗尽，客户端什么也没收到。该回合在别处的新
-				// 会话中恢复，与租约过期时一样从文本记录读取结果；调度器已经把此节点搁置。
-				// 新会话一旦产出内容，租约即被消费；新会话失败且结果未被应用时，租约恢复。
-				h.logger.Info("Messages continuation's account is rate limited; resuming the round in a new session",
-					"node_id", record.Candidate.NodeID, "runtime_id", record.Candidate.RuntimeID)
-				resume, spentResume = true, true
-				stream, err = nil, nil
-			}
 		}
 	}
 	if len(ids) == 0 || resume {
@@ -527,7 +514,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		}
 	}
 	if err != nil {
-		committed = !spentResume && !messagesNotApplied(err)
+		committed = !messagesNotApplied(err)
 		dispatchError(err)
 		return
 	}
@@ -602,6 +589,10 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 			}
 		}
 		if err != nil {
+			if runtime.MessagesRejectionReason(err) == "tool_round_limit" {
+				fail(400, "invalid_request_error", "tool_round_limit", "too many tool calls in one bridge round")
+				return
+			}
 			if !received {
 				committed = committed || !messagesNotApplied(err)
 				dispatchError(err)
@@ -671,6 +662,10 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 				originalContent = append(originalContent, raw.Block)
 			}
 			if event.Block.Type == "tool_use" {
+				if !nativeProtocol && record.Candidate.Kind == runtime.KindClaude && len(calls) >= runtime.MaxBridgeToolsPerRound {
+					fail(400, "invalid_request_error", "tool_round_limit", "too many tool calls in one bridge round")
+					return
+				}
 				calls = append(calls, event.Block.ID)
 			}
 			// The event is written below before the next heartbeat can run.
@@ -934,17 +929,15 @@ func (b *blockText) fill(block *anthropicContentBlockJSON) {
 
 func messagesNotApplied(err error) bool {
 	var failure *runtime.RuntimeError
-	return errors.As(err, &failure) && (failure.Code == runtime.ErrorInvalidConfig || failure.Code == runtime.ErrorCapability || failure.Code == runtime.ErrorBackpressure)
-}
-
-// continuationSpent reports whether a continuation's node answered that its
-// account's quota is spent, which a new session on another account can serve.
-//
-// continuationSpent 判断续接所在节点是否答复其账户额度已用完；另一个账户上的新会话
-// 可以接着服务。
-func continuationSpent(err error) bool {
-	var failure *runtime.RuntimeError
-	return errors.As(err, &failure) && failure.Code == runtime.ErrorRateLimited
+	if !errors.As(err, &failure) || failure.ToolDelivery == runtime.ToolApplied {
+		return false
+	}
+	if failure.Code == runtime.ErrorRateLimited {
+		// Old Agents cannot confirm non-delivery. Do not replay an uncertain call.
+		// 老节点不能确认是否已投递，禁止重放。
+		return failure.ToolDelivery == runtime.ToolNotApplied
+	}
+	return failure.Code == runtime.ErrorInvalidConfig || failure.Code == runtime.ErrorCapability || failure.Code == runtime.ErrorBackpressure
 }
 
 // continuationLost reports whether a continuation's node answered that it no

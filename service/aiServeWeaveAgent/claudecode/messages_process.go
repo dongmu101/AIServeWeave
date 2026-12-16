@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"AIServeWeave/common/idgen"
-	"AIServeWeave/service/aiServeWeaveAgent/attachments"
+	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveAgent/internal/cliphase"
 	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
@@ -103,35 +103,48 @@ const resumeInstruction = "The following JSON is the conversation history. The l
 // 不必伪造 CLI 的 assistant 消息。客户端回传的思考块不进入记录——上一轮的思考从不
 // 回放——只含思考的 assistant 回合整条省略。
 func sessionPrompt(messages []bridgeMessage) string {
-	last, _ := blocks(messages[len(messages)-1].Content)
-	resume := false
-	for _, block := range last {
-		resume = resume || block.Type == "tool_result"
-	}
-	if len(messages) == 1 && !resume {
-		prompt, _ := textBlocks(messages[0].Content)
-		return prompt
-	}
+	return renderTranscript(messages, nil)
+}
+
+// Render each decoded turn only once. A caller may detach inline media in-place.
+// 按回合一次性解码，媒体分离和历史转写共用同一份内容。
+func renderTranscript(messages []bridgeMessage, detach func([]messageBlock)) string {
 	type turn struct {
 		Role    string         `json:"role"`
 		Content []messageBlock `json:"content"`
 	}
 	history := make([]turn, 0, len(messages))
-	for _, m := range messages {
+	instruction := historyInstruction
+	for i, m := range messages {
 		list, _ := blocks(m.Content)
+		if detach != nil {
+			detach(list)
+		}
+		if i == len(messages)-1 {
+			for _, block := range list {
+				if block.Type == "tool_result" {
+					instruction = resumeInstruction
+					break
+				}
+			}
+			if len(messages) == 1 && instruction == historyInstruction {
+				var text strings.Builder
+				for _, b := range list {
+					text.WriteString(b.Text)
+				}
+				return text.String()
+			}
+		}
 		if list = withoutThinking(list); len(list) > 0 {
 			history = append(history, turn{Role: m.Role, Content: list})
 		}
 	}
 	var transcript strings.Builder
+	transcript.WriteString(instruction)
 	encoder := json.NewEncoder(&transcript)
-	encoder.SetEscapeHTML(false) // keep code such as a < b readable / 保持 a < b 这类代码可读
+	encoder.SetEscapeHTML(false)
 	_ = encoder.Encode(history)
-	instruction := historyInstruction
-	if resume {
-		instruction = resumeInstruction
-	}
-	return instruction + strings.TrimSuffix(transcript.String(), "\n")
+	return strings.TrimSuffix(transcript.String(), "\n")
 }
 
 func (b *messagesBridge) runSession(s *messagesSession) {
@@ -168,21 +181,27 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 		nativeMessages = converted
 	}
 	if !native {
-		messages, err := s.prepareMessages(s.ctx)
-		if err != nil {
-			return err
-		}
-		for i, m := range messages {
-			if content, changed := aliases.content(m.Content); changed {
-				messages[i].Content = content
+		if s.rebuild && b.account != nil {
+			var status authStatus
+			if err := checkAuthStatus(s.ctx, b.program, b.cliEnv(), &status); err != nil {
+				if errors.Is(err, errAccountRestricted) {
+					b.account.restrict()
+				}
+				return err
+			}
+			if !b.sameLogin(s.loginDigest) || b.account.usage.loginDigest(status) != s.loginDigest {
+				return accountHeld()
 			}
 		}
-		prompt, structured = sessionInput(messages)
-		if !structured && len(prompt) > maxPipedTextBytes {
-			return promptTooLong(http.StatusRequestEntityTooLarge)
-		}
-		if len(prompt) > maxRequestBytes {
-			return &attachmentFailure{attachments.ErrLimit}
+		if s.prepared != nil {
+			prompt, structured = s.prepared.prompt, s.prepared.structured
+			s.prepared = nil
+		} else {
+			input, err := s.bridgeInput(s.ctx)
+			if err != nil {
+				return err
+			}
+			prompt, structured = input.prompt, input.structured
 		}
 	}
 	dir, err := os.MkdirTemp("", "aisw-claude-messages-")
@@ -359,6 +378,7 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 		return errCLIStart
 	}
 	s.phases.Mark(cliphase.ProcessStarted)
+	s.markBridge("started")
 	defer func() { _ = kill() }()
 	final, err := bridgeEvents(out, s)
 	if err == nil || errors.Is(err, errStopSequence) || errors.Is(err, errTerminalStop) {
@@ -451,6 +471,7 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 	callerNames := s.request.nativeCallerNames(aliases)
 	showThinking := s.request.thinkingBudget() > 0 || (native && nativeThinkingEnabled(s.request.Thinking))
 	index, publicIndex := 0, 0
+	var blockUpstreamID string
 	seenIDs := make(map[string]bool)
 	publicIDs := make(map[string]string)
 	matcher := stopMatcher{sequences: s.request.StopSequences}
@@ -475,6 +496,7 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 		s.touch()
 		if lineNumber == 1 {
 			s.phases.Mark(cliphase.CLIReady)
+			s.markBridge("cli_ready")
 		}
 		if len(line) > maxEventBytes {
 			return nil, protocolError("oversized_event")
@@ -581,6 +603,9 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 				}
 				if err := s.checkInit(line, envelope.Tools, lineNumber); err != nil {
 					return nil, err
+				}
+				if s.request.needsMCPBridge() {
+					s.markBridge("mcp_init")
 				}
 			}
 		case "assistant":
@@ -710,7 +735,11 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 					if seenIDs[current.ID] {
 						return nil, protocolError("duplicate_tool_id")
 					}
+					if !native && len(seenIDs) >= runtime.MaxBridgeToolsPerRound {
+						return nil, &runtime.RuntimeError{Kind: runtime.KindClaude, Operation: "messages", Code: runtime.ErrorCapability, StatusCode: 400, Message: "capability_rejected: tool_round_limit"}
+					}
 					seenIDs[current.ID] = true
+					blockUpstreamID = current.ID
 					upstreamID := current.ID
 					if !native {
 						current.ID = "toolu_aisw_" + idgen.New()
@@ -764,15 +793,17 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 						s.mu.Unlock()
 						return nil, protocolError("duplicate_pending_tool")
 					}
-					if !native {
-						for _, pending := range s.pending {
-							if !pending.delivered && pending.block.Name == current.Name && canonical(normalizedToolInput(pending.block.Name, pending.block.Input, s.request.Tools)) == canonical(normalizedToolInput(current.Name, current.Input, s.request.Tools)) {
+					next := &pendingTool{block: current, upstreamID: blockUpstreamID, result: make(chan toolResult, 1)}
+					for _, pending := range s.pending {
+						if pending.block.Name == current.Name && s.pendingHash(pending) == s.pendingHash(next) {
+							if pending.upstreamID == blockUpstreamID || (pending.claimedWithoutID && !pending.delivered) {
 								s.mu.Unlock()
 								return nil, protocolError("ambiguous_tool_call")
 							}
+							next.ambiguous, pending.ambiguous = true, true
 						}
 					}
-					s.pending[current.ID] = &pendingTool{block: current, result: make(chan toolResult, 1)}
+					s.pending[current.ID] = next
 					s.signalLocked()
 					s.mu.Unlock()
 				}

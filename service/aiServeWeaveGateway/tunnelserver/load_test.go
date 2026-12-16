@@ -74,3 +74,32 @@ func TestStalePressureIsIgnoredOnceTheNodeIsNotLive(t *testing.T) {
 		t.Fatal("pressure from a node that is no longer live must not be reported")
 	}
 }
+
+func TestHeartbeatCLISessions(t *testing.T) {
+	h := newHarness(t, tunnelserver.Config{HeartbeatTimeout: 45 * time.Second})
+	c := h.connect("mac-mini-01")
+	heartbeat := func(loads ...*tunnelv1.CLISessionLoad) {
+		t.Helper()
+		c.send(t, &tunnelv1.AgentControl{Body: &tunnelv1.AgentControl_Heartbeat{Heartbeat: &tunnelv1.Heartbeat{SentUnixMs: 1, CliSessions: loads}}})
+		if c.expect(t).GetHbAck() == nil {
+			t.Fatal("missing ack")
+		}
+	}
+	sample := &tunnelv1.CLISessionLoad{RuntimeId: "cli", WaitingTool: 3, Reclaimable: 2, Available: 1}
+	heartbeat(sample)
+	node, _ := h.srv.SchedNode("mac-mini-01")
+	if l := node.CLISessions["cli"]; l.WaitingTool != 3 || l.Reclaimable != 2 || l.Available != 1 {
+		t.Fatalf("lost session hint: %+v", l)
+	}
+	for _, bad := range [][]*tunnelv1.CLISessionLoad{nil, {sample, sample}, {{RuntimeId: "cli", Reclaimable: 1}}} {
+		heartbeat(bad...)
+		if n, _ := h.srv.SchedNode("mac-mini-01"); len(n.CLISessions) != 0 {
+			t.Fatal("stale or invalid hint")
+		}
+	}
+	heartbeat(sample)
+	h.clock.Advance(46 * time.Second)
+	if n, _ := h.srv.SchedNode("mac-mini-01"); len(n.CLISessions) != 0 {
+		t.Fatal("offline node retained pressure")
+	}
+}

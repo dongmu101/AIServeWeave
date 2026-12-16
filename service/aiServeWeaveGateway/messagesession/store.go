@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveGateway/scheduler"
 	"github.com/redis/go-redis/v9"
 )
@@ -66,7 +67,7 @@ func NewRedis(client redis.UniversalClient) *Redis { return &Redis{client: clien
 const (
 	// maxRoundIDs bounds the tool calls of one continuation round.
 	// maxRoundIDs 限制一个续接回合内的工具调用数。
-	maxRoundIDs = 64
+	maxRoundIDs = runtime.MaxBridgeToolsPerRound
 	// maxRecordBytes bounds one stored record; it fits maxRoundIDs IDs of the
 	// longest accepted length plus the record's other fields.
 	// maxRecordBytes 限制一条存储记录；可容纳 maxRoundIDs 个最长 ID 及记录的其他字段。
