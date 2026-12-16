@@ -324,3 +324,41 @@ func TestClaudeCodeAgentSettingsRoundTrip(t *testing.T) {
 		t.Errorf("lost settings: %+v", next)
 	}
 }
+
+func TestInlineKeySettings(t *testing.T) {
+	cfg := &agentconfig.Config{Runtimes: []agentconfig.RuntimeConfig{{ID: "local", Kind: "claude_code_agent", Models: "deepseek-flash", APIKey: "sk-ui-test"}}}
+	form := formValuesFromConfig(cfg)
+	if strings.Contains(form.Runtimes, "sk-ui-test") || !reflect.DeepEqual(form.KeyedRuntimes, []string{"local"}) {
+		t.Fatal("expected saved key indicator only")
+	}
+	for _, action := range []string{"keep", "clear", "replace", "change-url"} {
+		t.Run(action, func(t *testing.T) {
+			next := parseRuntimes(form.Runtimes)
+			values := url.Values{}
+			switch action {
+			case "change-url":
+				next[0].BaseURL = "https://other.example"
+			case "clear":
+				values.Set(apiKeyClearField+"local", "1")
+			case "replace":
+				values.Set(apiKeyField+"local", "replacement")
+			}
+			keepFileOnlyRuntimeFields(next, cfg.Runtimes)
+			if err := applyAPIKeys(filepath.Join(t.TempDir(), "agent.yaml"), next, values); err != nil {
+				t.Fatal(err)
+			}
+			if action == "keep" {
+				if next[0].APIKey != "sk-ui-test" {
+					t.Fatal("inline key lost")
+				}
+			} else if next[0].APIKey != "" {
+				t.Fatal("stale inline key retained")
+			}
+			if action == "replace" {
+				if key, err := agentconfig.ReadAPIKeyFile(next[0].APIKeyFile); err != nil || key != "replacement" {
+					t.Fatal("missing replacement")
+				}
+			}
+		})
+	}
+}

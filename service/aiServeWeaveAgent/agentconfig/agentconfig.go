@@ -289,22 +289,11 @@ type RuntimeConfig struct {
 	// BaseURL 对使用登录的 CLI 留空（使用 CLI 自己的登录），对托管供应商可选
 	// （默认使用官方端点）。
 	BaseURL string `yaml:"base_url,omitempty"`
-	// APIKeyEnv names the environment variable holding a hosted provider's
-	// API key. The file stores only that name, never the key itself. It is
-	// read for hosted kinds and claude_code_agent.
-	// APIKeyEnv 指定保存托管供应商 API Key 的环境变量名。文件只保存变量名，
-	// 从不保存 Key 本身。适用于托管种类和 claude_code_agent。
-	APIKeyEnv string `yaml:"api_key_env,omitempty"`
-	// APIKeyFile is the path of a private file holding a hosted provider's
-	// API key, the same file-path convention as cert_file: the YAML stores
-	// the path, never the key. The setup page writes such files under the
-	// config directory's keys/ folder. When set it takes precedence over
-	// APIKeyEnv. It is read for hosted kinds and claude_code_agent.
-	//
-	// APIKeyFile 是保存托管供应商 API Key 的私有文件路径，与 cert_file 同一约定：YAML
-	// 只保存路径，从不保存 Key。设置页面把这类文件写在配置目录的 keys/ 下。设置后
-	// 优先于 APIKeyEnv。适用于托管种类和 claude_code_agent。
-	APIKeyFile string `yaml:"api_key_file,omitempty"`
+	// Local provider credentials, in descending priority: file, inline, environment.
+	// 托管供应商和 claude_code_agent 按文件、明文、环境变量的顺序读取 Key。
+	APIKeyEnv  string    `yaml:"api_key_env,omitempty"`
+	APIKey     InlineKey `yaml:"api_key,omitempty" json:"-"`
+	APIKeyFile string    `yaml:"api_key_file,omitempty"`
 	// Models declares the catalogue for a hosted endpoint that cannot list
 	// its own models; when set it is authoritative. See ModelList for the
 	// accepted spellings.
@@ -512,16 +501,8 @@ func Load(path string) (*Config, error) {
 	return &cfg, nil
 }
 
-// Save writes cfg to path as YAML, used by the configui package's local
-// setup page. The file is written mode 0600, matching this codebase's
-// convention for -cert-file/-key-file: this file holds file *paths* to
-// credentials, never the credentials themselves, but there is no reason to
-// make it any more readable than that.
-//
-// Save 把 cfg 以 YAML 形式写入 path，供 configui 包的本地设置页面使用。文
-// 件以 0600 权限写入，与本代码库对 -cert-file/-key-file 的约定一致：这份
-// 文件保存的是凭据的文件*路径*，从不是凭据本身，但也没有理由让它的可读权
-// 限比这更宽。
+// Save writes private YAML (0600), which may contain inline credentials.
+// Save 以 0600 权限保存配置，文件可能包含明文 Key。
 func Save(path string, cfg *Config) error {
 	if _, err := attachments.New(cfg.Attachments); err != nil {
 		return fmt.Errorf("agentconfig: invalid attachments configuration")
@@ -566,6 +547,9 @@ func Save(path string, cfg *Config) error {
 	runtimes := make([]map[string]any, len(cfg.Runtimes))
 	for i, rc := range cfg.Runtimes {
 		entry := map[string]any{"id": rc.ID, "kind": rc.Kind, "base_url": rc.BaseURL}
+		if rc.APIKey != "" {
+			entry["api_key"] = string(rc.APIKey)
+		}
 		if rc.APIKeyEnv != "" {
 			entry["api_key_env"] = rc.APIKeyEnv
 		}

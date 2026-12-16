@@ -569,3 +569,51 @@ func TestClaudeCodeAgentLocalPolicy(t *testing.T) {
 		t.Error("remote limits replaced local policy")
 	}
 }
+
+func TestInlineKeyDeployment(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "agent.yaml")
+	opts := &tunnelOptions{gateway: "gateway.example:9090", registry: "registry.example:9090", nodeID: "node-one", certFile: filepath.Join(dir, "node.crt"), keyFile: filepath.Join(dir, "node.key"), caFile: filepath.Join(dir, "ca.crt"), bootstrapToken: filepath.Join(dir, "bootstrap.token")}
+	if err := initializeDeployment(path, opts); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := agentconfig.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Runtimes = []agentconfig.RuntimeConfig{{ID: "deepseek-agent", Kind: "claude_code_agent", Models: "deepseek-flash", APIKey: "sk-MixedCase-test"}}
+	if err := agentconfig.Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkDeployment(path); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = agentconfig.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc := &cfg.Runtimes[0]
+	check := func(want string) {
+		t.Helper()
+		if runtimesFromConfig(cfg.Runtimes)[0].APIKey != want {
+			t.Fatal("unexpected key source")
+		}
+	}
+	t.Setenv("AISW_TEST_KEY", "from-env")
+	rc.APIKeyEnv = "AISW_TEST_KEY"
+	check("sk-MixedCase-test")
+	rc.APIKeyFile = filepath.Join(dir, "key")
+	check("")
+	if err := agentconfig.WriteAPIKeyFile(rc.APIKeyFile, "from-file"); err != nil {
+		t.Fatal(err)
+	}
+	check("from-file")
+	rc.APIKeyFile = ""
+	rc.Kind = "deepseek"
+	check("sk-MixedCase-test")
+	rc.Kind = "claude"
+	check("")
+	rc.Kind = "deepseek"
+	rc.APIKey = ""
+	check("from-env")
+}

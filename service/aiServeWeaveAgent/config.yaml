@@ -45,14 +45,14 @@ runtimes:
   # - id: deepseek-agent
   #   kind: claude_code_agent
   #   base_url: https://api.deepseek.com/anthropic
-  #   api_key_env: AISW_DEEPSEEK_KEY
+  #   api_key: "sk-REPLACE-ME"  # 仅在私有配置中替换，勿提交真实 Key
   #   models: [deepseek-flash]
   #   model_aliases:
   #     deepseek-flash: 7x-ops-Flash
   #   agent_image: aisw-claude-code:local
   #   agent_max_turns: 12
 
-  # 托管 API 可选 api_key_file 或 api_key_env，文件优先。模型列表按需指定。
+  # 托管 API 与 claude_code_agent 按 api_key_file > api_key > api_key_env 选取凭据。模型列表按需指定。
   # - id: team-api
   #   kind: openai
   #   base_url: https://api.openai.com/v1

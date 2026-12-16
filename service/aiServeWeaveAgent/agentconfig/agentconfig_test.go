@@ -2,9 +2,12 @@ package agentconfig
 
 import (
 	"AIServeWeave/service/aiServeWeaveAgent/attachments"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -201,5 +204,27 @@ func TestModelAliases(t *testing.T) {
 		if _, err := read(bad); err == nil {
 			t.Errorf("accepted %s", bad)
 		}
+	}
+}
+
+func TestInlineKeyDiagnostics(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agent.yaml")
+	const raw = "runtimes:\n  - id: test\n    kind: deepseek\n    api_key: 'sk-Demo: #123'\n"
+	if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Runtimes[0].APIKey != "sk-Demo: #123" {
+		t.Fatal("quoted key changed")
+	}
+	data, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(fmt.Sprintf("%+v %#v %s", cfg, cfg, data), "sk-Demo") {
+		t.Fatal("key leaked in diagnostics")
 	}
 }

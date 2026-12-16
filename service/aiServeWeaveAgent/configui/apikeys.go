@@ -36,10 +36,12 @@ func applyAPIKeys(configPath string, runtimes []agentconfig.RuntimeConfig, form 
 	for i := range runtimes {
 		rc := &runtimes[i]
 		if !runtime.Kind(rc.Kind).UsesProviderKey() {
+			rc.APIKey = ""
 			rc.APIKeyFile = ""
 			continue
 		}
 		if form.Get(apiKeyClearField+rc.ID) != "" {
+			rc.APIKey = ""
 			rc.APIKeyFile = ""
 		}
 		key := strings.TrimSpace(form.Get(apiKeyField + rc.ID))
@@ -53,6 +55,7 @@ func applyAPIKeys(configPath string, runtimes []agentconfig.RuntimeConfig, form 
 		if err := agentconfig.WriteAPIKeyFile(path, key); err != nil {
 			return err
 		}
+		rc.APIKey = ""
 		rc.APIKeyFile = path
 	}
 	return nil
@@ -82,12 +85,12 @@ func removeUnusedKeyFiles(configPath string, saved, next []agentconfig.RuntimeCo
 	}
 }
 
-// keyedRuntimes returns the ids of hosted runtimes with a key file.
-// keyedRuntimes 返回带 Key 文件的托管运行时 id。
+// keyedRuntimes returns the ids of hosted runtimes with a saved key.
+// keyedRuntimes 返回已保存 Key 的托管运行时 id。
 func keyedRuntimes(runtimes []agentconfig.RuntimeConfig) []string {
 	ids := []string{}
 	for _, rc := range runtimes {
-		if rc.APIKeyFile != "" && runtime.Kind(rc.Kind).UsesProviderKey() {
+		if (rc.APIKeyFile != "" || rc.APIKey != "") && runtime.Kind(rc.Kind).UsesProviderKey() {
 			ids = append(ids, rc.ID)
 		}
 	}

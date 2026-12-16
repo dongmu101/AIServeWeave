@@ -13,7 +13,7 @@
 docker build -t aisw-claude-code:local deploy/agent/claude-code
 ```
 
-3. 在本地设置页选择 **DeepSeek + Claude Code Agent (Docker)**，输入模型名和 Key。也可在 Agent 的 YAML 中合并如下声明，并为服务进程设置 `AISW_DEEPSEEK_KEY`。可改用权限为 0600 的 `api_key_file`，文件优先。环境变量变化需要重启服务。使用运行时白名单时把 `deepseek-agent` 加入现有的 `gateway.allowed_runtimes`。
+3. 在本地设置页选择 **DeepSeek + Claude Code Agent (Docker)**，输入模型名和 Key。也可在 Agent 的 YAML 中合并如下声明，将 `api_key` 替换为真实 Key。使用运行时白名单时把 `deepseek-agent` 加入现有的 `gateway.allowed_runtimes`。
 
 ```yaml
 runtimes:
@@ -22,11 +22,13 @@ runtimes:
     models: [deepseek-flash]
     model_aliases:
       deepseek-flash: 7x-ops-Flash
-    api_key_env: AISW_DEEPSEEK_KEY
+    api_key: sk-xxxxxxxxxxxx
     base_url: https://api.deepseek.com/anthropic
     agent_image: aisw-claude-code:local
     agent_max_turns: 64
 ```
+
+只需配置一种凭据。读取顺序为 `api_key_file` > `api_key` > `api_key_env`。配置文件路径后，读取失败不会回退。直接填写 `api_key` 时无需为升级脚本设置环境变量，请将 YAML 和备份权限设为 `0600`。使用 `api_key_env: AISW_DEEPSEEK_KEY` 时，升级校验和服务进程都需要该变量。
 
 `base_url` 和 `agent_image` 使用默认值。示例把 `agent_max_turns` 从默认的 12 调到 24。它限制单次容器任务的 Claude Code 回合数，可设为 1–64，直连请求不受此项影响。文档转换限制见[附件可选配置](#附件可选配置)。
 
