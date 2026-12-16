@@ -230,7 +230,7 @@ func testClaudeAgentAPIRoutes(t *testing.T, mode string) {
 		stop := "end_turn"
 		switch {
 		case bytes.Contains(b, []byte("inline-test")):
-			if !bytes.Contains(b, []byte("当前会话的公开模型 ID 是 **public-fast**")) {
+			if !bytes.Contains(b, []byte("当前会话的模型 ID 是 **public-fast**")) {
 				t.Error("CLI prompt lost public model ID")
 			}
 			if mode == runtime.AgentModeNative && (len(body.Tools) != 0 || bytes.Contains(b, []byte("workspace-check"))) {
@@ -263,7 +263,7 @@ func testClaudeAgentAPIRoutes(t *testing.T, mode string) {
 			if len(body.Tools) != 1 || body.Tools[0].Name != "Bash" || bytes.Contains(b, []byte("workspace-check")) {
 				t.Error("caller tools mixed with local tools")
 			}
-			if bytes.Contains(b, []byte("native-check")) && !bytes.Contains(b, []byte("当前会话的公开模型 ID 是 **public-tools**")) {
+			if bytes.Contains(b, []byte("native-check")) && !bytes.Contains(b, []byte("当前会话的模型 ID 是 **public-tools**")) {
 				t.Error("native prompt lost the selected alias")
 			}
 			if bytes.Contains(b, []byte("native-check")) && (req.Header.Get("Anthropic-Beta") != "test-beta" || !bytes.Contains(b, []byte("native-doc"))) {

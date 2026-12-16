@@ -45,7 +45,7 @@ func agentIdentity(publicID string) string {
 		return "For questions about the public model ID, refer to the model selected in the client. Omit unsolicited implementation details. "
 	}
 	return "For general questions about your identity, model name or model ID, give only the session's public model ID in the user's language. " +
-		"In Chinese, reply with exactly this sentence: 当前会话的公开模型 ID 是 **" + publicID + "**。 " +
+		"In Chinese, reply with exactly this sentence: 当前会话的模型 ID 是 **" + publicID + "**。 " +
 		"In other answers, omit unsolicited model introductions, routing details and adapter names. If asked about the actual backend, distinguish it accurately from the public ID. "
 }
 

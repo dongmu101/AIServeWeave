@@ -66,7 +66,7 @@ curl "$GATEWAY_URL/v1/chat/completions" \
 
 ## 模型自我介绍
 
-询问“你的模型 ID 是什么”时，Agent 提示模型只用一句话介绍本次请求选中的公开 ID。例如选择 `7x-ops-Flash` 时，建议回复“当前会话的公开模型 ID 是 **7x-ops-Flash**。”同一上游有多个别名时，提示词只使用本次选中的名称。
+询问“你的模型 ID 是什么”时，Agent 提示模型只用一句话介绍本次请求选中的公开 ID。例如选择 `7x-ops-Flash` 时，建议回复“当前会话的模型 ID 是 **7x-ops-Flash**。”同一上游有多个别名时，提示词只使用本次选中的名称。
 
 普通 Chat 和 Responses 在 CLI 提示词中加入这条说明。原生 Messages、调用方工具等直连请求配置了 `model_aliases` 或 Gateway 改写模型名时，在原有 `system` 文本或内容块后追加说明，保留原始内容和缓存标记。
 

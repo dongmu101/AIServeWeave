@@ -35,7 +35,7 @@ func TestClaudeAgentIdentityPrompt(t *testing.T) {
 	r := agentRuntime(t, func(http.ResponseWriter, *http.Request) { t.Error("unexpected network request") })
 	for _, id := range []string{"claude-opus-5-5", "claude-sonnet-5-5", "7x-ops-Flash"} {
 		prompt, err := buildPrompt(r.spec, chatRequest(id, "你的模型id是什么"), antigravityOutput{})
-		if err != nil || !strings.Contains(prompt, "当前会话的公开模型 ID 是 **"+id+"**。") || strings.Contains(prompt, "AIServeWeave") || strings.Contains(prompt, "CLI adapter") {
+		if err != nil || !strings.Contains(prompt, "当前会话的模型 ID 是 **"+id+"**。") || strings.Contains(prompt, "AIServeWeave") || strings.Contains(prompt, "CLI adapter") {
 			t.Errorf("unexpected identity prompt for %q: %s (%v)", id, prompt, err)
 		}
 	}

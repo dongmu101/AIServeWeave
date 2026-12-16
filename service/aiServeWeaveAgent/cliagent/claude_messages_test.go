@@ -22,7 +22,7 @@ func TestAgentNativeMessages(t *testing.T) {
 		if str(doc, "model") != "deepseek-flash" || string(doc["stream"]) != "true" || req.Header.Get("Anthropic-Version") != "2023-06-01" || req.Header.Get("Anthropic-Beta") != "test" || req.Header.Get("Anthropic-Client") != "sample" {
 			t.Error("selectors, stream or model not forwarded")
 		}
-		if !strings.Contains(string(doc["messages"]), "toolu_check") || !strings.HasPrefix(str(doc, "system"), "test instructions\n\n") || !strings.Contains(str(doc, "system"), "当前会话的公开模型 ID 是 **"+agentAlias+"**") {
+		if !strings.Contains(string(doc["messages"]), "toolu_check") || !strings.HasPrefix(str(doc, "system"), "test instructions\n\n") || !strings.Contains(str(doc, "system"), "当前会话的模型 ID 是 **"+agentAlias+"**") {
 			t.Error("native history changed")
 		}
 		w.Header().Set("Set-Cookie", "secret")
