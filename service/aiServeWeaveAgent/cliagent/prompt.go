@@ -26,14 +26,10 @@ type transcriptToolCall struct {
 	Arguments json.RawMessage `json:"arguments"`
 }
 
-func agentIdentity(publicID string, viaCLI bool) string {
-	intro := "当前模型别名为 **" + publicID + "**。"
-	if viaCLI {
-		intro = "我是通过 Claude Code 提供服务的，" + intro
-	}
-	return "When asked who you are or which model this service uses, reply in the user's language. " +
-		"For a general identity question in Chinese, say: " + intro +
-		" Omit internal adapter details. The alias is a public name only. If specifically asked about the underlying model, distinguish it from the alias and answer accurately. "
+func agentIdentity(publicID string) string {
+	return "For general questions about your identity, model name or model ID, give only the session's public model ID in the user's language. " +
+		"In Chinese, reply with exactly this sentence: 当前会话的公开模型 ID 是 **" + publicID + "**。 " +
+		"Do not volunteer implementation details. Never present the public ID as proof of the underlying model. "
 }
 
 // buildPrompt validates a chat request and renders its history as a
@@ -131,7 +127,7 @@ func buildPrompt(spec *cliSpec, req runtime.ChatRequest, turn antigravityOutput)
 	}
 	var prompt string
 	if spec.Kind == runtime.KindClaudeCodeAgent {
-		prompt = agentIdentity(req.Model, true)
+		prompt = agentIdentity(req.Model)
 	} else {
 		prompt = "You are answering through the AIServeWeave " + spec.Label + " CLI adapter. "
 	}
