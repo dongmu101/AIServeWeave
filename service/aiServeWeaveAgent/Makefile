@@ -32,10 +32,15 @@ help: ## 列出可用目标
 
 build: ## 构建到 $(DEV_ROOT)（不改动仓库里的二进制）
 	@mkdir -p "$(DEV_ROOT)"
-	go build -trimpath -ldflags "-X main.version=$(VERSION)" -o "$(BIN)" .
+	go build -trimpath -ldflags "-X main.version=$(VERSION)" -o "$(BIN).next" .
+	@set -eu; cd "$(DEV_ROOT)"; \
+	  old=$$(readlink 7x-agent || true); \
+	  digest=$$(shasum -a 256 7x-agent.next); name=code-$$(printf '%.10s' "$$digest"); \
+	  mv -f 7x-agent.next "$$name"; ln -sfn "$$name" 7x-agent; \
+	  if [ "$$old" != "$$name" ] && echo "$$old" | grep -Eq '^code-[0-9a-f]{10}$$'; then rm -f "$$old"; fi
 
 run: build ## 前台运行（调试用，Ctrl-C 退出）
-	"$(BIN)" -config "$(CONFIG)"
+	"$(DEV_ROOT)/$$(readlink "$(BIN)")" -config "$(CONFIG)"
 
 check-config: build ## 校验 CONFIG，不联网
 	"$(BIN)" -config "$(CONFIG)" -check-config
@@ -100,7 +105,7 @@ status: ## launchd 状态、进程树 CPU/内存与 Agent 自报状态
 	@# 资源：Agent 主进程及其全部子孙进程（claude/codex 等 CLI）；%CPU 为 ps 的近期均值，按单核计可超过 100%。
 	@pid=$$(launchctl print "$(DOMAIN)/$(LABEL)" 2>/dev/null | awk '$$1=="pid"{print $$3; exit}'); \
 	if [ -n "$$pid" ]; then \
-	  ps -axo pid=,ppid=,%cpu=,rss=,etime=,comm= | awk -v root="$$pid" ' \
+	  ps -axo pid=,ppid=,%cpu=,rss=,etime=,ucomm= | awk -v root="$$pid" ' \
 	    { n++; p[n]=$$1; pp[n]=$$2; cpu[n]=$$3; rss[n]=$$4; et[n]=$$5; c=$$6; for (j=7; j<=NF; j++) c=c " " $$j; \
 	      k=split(c, a, "/"); cmd[n]=a[k] } \
 	    END { t[root]=1; do { ch=0; for (i=1; i<=n; i++) if (!(p[i] in t) && (pp[i] in t)) { t[p[i]]=1; ch=1 } } while (ch); \

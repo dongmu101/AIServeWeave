@@ -267,6 +267,9 @@ func TestChecker_UpgradeDownloadsVerifiesDrainsAndExecs(t *testing.T) {
 	var execArgv0 string
 	execDone := make(chan struct{})
 	c.execFn = func(argv0 string, argv, envv []string) error {
+		if len(argv) == 0 || argv[0] != argv0 {
+			t.Errorf("argv[0] must match the verified executable %q", argv0)
+		}
 		mu.Lock()
 		order = append(order, "exec")
 		execArgv0 = argv0
@@ -289,7 +292,7 @@ func TestChecker_UpgradeDownloadsVerifiesDrainsAndExecs(t *testing.T) {
 	if len(order) != 2 || order[0] != "drain" || order[1] != "exec" {
 		t.Fatalf("want drain before exec, got %v", order)
 	}
-	wantPath := filepath.Join(c.workDir, "agent-v1.1.0")
+	wantPath := filepath.Join(c.workDir, "code-"+entry.SHA256[:10])
 	if execArgv0 != wantPath {
 		t.Fatalf("want exec argv0 %q, got %q", wantPath, execArgv0)
 	}

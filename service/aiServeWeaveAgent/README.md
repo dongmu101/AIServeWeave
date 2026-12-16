@@ -4,9 +4,11 @@
 
 # install.sh 安装目录
 
-Agent 服务和 `-pty` 启动时在进程内设置 `TERM_PROGRAM=vscode`，并在 `OTEL_RESOURCE_ATTRIBUTES` 中固定 `terminal.type=vscode` 和 `app.entrypoint=claude-vscode`。其他资源属性保留。直接继承环境的子进程也会收到这些值。系统进程名、服务名和安装脚本保持原样。
+通过部署脚本启动的 Agent 主进程名为 `code-<哈希>`，例如 `code-a1b2c3d4e5`。哈希取二进制文件 SHA-256 的前 10 位小写十六进制字符，Windows 文件名带 `.exe`。macOS 开发用的 `make run` 和 `make install` 也采用此规则。直接运行自行编译的文件时，进程名由文件名决定。服务名和下表中的维护入口不变。
 
-| 系统 | 程序入口 | 主配置 |
+Agent 服务和 `-pty` 启动时在进程内设置 `TERM_PROGRAM=vscode`，并在 `OTEL_RESOURCE_ATTRIBUTES` 中固定 `terminal.type=vscode` 和 `app.entrypoint=claude-vscode`。其他资源属性保留。直接继承环境的子进程也会收到这些值。
+
+| 系统 | 维护入口 | 主配置 |
 | --- | --- | --- |
 | macOS | `~/Library/Application Support/7x-agent/bin/7x-agent` | `~/Library/Application Support/7x-agent/state/agent.yaml` |
 | Ubuntu | `/usr/local/bin/7x-agent` | `/var/lib/7x-agent/agent.yaml` |

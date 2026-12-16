@@ -37,6 +37,11 @@ class DeploymentTests(unittest.TestCase):
         self.write_manifest(self.binary)
     def write_manifest(self, binary):
         self.manifest.write_text(f'{hashlib.sha256(binary.read_bytes()).hexdigest()}  {self.asset}\n'+'0'*64+'  unrelated_asset\n')
+    def service_binary(self, version):
+        digest = hashlib.sha256(self.binary.read_bytes()).hexdigest()
+        binary = self.root/'releases'/version/f'code-{digest[:10]}'
+        self.assertTrue(binary.samefile(self.root/'bin/7x-agent'))
+        return binary
     def run_script(self, action, extra=(), success=True):
         args = ['bash', str(SCRIPT), action, '--stage', '--root', str(self.root), '--user', pwd.getpwuid(os.getuid()).pw_name]
         args += list(extra)
@@ -57,7 +62,7 @@ class DeploymentTests(unittest.TestCase):
         unit = plistlib.loads((self.root/'7x-agent.plist').read_bytes())
         self.assertEqual(unit['Label'], '7x-agent')
         self.assertEqual(unit['ProgramArguments'], [
-            str(self.root/'bin/7x-agent'), '-config', str(self.root/'state/agent.yaml'),
+            str(self.service_binary('v0.99.1')), '-config', str(self.root/'state/agent.yaml'),
             '-env-file', str(self.root/'environment.json'), '-log-file', str(self.root/'logs/agent.log'),
         ])
     def test_upgrade_verification_failure_preserves_active_version(self):
@@ -68,12 +73,33 @@ class DeploymentTests(unittest.TestCase):
         self.run_script('upgrade',['--version','v0.99.1','--file',str(self.binary),'--checksums',str(self.manifest)],success=False)
         self.assertEqual(entry.resolve(),before)
         self.assertEqual((self.root/'state/agent.yaml').read_text(),'existing configuration')
+    def test_upgrade_and_rollback_switch_service_name(self):
+        self.install()
+        first = self.service_binary('v0.99.1')
+        def launch_path():
+            if self.goos == 'darwin':
+                return Path(plistlib.loads((self.root/'7x-agent.plist').read_bytes())['ProgramArguments'][0])
+            unit = (self.root/'7x-agent.service').read_text()
+            return Path(unit.split('ExecStart="', 1)[1].split('"', 1)[0])
+        self.assertEqual(launch_path(), first)
+        # Only staged, never executed. A distinct payload must select a different name.
+        other = self.base/'updated'
+        other.write_bytes(self.binary.read_bytes() + b'updated')
+        self.asset = f'7x-agent_v0.99.2_{self.goos}_{self.arch}'
+        self.write_manifest(other)
+        self.run_script('upgrade',['--version','v0.99.2','--file',str(other),'--checksums',str(self.manifest)])
+        self.assertEqual(launch_path().name, 'code-'+hashlib.sha256(other.read_bytes()).hexdigest()[:10])
+        self.assertTrue(launch_path().samefile(self.root/'bin/7x-agent'))
+        self.run_script('rollback',['--version','v0.99.1'])
+        self.assertEqual(launch_path(), first)
+        self.assertTrue(first.samefile(self.root/'bin/7x-agent'))
     def test_repeat_rollback_and_uninstall_preserve_identity(self):
         self.install()
         identity = self.root/'state/identity/node.key';identity.write_text('node-identity')
         args=['--version','v0.99.1','--file',str(self.binary),'--checksums',str(self.manifest)]
         self.run_script('install',args)
         self.run_script('rollback',['--version','v0.99.1'])
+        self.service_binary('v0.99.1')
         self.run_script('uninstall')
         self.assertFalse((self.root/'bin/7x-agent').exists())
         self.assertEqual(identity.read_text(),'node-identity')
@@ -94,6 +120,7 @@ class DeploymentTests(unittest.TestCase):
         (self.root/'state/agent.yaml').write_text('existing configuration')
         identity = self.root/'state/identity/node.key';identity.write_text('node-identity')
         self.run_script('rollback',['--version','763e0a2'])
+        self.service_binary('763e0a2')
         self.assertEqual((self.root/'bin/7x-agent').resolve().name,self.asset)
         self.assertEqual(identity.read_text(),'node-identity')
     def test_commit_download_is_rejected_before_network_access(self):
@@ -113,6 +140,7 @@ class DeploymentTests(unittest.TestCase):
         result = self.install(['--user','root'])
         self.assertIn('runs as root',result.stderr)
         self.assertIn('User=root',(self.root/'7x-agent.service').read_text())
+        self.assertIn(f'ExecStart="{self.service_binary("v0.99.1")}" -config ',(self.root/'7x-agent.service').read_text())
         # systemd rejects a quoted WorkingDirectory as "not absolute" / systemd 把带引号的 WorkingDirectory 判为非绝对路径
         self.assertIn(f"WorkingDirectory={self.root/'state'}\n",(self.root/'7x-agent.service').read_text())
         self.run_script('upgrade',['--version','v0.99.1','--file',str(self.binary),'--checksums',str(self.manifest),'--user','root'])

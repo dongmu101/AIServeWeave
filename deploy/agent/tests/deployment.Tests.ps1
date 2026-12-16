@@ -22,6 +22,11 @@ try {
     & $script install @options -NodeId node-one -Registry registry.test:9090 -Gateway gateway.test:9090 -CAFile $ca -TokenFile $token
     $entry=Join-Path $root 'bin\7x-agent.exe'
     if(!(Test-Path -LiteralPath $entry)){throw 'Installed binary is missing.'}
+    $serviceName='code-'+$digest.Substring(0,10).ToLowerInvariant()+'.exe'
+    $servicePath="releases\v0.99.1\$serviceName"
+    if((Get-FileHash -LiteralPath (Join-Path $root $servicePath)).Hash -ne $digest){throw 'Wrong service binary.'}
+    $runner=[IO.File]::ReadAllText((Join-Path $root 'run-agent.ps1'))
+    if(!$runner.Contains("Join-Path `$root '$servicePath'")){throw 'Runner does not launch the hashed service binary.'}
     $config=Join-Path $root 'state\agent.yaml';[IO.File]::WriteAllText($config,'existing configuration')
     $key=Join-Path $root 'state\identity\node.key';[IO.File]::WriteAllText($key,'node-identity')
     & $script install @options
@@ -32,6 +37,7 @@ try {
     if((Get-FileHash -LiteralPath $entry).Hash -ne $digest){throw 'Failed verification replaced the active binary.'}
     & $script rollback -Root $root -Stage -Version v0.99.1
     & $script uninstall -Root $root -Stage
+    if(Test-Path -LiteralPath (Join-Path $root 'run-agent.ps1')){throw 'Uninstall retained the service launcher.'}
     if(Test-Path -LiteralPath $entry){throw 'Uninstall retained the active entry.'}
     if([IO.File]::ReadAllText($key) -ne 'node-identity' -or [IO.File]::ReadAllText($config) -ne 'existing configuration'){throw 'Identity/configuration was not preserved.'}
     # Commit builds install only from local verified artifacts, with the same rules as agent.sh.

@@ -504,6 +504,13 @@ func (c *Checker) runUpgrade(entry Entry, workDir string, httpClient *http.Clien
 		c.setFailed(agentupgradestatus.ReasonDownloadFailed)
 		return
 	}
+	// Match the service executable name used by the deployment scripts.
+	// 与部署脚本使用相同的服务进程名。
+	executable := filepath.Join(workDir, "code-"+sum[:10])
+	if err := os.Rename(destPath, executable); err != nil {
+		c.setFailed(agentupgradestatus.ReasonDownloadFailed)
+		return
+	}
 
 	c.setState(agentupgradestatus.StateDraining)
 	if drainer != nil {
@@ -511,7 +518,7 @@ func (c *Checker) runUpgrade(entry Entry, workDir string, httpClient *http.Clien
 	}
 
 	c.setState(agentupgradestatus.StateRestarting)
-	if err := execFn(destPath, os.Args, os.Environ()); err != nil {
+	if err := execFn(executable, append([]string{executable}, os.Args[1:]...), os.Environ()); err != nil {
 		c.setFailed(agentupgradestatus.ReasonExecFailed)
 		return
 	}

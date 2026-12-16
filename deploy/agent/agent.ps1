@@ -178,6 +178,7 @@ try {
         'uninstall' {
             Stop-Agent
             if (!$Stage -and $null -ne (Get-AgentTask)) { (Connect-Scheduler).DeleteTask($taskName,0) }
+            if(Test-Path -LiteralPath $runner){Remove-Item -LiteralPath $runner}
             if(Test-Path -LiteralPath $entry){Remove-Item -LiteralPath $entry}
             Write-Output "Service removed. State, identities, CLI logins and releases retained at $Root";return
         }
@@ -232,6 +233,13 @@ try {
     if(!$Stage){[void](Invoke-Agent $candidate @('-config',$config,'-check-config'))}
     New-PrivateDirectory (Join-Path $Root 'releases');New-PrivateDirectory $releaseDir
     if(!(Test-Path -LiteralPath $retained)){Copy-Item -LiteralPath $candidate -Destination $retained}
+    $serviceName='code-'+$digests[0].Substring(0,10).ToLowerInvariant()+'.exe'
+    $serviceBinary=Join-Path $releaseDir $serviceName
+    if(!(Test-Path -LiteralPath $serviceBinary)){
+        [void](New-Item -ItemType HardLink -Path $serviceBinary -Target $retained)
+    } elseif ((Get-FileHash -LiteralPath $serviceBinary).Hash -ne $digests[0]){
+        throw 'Service binary does not match the verified release.'
+    }
     [IO.File]::WriteAllText((Join-Path $releaseDir 'SHA256SUMS.txt'),"$($digests[0])  $asset`n")
     if(Test-Path -LiteralPath $config){
         $backup=Join-Path $state 'backups';New-PrivateDirectory $backup
@@ -254,7 +262,7 @@ function Quote-Argument([string]$Value) {
     return '"'+[regex]::Replace([regex]::Replace($Value,'(\\*)"','$1$1\"'),'(\\+)$','$1$1')+'"'
 }
 $start=New-Object Diagnostics.ProcessStartInfo
-$start.FileName=Join-Path $root 'bin\7x-agent.exe'
+$start.FileName=Join-Path $root 'releases\__VERSION__\__SERVICE_NAME__'
 $start.UseShellExecute=$false;$start.CreateNoWindow=$true
 $start.WorkingDirectory=Join-Path $root 'state'
 $arguments=@('-config',(Join-Path $root 'state\agent.yaml'),'-log-file',(Join-Path $root 'state\logs\agent.log'))
@@ -263,6 +271,7 @@ $process=[Diagnostics.Process]::Start($start)
 $process.WaitForExit()
 exit $process.ExitCode
 '@
+    $runnerContent=$runnerContent.Replace('__VERSION__',$Version).Replace('__SERVICE_NAME__',$serviceName)
     Stop-Agent
     New-PrivateDirectory (Join-Path $Root 'bin');New-PrivateDirectory (Join-Path $state 'logs')
     # Replace only after the old executable has exited; retained releases are immutable.

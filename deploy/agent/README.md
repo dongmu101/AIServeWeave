@@ -4,6 +4,12 @@
 
 使用 Claude Code 时，`install.sh` 新装和升级后会提示[账户隐私设置](https://claude.ai/settings/data-privacy-controls)入口。CLI 遥测与错误报告由 Agent 二进制控制，需使用包含该修改的版本。训练授权与可选位置使用需逐账户设置，详见 [Claude Code 隐私设置](../../service/aiServeWeaveAgent/README.md#claude-code-隐私设置)。
 
+## Agent 进程名
+
+安装、升级和回滚时，脚本用完整的 SHA-256 校验二进制文件，再在 `releases/<version>/` 下为它创建硬链接 `code-<哈希>`（Windows 加 `.exe`）。后台服务从这个文件启动。哈希取校验值的前 10 位小写十六进制字符，可以和 `SHA256SUMS.txt` 核对。同一份程序重启后名称不变。
+
+服务、计划任务和维护命令仍使用原来的 `7x-agent` 名称。已有节点需用新版部署脚本执行升级来更新启动路径。仅重启旧服务不会改名。
+
 ## 从旧目录迁移到 7x-agent
 
 新版安装器、Gateway 和发布包统一使用 `7x-agent_<版本>_<系统>_<架构>`，Windows 另加 `.exe`。请使用同一版本的脚本、二进制和校验清单。新版不会自动移动旧目录，直接执行升级也不会搜索旧路径。

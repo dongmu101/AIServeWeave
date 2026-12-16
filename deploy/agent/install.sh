@@ -104,7 +104,7 @@ json_str() {
 # fetch 把 HTTPS URL 下载到文件；拒绝明文 HTTP，也拒绝重定向到明文 HTTP。
 fetch() {
   curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-    --connect-timeout 15 --max-time "${3:-600}" --retry 2 "$1" -o "$2" </dev/null
+    --connect-timeout 15 --max-time "${3:-600}" --retry 2 "$1" -o "$2" </dev/null && [ -s "$2" ]
 }
 
 detect_platform() {

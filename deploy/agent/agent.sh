@@ -290,6 +290,12 @@ if ! $stage;then run_agent "$candidate" -config "$config" -check-config;fi
 mkdir -p "$release_dir"
 if [ ! -f "$release_dir/$asset" ];then cp "$candidate" "$release_dir/$asset";fi
 chmod 755 "$release_dir/$asset"
+# Start the verified file under its content hash. Keep the release name for rollback.
+# 用内容哈希命名服务进程，保留发布文件名供回滚使用。
+service_binary=$release_dir/code-${actual:0:10}
+if [ ! "$service_binary" -ef "$release_dir/$asset" ];then
+  ln "$release_dir/$asset" "$service_binary"
+fi
 if [ "$goos" = linux ];then chmod 755 "$root" "$root/releases" "$release_dir";fi
 printf '%s  %s\n' "$expected" "$asset" >"$release_dir/SHA256SUMS.txt"
 if [ -f "$config" ];then
@@ -314,7 +320,7 @@ if [ "$goos" = linux ];then
     printf 'WorkingDirectory=%s\n' "${state//%/%%}"
     printf 'Environment=%s %s\n' "$(systemd_value "HOME=$user_home")" "$(systemd_value "PATH=$cli_path")"
     echo 'EnvironmentFile=-/etc/7x-agent/agent.env'
-    printf 'ExecStart=%s -config %s\n' "$(systemd_value "$entry")" "$(systemd_value "$config")"
+    printf 'ExecStart=%s -config %s\n' "$(systemd_value "$service_binary")" "$(systemd_value "$config")"
     printf 'ExecReload=%s -config %s -control reload\n' "$(systemd_value "$entry")" "$(systemd_value "$config")"
     # mixed: a stop signals the Agent only; CLIs serving in-flight requests keep running until it has drained.
     # mixed：停止时只通知 Agent；正在服务在途请求的 CLI 继续运行，直到 Agent 排空。
@@ -329,7 +335,7 @@ else
   {
     echo '<?xml version="1.0" encoding="UTF-8"?>';echo '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">';echo '<plist version="1.0"><dict>'
     echo '<key>Label</key><string>7x-agent</string><key>ProgramArguments</key><array>'
-    for arg in "$entry" -config "$config" -env-file "$root/environment.json" -log-file "$logdir/agent.log";do printf '<string>%s</string>\n' "$(xml_value "$arg")";done
+    for arg in "$service_binary" -config "$config" -env-file "$root/environment.json" -log-file "$logdir/agent.log";do printf '<string>%s</string>\n' "$(xml_value "$arg")";done
     echo '</array><key>EnvironmentVariables</key><dict>'
     printf '<key>HOME</key><string>%s</string><key>PATH</key><string>%s</string>\n' "$(xml_value "$user_home")" "$(xml_value "$cli_path")"
     echo '</dict><key>RunAtLoad</key><true/><key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict><key>ThrottleInterval</key><integer>15</integer><key>ExitTimeOut</key><integer>25</integer><key>ProcessType</key><string>Standard</string></dict></plist>'
