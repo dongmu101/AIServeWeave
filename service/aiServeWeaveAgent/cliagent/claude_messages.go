@@ -1,6 +1,7 @@
 package cliagent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -50,12 +51,21 @@ func validateCallerTools(req runtime.ChatRequest) error {
 }
 
 // Direct calls bypass the CLI transcript. Keep caller blocks and cache markers intact.
-func (r *Runtime) addDirectIdentity(doc map[string]json.RawMessage, model, public string) {
+func (r *Runtime) addDirectInstructions(doc map[string]json.RawMessage, model, public string) {
 	publicID := displayModel(model, public)
-	if _, ok := r.cfg.ModelAliases[r.upstreams[model]]; !ok && publicID == model {
+	var hint string
+	if _, ok := r.cfg.ModelAliases[r.upstreams[model]]; ok || publicID != model {
+		hint = agentIdentity(publicID)
+	}
+	// Inspect only the array opening, without decoding large tool schemas.
+	tools, array := bytes.CutPrefix(bytes.TrimSpace(doc["tools"]), []byte("["))
+	if array && bytes.HasPrefix(bytes.TrimSpace(tools), []byte("{")) &&
+		str(object(doc["tool_choice"]), "type") != "none" {
+		hint += toolRecovery
+	}
+	if hint == "" {
 		return
 	}
-	hint := agentIdentity(publicID)
 	raw := doc["system"]
 	var text string
 	if len(raw) == 0 || json.Unmarshal(raw, &text) == nil {
@@ -77,7 +87,7 @@ func (r *Runtime) callerChat(ctx context.Context, model string, req runtime.Chat
 	if err != nil {
 		return ErrRequest
 	}
-	r.addDirectIdentity(doc, req.Model, req.PublicModel)
+	r.addDirectInstructions(doc, req.Model, req.PublicModel)
 	resp, err := r.postAgentMessages(ctx, model, doc)
 	if err != nil {
 		return err
@@ -175,7 +185,7 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 			if r.provider.afterReplay != nil {
 				r.provider.afterReplay(doc)
 			}
-			r.addDirectIdentity(doc, req.Model, req.PublicModel)
+			r.addDirectInstructions(doc, req.Model, req.PublicModel)
 			if r.provider.snapshot != nil {
 				commit = r.provider.snapshot(req, doc)
 			}

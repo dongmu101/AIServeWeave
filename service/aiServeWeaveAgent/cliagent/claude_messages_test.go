@@ -72,8 +72,8 @@ func TestAgentCallerTools(t *testing.T) {
 	r := agentRuntime(t, func(w http.ResponseWriter, req *http.Request) {
 		raw, _ := io.ReadAll(req.Body)
 		body := object(raw)
-		if !strings.Contains(string(body["system"]), agentAlias) || str(body, "model") != "deepseek-flash" {
-			t.Error("missing caller-tool alias or changed upstream model")
+		if !strings.Contains(string(body["system"]), agentAlias) || str(body, "model") != "deepseek-flash" || strings.Count(str(body, "system"), toolRecovery) != 1 {
+			t.Error("missing caller-tool instructions or changed upstream model")
 		}
 		if str(object(body["tool_choice"]), "name") != "Bash" || str(object(body["tool_choice"]), "type") != "tool" || string(body["max_tokens"]) != "200" || !strings.Contains(string(raw), "doc.txt") {
 			t.Error("tool choice, limit or file lost")
@@ -180,11 +180,11 @@ func TestDirectIdentityPreservesSystemBlocks(t *testing.T) {
 	r := agentRuntime(t, func(http.ResponseWriter, *http.Request) { t.Error("unexpected network request") })
 	raw := json.RawMessage(`[{"type":"text","text":"caller","cache_control":{"type":"ephemeral"}}]`)
 	doc := map[string]json.RawMessage{"system": raw}
-	r.addDirectIdentity(doc, "deepseek-v4-pro-agent", "")
+	r.addDirectInstructions(doc, "deepseek-v4-pro-agent", "")
 	if string(doc["system"]) != string(raw) {
 		t.Fatal("changed system without an explicit alias")
 	}
-	r.addDirectIdentity(doc, agentAlias, "")
+	r.addDirectInstructions(doc, agentAlias, "")
 	var blocks []json.RawMessage
 	if json.Unmarshal(doc["system"], &blocks) != nil || len(blocks) != 2 || string(blocks[0]) != string(raw[1:len(raw)-1]) || !strings.Contains(string(blocks[1]), agentAlias) || strings.Contains(string(blocks[1]), "Claude Code") {
 		t.Fatal("incorrect direct identity or modified caller block")
@@ -254,7 +254,7 @@ func TestAgentMessagesSafeguards(t *testing.T) {
 			"data: "+`{"type":"message_stop"}`+"\n\n")
 	})
 	r.models = map[string]bool{agentAlias: true}
-	req := runtime.MessagesRequest{TenantID: "t", KeyID: "k", Model: agentAlias, BetaFeatures: "test", JSON: json.RawMessage(`{"max_tokens":10,"messages":[{"role":"user","content":"hi"}],"safeguards":` + policy + `}`)}
+	req := runtime.MessagesRequest{TenantID: "t", KeyID: "k", Model: agentAlias, BetaFeatures: "test", JSON: json.RawMessage(`{"max_tokens":10,"messages":[{"role":"user","content":"hi"}],"tools":[{"name":"Read","input_schema":{"type":"object"}}],"safeguards":` + policy + `}`)}
 	if r.capabilities().Require(runtime.CapabilityMessagesSafeguards) == nil {
 		t.Fatal("unexpected default support")
 	}
@@ -392,5 +392,54 @@ func TestAgentNativeToolHistoryRejection(t *testing.T) {
 				t.Fatalf("want safe %s, got %v", tc.want, err)
 			}
 		})
+	}
+}
+
+func TestAgentRecoveryInstructions(t *testing.T) {
+	r := agentRuntime(t, func(w http.ResponseWriter, req *http.Request) {
+		raw, _ := io.ReadAll(req.Body)
+		doc := object(raw)
+		var system []map[string]json.RawMessage
+		if json.Unmarshal(doc["system"], &system) != nil || len(system) != 2 ||
+			str(system[0], "text") != "Never retry." || system[0]["cache_control"] == nil ||
+			str(system[1], "text") != toolRecovery {
+			t.Errorf("expected original system and recovery guidance without identity: %s", doc["system"])
+		}
+		writeAgentSSE(w, 3)
+	})
+	const model = "deepseek-v4-pro-agent"
+	r.models = map[string]bool{model: true}
+	req := runtime.MessagesRequest{Native: true, KeyID: "key", TenantID: "tenant", Model: model, JSON: json.RawMessage(`{
+		"max_tokens":128,"system":[{"type":"text","text":"Never retry.","cache_control":{"type":"ephemeral"}}],
+		"tools":[{"name":"Lookup","input_schema":{"type":"object"}}],
+		"messages":[{"role":"user","content":"lookup"}]}`)}
+	stream, err := r.Messages(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	for {
+		_, err = stream.Recv()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, input := range []string{`{}`, `{"tools":[]}`, `{"tools":[{"name":"Read"}],"tool_choice":{"type":"none"}}`} {
+		doc := object([]byte(input))
+		r.addDirectInstructions(doc, model, "")
+		if doc["system"] != nil {
+			t.Errorf("unexpected instructions for %s", input)
+		}
+	}
+	for _, enabled := range []bool{false, true} {
+		spec := *r.spec
+		spec.WorkspaceTools = enabled
+		prompt, err := buildPrompt(&spec, chatRequest(agentAlias, "check"), antigravityOutput{})
+		if err != nil || strings.Contains(prompt, toolRecovery) != enabled {
+			t.Errorf("workspace tools=%v: %v, %s", enabled, err, prompt)
+		}
 	}
 }

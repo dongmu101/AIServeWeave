@@ -40,6 +40,15 @@ func displayModel(model, public string) string {
 	return ""
 }
 
+// Keep this prefix stable across tool rounds. Only the tool executor can
+// determine whether an operation actually took effect.
+const toolRecovery = "Follow caller instructions, including retry limits, permissions and exact output format. " +
+	"If a safe read-only tool returns a transient error (e.g. temporary service unavailable), call it again once with the same arguments before answering, unless prohibited. Do not retry it again. " +
+	"If a write times out, check its status before acting. Never repeat a write with an unknown outcome. " +
+	"On edit conflicts, reread the latest file and preserve other changes. " +
+	"Use errors to adjust your approach. After a fix, rerun the failing check when allowed. " +
+	"Stop on denied access or exhausted options and report blockers honestly."
+
 func agentIdentity(publicID string) string {
 	if publicID == "" {
 		return "For questions about the public model ID, refer to the model selected in the client. Omit unsolicited implementation details. "
@@ -149,6 +158,9 @@ func buildPrompt(spec *cliSpec, req runtime.ChatRequest, turn antigravityOutput)
 		prompt = "You are answering through the AIServeWeave " + spec.Label + " CLI adapter. "
 	}
 	if spec.WorkspaceTools {
+		if spec.Kind == runtime.KindClaudeCodeAgent {
+			prompt += toolRecovery + " "
+		}
 		prompt += "Use the available workspace tools and skills when helpful. Include findings and any changes in your final answer. "
 	} else {
 		prompt += "Do not use tools, read or write files, browse, or run commands. "
