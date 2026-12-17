@@ -85,6 +85,7 @@ type UsageRecord struct {
 	// NodeID 是服务该请求的节点，没有则为空。控制面不对商户自有节点以及运维设为免费的
 	// 平台节点计费。
 	NodeID        string
+	CachePrefix   int32
 	ClaudeAgentID string
 	// KeyID is the API key that made the request, so the control plane can
 	// attribute usage to a key and to the user who created it. It is empty

@@ -399,11 +399,13 @@ message MessagesRequest {
   repeated UpstreamHeader anthropic_headers = 8;
   // Gateway catalogue ID for display only. Never selects a runtime or upstream.
   string public_model = 9;
+  bytes cache_session = 10; // SHA-256 session digest, never sent upstream.
 }
 
 // MessagesEvent contains exactly one bounded native SSE data document.
 message MessagesEvent {
   bytes event_json = 1;
+  sint32 cache_prefix = 3; // Internal comparison code on message_stop only.
   // upstream_headers is set on a stream's first event only: the response
   // headers of the native upstream call the Agent captured below the CLI,
   // filtered by runtime.SanitizeUpstreamHeader on both ends. It is the one

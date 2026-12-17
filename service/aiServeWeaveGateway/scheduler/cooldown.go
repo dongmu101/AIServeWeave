@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"hash/fnv"
 
@@ -82,7 +83,21 @@ func WithSessionKey(ctx context.Context, key string) context.Context {
 	}
 	h := fnv.New64a()
 	h.Write([]byte(key))
-	return context.WithValue(ctx, sessionKeyContext{}, h.Sum64())
+	return context.WithValue(ctx, sessionKeyContext{}, sessionHashes{h.Sum64(), sha256.Sum256([]byte(key))})
+}
+
+type sessionHashes struct {
+	route  uint64
+	digest [32]byte
+}
+
+// CacheSession returns a non-routing digest for private prefix comparisons.
+func CacheSession(ctx context.Context) []byte {
+	key, ok := ctx.Value(sessionKeyContext{}).(sessionHashes)
+	if !ok {
+		return nil
+	}
+	return key.digest[:]
 }
 
 // sessionAffinity returns the affinity of the session key on ctx, or the zero
@@ -93,11 +108,11 @@ func (s *Scheduler) sessionAffinity(ctx context.Context) affinity {
 	if !s.sessionAffinityOn {
 		return affinity{}
 	}
-	hash, ok := ctx.Value(sessionKeyContext{}).(uint64)
+	hash, ok := ctx.Value(sessionKeyContext{}).(sessionHashes)
 	if !ok {
 		return affinity{}
 	}
-	return affinity{hash: hash, ok: true, session: true}
+	return affinity{hash: hash.route, ok: true, session: true}
 }
 
 // A different Gateway may learn about an existing hold only at the Agent.

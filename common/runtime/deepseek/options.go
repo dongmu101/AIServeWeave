@@ -10,8 +10,9 @@ import (
 )
 
 type Options struct {
-	Thinking       string `yaml:"thinking,omitempty"`
-	ToolContinuity bool   `yaml:"tool_continuity,omitempty"`
+	Cache          CacheOptions `yaml:"cache,omitempty"`
+	Thinking       string       `yaml:"thinking,omitempty"`
+	ToolContinuity bool         `yaml:"tool_continuity,omitempty"`
 }
 
 func Matches(base string) bool {
@@ -42,9 +43,14 @@ func hasPolicy(doc object) bool {
 	return json.Unmarshal(raw, &policies) != nil || len(policies) > 0
 }
 
-// Auto only handles simple greetings. Explicit caller settings, structured
-// input, tool use and longer conversations retain the provider's defaults.
 func (o Options) Apply(doc map[string]json.RawMessage) {
+	o.ApplyThinking(doc)
+	o.Cache.Prepare(doc)
+}
+
+// ApplyThinking runs before private replay so a forced policy takes
+// precedence over a caller's original setting.
+func (o Options) ApplyThinking(doc map[string]json.RawMessage) {
 	mode := o.Thinking
 	if mode == "" || mode == "passthrough" || hasPolicy(doc) {
 		return

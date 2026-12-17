@@ -49,6 +49,7 @@ func MessagesSafeguardsEnabled(raw json.RawMessage) (bool, error) {
 // JSON contains inference semantics only; URL, headers, credentials and CLI settings are forbidden.
 // JSON 仅含推理语义，不接受 URL、请求头、凭据或 CLI 设置。
 type MessagesRequest struct {
+	CacheSession []byte `json:"-"`
 	// PublicModel is the Gateway catalogue ID for display only. Model selects the runtime model.
 	PublicModel string `json:"-"`
 	Model       string
@@ -177,8 +178,9 @@ type MessagesTokenCounter interface {
 // Header 只在流的首个事件上设置，且仅当 Agent 截获到产生它的上游响应时设置：该响应经
 // SanitizeUpstreamHeader 处理后的响应头，供 Gateway 在正文之前发送。
 type MessagesEvent struct {
-	JSON   json.RawMessage
-	Header http.Header
+	CachePrefix int32 `json:"-"`
+	JSON        json.RawMessage
+	Header      http.Header
 }
 
 // MergeMessagesResponseDelta retains native response extensions during JSON aggregation.

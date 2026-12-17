@@ -2598,6 +2598,7 @@ type MessagesRequest struct {
 	AnthropicHeaders []*UpstreamHeader `protobuf:"bytes,8,rep,name=anthropic_headers,json=anthropicHeaders,proto3" json:"anthropic_headers,omitempty"`
 	// Gateway catalogue ID for display only. Never selects a runtime or upstream.
 	PublicModel   string `protobuf:"bytes,9,opt,name=public_model,json=publicModel,proto3" json:"public_model,omitempty"`
+	CacheSession  []byte `protobuf:"bytes,10,opt,name=cache_session,json=cacheSession,proto3" json:"cache_session,omitempty"` // SHA-256 session digest, never sent upstream.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2695,10 +2696,18 @@ func (x *MessagesRequest) GetPublicModel() string {
 	return ""
 }
 
+func (x *MessagesRequest) GetCacheSession() []byte {
+	if x != nil {
+		return x.CacheSession
+	}
+	return nil
+}
+
 // MessagesEvent contains exactly one bounded native SSE data document.
 type MessagesEvent struct {
-	state     protoimpl.MessageState `protogen:"open.v1"`
-	EventJson []byte                 `protobuf:"bytes,1,opt,name=event_json,json=eventJson,proto3" json:"event_json,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	EventJson   []byte                 `protobuf:"bytes,1,opt,name=event_json,json=eventJson,proto3" json:"event_json,omitempty"`
+	CachePrefix int32                  `protobuf:"zigzag32,3,opt,name=cache_prefix,json=cachePrefix,proto3" json:"cache_prefix,omitempty"` // Internal comparison code on message_stop only.
 	// upstream_headers is set on a stream's first event only: the response
 	// headers of the native upstream call the Agent captured below the CLI,
 	// filtered by runtime.SanitizeUpstreamHeader on both ends. It is the one
@@ -2745,6 +2754,13 @@ func (x *MessagesEvent) GetEventJson() []byte {
 		return x.EventJson
 	}
 	return nil
+}
+
+func (x *MessagesEvent) GetCachePrefix() int32 {
+	if x != nil {
+		return x.CachePrefix
+	}
+	return 0
 }
 
 func (x *MessagesEvent) GetUpstreamHeaders() []*UpstreamHeader {
@@ -9883,7 +9899,7 @@ const file_api_proto_tunnel_v1_tunnel_proto_rawDesc = "" +
 	"\n" +
 	"TraceEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc9\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xee\x02\n" +
 	"\x0fMessagesRequest\x12\x14\n" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x1b\n" +
 	"\ttenant_id\x18\x02 \x01(\tR\btenantId\x12\x15\n" +
@@ -9894,10 +9910,13 @@ const file_api_proto_tunnel_v1_tunnel_proto_rawDesc = "" +
 	"\rbeta_features\x18\x06 \x01(\tR\fbetaFeatures\x12\x16\n" +
 	"\x06native\x18\a \x01(\bR\x06native\x12F\n" +
 	"\x11anthropic_headers\x18\b \x03(\v2\x19.tunnel.v1.UpstreamHeaderR\x10anthropicHeaders\x12!\n" +
-	"\fpublic_model\x18\t \x01(\tR\vpublicModel\"t\n" +
+	"\fpublic_model\x18\t \x01(\tR\vpublicModel\x12#\n" +
+	"\rcache_session\x18\n" +
+	" \x01(\fR\fcacheSession\"\x97\x01\n" +
 	"\rMessagesEvent\x12\x1d\n" +
 	"\n" +
-	"event_json\x18\x01 \x01(\fR\teventJson\x12D\n" +
+	"event_json\x18\x01 \x01(\fR\teventJson\x12!\n" +
+	"\fcache_prefix\x18\x03 \x01(\x11R\vcachePrefix\x12D\n" +
 	"\x10upstream_headers\x18\x02 \x03(\v2\x19.tunnel.v1.UpstreamHeaderR\x0fupstreamHeaders\"<\n" +
 	"\x0eUpstreamHeader\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +

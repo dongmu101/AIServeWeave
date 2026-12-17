@@ -48,6 +48,14 @@ type usageSummaryRow struct {
 	TotalTokens         int64     `gorm:"column:total_tokens"`
 	RequestCount        int64     `gorm:"column:request_count"`
 	LastUsedAt          time.Time `gorm:"column:last_used_at"`
+	CacheSamples        int64
+	SystemChanges       int64
+	ToolChanges         int64
+	HistoryChanges      int64
+	ColdPrefixes        int64
+	SavingsRequests     int64
+	CacheSavingsMicro   int64
+	CacheMissCostMicro  int64
 	UpstreamCostMicro   int64
 	MatchedRevenueMicro int64
 	CostedRequests      int64
@@ -90,6 +98,14 @@ func (s *Store) SummarizeUsage(ctx context.Context, filter store.UsageRecordFilt
 			"COUNT(*) AS request_count, " +
 			"SUM(cache_read_tokens) AS cache_read_tokens, " +
 			"SUM(cache_write_tokens) AS cache_write_tokens, " +
+			"SUM(CASE WHEN cache_prefix <> 0 THEN 1 ELSE 0 END) AS cache_samples, " +
+			"SUM(CASE WHEN cache_prefix = -4 THEN 1 ELSE 0 END) AS system_changes, " +
+			"SUM(CASE WHEN cache_prefix = -5 THEN 1 ELSE 0 END) AS tool_changes, " +
+			"SUM(CASE WHEN cache_prefix > 0 THEN 1 ELSE 0 END) AS history_changes, " +
+			"SUM(CASE WHEN cache_prefix = -1 THEN 1 ELSE 0 END) AS cold_prefixes, " +
+			"SUM(CASE WHEN cache_savings_micro IS NOT NULL THEN 1 ELSE 0 END) AS savings_requests, " +
+			"COALESCE(SUM(cache_savings_micro),0) AS cache_savings_micro, " +
+			"COALESCE(SUM(cache_miss_cost_micro),0) AS cache_miss_cost_micro, " +
 			"COUNT(upstream_cost_micro) AS costed_requests, " +
 			"COALESCE(SUM(upstream_cost_micro),0) AS upstream_cost_micro, " +
 			"SUM(CASE WHEN upstream_cost_micro IS NOT NULL AND charged THEN cost_micro ELSE 0 END) AS matched_revenue_micro, " +
@@ -104,7 +120,15 @@ func (s *Store) SummarizeUsage(ctx context.Context, filter store.UsageRecordFilt
 			TenantID: r.TenantID, UserID: r.UserID, KeyID: r.KeyID, Model: r.Model,
 			PromptTokens: r.PromptTokens, CompletionTokens: r.CompletionTokens,
 			TotalTokens: r.TotalTokens, RequestCount: r.RequestCount, LastUsedAt: r.LastUsedAt,
-			UpstreamCostMicro: r.UpstreamCostMicro, MatchedRevenueMicro: r.MatchedRevenueMicro, CostedRequests: r.CostedRequests,
+			CacheSamples:       r.CacheSamples,
+			SystemChanges:      r.SystemChanges,
+			ToolChanges:        r.ToolChanges,
+			HistoryChanges:     r.HistoryChanges,
+			ColdPrefixes:       r.ColdPrefixes,
+			SavingsRequests:    r.SavingsRequests,
+			CacheSavingsMicro:  r.CacheSavingsMicro,
+			CacheMissCostMicro: r.CacheMissCostMicro,
+			UpstreamCostMicro:  r.UpstreamCostMicro, MatchedRevenueMicro: r.MatchedRevenueMicro, CostedRequests: r.CostedRequests,
 			CacheReadTokens: r.CacheReadTokens, CacheWriteTokens: r.CacheWriteTokens, CostMicro: r.CostMicro,
 		}
 	}

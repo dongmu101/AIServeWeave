@@ -230,6 +230,20 @@ function UsageBody({ summary, tenantId, onTenant: setTenantId, tab, onTab: setTa
         </> : null}
       </div>
 
+      {totals.prefix || (billing && totals.savings) ? (
+        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+          {totals.prefix ? <Card size="sm" className="gap-2 px-4 md:col-span-2">
+            <div className="text-sm font-medium">{t("operator.prefixReport")} · {totals.prefix.count.toLocaleString(locale)}</div>
+            <PrefixReport prefix={totals.prefix} locale={locale} />
+          </Card> : null}
+          {billing && totals.savings ? <>
+            <Tile label={t("operator.cacheSaved")} value={formatCredits(totals.savings.saved, locale)}
+              notes={[t("operator.savingsCount") + " " + totals.savings.count.toLocaleString(locale)]} />
+            <Tile label={t("operator.missCost")} value={formatCredits(totals.savings.miss, locale)} />
+          </> : null}
+        </div>
+      ) : null}
+
       <Tabs value={shownTab} onValueChange={(next) => { if (next === "tenant" || next === "model") setTab(next); }} className="gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <TabsList className="h-auto! flex-wrap justify-start">
@@ -365,6 +379,8 @@ function UsageTable({ heading, groups, totals, billing, locale, name }: {
             {billing ? <>
               <TableHead className="text-right"><Message id="operator.costedRequests" /></TableHead>
               <TableHead className="text-right"><Message id="operator.upstreamCost" /></TableHead>
+              <TableHead className="text-right"><Message id="operator.cacheSaved" /></TableHead>
+              <TableHead className="text-right"><Message id="operator.missCost" /></TableHead>
               <TableHead className="pr-4 text-right"><Message id="operator.grossProfit" /></TableHead>
             </> : null}
           </TableRow>
@@ -397,12 +413,31 @@ function hitRate(totals: UsageTotals, locale: Locale) {
   return rate === null ? "—" : new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 2 }).format(rate);
 }
 
+function PrefixReport({ prefix, locale }: { prefix: NonNullable<UsageTotals["prefix"]>; locale: Locale }) {
+  const { t } = useI18n();
+  const kept = prefix.count - prefix.cold - prefix.system - prefix.tools - prefix.history;
+  return (
+    <div className="flex max-w-lg flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
+      <span>{t("operator.prefixKept")} {kept.toLocaleString(locale)}</span>
+      <span>{t("operator.noBaseline")} {prefix.cold.toLocaleString(locale)}</span>
+      <span>{t("operator.systemChanged")} {prefix.system.toLocaleString(locale)}</span>
+      <span>{t("operator.toolsChanged")} {prefix.tools.toLocaleString(locale)}</span>
+      <span>{t("operator.historyChanged")} {prefix.history.toLocaleString(locale)}</span>
+    </div>
+  );
+}
+
 function NumberCells({ totals, billing, locale }: { totals: UsageTotals; billing: boolean; locale: Locale }) {
   return (
     <>
       <TableCell className="text-right tabular-nums">{totals.promptTokens.toLocaleString(locale)}</TableCell>
       <TableCell className="text-right text-muted-foreground tabular-nums">{totals.cacheReadTokens.toLocaleString(locale)}</TableCell>
-      <TableCell className="text-right tabular-nums">{hitRate(totals, locale)}</TableCell>
+      <TableCell className="text-right tabular-nums">{totals.prefix ? (
+        <details>
+          <summary className="cursor-pointer">{hitRate(totals, locale)}</summary>
+          <PrefixReport prefix={totals.prefix} locale={locale} />
+        </details>
+      ) : hitRate(totals, locale)}</TableCell>
       <TableCell className="text-right text-muted-foreground tabular-nums">{totals.cacheWriteTokens.toLocaleString(locale)}</TableCell>
       <TableCell className="text-right tabular-nums">{totals.completionTokens.toLocaleString(locale)}</TableCell>
       <TableCell className="text-right font-medium tabular-nums">{totals.totalTokens.toLocaleString(locale)}</TableCell>
@@ -411,6 +446,8 @@ function NumberCells({ totals, billing, locale }: { totals: UsageTotals; billing
       {billing ? <>
         <TableCell className="text-right tabular-nums">{(totals.purchase?.count ?? 0).toLocaleString(locale)}</TableCell>
         <TableCell className="text-right font-mono">{totals.purchase ? formatCredits(totals.purchase.cost, locale) : "—"}</TableCell>
+        <TableCell className="text-right font-mono">{totals.savings ? formatCredits(totals.savings.saved, locale) : "—"}</TableCell>
+        <TableCell className="text-right font-mono">{totals.savings ? formatCredits(totals.savings.miss, locale) : "—"}</TableCell>
         <TableCell className="pr-4 text-right font-mono">{totals.purchase ? formatCredits(totals.purchase.profit, locale) : "—"}</TableCell>
       </> : null}
     </>

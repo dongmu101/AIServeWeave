@@ -143,7 +143,7 @@ func TestAgentDocumentBlocks(t *testing.T) {
 	r.provider = providerFor(r.cfg)
 	doc := map[string]json.RawMessage{}
 	msg := json.RawMessage(`{"role":"user","content":[{"type":"tool_result","tool_use_id":"id1","content":[{"type":"document","source":{"type":"base64","media_type":"text/plain","data":"aGk="},"cache_control":{"type":"ephemeral"}}]},{"type":"image","source":{"type":"file","file_id":"img"}}]}`)
-	if err := r.nativeDocuments(context.Background(), []json.RawMessage{msg}, doc); err != nil {
+	if err := r.nativeDocuments(context.Background(), runtime.MessagesRequest{}, []json.RawMessage{msg}, doc); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"id1", "ephemeral", "hi", "file_id"} {

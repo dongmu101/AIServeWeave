@@ -11,22 +11,25 @@ import "time"
 // 中的一次请求。费用字段只在开启计费时出现；TenantID 与价目表条目只在运维端点出现。见
 // .scratch/token-pricing/spec.md「API」。
 type UsageRecordResponse struct {
-	RequestID         string            `json:"request_id"`
-	TenantID          string            `json:"tenant_id,omitempty"`
-	CreatedAt         time.Time         `json:"created_at"`
-	Model             string            `json:"model"`
-	Endpoint          string            `json:"endpoint"`
-	KeyID             string            `json:"key_id,omitempty"`
-	UserID            string            `json:"user_id,omitempty"`
-	PromptTokens      int64             `json:"prompt_tokens"`
-	CompletionTokens  int64             `json:"completion_tokens"`
-	TotalTokens       int64             `json:"total_tokens"`
-	UpstreamCostMicro *int64            `json:"upstream_cost_micro,omitempty"`
-	GrossProfitMicro  *int64            `json:"gross_profit_micro,omitempty"`
-	CacheReadTokens   int64             `json:"cache_read_tokens"`
-	CacheWriteTokens  int64             `json:"cache_write_tokens"`
-	Meters            []UsageMeterLine  `json:"meters"`
-	Attributes        map[string]string `json:"attributes,omitempty"`
+	RequestID          string            `json:"request_id"`
+	TenantID           string            `json:"tenant_id,omitempty"`
+	CreatedAt          time.Time         `json:"created_at"`
+	Model              string            `json:"model"`
+	Endpoint           string            `json:"endpoint"`
+	KeyID              string            `json:"key_id,omitempty"`
+	UserID             string            `json:"user_id,omitempty"`
+	PromptTokens       int64             `json:"prompt_tokens"`
+	CompletionTokens   int64             `json:"completion_tokens"`
+	TotalTokens        int64             `json:"total_tokens"`
+	CachePrefix        int32             `json:"cache_prefix,omitempty"`
+	CacheSavingsMicro  *int64            `json:"cache_savings_micro,omitempty"`
+	CacheMissCostMicro *int64            `json:"cache_miss_cost_micro,omitempty"`
+	UpstreamCostMicro  *int64            `json:"upstream_cost_micro,omitempty"`
+	GrossProfitMicro   *int64            `json:"gross_profit_micro,omitempty"`
+	CacheReadTokens    int64             `json:"cache_read_tokens"`
+	CacheWriteTokens   int64             `json:"cache_write_tokens"`
+	Meters             []UsageMeterLine  `json:"meters"`
+	Attributes         map[string]string `json:"attributes,omitempty"`
 	// Adjusted is set when the reported counts were inconsistent and a
 	// parent meter was raised to its children's sum.
 	// Adjusted 在上报计数不一致、父项被提高到子项之和时设置。

@@ -52,3 +52,13 @@ test("weighted cache hit rate and profit only cover priced purchases", () => {
   assert.equal(cacheHitRate(usageTotals([])), null);
   assert.deepEqual(totals.purchase, { count: 2, cost: 6, profit: -1 });
 });
+
+test("prefix samples and negative savings remain distinct from missing data", () => {
+  const totals = usageTotals(parseUsageSummary({ items: [
+    row("a", "m", 20, { cache_samples: 1, cold_prefixes: 1 }),
+    row("b", "m", 40, { cache_samples: 1, tool_changes: 1, savings_requests: 1, cache_savings_micro: -20, cache_miss_cost_micro: 5 }),
+    row("b", "n", 30),
+  ] }).items);
+  assert.deepEqual(totals.prefix, { count: 2, cold: 1, system: 0, tools: 1, history: 0 });
+  assert.deepEqual(totals.savings, { count: 1, saved: -20, miss: 5 });
+});

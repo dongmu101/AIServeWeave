@@ -2,7 +2,7 @@
 
 ## 升级顺序
 
-先升级 ControlPlane，确认用量库已完成 MySQL 或 PostgreSQL 的 `0009_upstream_cost.sql` 迁移，再升级 Gateway 和 Console。新版 Gateway 仅为 `claude_code_agent` 在内部用量上报中附带运行时 ID `claude_agent_id`，旧控制面可能拒收新字段。Agent 的 DeepSeek 选项可独立升级。旧用量不回填。
+先升级 ControlPlane，确认用量库已完成 MySQL 或 PostgreSQL 的 `0009_upstream_cost.sql` 和 `0010_cache_metrics.sql` 迁移，再升级 Gateway 和 Console。新版 Gateway 仅为 `claude_code_agent` 在内部用量上报中附带运行时 ID `claude_agent_id`，旧控制面可能拒收新字段。Agent 的 DeepSeek 选项可独立升级。前缀诊断需要同时升级 Agent 和 Gateway。旧用量不回填。
 
 ## Agent 的 DeepSeek 配置
 
@@ -13,6 +13,14 @@ base_url: https://api.deepseek.com/anthropic
 deepseek:
   thinking: passthrough
   tool_continuity: true
+  cache:
+    enabled: true
+    diagnostics: true
+    stable_system: true
+    stable_tools: true
+    stable_history: true
+    reuse_documents: true
+    compact_tool_results: false
 ```
 
 只有 DeepSeek 官方 Anthropic 端点加载该适配器。其他厂商和自建代理请省略整个 `deepseek` 段，显式设置非默认选项会触发配置校验错误。协议相同或公开模型同名均不会启用适配器。带有效 `safeguards` 的请求跳过思考改写与续接，配置不会赋予节点安全检查能力。
@@ -27,6 +35,23 @@ deepseek:
 `tool_continuity` 默认关闭。开启后，原生 Messages 在工具调用后暂存私有思考块及签名，仅在后续工具结果匹配时补回上游请求。按运行时、租户、密钥 ID、模型、用户历史摘要和工具调用顺序匹配。缺少身份、已关闭思考或调用者已提供思考块时不补回。Chat 和 Responses 不使用此缓存。
 
 每个运行时最多保存 64 条，每轮上限 128 KiB，10 分钟过期。仅保存在进程内存中，不写盘、不返回客户端。重启、切换节点或历史变化可能无法续接。续接用于保持工具上下文，可能增加输入量。上线前请用实际工具链验证。参见 [DeepSeek Anthropic 兼容说明](https://api-docs.deepseek.com/zh-cn/guides/anthropic_api/)。
+
+## 提高前缀复用率
+
+DeepSeek 的[上下文缓存](https://api-docs.deepseek.com/zh-cn/guides/kv_cache/)由上游自动管理。`deepseek.cache.enabled` 仅控制本地优化，省略时关闭。子开关也默认关闭。建议先只开启 `enabled` 和 `diagnostics` 采集基线，再按变化来源逐项打开优化。所有开关均跳过带有效 safeguards 的请求。
+
+| 子开关 | 作用和边界 |
+| --- | --- |
+| stable_system | 把纯字符串变成文本块，统一 JSON 对象字段顺序。保留指令、动态文字和已有块的顺序。调用方应避免把时间戳和随机 ID 插在系统提示开头 |
+| stable_tools | 按名称排序自定义工具并规范参数对象字段顺序。含重名、特殊工具、缺少 schema 或工具级缓存标记时整组跳过。依赖工具排列顺序时关闭 |
+| stable_history | 统一历史消息的 JSON 对象字段顺序，保留数组顺序、文本和数字精度。工具输入依赖对象键顺序时关闭 |
+| reuse_documents | 在原生 Messages 中复用相同内嵌 base64 文档的转换结果，包括 PDF 生成的页面图片。原生图片本来直接透传。按运行时、租户和密钥 ID 隔离，最多 32 份，估算载荷总计 16 MiB，每份保留 5 分钟。转换结果含原文，限进程内存，关闭运行时清空。敏感文档可关闭 |
+| compact_tool_results | 单次请求内重复的成功纯文本工具结果达到 4096 字节时保留第一次原文，用向前引用代替后续副本。跳过错误、混合媒体和带缓存标记的结果。不改用户正文，不调用摘要模型。可能影响模型引用工具结果，建议先小流量验证 |
+| diagnostics | 原生 Messages 比较本运行时相同租户、密钥、模型和会话的上一次完成请求。按系统、工具、消息顺序记录第一处变化。最多 128 个会话，每个最多 2048 条消息，只保留摘要，30 分钟后视为无基线 |
+
+Gateway 默认开启 `-session-affinity`。优先使用明确的会话标识，如 `X-Claude-Code-Session-Id`。未提供标识且首条为用户消息的无安全策略原生 Messages 使用租户、调用身份、公开模型和首条内容摘要作为路由提示。相同开场白可能合并诊断基线，请尽量提供独立会话 ID。相同会话对同优先级模型按权重稳定选取，仍按授权、可用性、负载和冷却规则切换。权重按会话分配，单个长会话的请求量可能偏向一个上游。关闭会话亲和后恢复逐次抽选。
+
+前缀比较只使用应用本地配置后准备发送的 system、tools、messages。输入只是追加时计入前缀保持一致。上游淘汰、模型切换、分词和其他参数都可能让实际命中率不同。比较前后请使用同模型、相近任务和相同时间跨度，并同时观察总输入、命中率及采购成本。
 
 ## ControlPlane 的采购价
 
@@ -53,3 +78,17 @@ Billing:
 可按时间、租户和模型查看。缓存命中率为缓存读取 token 总量除以含缓存的输入 token 总量，输入为零时显示「—」。比较同类请求的输入、输出、缓存读写与成本，避免将命中率直接当作节省比例。
 
 开启计费时，`/operator/v1/usage/records` 与 `/operator/v1/usage/summary` 可返回 `upstream_cost_micro` 和 `gross_profit_micro`。汇总的 `costed_requests` 表示有成本估算的请求数。毛利仅按这些请求的实扣金额减去估算成本，允许负值。未定价的历史记录显示为未知。租户接口和关闭计费时均不展示采购价或毛利。
+
+### 缓存诊断与收益
+
+运维页显示无历史样本、前缀保持一致及三类首个变化的请求数。在租户或模型行展开命中率可查看分组。运维汇总字段为 `cache_samples`、`cold_prefixes`、`system_changes`、`tool_changes`、`history_changes`。单笔运维用量的 `cache_prefix` 取值如下。租户接口没有这些字段。
+
+| 值 | 含义 |
+| --- | --- |
+| 缺省 | 未诊断 |
+| -1 | 无可比较的历史 |
+| -2 / -3 | 内容相同 / 仅追加 |
+| -4 / -5 | 系统提示 / 工具定义首先变化 |
+| 正数 | 第一条变化的消息序号，从 1 开始 |
+
+计费开启、采购价匹配且用量无需校正时，按同一请求全部输入以普通价计费的假设总成本减去实际用量对应的估算采购成本，得到 `cache_savings_micro`。已计入写入溢价，可以为负。`cache_miss_cost_micro` 为普通输入行的估算成本，不含缓存读写和输出。金额单位为微美元。上例的无缓存成本为 1200，净节省 690，普通输入成本 100。汇总的 `savings_requests` 是有收益估算的样本数。未估算的历史请求不参与，用户扣费不变。

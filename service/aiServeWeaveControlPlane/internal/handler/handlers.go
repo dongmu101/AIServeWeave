@@ -2084,7 +2084,7 @@ func createUsageRecords(ctx *svc.ServiceContext) http.HandlerFunc {
 				RequestID: rec.RequestID, TenantID: rec.TenantID, Model: rec.Model, Endpoint: rec.Endpoint,
 				PromptTokens: rec.PromptTokens, CompletionTokens: rec.CompletionTokens, TotalTokens: rec.TotalTokens,
 				CreatedAt: rec.CreatedAt, NodeID: rec.NodeID,
-				ClaudeAgentID: rec.ClaudeAgentID, KeyID: rec.KeyID, UserID: rec.UserID,
+				ClaudeAgentID: rec.ClaudeAgentID, CachePrefix: rec.CachePrefix, KeyID: rec.KeyID, UserID: rec.UserID,
 				Details: rec.Details, Attributes: rec.Attributes,
 			}
 		}
@@ -2126,6 +2126,16 @@ func renderUsageSummary(u store.UsageSummary, includeTenant, costs bool) types.U
 	}
 	if includeTenant {
 		out.TenantID = u.TenantID
+		out.CacheSamples = u.CacheSamples
+		out.SystemChanges = u.SystemChanges
+		out.ToolChanges = u.ToolChanges
+		out.HistoryChanges = u.HistoryChanges
+		out.ColdPrefixes = u.ColdPrefixes
+		if costs && u.SavingsRequests > 0 {
+			out.SavingsRequests = u.SavingsRequests
+			out.CacheSavingsMicro = int64Ptr(u.CacheSavingsMicro)
+			out.CacheMissCostMicro = int64Ptr(u.CacheMissCostMicro)
+		}
 		if costs && u.CostedRequests > 0 {
 			out.CostedRequests = u.CostedRequests
 			out.UpstreamCostMicro = int64Ptr(u.UpstreamCostMicro)

@@ -24,6 +24,8 @@ export interface UsageTotals {
   cacheWriteTokens: number;
   /** null while every row came without a cost, i.e. billing is off. / 所有行都不带费用（即计费关闭）时为 null。 */
   costMicro: number | null;
+  prefix?: UsageSummaryEntry["prefix"];
+  savings?: UsageSummaryEntry["savings"];
   purchase?: UsageSummaryEntry["purchase"];
 }
 
@@ -39,6 +41,18 @@ export function usageTotals(items: readonly UsageSummaryEntry[]): UsageTotals {
       cacheReadTokens: acc.cacheReadTokens + item.cacheReadTokens,
       cacheWriteTokens: acc.cacheWriteTokens + item.cacheWriteTokens,
       costMicro: addCost(acc.costMicro, item.costMicro),
+      ...(acc.prefix || item.prefix ? { prefix: {
+        count: (acc.prefix?.count ?? 0) + (item.prefix?.count ?? 0),
+        cold: (acc.prefix?.cold ?? 0) + (item.prefix?.cold ?? 0),
+        system: (acc.prefix?.system ?? 0) + (item.prefix?.system ?? 0),
+        tools: (acc.prefix?.tools ?? 0) + (item.prefix?.tools ?? 0),
+        history: (acc.prefix?.history ?? 0) + (item.prefix?.history ?? 0),
+      } } : {}),
+      ...(acc.savings || item.savings ? { savings: {
+        count: (acc.savings?.count ?? 0) + (item.savings?.count ?? 0),
+        saved: (acc.savings?.saved ?? 0) + (item.savings?.saved ?? 0),
+        miss: (acc.savings?.miss ?? 0) + (item.savings?.miss ?? 0),
+      } } : {}),
       ...(acc.purchase || item.purchase ? { purchase: {
         count: (acc.purchase?.count ?? 0) + (item.purchase?.count ?? 0),
         cost: (acc.purchase?.cost ?? 0) + (item.purchase?.cost ?? 0),

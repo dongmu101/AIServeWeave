@@ -37,10 +37,10 @@ func MarshalMessagesRequest(req runtime.MessagesRequest) ([]byte, error) {
 	if err := req.ValidateProtocol(); err != nil {
 		return nil, err
 	}
-	if len(req.JSON) > MaxMessagesJSONBytes || !json.Valid(req.JSON) || req.TenantID == "" || req.KeyID == "" || len(req.TenantID) > 256 || len(req.KeyID) > 256 {
+	if (len(req.CacheSession) != 0 && len(req.CacheSession) != 32) || len(req.JSON) > MaxMessagesJSONBytes || !json.Valid(req.JSON) || req.TenantID == "" || req.KeyID == "" || len(req.TenantID) > 256 || len(req.KeyID) > 256 {
 		return nil, &runtime.RuntimeError{Code: runtime.ErrorProtocol, Message: "invalid Messages document"}
 	}
-	return proto.Marshal(&tunnelv1.MessagesRequest{Model: req.Model, PublicModel: req.PublicModel, TenantId: req.TenantID, KeyId: req.KeyID, MessagesJson: req.JSON, ApiVersion: req.APIVersion, BetaFeatures: req.BetaFeatures, Native: req.Native, AnthropicHeaders: headersToProto(req.Headers)})
+	return proto.Marshal(&tunnelv1.MessagesRequest{CacheSession: req.CacheSession, Model: req.Model, PublicModel: req.PublicModel, TenantId: req.TenantID, KeyId: req.KeyID, MessagesJson: req.JSON, ApiVersion: req.APIVersion, BetaFeatures: req.BetaFeatures, Native: req.Native, AnthropicHeaders: headersToProto(req.Headers)})
 }
 
 // UnmarshalMessagesRequest decodes the shared native Messages contract.
@@ -50,10 +50,10 @@ func UnmarshalMessagesRequest(data []byte) (runtime.MessagesRequest, error) {
 	if err := proto.Unmarshal(data, &pb); err != nil {
 		return runtime.MessagesRequest{}, &runtime.RuntimeError{Code: runtime.ErrorProtocol, Message: "invalid Messages payload"}
 	}
-	if len(pb.MessagesJson) > MaxMessagesJSONBytes || !json.Valid(pb.MessagesJson) || pb.TenantId == "" || pb.KeyId == "" || len(pb.TenantId) > 256 || len(pb.KeyId) > 256 {
+	if (len(pb.CacheSession) != 0 && len(pb.CacheSession) != 32) || len(pb.MessagesJson) > MaxMessagesJSONBytes || !json.Valid(pb.MessagesJson) || pb.TenantId == "" || pb.KeyId == "" || len(pb.TenantId) > 256 || len(pb.KeyId) > 256 {
 		return runtime.MessagesRequest{}, &runtime.RuntimeError{Code: runtime.ErrorProtocol, Message: "invalid Messages document"}
 	}
-	req := runtime.MessagesRequest{Model: pb.Model, PublicModel: pb.PublicModel, TenantID: pb.TenantId, KeyID: pb.KeyId, JSON: pb.MessagesJson, APIVersion: pb.ApiVersion, BetaFeatures: pb.BetaFeatures, Native: pb.Native}
+	req := runtime.MessagesRequest{CacheSession: pb.CacheSession, Model: pb.Model, PublicModel: pb.PublicModel, TenantID: pb.TenantId, KeyID: pb.KeyId, JSON: pb.MessagesJson, APIVersion: pb.ApiVersion, BetaFeatures: pb.BetaFeatures, Native: pb.Native}
 	if len(pb.AnthropicHeaders) > 0 {
 		req.Headers = make(http.Header, len(pb.AnthropicHeaders))
 		for _, header := range pb.AnthropicHeaders {
@@ -90,7 +90,7 @@ func MarshalMessagesEvent(event runtime.MessagesEvent) ([]byte, error) {
 	if len(event.JSON) > MaxMessagesJSONBytes || !json.Valid(event.JSON) {
 		return nil, &runtime.RuntimeError{Code: runtime.ErrorProtocol, Message: "invalid Messages event"}
 	}
-	return proto.Marshal(&tunnelv1.MessagesEvent{EventJson: event.JSON, UpstreamHeaders: UpstreamHeaderToProto(event.Header)})
+	return proto.Marshal(&tunnelv1.MessagesEvent{CachePrefix: event.CachePrefix, EventJson: event.JSON, UpstreamHeaders: UpstreamHeaderToProto(event.Header)})
 }
 
 // UnmarshalMessagesEvent decodes one native SSE data document.
@@ -103,7 +103,7 @@ func UnmarshalMessagesEvent(data []byte) (runtime.MessagesEvent, error) {
 	if len(pb.EventJson) > MaxMessagesJSONBytes || !json.Valid(pb.EventJson) {
 		return runtime.MessagesEvent{}, &runtime.RuntimeError{Code: runtime.ErrorProtocol, Message: "invalid Messages event"}
 	}
-	return runtime.MessagesEvent{JSON: pb.EventJson, Header: UpstreamHeaderFromProto(pb.UpstreamHeaders)}, nil
+	return runtime.MessagesEvent{CachePrefix: pb.CachePrefix, JSON: pb.EventJson, Header: UpstreamHeaderFromProto(pb.UpstreamHeaders)}, nil
 }
 
 // UpstreamHeaderToProto filters h with runtime.SanitizeUpstreamHeader and

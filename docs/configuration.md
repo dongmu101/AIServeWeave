@@ -1,6 +1,6 @@
 # 配置索引
 
-[Claude Code Agent 的 DeepSeek 配置与平台采购价](claude-agent-usage.md)
+[Claude Code Agent 的 DeepSeek 缓存优化、诊断与平台采购价](claude-agent-usage.md)
 
 先按部署方式找文件，再按要调整的功能找分组。**已有部署保留自己的配置和密钥**，只从示例复制需要的字段。
 

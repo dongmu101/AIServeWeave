@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"AIServeWeave/common/cacheprefix"
 	"AIServeWeave/common/pricing"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/common/tunnelwire"
@@ -464,6 +466,10 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		ctx = scheduler.WithMessagesSafeguards(ctx)
 	}
 	native := anthropicProtocolRequest(r.Header, nativeProtocol)
+	if nativeProtocol && len(req.Safeguards) == 0 {
+		ctx = messagesCacheContext(ctx, identity.TenantID, principal, req)
+		native.CacheSession = scheduler.CacheSession(ctx)
+	}
 	native.Model, native.TenantID, native.KeyID, native.JSON, native.Native = req.Model, identity.TenantID, principal, raw, passthrough
 	if err := native.ValidateProtocol(); err != nil {
 		fail(400, "invalid_request_error", "invalid_request_error", err.Error())
@@ -723,6 +729,9 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 				protocolError("invalid native Messages event")
 				return
 			}
+		}
+		if event.Type == "message_stop" && record.Candidate.Kind == runtime.KindClaudeCodeAgent && cacheprefix.Valid(item.CachePrefix) {
+			usage.CachePrefix = item.CachePrefix
 		}
 		lastEvent = event.Type
 		data := item.JSON
@@ -1091,4 +1100,14 @@ func messagesNotApplied(err error) bool {
 func continuationLost(err error) bool {
 	var failure *runtime.RuntimeError
 	return errors.As(err, &failure) && failure.Code == runtime.ErrorClosed
+}
+
+// Explicit conversation keys win. Without one, hash the first user turn
+// within a principal and public model. This is a routing hint, never authority.
+func messagesCacheContext(ctx context.Context, tenant, principal string, req anthropicMessagesRequest) context.Context {
+	if scheduler.CacheSession(ctx) != nil || len(req.Messages) == 0 || req.Messages[0].Role != "user" {
+		return ctx
+	}
+	digest := sha256.Sum256(req.Messages[0].Content)
+	return scheduler.WithSessionKey(ctx, "messages\x00"+tenant+"\x00"+principal+"\x00"+req.Model+"\x00"+string(digest[:]))
 }

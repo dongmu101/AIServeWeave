@@ -161,16 +161,23 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 	return startCLIStream(r, parent, "messages", model, func(ctx context.Context, touch func(), s *chatStream[runtime.MessagesEvent]) error {
 		// The classifier context refers to the caller's original history and instructions.
 		var observe observeEvent
+		var commit func() int32
 		if !guarded {
-			if err := r.nativeDocuments(ctx, messages, doc); err != nil {
+			if err := r.nativeDocuments(ctx, req, messages, doc); err != nil {
 				return err
 			}
-			r.addDirectIdentity(doc, req.Model, req.PublicModel)
 			if r.provider.prepare != nil {
 				r.provider.prepare(doc)
 			}
 			if r.provider.begin != nil {
 				observe = r.provider.begin(req, doc, messages)
+			}
+			if r.provider.afterReplay != nil {
+				r.provider.afterReplay(doc)
+			}
+			r.addDirectIdentity(doc, req.Model, req.PublicModel)
+			if r.provider.snapshot != nil {
+				commit = r.provider.snapshot(req, doc)
 			}
 		}
 		resp, err := r.postMessages(ctx, model, doc, req)
@@ -261,7 +268,11 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 			if err != nil {
 				return ErrProtocol
 			}
-			if !s.SendContext(ctx, runtime.MessagesEvent{JSON: raw}) {
+			item := runtime.MessagesEvent{JSON: raw}
+			if kind == "message_stop" && finished && commit != nil {
+				item.CachePrefix = commit()
+			}
+			if !s.SendContext(ctx, item) {
 				return errConsumerGone
 			}
 			if kind == "message_stop" {

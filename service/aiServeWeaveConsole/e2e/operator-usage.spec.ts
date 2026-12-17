@@ -5,7 +5,7 @@ import { test, expect } from "./fixtures.ts";
 const row = (tenant_id: string, model: string, total: number, cost_micro: number) => ({
   tenant_id, model, prompt_tokens: total - 100, completion_tokens: 100, total_tokens: total, request_count: 2, cache_read_tokens: 10, cache_write_tokens: 0, cost_micro,
 });
-const summary = { items: [{ ...row("tnt_a", "model-x", 3000, 3_000_000), costed_requests: 2, upstream_cost_micro: 1_250_000, gross_profit_micro: 1_750_000 }, row("tnt_a", "model-y", 1000, 1_000_000), row("tnt_b", "model-x", 5000, 5_000_000)] };
+const summary = { items: [{ ...row("tnt_a", "model-x", 3000, 3_000_000), costed_requests: 2, upstream_cost_micro: 1_250_000, gross_profit_micro: 1_750_000, cache_samples: 2, system_changes: 1, savings_requests: 2, cache_savings_micro: 730_000, cache_miss_cost_micro: 410_000 }, row("tnt_a", "model-y", 1000, 1_000_000), row("tnt_b", "model-x", 5000, 5_000_000)] };
 const alpha = {
   id: "tnt_a", name: "Alpha Studio", user_name: "Alice", email: "alice@example.com",
   status: "active", created_at: "2026-11-01T00:00:00Z",
@@ -32,6 +32,11 @@ test("operator usage ranks tenants by name, drills into one, and keeps it across
   await expect(page.locator("tfoot")).toContainText("0.34%");
   await expect(page.locator("tfoot")).toContainText("1.25");
   await expect(page.locator("tfoot")).toContainText("1.75");
+  await expect(page.locator("tfoot")).toContainText("0.73");
+  await expect(page.locator("tfoot")).toContainText("0.41");
+  await expect(page.getByText("系统提示变化 1").first()).toBeVisible();
+  await rows.nth(1).locator("summary").click();
+  await expect(rows.nth(1).getByText("前缀保持一致 1")).toBeVisible();
   await expect(page.getByText("2 / 6", { exact: true })).toBeVisible();
   await expect(page.getByText("消耗美元", { exact: true }).first()).toBeVisible();
 
@@ -80,6 +85,7 @@ test("operator usage hides credits with billing off and says when a window is em
   await page.goto("/operator/usage");
   await expect(page.locator("tbody tr").first()).toContainText("tnt_b");
   await expect(page.getByText("消耗美元")).toHaveCount(0);
+  await expect(page.getByText("预估缓存净节省")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /tnt_a/ })).toBeVisible();
   items = [];
   await page.getByRole("button", { name: "近 30 天", exact: true }).click();

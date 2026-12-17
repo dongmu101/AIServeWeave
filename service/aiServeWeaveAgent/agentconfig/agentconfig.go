@@ -571,7 +571,11 @@ func Save(path string, cfg *Config) error {
 			entry["model_aliases"] = aliases
 		}
 		if rc.DeepSeek != (deepseek.Options{}) {
-			entry["deepseek"] = nonZeroYAMLFields(rc.DeepSeek)
+			options := nonZeroYAMLFields(rc.DeepSeek)
+			if rc.DeepSeek.Cache != (deepseek.CacheOptions{}) {
+				options["cache"] = nonZeroYAMLFields(rc.DeepSeek.Cache)
+			}
+			entry["deepseek"] = options
 		}
 		if rc.SupportsSafeguards {
 			entry["supports_safeguards"] = true

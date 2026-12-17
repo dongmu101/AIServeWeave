@@ -114,10 +114,10 @@ func (h *handlers) ledgerUsage(ctx context.Context, candidate scheduler.Candidat
 		agentID = candidate.RuntimeID
 	}
 	accepted := h.usageLedger.enqueue(UsageRecord{
-		Details:          details,
-		Attributes:       attributes,
-		NodeID:           candidate.NodeID,
-		ClaudeAgentID:    agentID,
+		Details:       details,
+		Attributes:    attributes,
+		NodeID:        candidate.NodeID,
+		ClaudeAgentID: agentID, CachePrefix: usage.CachePrefix,
 		KeyID:            identity.KeyID,
 		UserID:           identity.UserID,
 		RequestID:        requestIDFrom(ctx),

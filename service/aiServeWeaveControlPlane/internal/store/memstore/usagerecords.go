@@ -5,6 +5,7 @@ import (
 	"sort"
 	"time"
 
+	"AIServeWeave/common/cacheprefix"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/model"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/store"
 )
@@ -57,6 +58,24 @@ func (s *Store) SummarizeUsage(_ context.Context, filter store.UsageRecordFilter
 		agg.RequestCount++
 		if filter.ByKey && r.CreatedAt.After(agg.LastUsedAt) {
 			agg.LastUsedAt = r.CreatedAt
+		}
+		if r.CachePrefix != 0 {
+			agg.CacheSamples++
+		}
+		switch {
+		case r.CachePrefix == cacheprefix.Cold:
+			agg.ColdPrefixes++
+		case r.CachePrefix == cacheprefix.System:
+			agg.SystemChanges++
+		case r.CachePrefix == cacheprefix.Tools:
+			agg.ToolChanges++
+		case r.CachePrefix > 0:
+			agg.HistoryChanges++
+		}
+		if r.CacheSavingsMicro != nil && r.CacheMissCostMicro != nil {
+			agg.SavingsRequests++
+			agg.CacheSavingsMicro += *r.CacheSavingsMicro
+			agg.CacheMissCostMicro += *r.CacheMissCostMicro
 		}
 		if r.UpstreamCostMicro != nil {
 			agg.CostedRequests++

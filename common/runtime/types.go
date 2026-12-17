@@ -771,6 +771,7 @@ type FunctionCallDelta struct {
 }
 
 type Usage struct {
+	CachePrefix      int32 `json:"-"`
 	PromptTokens     int
 	CompletionTokens int
 	TotalTokens      int

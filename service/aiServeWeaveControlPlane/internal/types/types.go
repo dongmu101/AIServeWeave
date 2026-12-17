@@ -808,6 +808,7 @@ type UsageRecordRequest struct {
 	//
 	// NodeID 只对商户自有节点发送；记录所属租户拥有该节点时，这次请求不计费。
 	NodeID        string `json:"node_id,omitempty"`
+	CachePrefix   int32  `json:"cache_prefix,omitempty"`
 	ClaudeAgentID string `json:"claude_agent_id,omitempty"`
 	// KeyID is the API key that made the request; the control plane resolves
 	// the key's creator from it.
@@ -876,12 +877,20 @@ type UsageSummaryEntryResponse struct {
 	//
 	// CacheReadTokens 与 CacheWriteTokens 是 PromptTokens 中提示缓存的部分。CostMicro
 	// 只在开启计费时出现。
-	UpstreamCostMicro *int64 `json:"upstream_cost_micro,omitempty"`
-	GrossProfitMicro  *int64 `json:"gross_profit_micro,omitempty"`
-	CostedRequests    int64  `json:"costed_requests,omitempty"`
-	CacheReadTokens   int64  `json:"cache_read_tokens"`
-	CacheWriteTokens  int64  `json:"cache_write_tokens"`
-	CostMicro         *int64 `json:"cost_micro,omitempty"`
+	CacheSamples       int64  `json:"cache_samples,omitempty"`
+	SystemChanges      int64  `json:"system_changes,omitempty"`
+	ToolChanges        int64  `json:"tool_changes,omitempty"`
+	HistoryChanges     int64  `json:"history_changes,omitempty"`
+	ColdPrefixes       int64  `json:"cold_prefixes,omitempty"`
+	SavingsRequests    int64  `json:"savings_requests,omitempty"`
+	CacheSavingsMicro  *int64 `json:"cache_savings_micro,omitempty"`
+	CacheMissCostMicro *int64 `json:"cache_miss_cost_micro,omitempty"`
+	UpstreamCostMicro  *int64 `json:"upstream_cost_micro,omitempty"`
+	GrossProfitMicro   *int64 `json:"gross_profit_micro,omitempty"`
+	CostedRequests     int64  `json:"costed_requests,omitempty"`
+	CacheReadTokens    int64  `json:"cache_read_tokens"`
+	CacheWriteTokens   int64  `json:"cache_write_tokens"`
+	CostMicro          *int64 `json:"cost_micro,omitempty"`
 }
 
 // UsageSummaryResponse is the settlement query's full result: one entry per

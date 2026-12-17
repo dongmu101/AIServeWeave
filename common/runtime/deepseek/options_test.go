@@ -40,7 +40,7 @@ func TestProviderScopeAndThinking(t *testing.T) {
 func TestPrivateToolContinuation(t *testing.T) {
 	c := new(Continuity)
 	defer c.Close()
-	scope := Scope{"tenant", "key", "alias", "public"}
+	scope := Scope{"tenant", "key", "alias", "public", ""}
 	history := json.RawMessage(`{"role":"user","content":"first session"}`)
 	turn := c.Begin(scope, object{}, []json.RawMessage{history})
 	for _, raw := range []string{
@@ -63,7 +63,7 @@ func TestPrivateToolContinuation(t *testing.T) {
 	if !restore(scope, "id2") || restore(scope, "other") {
 		t.Fatal("incorrect result matching")
 	}
-	for _, s := range []Scope{{"other", "key", "alias", "public"}, {"tenant", "other", "alias", "public"}, {"tenant", "key", "other", "public"}, {"tenant", "key", "alias", "other"}} {
+	for _, s := range []Scope{{"other", "key", "alias", "public", ""}, {"tenant", "other", "alias", "public", ""}, {"tenant", "key", "other", "public", ""}, {"tenant", "key", "alias", "other", ""}} {
 		if restore(s, "id1") {
 			t.Fatal("cross-scope restoration")
 		}

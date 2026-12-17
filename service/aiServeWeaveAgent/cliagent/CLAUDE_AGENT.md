@@ -78,7 +78,7 @@ curl "$GATEWAY_URL/v1/chat/completions" \
 
 `claude_code_agent` 的 Chat、Responses 和原生 Messages 不返回上游的 `reasoning_content`、思考块或签名增量。Messages 保留可见内容块的相对顺序，索引从 0 连续编号，跳过未知事件，过滤已知的上游模型和提供方元数据。上游 HTTP 响应头（包括请求 ID 和限流信息）不透传。排查请求时使用 Gateway 的请求 ID。
 
-如果上游要求工具续接时回传签名思考块，调用方无法从过滤后的响应重建这些块。DeepSeek 官方端点可显式开启 [原生 Messages 私有工具续接](../../../docs/claude-agent-usage.md)，由同一运行时短暂保留并按会话匹配。上线前请用目标上游验证开启思考后的多轮工具调用。
+如果上游要求工具续接时回传签名思考块，调用方无法从过滤后的响应重建这些块。DeepSeek 官方端点可显式开启 [原生 Messages 私有工具续接](../../../docs/claude-agent-usage.md)，由同一运行时短暂保留并按会话匹配。可通过 [deepseek.cache](../../../docs/claude-agent-usage.md#提高前缀复用率) 单独启用前缀诊断与各项优化。上线前请用目标上游验证开启思考后的多轮工具调用。
 
 ## 接口和工具执行位置
 

@@ -1097,6 +1097,14 @@ type UsageSummary struct {
 	//
 	// CacheReadTokens 与 CacheWriteTokens 是 PromptTokens 中提示缓存的部分；CostMicro
 	// 是扣费为该分组记录算出的费用（计费关闭时或计价出现之前写入的记录为零）。
+	CacheSamples        int64
+	SystemChanges       int64
+	ToolChanges         int64
+	HistoryChanges      int64
+	ColdPrefixes        int64
+	SavingsRequests     int64
+	CacheSavingsMicro   int64
+	CacheMissCostMicro  int64
 	UpstreamCostMicro   int64
 	MatchedRevenueMicro int64
 	CostedRequests      int64

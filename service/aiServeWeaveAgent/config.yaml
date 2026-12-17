@@ -47,6 +47,14 @@ runtimes:
   #   deepseek:  # 仅限下方 DeepSeek 官方端点
   #     thinking: passthrough  # passthrough / auto / enabled / disabled
   #     tool_continuity: false  # 原生 Messages 私有工具续接
+  #     cache:  # 仅 DeepSeek 官方端点，各项默认关闭
+  #       enabled: true
+  #       diagnostics: true
+  #       stable_system: true
+  #       stable_tools: true
+  #       stable_history: true
+  #       reuse_documents: false  # 在内存中保留文档转换结果 5 分钟
+  #       compact_tool_results: false  # 重复的大段工具文本改为引用
   #   supports_safeguards: false  # 仅在该运行时所有模型均支持服务端安全检查时开启
   #   base_url: https://api.deepseek.com/anthropic
   #   api_key: "REPLACE_WITH_YOUR_KEY"  # 必填，勿提交真实 Key

@@ -45,6 +45,8 @@ export interface UsageSummaryEntry {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   costMicro: number | null;
+  prefix?: { count: number; cold: number; system: number; tools: number; history: number; };
+  savings?: { count: number; saved: number; miss: number; };
   purchase?: { count: number; cost: number; profit: number };
 }
 
@@ -137,6 +139,18 @@ function parseEntry(value: unknown): UsageSummaryEntry {
     cacheReadTokens: optionalNum(source, "cache_read_tokens", 0),
     cacheWriteTokens: optionalNum(source, "cache_write_tokens", 0),
     costMicro: optionalNum(source, "cost_micro", null),
+    ...(optionalNum(source, "cache_samples", 0) > 0 ? { prefix: {
+      count: optionalNum(source, "cache_samples", 0),
+      cold: optionalNum(source, "cold_prefixes", 0),
+      system: optionalNum(source, "system_changes", 0),
+      tools: optionalNum(source, "tool_changes", 0),
+      history: optionalNum(source, "history_changes", 0),
+    } } : {}),
+    ...(optionalNum(source, "savings_requests", 0) > 0 ? { savings: {
+      count: optionalNum(source, "savings_requests", 0),
+      saved: optionalNum(source, "cache_savings_micro", 0),
+      miss: optionalNum(source, "cache_miss_cost_micro", 0),
+    } } : {}),
     ...(optionalNum(source, "costed_requests", 0) > 0 ? { purchase: {
       count: num(source, "costed_requests"),
       cost: num(source, "upstream_cost_micro"),

@@ -6,7 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"io"
-	"math/rand"
+	"math/rand/v2"
 	"slices"
 
 	"AIServeWeave/common/runtime"
@@ -83,7 +83,7 @@ func (s *Scheduler) MessagesCandidates(ctx context.Context, model string) []Cand
 func (s *Scheduler) MessagesNativeCandidates(ctx context.Context, model string) []Candidate {
 	ctx, _ = admitModel(ctx, model)
 	key := s.withPin(ctx, s.sessionAffinity(ctx))
-	return s.candidatesKeyed(ctx, s.routes.Load(), model, runtime.CapabilityMessagesNative, key, rand.Float64)
+	return s.candidatesKeyed(ctx, s.routes.Load(), model, runtime.CapabilityMessagesNative, key, messagesDraw(key))
 }
 
 // HasAntigravityChat reports whether a caller can currently reach an
@@ -134,7 +134,7 @@ func (s *Scheduler) GuardedMessagesCandidates(ctx context.Context, model string,
 		return nil
 	}
 	key := s.withPin(ctx, s.sessionAffinity(ctx))
-	return s.candidatesKeyed(ctx, s.routes.Load(), model, guardedCapability(headers), key, rand.Float64)
+	return s.candidatesKeyed(ctx, s.routes.Load(), model, guardedCapability(headers), key, messagesDraw(key))
 }
 
 type ambiguousMessagesKey struct{}
@@ -312,10 +312,10 @@ func (s *Scheduler) supportsClientRetry(ctx context.Context, req runtime.Message
 		return false
 	}
 	routes := s.routes.Load()
-	native := s.candidatesKeyed(ctx, routes, req.Model, runtime.CapabilityMessagesNative, key, rand.Float64)
+	native := s.candidatesKeyed(ctx, routes, req.Model, runtime.CapabilityMessagesNative, key, messagesDraw(key))
 	var headers []Candidate
 	if len(req.Headers) > 0 {
-		headers = s.candidatesKeyed(ctx, routes, req.Model, runtime.CapabilityMessagesProtocolHeaders, key, rand.Float64)
+		headers = s.candidatesKeyed(ctx, routes, req.Model, runtime.CapabilityMessagesProtocolHeaders, key, messagesDraw(key))
 	}
 	for _, c := range native {
 		if c.Kind != runtime.KindClaudeCodeAgent || (len(req.Headers) > 0 && !slices.Contains(headers, c)) {
@@ -421,13 +421,13 @@ func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.Messag
 func (s *Scheduler) messagesStartCandidates(ctx context.Context, model string, cap runtime.Capability, key affinity, chat *AntigravityChat) []Candidate {
 	routes := s.routes.Load()
 	if chat == nil {
-		return s.candidatesKeyed(ctx, routes, model, cap, key, rand.Float64)
+		return s.candidatesKeyed(ctx, routes, model, cap, key, messagesDraw(key))
 	}
 	policy := s.policy
 	if key.session {
 		policy = PolicyPrefixHash
 	}
-	candidates := candidatesByTarget(routes, model, rand.Float64, func(target routing.Target) []Candidate {
+	candidates := candidatesByTarget(routes, model, messagesDraw(key), func(target routing.Target) []Candidate {
 		messages := modelEligible(target, cap)
 		stream := modelEligible(target, runtime.CapabilityChatStream)
 		tools := modelEligible(target, runtime.CapabilityTools)
@@ -492,4 +492,13 @@ func messagesStartRetryable(err error) bool {
 	}
 	var rtErr *runtime.RuntimeError
 	return errors.As(err, &rtErr) && (rtErr.Code == runtime.ErrorBackpressure || rtErr.Code == runtime.ErrorClosed || rtErr.Code == runtime.ErrorRateLimited)
+}
+
+// A session samples equal-priority upstream models in a stable weighted
+// order. Eligibility, cooldowns and the higher-priority tiers still win.
+func messagesDraw(key affinity) func() float64 {
+	if !key.session {
+		return rand.Float64
+	}
+	return rand.New(rand.NewPCG(key.hash, ^key.hash)).Float64
 }

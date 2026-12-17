@@ -143,7 +143,7 @@ func (r *Runtime) agentPrompt(req runtime.ChatRequest, live bool) (agentInput, e
 // Native Messages preserves provider-specific fields. For the default DeepSeek
 // endpoint, expand inline binary documents to the same text and page images
 // used by Chat. Leave URL/file references and text sources with the provider.
-func (r *Runtime) nativeDocuments(ctx context.Context, messages []json.RawMessage, doc map[string]json.RawMessage) error {
+func (r *Runtime) nativeDocuments(ctx context.Context, req runtime.MessagesRequest, messages []json.RawMessage, doc map[string]json.RawMessage) error {
 	if !r.provider.expandDocuments {
 		return nil
 	}
@@ -154,7 +154,7 @@ func (r *Runtime) nativeDocuments(ctx context.Context, messages []json.RawMessag
 		if str(msg, "role") != "user" {
 			continue
 		}
-		converted, err := r.convertDocuments(ctx, msg["content"], &budget, true)
+		converted, err := r.convertDocuments(ctx, req, msg["content"], &budget, true)
 		if err != nil {
 			return err
 		}
@@ -170,7 +170,7 @@ func (r *Runtime) nativeDocuments(ctx context.Context, messages []json.RawMessag
 	return nil
 }
 
-func (r *Runtime) convertDocuments(ctx context.Context, raw json.RawMessage, budget *int, allowTool bool) (json.RawMessage, error) {
+func (r *Runtime) convertDocuments(ctx context.Context, req runtime.MessagesRequest, raw json.RawMessage, budget *int, allowTool bool) (json.RawMessage, error) {
 	var blocks []json.RawMessage
 	if json.Unmarshal(raw, &blocks) != nil {
 		return nil, nil
@@ -182,7 +182,7 @@ func (r *Runtime) convertDocuments(ctx context.Context, raw json.RawMessage, bud
 		switch str(block, "type") {
 		case "tool_result":
 			if allowTool {
-				content, err := r.convertDocuments(ctx, block["content"], budget, false)
+				content, err := r.convertDocuments(ctx, req, block["content"], budget, false)
 				if err != nil {
 					return nil, err
 				}
@@ -198,7 +198,7 @@ func (r *Runtime) convertDocuments(ctx context.Context, raw json.RawMessage, bud
 				if json.Unmarshal(value, &part) != nil {
 					return nil, ErrRequest
 				}
-				converted, err := r.attachments.Convert(ctx, part, true)
+				converted, err := r.convertDocument(ctx, req, part, value)
 				if err != nil {
 					return nil, err
 				}

@@ -329,6 +329,9 @@ func (r *Runtime) postAgentMessages(ctx context.Context, model string, body map[
 	if r.provider.prepare != nil {
 		r.provider.prepare(body)
 	}
+	if r.provider.afterReplay != nil {
+		r.provider.afterReplay(body)
+	}
 	return r.postMessages(ctx, model, body, runtime.MessagesRequest{})
 }
 

@@ -1,6 +1,6 @@
 # aiServeWeaveControlPlane
 
-新增用量库迁移 0009 和可选的 Billing.ClaudeAgentCosts，采购价独立于租户扣费。见[配置和升级说明](../../docs/claude-agent-usage.md)。
+用量库迁移 0009、0010 支持独立采购价、缓存净节省、普通输入成本及运维前缀诊断，租户扣费不变。见[配置和升级说明](../../docs/claude-agent-usage.md)。
 
 [控制面配置索引](../../docs/configuration.md#控制面) · [本机开发](etc/controlplane.yaml) · [Compose 部署](../../deploy/controlplane.example.yaml)
 

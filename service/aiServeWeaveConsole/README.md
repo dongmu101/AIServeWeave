@@ -1,6 +1,6 @@
 # AIServeWeave Console
 
-运维用量页展示加权缓存命中率、估算成本、成本覆盖请求数和毛利。见[配置和升级说明](../../docs/claude-agent-usage.md)。
+运维用量页展示缓存命中率、前缀诊断、预估净节省、普通输入采购成本和毛利。点击分组命中率可展开诊断。见[配置和升级说明](../../docs/claude-agent-usage.md)。
 
 ## 更新与卸载 Agent
 

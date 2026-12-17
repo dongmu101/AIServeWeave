@@ -58,6 +58,7 @@ func renderUsageRecord(r model.UsageRecord, operator, costs bool) types.UsageRec
 	}
 	if operator {
 		out.TenantID = r.TenantID
+		out.CachePrefix = r.CachePrefix
 	}
 	if costs {
 		out.CostMicro, out.BaseCostMicro, out.RatePPM = int64Ptr(r.CostMicro), int64Ptr(r.BaseCostMicro), int64Ptr(r.RatePPM)
@@ -67,6 +68,8 @@ func renderUsageRecord(r model.UsageRecord, operator, costs bool) types.UsageRec
 			out.Ref = doc.Ref
 			if r.UpstreamCostMicro != nil {
 				out.UpstreamCostMicro = r.UpstreamCostMicro
+				out.CacheSavingsMicro = r.CacheSavingsMicro
+				out.CacheMissCostMicro = r.CacheMissCostMicro
 				var revenue int64
 				if r.Charged != nil && *r.Charged {
 					revenue = r.CostMicro

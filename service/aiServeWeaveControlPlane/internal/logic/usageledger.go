@@ -16,6 +16,7 @@ import (
 	"slices"
 	"time"
 
+	"AIServeWeave/common/cacheprefix"
 	"AIServeWeave/common/pricing"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/model"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/store"
@@ -37,6 +38,7 @@ type CreateUsageRecordParams struct {
 	//
 	// NodeID 是服务该请求的商户自有节点，没有则为空。
 	NodeID        string
+	CachePrefix   int32
 	ClaudeAgentID string
 	// KeyID is the API key that made the request, or empty.
 	//
@@ -115,6 +117,9 @@ func (s *Service) CreateUsageRecords(ctx context.Context, batch []CreateUsageRec
 			NodeID:           p.NodeID,
 			ClaudeAgentID:    p.ClaudeAgentID,
 			KeyID:            p.KeyID,
+		}
+		if p.ClaudeAgentID != "" && cacheprefix.Valid(p.CachePrefix) {
+			record.CachePrefix = p.CachePrefix
 		}
 		applyUsageDetails(&record, p.Details, p.Attributes)
 		records = append(records, record)

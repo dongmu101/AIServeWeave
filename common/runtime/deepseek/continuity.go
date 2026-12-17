@@ -21,7 +21,7 @@ const (
 	maxTurnBytes = 128 << 10
 )
 
-type Scope struct{ Tenant, Principal, Model, PublicModel string }
+type Scope struct{ Tenant, Principal, Model, PublicModel, Session string }
 type tool struct{ ID, Name string }
 type fragment struct {
 	index int

@@ -107,6 +107,7 @@ type usageRecordWire struct {
 	// which refuses unknown fields, still accepts every record without one.
 	// NodeID 为空时省略，使不认识它、且拒绝未知字段的旧控制面仍接受所有不带它的记录。
 	NodeID        string `json:"node_id,omitempty"`
+	CachePrefix   int32  `json:"cache_prefix,omitempty"`
 	ClaudeAgentID string `json:"claude_agent_id,omitempty"`
 	// KeyID is the API key that made the request. A control plane that
 	// predates it refuses the field, so it must be upgraded first.
@@ -156,11 +157,11 @@ func (c *UsageLedgerClient) PushUsageRecords(ctx context.Context, records []http
 			TotalTokens:      r.TotalTokens,
 			CreatedAt:        r.CreatedAt,
 			NodeID:           r.NodeID,
-			ClaudeAgentID:    r.ClaudeAgentID,
-			KeyID:            r.KeyID,
-			UserID:           r.UserID,
-			Details:          r.Details,
-			Attributes:       r.Attributes,
+			ClaudeAgentID:    r.ClaudeAgentID, CachePrefix: r.CachePrefix,
+			KeyID:      r.KeyID,
+			UserID:     r.UserID,
+			Details:    r.Details,
+			Attributes: r.Attributes,
 		}
 	}
 

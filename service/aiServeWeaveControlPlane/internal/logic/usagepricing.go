@@ -320,10 +320,7 @@ func (s *Service) chargeUsage(ctx context.Context, records []model.UsageRecord) 
 		// Purchase cost is independent of the tenant price, plan and exemptions.
 		if r.ClaudeAgentID != "" && !doc.OwnKey && !doc.OwnNode {
 			if prices, ok := s.billing.ClaudeAgentCosts[ClaudeAgentRoute{r.NodeID, r.ClaudeAgentID, r.Model}]; ok {
-				cost := pricing.Compute(r.PromptTokens, r.CompletionTokens, r.ReportedDetails, prices, "")
-				if !cost.Unpriced {
-					r.UpstreamCostMicro = &cost.CostMicro
-				}
+				applyPurchaseCost(r, prices)
 			}
 		}
 		encoded, err := json.Marshal(doc)
@@ -351,4 +348,31 @@ func (s *Service) ledgerLocation() *time.Location {
 		return time.UTC
 	}
 	return s.billing.LedgerLocation
+}
+
+// applyPurchaseCost prices actual usage and the same turn at ordinary input
+// prices. Adjusted counters lack a reliable uncached comparison.
+func applyPurchaseCost(r *model.UsageRecord, prices pricing.PriceList) {
+	cost := pricing.Compute(r.PromptTokens, r.CompletionTokens, r.ReportedDetails, prices, "")
+	if cost.Unpriced {
+		return
+	}
+	r.UpstreamCostMicro = &cost.CostMicro
+	if cost.Adjusted {
+		return
+	}
+	baseline := pricing.Compute(r.PromptTokens, r.CompletionTokens, nil, prices, "")
+	if baseline.Unpriced {
+		return
+	}
+	saved := baseline.CostMicro - cost.CostMicro
+	r.CacheSavingsMicro = &saved
+	var miss int64
+	for _, line := range cost.Lines {
+		if line.Meter == pricing.MeterInput {
+			miss = line.Cost
+			break
+		}
+	}
+	r.CacheMissCostMicro = &miss
 }

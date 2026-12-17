@@ -2,7 +2,7 @@
 
 ## Claude Code Agent 用量（2026-12-17）
 
-DeepSeek 的思考策略与私有工具续接仅对官方端点生效，默认透传且不暂存。见[配置和升级说明](../../docs/claude-agent-usage.md)。
+DeepSeek 官方端点可选启用前缀诊断、系统提示和工具稳定化、历史格式统一、文档复用及工具结果压缩。默认关闭，思考设置默认透传。见[配置和升级说明](../../docs/claude-agent-usage.md)。
 
 ## Claude Code Agent API 安全策略（2026-12-17）
 

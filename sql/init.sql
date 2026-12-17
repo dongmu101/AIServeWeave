@@ -902,6 +902,12 @@ ALTER TABLE usage_records
 -- usage_records/mysql/0009_upstream_cost.sql
 ALTER TABLE usage_records ADD COLUMN upstream_cost_micro BIGINT NULL COMMENT '上游估算成本（微美元），未知时为空';
 
+-- usage_records/mysql/0010_cache_metrics.sql
+ALTER TABLE usage_records
+  ADD COLUMN cache_prefix INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN cache_savings_micro BIGINT NULL,
+  ADD COLUMN cache_miss_cost_micro BIGINT NULL;
+
 -- ============================================================
 -- api_docs
 -- ============================================================

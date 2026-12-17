@@ -2,7 +2,7 @@
 
 ## Claude Code Agent 用量（2026-12-17）
 
-仅 Claude Code Agent 用量上报附带 claude_agent_id，升级前先更新控制面。见[配置和升级说明](../../docs/claude-agent-usage.md)。
+Messages 会话亲和按会话稳定选择同优先级加权目标。原生请求可用首轮用户输入摘要回退，显式会话 ID 优先。Claude Code Agent 用量可带前缀诊断，升级前先更新控制面。见[配置和升级说明](../../docs/claude-agent-usage.md)。
 
 ## Claude Code 安全检查回退（2026-12-17）
 
