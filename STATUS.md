@@ -2,13 +2,15 @@
 
 ## Claude Code Agent 生产验收（2026-12-17）
 
-Agent、Gateway 与控制面已部署。生产 Gateway 上的宿主机模式 Claude Code Agent 通过三种接口、一对多别名、调用方工具、多轮思考工具链、七类附件、并发与原版 Claude Code 验收。前缀诊断已在生产开启，运维用量页按类计数与脚本构造一致。Docker 模式、采购成本与缓存收益估算、DeepSeek 各项优化收益仍待验收。见[验收记录](docs/acceptance/claude-code-agent-deepseek-2026-12-17/README.md)。
+Agent、Gateway 与控制面已部署。生产 Gateway 上的宿主机模式 Claude Code Agent 通过三种接口、一对多别名、调用方工具、多轮思考工具链、七类附件、并发与原版 Claude Code 验收。前缀诊断已在生产开启，运维用量页按类计数与脚本构造一致。见[验收记录](docs/acceptance/claude-code-agent-deepseek-2026-12-17/README.md)。
+
+生产复验中，auto、四组多轮工具链与三种等价前缀改写符合预期。五组合成工具输出总输入从 49,862 降至 24,932 token。改写工具 ID 曾返回 502。私有思考块是否补回、Docker 模式及采购成本与缓存收益估算仍待核实。
 
 ## Claude Code Agent 用量与成本（2026-12-17）
 
-DeepSeek [历史工具输出优化](docs/claude-agent-usage.md#历史工具输出)支持 Bash、Read、Grep 及 JSON，四项默认关闭。已验证模拟上游，未做生产用量对比。
+DeepSeek [历史工具输出优化](docs/claude-agent-usage.md#历史工具输出)支持 Bash、Read、Grep 及 JSON，四项默认关闭。模拟上游和生产合成样本均已验证。
 
-已实现 [DeepSeek 前缀优化与诊断、会话路由、重复工具结果压缩、附件复用与缓存收益估算](docs/claude-agent-usage.md)。本地 Go 回归与运维页模拟浏览器测试通过。真实上游工具续接、数据库迁移与账单核对尚未验收。
+已实现 [DeepSeek 前缀优化与诊断、会话路由、重复工具结果压缩、附件复用与缓存收益估算](docs/claude-agent-usage.md)。本地 Go 回归与运维页模拟浏览器测试通过。真实上游多轮工具链已通过，私有续接命中与账单仍待核对。
 
 ## Claude Code 安全检查回退（2026-12-17）
 

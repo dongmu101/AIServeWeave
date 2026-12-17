@@ -2,13 +2,15 @@
 
 ## Claude Code Agent 生产验收（2026-12-17）
 
-已部署到生产节点。经生产 Gateway 验收宿主机模式：Chat、Responses、Messages、自我介绍、一对多别名、调用方工具、四种思考设置下的 Messages 多轮工具（未开启私有续接）、七类附件、8 路并发与取消后恢复、本机 Claude Code 2.1.351 工具链均通过。带策略请求返回点名 `safeguards` 的 400。随后开启 `deepseek.cache` 诊断，5 种脚本构造的前缀情形在运维用量页按类计数正确。Docker 模式、采购成本与缓存收益估算、私有续接以及 `stable_*`/`compact_*` 优化收益未验收。见[验收记录](../../docs/acceptance/claude-code-agent-deepseek-2026-12-17/README.md)。
+已部署到生产节点。经生产 Gateway 验收宿主机模式：Chat、Responses、Messages、自我介绍、一对多别名、调用方工具、四种思考设置下的 Messages 多轮工具（未开启私有续接）、七类附件、8 路并发与取消后恢复、本机 Claude Code 2.1.351 工具链均通过。带策略请求返回点名 `safeguards` 的 400。随后开启 `deepseek.cache` 诊断，5 种脚本构造的前缀情形在运维用量页按类计数正确。见[验收记录](../../docs/acceptance/claude-code-agent-deepseek-2026-12-17/README.md)。
+
+生产复验中，auto、四组多轮工具链与三种等价前缀改写符合预期。五组合成工具输出总输入从 49,862 降至 24,932 token。改写工具 ID 曾返回 502。私有思考块是否补回、Docker 模式及采购成本与缓存收益估算仍待核实。
 
 ## Claude Code Agent 用量（2026-12-17）
 
 DeepSeek 官方端点可选启用前缀诊断、系统提示和工具稳定化、历史格式统一、文档复用及工具结果压缩。默认关闭，思考设置默认透传。见[配置和升级说明](../../docs/claude-agent-usage.md)。
 
-已实现历史 Bash、Read、Grep 和 JSON 工具结果优化。模拟 HTTPS 上游已验证并行调用匹配和当前轮保留，真实 DeepSeek 节省量和任务准确率尚未验收。
+已实现历史 Bash、Read、Grep 和 JSON 工具结果优化。模拟 HTTPS 上游已验证并行调用匹配和当前轮保留，生产合成样本的用量和校验值见上文。
 
 ## Claude Code Agent API 安全策略（2026-12-17）
 
