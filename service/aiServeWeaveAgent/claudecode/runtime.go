@@ -501,6 +501,9 @@ func (r *Runtime) roundError(err error, fields ...any) error {
 	var eventFailure *cliEventError
 	if errors.As(err, &eventFailure) {
 		attrs = append(attrs, "cli_event_line", eventFailure.line, "cli_event_error", eventFailure.reason)
+		if eventFailure.toolKind != "" {
+			attrs = append(attrs, "cli_event_tool_kind", eventFailure.toolKind, "cli_event_tool_in_history", eventFailure.toolInHistory)
+		}
 	}
 	var startup *cliStartupFailure
 	if errors.As(err, &startup) {

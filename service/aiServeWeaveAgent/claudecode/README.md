@@ -320,7 +320,7 @@ CLI 设置或启动失败、非法流、失败结果、工具隔离失败、异�
 - 推理请求被取消（客户端断开、超时、会话回收、运行时关闭）时，先向 CLI 进程组发送 SIGTERM，2 秒后再发 SIGKILL，让正在刷新登录的进程有机会保存新令牌，不至于留下已作废的旧令牌。Claude Code 2.1.326 收到 SIGTERM 后约 0.55 秒退出。回合正常结束（包括工具回合的终止）与隔离失败仍立即终止：此时 CLI 已经空闲，或者必须立刻停止；而终止事件要等进程退出后才发给客户端，改成 SIGTERM 会让每个工具回合慢半秒。
 - 每个 CLI 进程都带 `CLAUDE_CODE_OAUTH_401_WAIT_MS=30000`：访问令牌刚被另一个进程轮换、请求收到 401 时，CLI 在凭据存储中等待新令牌，而不是直接失败。这个变量不在官方文档中，是从 Claude Code `2.1.326` 的程序里确认的；不认识它的 CLI 行为不变。登录确实过期时，每个请求最多多等 30 秒。尚未在真实并发刷新中验收。
 
-2026-11-11 起，`unsafe_tools` 同样附带事件行号，并区分 `unexpected_local_tool`（CLI 初始化注册了不允许的本机工具）、`undeclared_upstream_tool`（桥接回合中上游返回未声明的工具名，或原生回合中返回未声明的本机 CLI 工具名）和 `missing_upstream_tool_id`（工具调用缺少 ID）。三类拒绝继续保留，公开错误按上段的后端失败规则处理。查看运行中 Agent 的实际 `-log-file`；旧手动运行的 `/tmp` 日志可能已停止更新，不能与后来启动的 LaunchAgent 混用。
+2026-11-11 起，`unsafe_tools` 同样附带事件行号，并区分 `unexpected_local_tool`（CLI 初始化注册了不允许的本机工具）、`undeclared_upstream_tool`（桥接回合中上游返回未声明的工具名，或原生回合中返回未声明的本机 CLI 工具名）和 `missing_upstream_tool_id`（工具调用缺少 ID）。`undeclared_upstream_tool` 另记录两个不含工具名的字段：`cli_event_tool_kind` 取 `bridge`（带 `mcp__aisw_bridge__` 前缀，但本次请求未声明去掉前缀后的名称）、`other_mcp`（其他 `mcp__` 前缀）、`declared_bare`（已声明工具的原名，未加桥接前缀）、`official`（Claude Code 内置工具名，如 `Read`、`ToolSearch`）、`end_conversation` 或 `unknown`；`cli_event_tool_in_history` 表示请求历史中助手的 `tool_use` 是否调用过同一工具（去掉桥接前缀并按别名比较）。三类拒绝继续保留，公开错误按上段的后端失败规则处理。查看运行中 Agent 的实际 `-log-file`；旧手动运行的 `/tmp` 日志可能已停止更新，不能与后来启动的 LaunchAgent 混用。
 
 进入生成回合之前拒绝请求时，Agent 另记录 `Claude Messages request rejected`，带 `runtime_id`、错误码和固定的 `reason`。续接历史、配置、归属、忙碌状态、结果数量、额外内容、重复结果及已消费结果分别分类；配置不匹配另带 `config_changes`，只列出 `system`、`tools`、`max_tokens`、`api_version` 等变更字段名，不含值、哈希或身份凭据。`invalid_config` 是运行时错误分类，并不特指 YAML 配置错误。入口拒绝的公开错误也携带本地运行时 ID，便于关联 Gateway 日志。此诊断需更新并重启 Agent，Gateway 无需修改。
 

@@ -129,6 +129,53 @@ const bridgeToolPrefix = "mcp__aisw_bridge__"
 
 func (a toolAliases) mcpName(name string) string { return bridgeToolPrefix + a.name(name) }
 
+// undeclaredTool classifies a refused upstream tool call for the round
+// failure log: a fixed kind, and whether the request's history called the
+// same tool. The name itself is model output and is never logged.
+// undeclaredTool 为回合失败日志归类被拒绝的上游工具调用：固定类别，以及请求历史是否调用过
+// 同一工具。工具名本身是模型输出，从不记录。
+func (r messagesRequest) undeclaredTool(name string, aliases toolAliases) (kind string, inHistory bool) {
+	base := strings.TrimPrefix(name, bridgeToolPrefix)
+	switch {
+	case name == "EndConversation":
+		kind = "end_conversation"
+	case base != name:
+		kind = "bridge"
+	case strings.HasPrefix(name, "mcp__"):
+		kind = "other_mcp"
+	case r.declares(name):
+		kind = "declared_bare"
+	case officialTools[strings.ToLower(name)] != "":
+		kind = "official"
+	default:
+		kind = "unknown"
+	}
+	for _, m := range r.Messages {
+		var list []struct {
+			Type string `json:"type"`
+			Name string `json:"name"`
+		}
+		if m.Role != "assistant" || json.Unmarshal(m.Content, &list) != nil {
+			continue
+		}
+		for _, b := range list {
+			if b.Type == "tool_use" && b.Name != "" && (b.Name == base || aliases.name(b.Name) == base) {
+				return kind, true
+			}
+		}
+	}
+	return kind, false
+}
+
+func (r messagesRequest) declares(name string) bool {
+	for _, t := range r.Tools {
+		if t.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
 // Names become part of the CLI's comma-separated permission rules. Never
 // treat a client-supplied rule, wildcard or separator as a tool identifier.
 func validBridgeToolName(name string) bool {

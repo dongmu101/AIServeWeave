@@ -29,6 +29,10 @@ type cliEventError struct {
 	line   int
 	reason string
 	cause  error
+	// toolKind and toolInHistory classify a refused tool call without its name.
+	// toolKind 与 toolInHistory 只按固定类别描述被拒绝的工具调用，不含工具名。
+	toolKind      string
+	toolInHistory bool
 }
 
 func (e *cliEventError) Error() string { return e.Unwrap().Error() }
@@ -743,7 +747,9 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 					// Code 会回复「没有这个工具」），与直连 API 时一致。只有本机 CLI 自己能执行的名称
 					// 仍被拒绝。桥接回合经本机 MCP 桥执行调用，保持严格。
 					if !found && (!native || localCLITool(current.Name)) {
-						return nil, unsafeToolError("undeclared_upstream_tool")
+						failure := &cliEventError{line: lineNumber, reason: "undeclared_upstream_tool", cause: errUnsafeTools}
+						failure.toolKind, failure.toolInHistory = s.request.undeclaredTool(current.Name, aliases)
+						return nil, failure
 					}
 					if current.ID == "" {
 						return nil, unsafeToolError("missing_upstream_tool_id")
