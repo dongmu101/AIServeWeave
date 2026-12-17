@@ -1,0 +1,29 @@
+# Claude Code Agent 生产验收（2026-12-17）
+
+日期：2026-12-17。源码基线 `c23f4ca0`。用户确认 Agent、Gateway 与控制面已部署到生产节点，本次未单独核对各组件的二进制版本。
+
+调用方在本机经生产 Gateway `https://api.open7x.com` 使用临时验收 Key。该 Key 在 `/v1/models` 中只看到 `claude-opus-5-5`，响应 ID 前缀为 `claude_code_agent-`，确认由 `claude_code_agent` 运行时处理。全部输入为合成数据，每个用例使用独立随机校验值。结果只适用于所测路由、节点和时段。
+
+## 结果
+
+| 场景 | 实际结果 |
+| --- | --- |
+| 基础链路 | Chat 非流式与流式（20 个文本增量，末尾带用量）、Responses、Messages 非流式与流式均为 HTTP 200，回复与校验值一致，单次 1.0–1.9 秒 |
+| 模型自我介绍 | Chat 与 Messages 均回复“当前会话的模型 ID 是 **claude-opus-5-5**。”，追问厂商时也未提及上游 |
+| 思考与响应过滤 | Messages 用量带 `output_tokens_details.thinking_tokens`，响应中没有思考块或签名增量 |
+| 调用方工具 | Chat `tool_calls` 与 Responses `function_call` 参数正确，带工具结果续接后原样复述校验值 |
+| 原生 Messages 多轮工具 | 3 段依次读取的工具链在省略思考、开启思考（非流式、流式）和关闭思考四种模式下均 4 轮完成，最终按顺序拼接 3 个校验值。历史中不回传思考块，上游未拒绝。`cache_read_input_tokens` 随轮次由 128 增至 512 |
+| 附件 | TXT、文字 PDF、纯图片扫描 PDF、DOCX、XLSX、PPTX、PNG 分别经 Chat `file_data`/`image_url` 与 Messages `document`/`image` 发送，14 项全部读回校验值 |
+| 运行模式 | 要求使用 Bash 时模型回复 `NO_BASH`，提示词约 1440 token，判断所测节点为宿主机模式（本机工具禁用） |
+| 服务端安全检查 | 带 `dangerous_tool_use` 的 Messages 返回 HTTP 400 `This model does not support the safeguards field.`，客户端可据此回退。`safeguards: null` 正常返回 200 |
+| 并发与取消 | Messages 与 Chat 各 8 个同时请求全部成功，墙钟约 3 秒。8 个流式请求收到首批事件后断开，随后两组各 8 个并发请求仍全部成功，未观察到名额泄漏 |
+| 原版客户端 | 本机 Claude Code 2.1.351 使用临时配置目录指向生产 Gateway，在本机依次执行 Bash、Bash、Read，4 轮完成，最终回复与本机生成文件首行一致 |
+
+## 验收边界
+
+- 未查看 Agent 日志、运维用量记录或 DeepSeek 账单。用量入账、采购成本、缓存收益估算和数据库迁移仍需运维账号核对。
+- 未确认所测节点 `deepseek.thinking`、`tool_continuity` 与 `deepseek.cache` 的实际配置。多轮工具通过不能区分是私有续接生效还是上游接受缺少思考块的历史。用量优化的节省量与任务准确率未评估。
+- 只覆盖宿主机模式。Docker 模式的容器工具、技能和记忆未在生产验收。
+- 验收 Key 只看到一个公开 ID，未覆盖一对多别名和 Gateway 二次别名。
+- 取消只从调用方观察后续并发是否可用，未在节点上检查残留进程。未测 64 回合长任务。
+- Messages 非流式响应的 `id` 为上游格式的 UUID，不是 `msg_` 前缀。本次使用的客户端未受影响。
