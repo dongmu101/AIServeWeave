@@ -1090,9 +1090,9 @@ func messagesNotApplied(err error) bool {
 		return true
 	}
 	if failure.Code == runtime.ErrorRateLimited {
-		// Old Agents cannot confirm non-delivery. Do not replay an uncertain call.
-		// 老节点不能确认是否已投递，禁止重放。
-		return failure.ToolDelivery == runtime.ToolNotApplied
+		// Without the receipt, as from old Agents, delivery is uncertain. Do not replay.
+		// 没有回执（如老节点）时无法确认是否已投递，禁止重放。
+		return false
 	}
 	return failure.Code == runtime.ErrorInvalidConfig || failure.Code == runtime.ErrorCapability || failure.Code == runtime.ErrorBackpressure
 }

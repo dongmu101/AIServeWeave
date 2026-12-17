@@ -49,7 +49,15 @@ type attachmentEntry struct {
 type attachmentCall struct {
 	done   chan struct{}
 	blocks []messageBlock
+	size   int
 	err    error
+	// abandoned reports that the conversion stopped because its caller's
+	// context ended, so the failure says nothing about the attachment. A
+	// conversion timeout inside the processor also ends in a context error,
+	// so the error alone cannot tell the two apart.
+	// abandoned 表示转换因调用方 context 结束而停止，失败与附件本身无关。处理器内部的转换
+	// 超时同样以 context 错误结束，仅凭错误无法区分两者。
+	abandoned bool
 }
 
 func newAttachmentCache(budget int) *attachmentCache {
@@ -86,12 +94,14 @@ func attachmentKey(tenant string, part attachments.Part, tool bool) [32]byte {
 
 // convert returns the content kept for key, or runs convert, which reports the
 // content and its encoded size, and keeps a success. A caller waiting on
-// another's conversion retries with its own context when that one was
-// canceled; any other failure is shared, and failures are never kept.
+// another's conversion retries with its own context when that one stopped
+// because its caller's context ended; any other failure, including the
+// processor's own conversion timeout, is shared, and failures are never kept.
 // A nil cache converts every time.
 //
 // convert 返回 key 已保留的内容，否则执行 convert（返回内容及其编码大小）并保留成功结果。
-// 等待他人转换的调用方在对方被取消时用自己的 context 重试；其他失败共享给等待者，失败从不保留。
+// 等待他人转换的调用方在对方因其调用方 context 结束而停止时，用自己的 context 重试；其他失败
+// （包括处理器自身的转换超时）共享给等待者，失败从不保留。
 // nil 缓存每次都转换。
 func (c *attachmentCache) convert(ctx context.Context, key [32]byte, convert func(context.Context) ([]messageBlock, int, error)) ([]messageBlock, error) {
 	if c == nil {
@@ -116,25 +126,42 @@ func (c *attachmentCache) convert(ctx context.Context, key [32]byte, convert fun
 			if call.err == nil {
 				return call.blocks, nil
 			}
-			if (errors.Is(call.err, context.Canceled) || errors.Is(call.err, context.DeadlineExceeded)) && ctx.Err() == nil {
+			if call.abandoned {
 				continue
 			}
 			return nil, call.err
 		}
-		call := &attachmentCall{done: make(chan struct{})}
+		call := &attachmentCall{done: make(chan struct{}), err: errAttachmentPanic}
 		c.inflight[key] = call
 		c.mu.Unlock()
-		blocks, size, err := convert(ctx)
+		return c.lead(ctx, key, call, convert)
+	}
+}
+
+// errAttachmentPanic is what waiters see when the conversion they wait on
+// panics; the panic itself continues in the converting goroutine.
+// errAttachmentPanic 是等待中的转换发生 panic 时等待者得到的错误；panic 本身在执行转换的
+// goroutine 中继续传播。
+var errAttachmentPanic = errors.New("attachment conversion panicked")
+
+// lead runs one conversion for key and hands its outcome to the waiters,
+// even when convert panics, so no later request waits on it forever.
+// lead 为 key 执行一次转换并把结果交给等待者；即使 convert 发生 panic 也会交付，后续请求
+// 不会永远等待。
+func (c *attachmentCache) lead(ctx context.Context, key [32]byte, call *attachmentCall, convert func(context.Context) ([]messageBlock, int, error)) ([]messageBlock, error) {
+	defer func() {
 		c.mu.Lock()
 		delete(c.inflight, key)
-		if err == nil {
-			c.storeLocked(key, blocks, size)
+		if call.err == nil {
+			c.storeLocked(key, call.blocks, call.size)
 		}
-		call.blocks, call.err = blocks, err
 		close(call.done)
 		c.mu.Unlock()
-		return blocks, err
-	}
+	}()
+	blocks, size, err := convert(ctx)
+	call.blocks, call.size, call.err = blocks, size, err
+	call.abandoned = err != nil && ctx.Err() != nil
+	return blocks, err
 }
 
 func (c *attachmentCache) storeLocked(key [32]byte, blocks []messageBlock, size int) {
