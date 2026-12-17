@@ -24,7 +24,8 @@ import (
 //     context and never replays earlier thinking, so client-side context
 //     edits have nothing to act on.
 //   - cache_control is removed from system, message, nested tool_result and
-//     tool blocks: prompt caching is an optimisation the bridge disables.
+//     tool blocks: the CLI rebuilds the prompt from a transcript and places
+//     its own cache breakpoints, so the client's breakpoints have no target.
 //   - tools become anthropicBridgeTools(req) with only name, description
 //     and input_schema. Unlike other backends, a defer_loading tool is
 //     registered from the start: the model may call a tool the client listed
@@ -40,8 +41,8 @@ import (
 //
 //   - 去掉 context_management：保留的 CLI 自行管理上下文，也从不回放此前的思考，客户端的
 //     上下文编辑没有作用对象。
-//   - 去掉 system、消息、嵌套 tool_result 与工具上的 cache_control：提示缓存是桥接已关闭
-//     的优化。
+//   - 去掉 system、消息、嵌套 tool_result 与工具上的 cache_control：CLI 用文本记录重建提示并
+//     自行放置缓存断点，调用方的断点没有对应位置。
 //   - tools 改为 anthropicBridgeTools(req)，只保留 name、description 与 input_schema。
 //     与其他后端不同，defer_loading 工具从一开始就注册：模型可能在加载前按客户端列出的名称
 //     直接调用它，而每次加载都增长的工具列表会让保留的 CLI 会话重建。

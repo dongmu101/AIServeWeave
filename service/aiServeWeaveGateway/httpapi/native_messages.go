@@ -1083,6 +1083,12 @@ func messagesNotApplied(err error) bool {
 	if !errors.As(err, &failure) || failure.ToolDelivery == runtime.ToolApplied {
 		return false
 	}
+	// An explicit receipt holds for any code, such as an attachment conversion
+	// failure at admission, which the Agent reports before any delivery.
+	// 明确的未应用回执对任何错误码都成立，例如 Agent 在投递前的准入阶段转换附件失败。
+	if failure.ToolDelivery == runtime.ToolNotApplied {
+		return true
+	}
 	if failure.Code == runtime.ErrorRateLimited {
 		// Old Agents cannot confirm non-delivery. Do not replay an uncertain call.
 		// 老节点不能确认是否已投递，禁止重放。

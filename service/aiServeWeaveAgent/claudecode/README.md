@@ -257,7 +257,7 @@ Agent 通过[子进程环境](../internal/cliprocess/environment.go)设置 [Clau
 
 ### Messages 文件与视频输入
 
-文件和视频只在原生 `/v1/messages` 路径接入，覆盖首轮、历史、工具结果和孤立回合恢复。支持 UTF-8 文本/代码、PDF、DOC/DOCX、XLS/XLSX、PPT/PPTX、MP4/MOV/WebM。PDF 以 `document` 输入，工具返回的 PDF 需要页图和文字时默认使用内嵌 PDFium。Office 默认提取正文、表格或幻灯片内容，也可配置 LibreOffice 转 PDF。视频通过 FFmpeg 采样画面并由本地 whisper.cpp 转录音轨。完整请求示例、本地 YAML、限额与未验收范围见 [附件说明](../attachments/README.md)。这不代表 OpenAI Chat/Responses 兼容层或原版客户端 UI 已开放这些格式。
+文件和视频只在原生 `/v1/messages` 路径接入，覆盖首轮、历史、工具结果和孤立回合恢复。2026-12-17 起，存活会话的工具结果附件在续接准入时转换，转换失败时请求带「未应用」回执拒绝，存活会话不受影响，Gateway 据此保留续接租约，客户端修正结果后可以重试；此前转换发生在结果投递之后，失败会结束会话，重试同一批结果只能得到 409。Gateway 按明确的「未应用」回执释放租约（不再限于部分错误码）需要同时更新 Gateway；旧 Gateway 仅对 `invalid_attachment`、`converter_unavailable`、`converter_busy` 保留租约。支持 UTF-8 文本/代码、PDF、DOC/DOCX、XLS/XLSX、PPT/PPTX、MP4/MOV/WebM。PDF 以 `document` 输入，工具返回的 PDF 需要页图和文字时默认使用内嵌 PDFium。Office 默认提取正文、表格或幻灯片内容，也可配置 LibreOffice 转 PDF。视频通过 FFmpeg 采样画面并由本地 whisper.cpp 转录音轨。完整请求示例、本地 YAML、限额与未验收范围见 [附件说明](../attachments/README.md)。这不代表 OpenAI Chat/Responses 兼容层或原版客户端 UI 已开放这些格式。
 
 ### Messages 图片输入
 
@@ -297,7 +297,7 @@ CLI 没有停止序列选项，`stop_sequences` 由桥接在 CLI 流出的文本
 
 Chat Completions 的 `stop` 仍明确返回 400，未接入此模拟。此行为只有离线测试覆盖（含伪造 CLI 的端到端用例），需同时更新 Agent；尚未用真实 CLI 验收。
 
-同名同参并行工具通过 MCP 回调中的 `_meta["claudecode/toolUseId"]` 匹配 CLI 事件的原始 ID，并同时核对名称和规范化参数。对外继续使用独立的 `toolu_aisw_` ID。缺少回调 ID 时仅允许唯一匹配，无法消歧时拒绝，绝不按回调顺序分配结果。MCP 回调先到时最多等待 10 秒匹配模型事件，匹配后的工具等待时限仍为 1 小时。工具仅在调用方执行；Agent 临时目录内无用户项目，内建执行工具、hooks、memory、浏览器与其他 MCP 均关闭。
+同名同参并行工具通过 MCP 回调中的 `_meta["claudecode/toolUseId"]` 匹配 CLI 事件的原始 ID，并同时核对名称和规范化参数。对外继续使用独立的 `toolu_aisw_` ID。缺少回调 ID 时仅允许唯一匹配，无法消歧时拒绝，绝不按回调顺序分配结果。MCP 回调与 CLI 输出是两条独立的流，Agent 按客户端接收的速度读取 CLI 输出，回调可能比对应的模型事件早到任意时长。2026-12-17 起，回调不再固定等待 10 秒，而是等到 Agent 读完回调到达时正在进行的公开消息（没有则为下一条）：结果投递前 CLI 能发起的调用都在这条消息里，届时仍未匹配才拒绝；会话结束时也立即拒绝。匹配后的工具等待时限仍为 1 小时。桥接 MCP 服务按 [MCP 生命周期](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle#version-negotiation) 协商协议版本：CLI 请求 `2025-11-25`、`2025-06-18` 或 `2025-03-26` 时原样返回，其他版本返回 `2025-11-25`。工具仅在调用方执行；Agent 临时目录内无用户项目，内建执行工具、hooks、memory、浏览器与其他 MCP 均关闭。
 
 ## 终止原因与故障排查
 
@@ -378,7 +378,7 @@ Agent 按最近一轮实际公开的 `tool_use` ID 集合校验结果数量和�
 - 仅 beta 功能集合变化、其余匹配：按上述方式在原节点重建 CLI 并恢复，Gateway 无需修改。
 - 节点失联：返回 503，租约同样被消费。
 
-桥接继续设置 `DISABLE_PROMPT_CACHING=1`。以下可选测试用隔离目录、测试密钥和本机 HTTP 上游运行已安装的 CLI。测试进程中的对照组仅移除该开关，检查默认 CLI 和桥接发出的缓存标记差异。该测试无法测量实际缓存命中、费用或订阅额度消耗。
+2026-12-17 起，桥接不再设置 `DISABLE_PROMPT_CACHING=1`，保留 CLI 默认的提示缓存。常驻 CLI 每个工具回合都会重发完整上下文，缓存标记让上游复用这段前缀。调用方请求中的 `cache_control` 仍由 Gateway 去掉，缓存断点由 CLI 按自己的提示布局放置。以下可选测试用隔离目录、测试密钥和本机 HTTP 上游运行已安装的 CLI，检查桥接发出的请求带有缓存标记。该测试无法测量实际缓存命中、费用或订阅额度消耗，真实订阅下的命中率尚未验收。
 
 ```sh
 AISW_CLAUDE_CONTRACT_TEST=1 go test ./service/aiServeWeaveAgent/claudecode -run '^TestBridge.*CLIContract$' -count=1

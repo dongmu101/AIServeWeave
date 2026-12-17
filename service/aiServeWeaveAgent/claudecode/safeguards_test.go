@@ -229,7 +229,7 @@ func TestSafeguardsKeepsTruncatedToolStream(t *testing.T) {
 
 func TestSafeguardsRejectsLocalTools(t *testing.T) {
 	for _, name := range []string{"Bash", "mcp__aisw_bridge__Read"} {
-		session := &messagesSession{ctx: context.Background(), request: guardedRequest(), events: make(chan bridgeEvent, 1)}
+		session := &messagesSession{ctx: context.Background(), request: guardedRequest(), events: make(chan bridgeEvent, 1), changed: make(chan struct{})}
 		wire, _ := json.Marshal(map[string]any{"type": "system", "subtype": "init", "tools": []string{name}})
 		if _, err := bridgeEvents(bytes.NewReader(wire), session); !errors.Is(err, errUnsafeTools) {
 			t.Fatalf("local tool %s was registered in guarded mode: %v", name, err)

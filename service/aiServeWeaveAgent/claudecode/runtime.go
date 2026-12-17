@@ -327,7 +327,11 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 	if err != nil {
 		var attachment *attachmentFailure
 		if errors.As(err, &attachment) {
-			return nil, r.attachmentError(r.logger, err)
+			// Admission fails before any result reaches a session.
+			// 准入失败发生在任何结果进入会话之前。
+			failure := r.attachmentError(r.logger, err).(*runtime.RuntimeError)
+			failure.ToolDelivery = runtime.ToolNotApplied
+			return nil, failure
 		}
 		if _, ok := err.(*runtime.RuntimeError); ok {
 			return nil, err

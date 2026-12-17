@@ -12,9 +12,9 @@ import (
 	"AIServeWeave/common/runtime"
 )
 
-// tmpSSE writes one upstream message: optional text, then tool calls, ending
+// hiddenToolSSE writes one upstream message: optional text, then tool calls, ending
 // with tool_use when there are calls and end_turn otherwise.
-func tmpSSE(w http.ResponseWriter, input, output int, text string, tools ...[2]string) {
+func hiddenToolSSE(w http.ResponseWriter, input, output int, text string, tools ...[2]string) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	emit := func(v map[string]any) {
 		data, _ := json.Marshal(v)
@@ -42,8 +42,8 @@ func tmpSSE(w http.ResponseWriter, input, output int, text string, tools ...[2]s
 	emit(map[string]any{"type": "message_stop"})
 }
 
-// tmpLastResults returns the tool_result blocks of the request's last message.
-func tmpLastResults(t *testing.T, r *http.Request) []messageBlock {
+// lastToolResults returns the tool_result blocks of the request's last message.
+func lastToolResults(t *testing.T, r *http.Request) []messageBlock {
 	var doc struct{ Messages []bridgeMessage }
 	if json.NewDecoder(r.Body).Decode(&doc) != nil || len(doc.Messages) == 0 {
 		t.Error("invalid upstream request")
@@ -59,7 +59,12 @@ func tmpLastResults(t *testing.T, r *http.Request) []messageBlock {
 	return out
 }
 
-func TestTmpHiddenToolCLIContract(t *testing.T) {
+// TestBridgeHiddenToolCLIContract checks, with the installed CLI and a loopback
+// upstream, that a bridge call to an undeclared tool is answered by the CLI and
+// never reaches the client, while declared calls in the same message still do.
+// TestBridgeHiddenToolCLIContract 用已安装 CLI 与回环上游验证：桥接回合调用未声明工具时由
+// CLI 以错误结果答复且不转发给客户端，同一消息中已声明的调用仍正常交给客户端。
+func TestBridgeHiddenToolCLIContract(t *testing.T) {
 	program := installedContractCLI(t)
 	const model = "claude-sonnet-4-6"
 	for _, ghost := range []string{"mcp__aisw_bridge__Ghost", "Bash"} {
@@ -80,10 +85,10 @@ func TestTmpHiddenToolCLIContract(t *testing.T) {
 				mu.Unlock()
 				switch n {
 				case 1:
-					tmpSSE(w, 11, 4, "thinking aloud", [2]string{"toolu_G", ghost})
+					hiddenToolSSE(w, 11, 4, "thinking aloud", [2]string{"toolu_G", ghost})
 				case 2:
-					seen = tmpLastResults(t, r)
-					tmpSSE(w, 13, 6, "recovered")
+					seen = lastToolResults(t, r)
+					hiddenToolSSE(w, 13, 6, "recovered")
 				default:
 					t.Error("unexpected upstream request")
 					w.WriteHeader(400)
@@ -134,10 +139,10 @@ func TestTmpHiddenToolCLIContract(t *testing.T) {
 			mu.Unlock()
 			switch n {
 			case 1:
-				tmpSSE(w, 11, 4, "", [2]string{"toolu_G", "mcp__aisw_bridge__Ghost"}, [2]string{"toolu_R", "mcp__aisw_bridge__Read"})
+				hiddenToolSSE(w, 11, 4, "", [2]string{"toolu_G", "mcp__aisw_bridge__Ghost"}, [2]string{"toolu_R", "mcp__aisw_bridge__Read"})
 			case 2:
-				seen = tmpLastResults(t, r)
-				tmpSSE(w, 13, 6, "both answered")
+				seen = lastToolResults(t, r)
+				hiddenToolSSE(w, 13, 6, "both answered")
 			default:
 				t.Error("unexpected upstream request")
 				w.WriteHeader(400)

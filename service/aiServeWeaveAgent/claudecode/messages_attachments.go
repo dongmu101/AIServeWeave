@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveAgent/attachments"
@@ -72,6 +73,30 @@ func (s *messagesSession) prepareBlocks(ctx context.Context, list []messageBlock
 		return nil, &attachmentFailure{attachments.ErrLimit}
 	}
 	return output, nil
+}
+
+// prepareResults converts the document and video blocks of bridge tool
+// results in place, leaving only the text and image content MCP can carry.
+// Results without such blocks are left untouched and cost nothing.
+// prepareResults 原地转换桥接工具结果中的文档与视频块，只留下 MCP 能承载的文本和图片。
+// 不含此类块的结果保持不变，没有额外开销。
+func (b *messagesBridge) prepareResults(ctx context.Context, req messagesRequest, results map[string]toolResult) error {
+	var tmp *messagesSession
+	for id, result := range results {
+		if !slices.ContainsFunc(result.Content, func(block messageBlock) bool { return block.Type == "document" || block.Type == "video" }) {
+			continue
+		}
+		if tmp == nil {
+			tmp = &messagesSession{request: req, processor: b.processor}
+		}
+		prepared, err := tmp.prepareBlocks(ctx, result.Content, true)
+		if err != nil {
+			return err
+		}
+		result.Content = prepared
+		results[id] = result
+	}
+	return nil
 }
 
 func (s *messagesSession) prepareMessages(ctx context.Context) ([]bridgeMessage, error) {

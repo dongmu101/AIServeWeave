@@ -94,7 +94,7 @@ func TestHeadlessRejectsSubagentEvents(t *testing.T) {
 			fmt.Fprintf(&input, `{"type":%q,"parent_tool_use_id":"PRIVATE"}`+"\n", kind)
 			fixtureRound(&input, "", "answer")
 			fmt.Fprintln(&input, `{"type":"result","subtype":"success"}`)
-			s := &messagesSession{ctx: t.Context(), request: testMessagesRequest(), events: make(chan bridgeEvent, 16)}
+			s := &messagesSession{ctx: t.Context(), request: testMessagesRequest(), events: make(chan bridgeEvent, 16), changed: make(chan struct{})}
 			_, err := bridgeEvents(&input, s)
 			if !errors.Is(err, errUnsafeTools) || strings.Contains(err.Error(), "PRIVATE") || len(s.events) != 0 {
 				t.Fatalf("err=%v, events=%d", err, len(s.events))
@@ -130,7 +130,7 @@ func TestHeadlessInit(t *testing.T) {
 			fmt.Fprintf(&input, `{"type":"system","subtype":"init",%s}`+"\n", tc.fields)
 			fixtureRound(&input, "", "answer")
 			fmt.Fprintln(&input, `{"type":"result","subtype":"success"}`)
-			s := &messagesSession{ctx: t.Context(), request: testMessagesRequest(), events: make(chan bridgeEvent, 16)}
+			s := &messagesSession{ctx: t.Context(), request: testMessagesRequest(), events: make(chan bridgeEvent, 16), changed: make(chan struct{})}
 			_, err := bridgeEvents(&input, s)
 			var e *cliEventError
 			if tc.reason == "" {
@@ -236,7 +236,7 @@ func TestHeadlessLocalLimitContract(t *testing.T) {
 	req.Messages[0].Content = json.RawMessage(`"` + strings.Repeat("x", 9<<20) + `"`)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	s := &messagesSession{ctx: ctx, request: req, messages: req.Messages, processor: b.processor, events: make(chan bridgeEvent, 16)}
+	s := &messagesSession{ctx: ctx, request: req, messages: req.Messages, processor: b.processor, events: make(chan bridgeEvent, 16), changed: make(chan struct{})}
 	if err := b.runProcess(s); runtime.MessagesRejectionMessage(err) != "capability_rejected: prompt_too_long" {
 		t.Fatalf("unexpected error: %v", err)
 	}

@@ -7,7 +7,6 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"time"
 )
 
 // callTool forwards a matched model call; it never executes submitted arguments.
@@ -33,10 +32,17 @@ func (s *messagesSession) pendingHash(p *pendingTool) [32]byte {
 // 仅使用 CLI 提供的调用 ID 关联同名同参工具，绝不按到达顺序猜测。
 func (s *messagesSession) callToolID(ctx context.Context, name string, input json.RawMessage, upstreamID string) (toolResult, error) {
 	hash := s.toolInputHash(name, input)
-	// MCP and CLI stdout are independent streams. A callback can race ahead
-	// of its model event, even while we are publishing the previous round.
-	// 只限制等待模型事件的时间，已匹配的工具仍按普通工具等待时限处理。
-	var deadline <-chan time.Time
+	// MCP and CLI stdout are independent streams, and stdout is read at the
+	// pace the client accepts the published events. A callback can therefore
+	// race ahead of its model event by any amount of time. It waits until the
+	// reader finishes the public message in progress on arrival (or the next
+	// one, if none is): that message holds every call the CLI can make before
+	// its results are delivered, so a callback still unmatched by then is
+	// rejected.
+	// MCP 与 CLI stdout 是两条独立的流，stdout 按客户端接收公开事件的速度读取，回调可能
+	// 比模型事件早到任意时长。回调一直等到 stdout 读完到达时正在进行的公开消息（没有则为下一条）：
+	// 在结果投递前 CLI 能发起的调用都在这条消息里，届时仍未匹配才拒绝。
+	stops, arrived := uint64(0), false
 	for {
 		s.mu.Lock()
 		var candidate *pendingTool
@@ -81,16 +87,15 @@ func (s *messagesSession) callToolID(ctx context.Context, name string, input jso
 			s.mu.Unlock()
 			return toolResult{}, errCallRejected
 		}
+		if !arrived {
+			stops, arrived = s.publicStops, true
+		} else if s.publicStops != stops {
+			s.mu.Unlock()
+			return toolResult{}, errCallRejected
+		}
 		changed := s.changed
 		s.mu.Unlock()
-		if deadline == nil {
-			timer := time.NewTimer(10 * time.Second)
-			defer timer.Stop()
-			deadline = timer.C
-		}
 		select {
-		case <-deadline:
-			return toolResult{}, errCallRejected
 		case <-changed:
 		case <-ctx.Done():
 			return toolResult{}, ctx.Err()
@@ -142,7 +147,11 @@ func bridgeMCPHandler(s *messagesSession, token, host string) http.Handler {
 		reply := map[string]any{"jsonrpc": "2.0", "id": req.ID}
 		switch req.Method {
 		case "initialize":
-			reply["result"] = map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]string{"name": "aisw-claude-bridge", "version": "0.2.0"}}
+			var params struct {
+				ProtocolVersion string `json:"protocolVersion"`
+			}
+			_ = json.Unmarshal(req.Params, &params)
+			reply["result"] = map[string]any{"protocolVersion": negotiateMCPVersion(params.ProtocolVersion), "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]string{"name": "aisw-claude-bridge", "version": "0.2.0"}}
 		case "ping":
 			reply["result"] = map[string]any{}
 		case "tools/list":
@@ -196,6 +205,10 @@ func bridgeMCPHandler(s *messagesSession, token, host string) http.Handler {
 				reply["error"] = rpcError(-32602, "tool result unavailable")
 				break
 			}
+			// Admission already converted result attachments (prepareResults),
+			// so this is a no-op backstop that never lets an unconverted block
+			// pass as empty text.
+			// 准入时已转换结果中的附件（prepareResults），此处只是兜底：未转换的块绝不会被当作空文本放行。
 			prepared, err := s.prepareBlocks(r.Context(), result.Content, true)
 			if err != nil {
 				_ = s.send(nil, err)

@@ -18,7 +18,7 @@ func TestNativeCallerToolNamesAreNotLocalRegistrations(t *testing.T) {
 			wire.WriteString("{\"type\":\"system\",\"subtype\":\"init\",\"tools\":[]}\n")
 			fixtureSafeguardRound(&wire, "caller-id", "", "not_flagged")
 			input := strings.ReplaceAll(wire.String(), `"name":"read_file"`, `"name":"`+name+`"`)
-			s := &messagesSession{ctx: context.Background(), request: req, events: make(chan bridgeEvent, 16)}
+			s := &messagesSession{ctx: context.Background(), request: req, events: make(chan bridgeEvent, 16), changed: make(chan struct{})}
 			final, err := bridgeEvents(strings.NewReader(input), s)
 			if !errors.Is(err, errTerminalStop) || string(final) != `{"type":"message_stop"}` {
 				t.Fatalf("declared caller tool rejected: %v / %s", err, final)
@@ -68,7 +68,7 @@ func TestNativeDeferredToolSearchSequence(t *testing.T) {
 	emit(map[string]any{"type": "content_block_stop", "index": 2})
 	emit(map[string]any{"type": "message_delta", "delta": map[string]any{"stop_reason": "tool_use"}})
 	emit(map[string]any{"type": "message_stop"})
-	s := &messagesSession{ctx: context.Background(), request: req, events: make(chan bridgeEvent, 16)}
+	s := &messagesSession{ctx: context.Background(), request: req, events: make(chan bridgeEvent, 16), changed: make(chan struct{})}
 	_, err := bridgeEvents(&wire, s)
 	if !errors.Is(err, errTerminalStop) {
 		t.Fatalf("native server search sequence rejected: %v", err)
@@ -99,7 +99,7 @@ func TestLifecycleNotificationCannotCompleteRound(t *testing.T) {
 		var frame struct{ Type string }
 		_ = json.Unmarshal([]byte(wire), &frame)
 		t.Run(frame.Type, func(t *testing.T) {
-			s := &messagesSession{ctx: context.Background(), request: guardedRequest(), events: make(chan bridgeEvent, 4)}
+			s := &messagesSession{ctx: context.Background(), request: guardedRequest(), events: make(chan bridgeEvent, 4), changed: make(chan struct{})}
 			if _, err := bridgeEvents(strings.NewReader(wire+"\n"), s); !errors.Is(err, errMissingResult) {
 				t.Fatalf("notification substituted for an inference result: %v", err)
 			}

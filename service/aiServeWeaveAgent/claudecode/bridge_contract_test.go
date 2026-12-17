@@ -6,10 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
-	"os/exec"
-	"path/filepath"
-	goruntime "runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -104,68 +100,52 @@ func TestBridgeParallelCLIContract(t *testing.T) {
 	}
 }
 
-// Compare the same bridge request with the production defaults and the
-// installed CLI's default caching. Only the local fixture unsets the flag.
-// 仅回环对照组移除缓存开关，生产没有可由请求控制的开关。
+// The bridge leaves the CLI's default prompt caching on: a retained CLI resends
+// its whole context every tool round, and the cache marks let the upstream
+// reuse that prefix instead of billing it again.
+// 桥接保留 CLI 默认的提示缓存：常驻 CLI 每个工具回合都会重发完整上下文，缓存标记让上游复用
+// 这段前缀，而不是重新计量。
 func TestBridgeCacheCLIContract(t *testing.T) {
 	program := installedContractCLI(t)
-	if goruntime.GOOS == "windows" {
-		t.Skip("control fixture requires POSIX sh")
-	}
-	program, err := exec.LookPath(program)
-	if err != nil {
-		t.Fatal(err)
-	}
 	const model = "claude-sonnet-4-6"
-	for _, control := range []bool{false, true} {
-		t.Run(fmt.Sprintf("cli_default_%t", control), func(t *testing.T) {
-			var calls atomic.Int32
-			env := nativeFixtureEnvironment(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if !strings.HasSuffix(r.URL.Path, "/messages") {
-					io.WriteString(w, "{}")
-					return
-				}
-				data, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBytes))
-				if err != nil || !json.Valid(data) {
-					t.Error("invalid loopback request")
-					w.WriteHeader(400)
-					return
-				}
-				calls.Add(1)
-				if got := bytes.Contains(data, []byte("\"cache_control\"")); got != control {
-					t.Errorf("cache_control present=%t, want %t", got, control)
-				}
-				var wire bytes.Buffer
-				fixtureRound(&wire, "", "fixture complete")
-				w.Header().Set("Content-Type", "text/event-stream")
-				for _, line := range bytes.Split(bytes.TrimSpace(wire.Bytes()), []byte("\n")) {
-					var envelope struct{ Event json.RawMessage }
-					_ = json.Unmarshal(line, &envelope)
-					var event struct{ Type string }
-					_ = json.Unmarshal(envelope.Event, &event)
-					fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event.Type, envelope.Event)
-				}
-			}))
-			b := newMessagesBridge(program, model, map[string]principal{"first": {"tenant", "key"}}, runtime.NewSystemClock())
-			defer b.close()
-			b.env = env
-			if control {
-				b.program = filepath.Join(t.TempDir(), "fixture")
-				if err := os.WriteFile(b.program, []byte("#!/bin/sh\nunset DISABLE_PROMPT_CACHING\nexec \"$FIXTURE_PROGRAM\" \"$@\"\n"), 0700); err != nil {
-					t.Fatal(err)
-				}
-				b.env = append(b.env, "FIXTURE_PROGRAM="+program)
-			}
-			req := testMessagesRequest()
-			req.Model = model
-			for range 2 {
-				if w := sendMessages(b, req, "first"); w.Code != 200 || !strings.Contains(w.Body.String(), "fixture complete") {
-					t.Fatalf("bridge HTTP %d", w.Code)
-				}
-			}
-			if calls.Load() != 2 {
-				t.Fatalf("got %d upstream requests", calls.Load())
-			}
-		})
+	var calls atomic.Int32
+	env := nativeFixtureEnvironment(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/messages") {
+			io.WriteString(w, "{}")
+			return
+		}
+		data, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBytes))
+		if err != nil || !json.Valid(data) {
+			t.Error("invalid loopback request")
+			w.WriteHeader(400)
+			return
+		}
+		calls.Add(1)
+		if !bytes.Contains(data, []byte("\"cache_control\"")) {
+			t.Error("bridge request carries no cache_control")
+		}
+		var wire bytes.Buffer
+		fixtureRound(&wire, "", "fixture complete")
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, line := range bytes.Split(bytes.TrimSpace(wire.Bytes()), []byte("\n")) {
+			var envelope struct{ Event json.RawMessage }
+			_ = json.Unmarshal(line, &envelope)
+			var event struct{ Type string }
+			_ = json.Unmarshal(envelope.Event, &event)
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event.Type, envelope.Event)
+		}
+	}))
+	b := newMessagesBridge(program, model, map[string]principal{"first": {"tenant", "key"}}, runtime.NewSystemClock())
+	defer b.close()
+	b.env = env
+	req := testMessagesRequest()
+	req.Model = model
+	for range 2 {
+		if w := sendMessages(b, req, "first"); w.Code != 200 || !strings.Contains(w.Body.String(), "fixture complete") {
+			t.Fatalf("bridge HTTP %d", w.Code)
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("got %d upstream requests", calls.Load())
 	}
 }

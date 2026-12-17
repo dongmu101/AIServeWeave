@@ -1,7 +1,6 @@
 package claudecode
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -17,8 +16,6 @@ import (
 	"strings"
 	"time"
 
-	"AIServeWeave/common/idgen"
-	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveAgent/internal/cliphase"
 	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
@@ -169,44 +166,9 @@ func (b *messagesBridge) runSession(s *messagesSession) {
 func (b *messagesBridge) runProcess(s *messagesSession) error {
 	native, guarded := s.request.isNative(), len(s.request.Safeguards) > 0
 	aliases := s.request.toolAliases()
-	// A native round sends the caller's document, never a rendered transcript.
-	// Policy provenance describes a guarded document exactly as sent, so only
-	// an unguarded one has its platform attachments converted (see
-	// nativeMessages).
-	// 原生回合发送调用方的文档，从不发送渲染后的文本记录。策略来源对应带 safeguards
-	// 文档的原样内容，因此只有不带 safeguards 的文档才转换本平台扩展附件（见 nativeMessages）。
-	prompt, structured := "Continue the supplied native Messages request.", false
-	var nativeMessages json.RawMessage
-	if native && !guarded && (s.request.inputSize.needsConversion() || len(aliases) != 0) {
-		converted, err := s.nativeMessages(s.ctx)
-		if err != nil {
-			return err
-		}
-		nativeMessages = converted
-	}
-	if !native {
-		if s.rebuild && b.account != nil {
-			var status authStatus
-			if err := checkAuthStatus(s.ctx, b.program, b.cliEnv(), &status); err != nil {
-				if errors.Is(err, errAccountRestricted) {
-					b.account.restrict()
-				}
-				return err
-			}
-			if !b.sameLogin(s.loginDigest) || b.account.usage.loginDigest(status) != s.loginDigest {
-				return accountHeld()
-			}
-		}
-		if s.prepared != nil {
-			prompt, structured = s.prepared.prompt, s.prepared.structured
-			s.prepared = nil
-		} else {
-			input, err := s.bridgeInput(s.ctx)
-			if err != nil {
-				return err
-			}
-			prompt, structured = input.prompt, input.structured
-		}
+	prompt, structured, nativeMessages, err := b.processInput(s, guarded, aliases)
+	if err != nil {
+		return err
 	}
 	dir, err := os.MkdirTemp("", "aisw-claude-messages-")
 	if err != nil {
@@ -215,17 +177,12 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 	defer os.RemoveAll(dir)
 	servers := make(map[string]any)
 	if s.request.needsMCPBridge() {
-		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		entry, stop, err := startBridgeServer(s)
 		if err != nil {
-			return errProbeSetup
+			return err
 		}
-		defer listener.Close()
-		token := randomID()
-		server := &http.Server{Handler: bridgeMCPHandler(s, token, listener.Addr().String()), ReadHeaderTimeout: 5 * time.Second, BaseContext: func(net.Listener) context.Context { return s.ctx }}
-		served := make(chan struct{})
-		go func() { defer close(served); _ = server.Serve(listener) }()
-		defer func() { _ = server.Close(); <-served }()
-		servers["aisw_bridge"] = map[string]any{"type": "http", "url": "http://" + listener.Addr().String() + "/mcp", "headers": map[string]string{"Authorization": "Bearer " + token}}
+		defer stop()
+		servers["aisw_bridge"] = entry
 	}
 	config := map[string]any{"mcpServers": servers}
 	data, _ := json.Marshal(config)
@@ -248,54 +205,19 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 			model = "claude-sonnet-4-6"
 		}
 	}
-	args := probeArgs(model, configPath)
-	if b.noPermissionPrompts.Load() {
-		args = append(args, "--permission-prompts", "none")
-	}
-	var allowed []string
-	if !native {
-		for _, tool := range s.request.Tools {
-			allowed = append(allowed, aliases.mcpName(tool.Name))
-		}
-	}
-	settingsPath := filepath.Join(dir, "settings.json")
-	for i := 0; i+1 < len(args); i++ {
-		switch args[i] {
-		case "--allowedTools":
-			args[i+1] = strings.Join(allowed, ",")
-		case "--system-prompt":
-			args[i], args[i+1] = "--system-prompt-file", systemPath
-		case "--settings":
-			if native {
-				args[i+1] = settingsPath
-			}
-		}
-	}
-	if native {
-		// Caller tools belong to the API document, never the Agent's local registry.
-		// 调用方工具属于 API 文档，不能进入 Agent 的本地执行注册表。
-		args = append(args, "--disallowedTools", "*")
-	}
-	if !native && s.request.OutputConfig != nil {
-		args = append(args, "--effort", s.request.OutputConfig.Effort)
-	}
 	budget := 0
 	if !native {
 		budget = s.request.thinkingBudget()
 	}
-	if budget > 0 {
-		args = append(args, "--thinking-display", "summarized")
-	}
-	if structured {
-		args = append(args, "--input-format", "stream-json")
-	}
+	settingsPath := filepath.Join(dir, "settings.json")
+	args := b.processArgs(s, aliases, model, cliPaths{config: configPath, system: systemPath, settings: settingsPath}, budget, structured)
 	env := slices.Clone(b.cliEnv())
 	cmd := exec.CommandContext(s.ctx, b.program, args...)
 	stderr := &cliprocess.StderrTail{}
 	cmd.Dir, cmd.Stdin, cmd.Stderr = dir, strings.NewReader(prompt), stderr
 	cmd.Env = append(env, "CLAUDE_CODE_MAX_OUTPUT_TOKENS="+strconv.Itoa(s.request.MaxTokens))
 	if !native {
-		cmd.Env = append(cmd.Env, "MAX_THINKING_TOKENS="+strconv.Itoa(budget), "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING=1", "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1", "DISABLE_PROMPT_CACHING=1")
+		cmd.Env = append(cmd.Env, "MAX_THINKING_TOKENS="+strconv.Itoa(budget), "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING=1", "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1")
 	}
 	extra := make(map[string]any)
 	if s.request.Temperature != nil {
@@ -421,650 +343,119 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 	return s.send(final, nil)
 }
 
-// bridgeEvents delimits rounds with message_stop. Thinking and
-// redacted_thinking blocks are forwarded, signature included, only when the
-// request enabled thinking; otherwise they stay CLI-internal and public
-// content indices are renumbered to stay contiguous. Either way the retained
-// CLI keeps the thinking history; what a client echoes back is discarded.
-//
-// bridgeEvents 使用 message_stop 划分回合。只有请求开启了思考时，thinking 与
-// redacted_thinking 块才连同签名一起转发；否则它们留在 CLI 内部，对外内容索引重新
-// 编号以保持连续。无论哪种情况，思考历史都由保留的 CLI 持有，客户端回传的部分被丢弃。
-//
-// With stop_sequences, text blocks pass through a stopMatcher. At the first
-// match the text before it is released, the block is closed, and nothing the
-// CLI produces afterwards reaches the client. The round then ends with a
-// stop_sequence message_delta carrying the CLI's usage, or at once if the CLI
-// starts a tool call first, since the API would never have produced it;
-// bridgeEvents returns errStopSequence so runProcess stops the CLI.
-//
-// 请求带 stop_sequences 时，文本块经过 stopMatcher。第一次命中时放出命中位置之前的文本
-// 并关闭该块，此后 CLI 产生的任何内容都不再到达客户端。回合随后以带 CLI 用量的
-// stop_sequence message_delta 结束；若 CLI 先开始了工具调用则立即结束，因为 API 根本不会
-// 产生它。bridgeEvents 返回 errStopSequence，由 runProcess 停止 CLI。
-//
-// Like the Messages API, nothing caps the rounds, tool calls or lines of a
-// session; only the duplicate tool ID check is scoped to a round and restarts
-// at each message_stop.
-//
-// 与 Messages API 一样，会话的回合数、工具调用数与行数都不设上限；只有重复工具 ID 检查
-// 以回合为范围，在每次 message_stop 后重新开始。
-func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error) {
-	position := &cliLineReader{Reader: reader}
-	scanner := bufio.NewScanner(position)
-	scanner.Buffer(make([]byte, 4096), maxEventBytes+1)
-	var final json.RawMessage
-	var usage cliTurnUsage
-	var current messageBlock
-	var arguments json.RawMessage
-	var argumentBytes int
-	var stopReason string
-	// quota is set once the CLI reports its account's limit rejected this
-	// round; the failure that follows is then a quota error, not a broken CLI.
-	// quota 在 CLI 报告其账户限额拒绝了本回合后被设置；随后的失败据此视为额度错误，
-	// 而不是 CLI 故障。
-	var quota *quotaError
-	var rejection error
-	// refreshBusy is set once the CLI reports that another process holds its
-	// login refresh; the failure that follows is then transient, not a broken CLI.
-	// refreshBusy 在 CLI 报告另一个进程正在刷新其登录后被设置；随后的失败据此视为暂时性的，
-	// 而不是 CLI 故障。
-	refreshBusy := false
-	finished, active, blockActive := false, false, false
+// processInput returns what a round writes to the CLI's stdin. A native round
+// sends the caller's document, never a rendered transcript, as nativeMessages
+// when its content needed converting. Policy provenance describes a guarded
+// document exactly as sent, so only an unguarded one has its platform
+// attachments converted (see nativeMessages). A compatibility round renders
+// its transcript, after rechecking the login when it rebuilds a session.
+// processInput 返回回合写入 CLI stdin 的内容。原生回合发送调用方的文档，从不发送渲染后的
+// 文本记录；内容需要转换时经 nativeMessages 返回。策略来源对应带 safeguards 文档的原样内容，
+// 因此只有不带 safeguards 的文档才转换本平台扩展附件（见 nativeMessages）。兼容回合渲染文本
+// 记录，重建会话时先复核登录。
+func (b *messagesBridge) processInput(s *messagesSession, guarded bool, aliases toolAliases) (prompt string, structured bool, nativeMessages json.RawMessage, err error) {
+	if s.request.isNative() {
+		if !guarded && (s.request.inputSize.needsConversion() || len(aliases) != 0) {
+			nativeMessages, err = s.nativeMessages(s.ctx)
+		}
+		return "Continue the supplied native Messages request.", false, nativeMessages, err
+	}
+	if s.rebuild && b.account != nil {
+		var status authStatus
+		if err := checkAuthStatus(s.ctx, b.program, b.cliEnv(), &status); err != nil {
+			if errors.Is(err, errAccountRestricted) {
+				b.account.restrict()
+			}
+			return "", false, nil, err
+		}
+		if !b.sameLogin(s.loginDigest) || b.account.usage.loginDigest(status) != s.loginDigest {
+			return "", false, nil, accountHeld()
+		}
+	}
+	if s.prepared != nil {
+		prompt, structured = s.prepared.prompt, s.prepared.structured
+		s.prepared = nil
+		return prompt, structured, nil, nil
+	}
+	input, err := s.bridgeInput(s.ctx)
+	if err != nil {
+		return "", false, nil, err
+	}
+	return input.prompt, input.structured, nil, nil
+}
+
+// startBridgeServer serves the session's MCP bridge on a loopback port with
+// a per-session token. It returns the CLI's server entry and a stop function
+// that waits for the server to exit.
+// startBridgeServer 在回环端口上以会话专属令牌提供本会话的 MCP 桥接，返回 CLI 的服务配置项
+// 以及等待服务退出的停止函数。
+func startBridgeServer(s *messagesSession) (map[string]any, func(), error) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, nil, errProbeSetup
+	}
+	token := randomID()
+	server := &http.Server{Handler: bridgeMCPHandler(s, token, listener.Addr().String()), ReadHeaderTimeout: 5 * time.Second, BaseContext: func(net.Listener) context.Context { return s.ctx }}
+	served := make(chan struct{})
+	go func() { defer close(served); _ = server.Serve(listener) }()
+	stop := func() {
+		_ = server.Close()
+		<-served
+		_ = listener.Close()
+	}
+	entry := map[string]any{"type": "http", "url": "http://" + listener.Addr().String() + "/mcp", "headers": map[string]string{"Authorization": "Bearer " + token}}
+	return entry, stop, nil
+}
+
+// cliPaths names the per-round files in the CLI's temporary directory.
+// cliPaths 指明 CLI 临时目录中本回合使用的文件。
+type cliPaths struct{ config, system, settings string }
+
+// processArgs builds the CLI command line. Both paths start from the probed
+// isolation options; a compatibility round allows only its bridge tools and
+// maps effort and thinking to CLI flags, while a native round denies every
+// local tool and reads its API document from the settings file.
+// processArgs 构造 CLI 命令行。两条路径都以探测过的隔离选项为基础；兼容回合只放行其桥接工具，
+// 并把 effort 与思考映射为 CLI 参数；原生回合拒绝一切本机工具，从设置文件读取 API 文档。
+func (b *messagesBridge) processArgs(s *messagesSession, aliases toolAliases, model string, paths cliPaths, budget int, structured bool) []string {
 	native := s.request.isNative()
-	aliases := s.request.toolAliases()
-	callerNames := s.request.nativeCallerNames(aliases)
-	showThinking := s.request.thinkingBudget() > 0 || (native && nativeThinkingEnabled(s.request.Thinking))
-	index, publicIndex := 0, 0
-	var blockUpstreamID string
-	seenIDs := make(map[string]bool)
-	publicIDs := make(map[string]string)
-	matcher := stopMatcher{sequences: s.request.StopSequences}
+	args := probeArgs(model, paths.config)
+	if b.noPermissionPrompts.Load() {
+		args = append(args, "--permission-prompts", "none")
+	}
+	var allowed []string
+	if !native {
+		for _, tool := range s.request.Tools {
+			allowed = append(allowed, aliases.mcpName(tool.Name))
+		}
+	}
+	for i := 0; i+1 < len(args); i++ {
+		switch args[i] {
+		case "--allowedTools":
+			args[i+1] = strings.Join(allowed, ",")
+		case "--system-prompt":
+			args[i], args[i+1] = "--system-prompt-file", paths.system
+		case "--settings":
+			if native {
+				args[i+1] = paths.settings
+			}
+		}
+	}
 	if native {
-		matcher.sequences = nil
-	} // the native provider applies stop_sequences / 原生提供方处理停止序列
-	stopped := "" // the matched stop sequence, once found / 命中的停止序列（命中后设置）
-	// A bridged round's CLI registers only the declared bridge tools (checked
-	// at init), so it cannot run a tool the round did not declare: it answers
-	// the call with an error and samples again. Such a call is kept from the
-	// client, and when it was the message's only call the next sampling
-	// continues the same public message, its usage added (see samplingUsage).
-	// 桥接回合的 CLI 只注册已声明的桥接工具（init 时校验），无法执行本回合未声明的工具：它以
-	// 错误答复该调用并再次采样。这类调用不转发给客户端；若它是消息中唯一的调用，下一次采样接续
-	// 同一条公开消息，用量相加（见 samplingUsage）。
-	var cliTools map[string]bool // tools the CLI registered at init / CLI 在 init 时注册的工具
-	hiddenBlock := false         // the current block is a hidden call / 当前块是被隐藏的调用
-	hiddenCalls, visibleCalls := 0, 0
-	continuing := false // the public message continues into the next sampling / 公开消息接续到下一次采样
-	var sampled samplingUsage
-	lineNumber := 0
-	protocolError := func(reason string) error { return &cliEventError{line: lineNumber, reason: reason} }
-	unsafeToolError := func(reason string) error {
-		return &cliEventError{line: lineNumber, reason: reason, cause: errUnsafeTools}
+		// Caller tools belong to the API document, never the Agent's local registry.
+		// 调用方工具属于 API 文档，不能进入 Agent 的本地执行注册表。
+		args = append(args, "--disallowedTools", "*")
 	}
-	for scanner.Scan() {
-		lineNumber++
-		line := scanner.Bytes()
-		if len(line) == 0 {
-			continue
-		}
-		// Any output is progress: restart the idle phase timer so only a CLI
-		// that falls silent for generationTimeout is reclaimed.
-		// 任何输出都算进展：重启空闲阶段计时器，只回收沉默满 generationTimeout 的 CLI。
-		s.touch()
-		if lineNumber == 1 {
-			s.phases.Mark(cliphase.CLIReady)
-			s.markBridge("cli_ready")
-		}
-		if len(line) > maxEventBytes {
-			return nil, protocolError("oversized_event")
-		}
-		var envelope struct {
-			Type              string          `json:"type"`
-			Subtype           string          `json:"subtype"`
-			IsError           bool            `json:"is_error"`
-			ParentToolUseID   string          `json:"parent_tool_use_id"`
-			APIErrorStatus    int             `json:"api_error_status"`
-			IsAPIErrorMessage bool            `json:"is_api_error_message"`
-			Error             string          `json:"error"`
-			Tools             []string        `json:"tools"`
-			Event             json.RawMessage `json:"event"`
-			Usage             json.RawMessage `json:"usage"`
-			ModelUsage        json.RawMessage `json:"modelUsage"`
-			// StartupFailureReason names why the CLI refused to start.
-			// StartupFailureReason 说明 CLI 拒绝启动的原因。
-			StartupFailureReason string `json:"startup_failure_reason"`
-			RateLimitInfo        struct {
-				Status   string `json:"status"`
-				ResetsAt int64  `json:"resetsAt"`
-				// RateLimitType names the limit the event is about, such as
-				// five_hour or seven_day_opus (see quotaScope).
-				// RateLimitType 指明事件所关于的限额，例如 five_hour 或 seven_day_opus（见 quotaScope）。
-				RateLimitType string `json:"rateLimitType"`
-			} `json:"rate_limit_info"`
-		}
-		if json.Unmarshal(line, &envelope) != nil {
-			if len(line) <= maxDiagnostic && restrictionText(string(line)) {
-				return nil, errAccountRestricted
-			}
-			return nil, protocolError("invalid_json")
-		}
-		// Only main-session messages belong to this request. Reject a nested
-		// transcript before its text or errors can affect the parent turn.
-		// 只允许主会话消息，避免子代理的正文或错误影响当前回合。
-		if envelope.ParentToolUseID != "" && (envelope.Type == "assistant" || envelope.Type == "user" || envelope.Type == "stream_event") {
-			return nil, unsafeToolError("unexpected_subagent")
-		}
-		if (envelope.IsError || envelope.Error != "") && restrictedEvent(line) {
-			return nil, errAccountRestricted
-		}
-		// A warning that the account nears its limit, or a refusal, asks the
-		// quota monitor to refresh now, wherever in the round it arrives, so
-		// the Gateway's ordering catches up before the next periodic pass.
-		// 账户接近上限的警告或拒绝，无论出现在回合的哪个位置，都请求额度监视立即刷新，
-		// 让 Gateway 的排序在下一次定时刷新之前赶上。
-		if envelope.Type == "rate_limit_event" && s.quotaNotice != nil {
-			switch envelope.RateLimitInfo.Status {
-			case "allowed_warning", "rejected":
-				s.quotaNotice()
-			}
-		}
-		// A refusal with its reset holds the account, for the models the
-		// refusing limit covers, until then: the next turn is answered here
-		// instead of being sent to an upstream that can only refuse it.
-		// 带重置时刻的拒绝会把账户（就拒绝它的限额所覆盖的模型而言）搁置到那一刻：下一个
-		// 回合在本地作答，而不是发给只能拒绝它的上游。
-		if envelope.Type == "rate_limit_event" && envelope.RateLimitInfo.Status == "rejected" &&
-			envelope.RateLimitInfo.ResetsAt > 0 && s.quotaRefused != nil {
-			scope := quotaScope(envelope.RateLimitInfo.RateLimitType, s.request.Model)
-			reset := time.Unix(envelope.RateLimitInfo.ResetsAt, 0)
-			if quota == nil || quota.scope != scope || !quota.resetsAt.Equal(reset) {
-				s.quotaRefused(scope, reset)
-			}
-		}
-		// Notifications may surround the result. They must not enter inference
-		// output or invalidate an already successful result. Quota events before
-		// the result still participate in rejection classification below.
-		// 通知可出现在结果之前或之后，不进入推理回复，也不推翻成功结果；结果前的额度
-		// 事件仍参与下方拒绝分类。
-		if !finished && envelope.Type == "system" && envelope.Subtype == "api_retry" {
-			s.noteRetry(line)
-		}
-		if cliNotification(envelope.Type, envelope.Subtype) || (finished && envelope.Type == "rate_limit_event") {
-			continue
-		}
-		// A native round's model output arrives only in stream_event, whose
-		// order is still checked below, so a top-level type a newer CLI added
-		// carries nothing the caller needs and is skipped, before or after
-		// the result. conversation_reset changes what the stream means and
-		// control_request waits for an answer, so both still fail the round,
-		// as does any unknown type in a bridged round.
-		// 原生回合的模型输出只经 stream_event 到达，其顺序仍在下方校验，因此新版 CLI 新增的
-		// 顶层类型不含调用方需要的内容，无论在结果之前还是之后都跳过。conversation_reset 会改变
-		// 流的含义、control_request 会等待答复，二者仍让回合失败；桥接回合中的任何未知类型也是如此。
-		if native && !knownEnvelope(envelope.Type) && envelope.Type != "conversation_reset" && envelope.Type != "control_request" {
-			s.ignoredEvents.Add(1)
-			continue
-		}
-		if finished {
-			return nil, protocolError("unexpected_trailing_event")
-		}
-		switch envelope.Type {
-		case "system":
-			if envelope.Subtype == "init" {
-				for _, name := range envelope.Tools {
-					ok := name == "EndConversation"
-					for _, tool := range s.request.Tools {
-						if !native && name == aliases.mcpName(tool.Name) {
-							ok = true
-						}
-					}
-					if !ok {
-						return nil, unsafeToolError("unexpected_local_tool")
-					}
-				}
-				if err := s.checkInit(line, envelope.Tools, lineNumber); err != nil {
-					return nil, err
-				}
-				cliTools = make(map[string]bool, len(envelope.Tools))
-				for _, name := range envelope.Tools {
-					cliTools[name] = true
-				}
-				if s.request.needsMCPBridge() {
-					s.markBridge("mcp_init")
-				}
-			}
-		case "assistant":
-			if envelope.Error != "" {
-				rejection = messagesAPIRejection(line, s.request)
-				if envelope.IsAPIErrorMessage && !loginRefreshBusy(line) {
-					s.authStatus = envelope.APIErrorStatus
-				}
-			}
-			if envelope.Error != "" && loginRefreshBusy(line) {
-				refreshBusy = true
-			}
-			// The upstream answered 429 after the CLI's own retries, with no
-			// rejected rate_limit_event to say which limit: still a refusal,
-			// held for the refused model, not a broken CLI.
-			// CLI 自己重试之后上游仍答复 429，且没有 rejected 的 rate_limit_event 说明是哪个
-			// 限额：这仍是一次拒绝，搁置被拒绝的模型，而不是 CLI 故障。
-			if envelope.Error == "rate_limit" && quota == nil {
-				quota = &quotaError{scope: s.request.Model}
-			}
-		case "user":
-		case "rate_limit_event":
-			if envelope.RateLimitInfo.Status == "rejected" {
-				limit := envelope.RateLimitInfo.RateLimitType
-				// A repeated rejection can omit the previously reported reset.
-				// 同一窗口的后续通知可能省略此前已经确认的重置时间。
-				window := quotaWindow(limit)
-				if quota != nil && !quota.resetsAt.IsZero() && window != "unknown" && quota.window == window && envelope.RateLimitInfo.ResetsAt <= 0 {
-					continue
-				}
-				quota = &quotaError{scope: quotaScope(limit, s.request.Model), window: window}
-				if envelope.RateLimitInfo.ResetsAt > 0 {
-					quota.resetsAt = time.Unix(envelope.RateLimitInfo.ResetsAt, 0)
-				}
-			}
-		case "result":
-			if envelope.IsError || envelope.Subtype != "success" || len(final) == 0 || active {
-				if quota != nil {
-					return nil, s.refusedWithoutReset(quota)
-				}
-				if refreshBusy || loginRefreshBusy(line) {
-					return nil, errLoginRefreshBusy
-				}
-				if reason := startupFailureReason(envelope.StartupFailureReason); reason != "" {
-					return nil, &cliStartupFailure{reason: reason}
-				}
-				if rejection != nil {
-					return nil, s.terminalAPIError(rejection, quota, "assistant_rate_limit")
-				}
-				if native && envelope.IsError {
-					if failure := nativeStatusError(envelope.APIErrorStatus, s.request.Model); failure != nil {
-						return nil, s.terminalAPIError(failure, quota, "result_status")
-					}
-				}
-				return nil, errCLIResult
-			}
-			if err := usage.reconcile(envelope.Usage, envelope.ModelUsage, s); err != nil {
-				return nil, err
-			}
-			finished = true
-		case "stream_event":
-			var event struct {
-				Type  string       `json:"type"`
-				Index int          `json:"index"`
-				Block messageBlock `json:"content_block"`
-				Delta struct {
-					Type        string `json:"type"`
-					Text        string `json:"text"`
-					PartialJSON string `json:"partial_json"`
-					StopReason  string `json:"stop_reason"`
-				} `json:"delta"`
-				Usage json.RawMessage `json:"usage"`
-			}
-			if json.Unmarshal(envelope.Event, &event) != nil {
-				return nil, protocolError("invalid_stream_event")
-			}
-			// Preserve event ordering even if a future CLI adds trailing events.
-			if event.Type != "message_stop" && usage.pending != nil {
-				if err := usage.flush(s); err != nil {
-					return nil, err
-				}
-			}
-			switch event.Type {
-			case "message_start":
-				if active || len(final) > 0 {
-					return nil, protocolError("unexpected_message_start")
-				}
-				usage.start(envelope.Event, s.request.Model)
-				sampled.begin(envelope.Event)
-				hiddenCalls, visibleCalls = 0, 0
-				rejection = nil
-				if continuing {
-					// The client already has this public message's start.
-					// 客户端已收到这条公开消息的开始事件。
-					active, stopReason, index, continuing = true, "", 0, false
-					continue
-				}
-				active, stopReason, index, publicIndex = true, "", 0, 0
-			case "content_block_start":
-				if !active || blockActive || event.Index != index {
-					return nil, protocolError("unexpected_block_start")
-				}
-				if stopped != "" && event.Block.Type == "tool_use" && !native {
-					// The API stops before this call; never register it.
-					// API 会在这次调用之前停止；绝不登记它。
-					if err := s.send(stopSequenceDelta(stopped, nil), nil); err != nil {
-						return nil, err
-					}
-					return json.RawMessage(`{"type":"message_stop"}`), errStopSequence
-				}
-				current, arguments, argumentBytes, blockActive = event.Block, nil, 0, true
-				if callerNames != nil {
-					envelope.Event = callerNames.event(envelope.Event)
-					if current.Type == "tool_use" {
-						current.Name = callerNames(current.Name)
-					}
-				}
-				if current.Type == "tool_use" {
-					found := false
-					for _, t := range s.request.Tools {
-						expected := aliases.mcpName(t.Name)
-						if native {
-							expected = t.Name
-						}
-						if current.Name == expected {
-							current.Name = t.Name
-							found = true
-							break
-						}
-					}
-					// In a native round the caller runs the tools, so a call to a
-					// tool it did not declare is forwarded as it is and the
-					// caller answers it (Claude Code replies "no such tool"),
-					// as it would talking to the API directly. Only a name the
-					// local CLI could run itself stays refused. A bridged round
-					// keeps an undeclared call from the client and lets the CLI,
-					// which never registered it, answer the model; a name the
-					// CLI did register (EndConversation) stays refused.
-					// 原生回合的工具由调用方执行，因此未声明工具的调用原样转发，由调用方答复（Claude
-					// Code 会回复「没有这个工具」），与直连 API 时一致。只有本机 CLI 自己能执行的名称
-					// 仍被拒绝。桥接回合不把未声明的调用转发给客户端，由从未注册它的 CLI 答复模型；
-					// CLI 确实注册过的名称（EndConversation）仍被拒绝。
-					if !found && !native && cliTools != nil && !cliTools[current.Name] && stopped == "" {
-						kind, inHistory := s.request.undeclaredTool(current.Name, aliases)
-						s.noteHiddenTool(kind, inHistory)
-						hiddenBlock = true
-						hiddenCalls++
-						continue
-					}
-					if !found && (!native || localCLITool(current.Name)) {
-						failure := &cliEventError{line: lineNumber, reason: "undeclared_upstream_tool", cause: errUnsafeTools}
-						failure.toolKind, failure.toolInHistory = s.request.undeclaredTool(current.Name, aliases)
-						return nil, failure
-					}
-					if !native {
-						visibleCalls++
-					}
-					if current.ID == "" {
-						return nil, unsafeToolError("missing_upstream_tool_id")
-					}
-					if seenIDs[current.ID] {
-						return nil, protocolError("duplicate_tool_id")
-					}
-					if !native && len(seenIDs) >= runtime.MaxBridgeToolsPerRound {
-						return nil, &runtime.RuntimeError{Kind: runtime.KindClaude, Operation: "messages", Code: runtime.ErrorCapability, StatusCode: 400, Message: "capability_rejected: tool_round_limit"}
-					}
-					seenIDs[current.ID] = true
-					blockUpstreamID = current.ID
-					upstreamID := current.ID
-					if !native {
-						current.ID = "toolu_aisw_" + idgen.New()
-					}
-					publicIDs[upstreamID] = current.ID
-					if stopped != "" {
-						publicIDs[upstreamID] = "" // reviewed upstream, hidden by the stop sequence / 上游已检查，但被停止序列隐藏
-					}
-					if !native {
-						var obj map[string]json.RawMessage
-						_ = json.Unmarshal(envelope.Event, &obj)
-						obj["content_block"], _ = json.Marshal(current)
-						envelope.Event, _ = json.Marshal(obj)
-					}
-				} else if !native && current.Type != "text" && current.Type != "thinking" && current.Type != "redacted_thinking" {
-					return nil, protocolError("unsupported_block")
-				}
-			case "content_block_delta":
-				if !active || !blockActive || event.Index != index {
-					return nil, protocolError("unexpected_block_delta")
-				}
-				if hiddenBlock {
-					if event.Delta.Type != "input_json_delta" {
-						return nil, protocolError("unsupported_block_delta")
-					}
-					argumentBytes += len(event.Delta.PartialJSON)
-					if argumentBytes > maxEventBytes {
-						return nil, errCapacity
-					}
-					continue
-				}
-				// A native round forwards every delta as the Messages API
-				// would; only a bridged round, which rebuilds the content
-				// itself, limits them to what it understands.
-				// 原生回合像 Messages API 一样转发所有增量；只有自行重建内容的桥接回合限定为它能理解的增量。
-				if (current.Type == "tool_use" || (native && current.Type == "server_tool_use")) && event.Delta.Type == "input_json_delta" {
-					argumentBytes += len(event.Delta.PartialJSON)
-					if argumentBytes > maxEventBytes {
-						return nil, errCapacity
-					}
-					if !native {
-						arguments = append(arguments, event.Delta.PartialJSON...)
-					}
-				} else if !native && !(current.Type == "text" && event.Delta.Type == "text_delta") && !(current.Type == "thinking" && (event.Delta.Type == "thinking_delta" || event.Delta.Type == "signature_delta")) {
-					return nil, protocolError("unsupported_block_delta")
-				}
-			case "content_block_stop":
-				if !active || !blockActive || event.Index != index {
-					return nil, protocolError("unexpected_block_stop")
-				}
-				if hiddenBlock {
-					hiddenBlock, blockActive = false, false
-					index++
-					continue
-				}
-				if current.Type == "tool_use" && stopped == "" && !native {
-					if len(arguments) != 0 {
-						current.Input = arguments
-					}
-					var input map[string]any
-					if json.Unmarshal(current.Input, &input) != nil || input == nil {
-						return nil, protocolError("invalid_tool_input")
-					}
-					s.mu.Lock()
-					if s.pending[current.ID] != nil {
-						s.mu.Unlock()
-						return nil, protocolError("duplicate_pending_tool")
-					}
-					next := &pendingTool{block: current, upstreamID: blockUpstreamID, result: make(chan toolResult, 1)}
-					for _, pending := range s.pending {
-						if pending.block.Name == current.Name && s.pendingHash(pending) == s.pendingHash(next) {
-							if pending.upstreamID == blockUpstreamID || (pending.claimedWithoutID && !pending.delivered) {
-								s.mu.Unlock()
-								return nil, protocolError("ambiguous_tool_call")
-							}
-							next.ambiguous, pending.ambiguous = true, true
-						}
-					}
-					s.pending[current.ID] = next
-					s.signalLocked()
-					s.mu.Unlock()
-				}
-				blockActive = false
-				index++
-			case "message_delta":
-				if !active || blockActive {
-					return nil, protocolError("unexpected_message_delta")
-				}
-				var results json.RawMessage
-				if !native {
-					mapped, mappedResults, err := remapSafeguardDelta(envelope.Event, publicIDs)
-					if err != nil {
-						return nil, protocolError("invalid_safeguard_results")
-					}
-					envelope.Event, results = mapped, mappedResults
-					sampled.update(event.Usage)
-					if stopped == "" && event.Delta.StopReason == "tool_use" && hiddenCalls > 0 && visibleCalls == 0 {
-						// Only hidden calls: the CLI answers them and samples
-						// again into the same public message.
-						// 只有被隐藏的调用：CLI 答复后再次采样，接续同一条公开消息。
-						sampled.hide()
-						stopReason, continuing = "tool_use", true
-						continue
-					}
-					if merged := sampled.merged(); merged != nil {
-						var obj map[string]json.RawMessage
-						if json.Unmarshal(envelope.Event, &obj) == nil {
-							obj["usage"] = merged
-							envelope.Event, _ = json.Marshal(obj)
-							event.Usage = merged
-						}
-						sampled.carry = nil
-					}
-				}
-				if stopped != "" {
-					// Whatever the CLI's own reason, the round ended at the sequence.
-					// 无论 CLI 自己给出什么原因，回合都已在停止序列处结束。
-					stopReason = "stop_sequence"
-					if err := s.send(stopSequenceDelta(stopped, event.Usage, results), nil); err != nil {
-						return nil, err
-					}
-					continue
-				}
-				stopReason = event.Delta.StopReason
-				switch stopReason {
-				case "end_turn":
-					if usage.hold(envelope.Event, event.Usage) {
-						continue
-					}
-				case "tool_use", "max_tokens", "stop_sequence", "refusal", "model_context_window_exceeded":
-				case "pause_turn", "compaction":
-					if !native {
-						return nil, protocolError("unsupported_stop_reason")
-					}
-				default:
-					// A native round ends at a stop reason it does not know
-					// like any other terminal reason: forwarded, then the CLI stops.
-					// 原生回合遇到不认识的停止原因时，与其他终止原因一样结束：转发后停止 CLI。
-					if !native || stopReason == "" {
-						return nil, protocolError("unsupported_stop_reason")
-					}
-				}
-			case "message_stop":
-				if !active || blockActive || stopReason == "" {
-					return nil, protocolError("unexpected_message_stop")
-				}
-				if stopped != "" {
-					return append(json.RawMessage(nil), envelope.Event...), errStopSequence
-				}
-				active = false
-				// Tool IDs need only be unique within a round.
-				// 工具 ID 只需在回合内唯一。
-				clear(seenIDs)
-				clear(publicIDs)
-				if continuing {
-					continue
-				}
-				if stopReason == "tool_use" && native {
-					return append(json.RawMessage(nil), envelope.Event...), errTerminalStop
-				}
-				if stopReason != "tool_use" {
-					final = append(json.RawMessage(nil), envelope.Event...)
-					if stopReason != "end_turn" {
-						return final, errTerminalStop
-					}
-					continue
-				}
-			case "ping":
-				if !native {
-					continue
-				}
-			case "error":
-				if native {
-					var frame struct {
-						Error struct{ Type, Message string } `json:"error"`
-					}
-					if json.Unmarshal(envelope.Event, &frame) != nil {
-						return nil, protocolError("invalid_stream_event")
-					}
-					status := runtime.UpstreamErrorStatus(frame.Error.Type)
-					if status == 400 || status == 413 {
-						if precise := classifyRejection(s.request, status, frame.Error.Message); precise != nil {
-							return nil, precise
-						}
-					}
-					if failure := nativeStatusError(status, s.request.Model); failure != nil {
-						return nil, s.terminalAPIError(failure, quota, "stream_error")
-					}
-				}
-				return nil, protocolError("unsupported_stream_event")
-			default:
-				// The Messages API may add event types and asks clients to
-				// skip ones they do not know, so a native round forwards
-				// them, except for explicit errors.
-				if !native {
-					return nil, protocolError("unsupported_stream_event")
-				}
-			}
-			switch event.Type {
-			case "content_block_start", "content_block_delta", "content_block_stop":
-				// Hidden thinking is skipped; public content indices stay contiguous.
-				// 不公开的思考被跳过，对外内容索引保持连续。
-				if current.isThinking() && !showThinking {
-					continue
-				}
-				// Nothing after a stop sequence reaches the client.
-				// 停止序列之后的内容都不到达客户端。
-				if stopped != "" {
-					continue
-				}
-				if current.Type == "text" && len(matcher.sequences) > 0 {
-					switch event.Type {
-					case "content_block_delta":
-						emit, matched := matcher.feed(event.Delta.Text)
-						if emit != "" {
-							if err := s.send(textDeltaEvent(publicIndex, emit), nil); err != nil {
-								return nil, err
-							}
-						}
-						if matched != "" {
-							stopped = matched
-							if err := s.send(blockStopEvent(publicIndex), nil); err != nil {
-								return nil, err
-							}
-							publicIndex++
-						}
-						continue
-					case "content_block_stop":
-						if rest := matcher.flush(); rest != "" {
-							if err := s.send(textDeltaEvent(publicIndex, rest), nil); err != nil {
-								return nil, err
-							}
-						}
-					}
-				}
-				if event.Index != publicIndex {
-					var obj map[string]json.RawMessage
-					_ = json.Unmarshal(envelope.Event, &obj)
-					obj["index"], _ = json.Marshal(publicIndex)
-					envelope.Event, _ = json.Marshal(obj)
-				}
-				if event.Type == "content_block_stop" {
-					publicIndex++
-				}
-			}
-			if err := s.send(envelope.Event, nil); err != nil {
-				return nil, err
-			}
-		default:
-			return nil, protocolError("unsupported_envelope")
-		}
+	if !native && s.request.OutputConfig != nil {
+		args = append(args, "--effort", s.request.OutputConfig.Effort)
 	}
-	if scanner.Err() != nil {
-		return nil, &cliEventError{line: position.newlines + 1, reason: "stream_read_failed"}
+	if budget > 0 {
+		args = append(args, "--thinking-display", "summarized")
 	}
-	if !finished {
-		if quota != nil {
-			return nil, s.refusedWithoutReset(quota)
-		}
-		if refreshBusy {
-			return nil, errLoginRefreshBusy
-		}
-		return nil, errMissingResult
+	if structured {
+		args = append(args, "--input-format", "stream-json")
 	}
-	return final, nil
+	return args
 }
 
 // refusedWithoutReset records a refusal that failed the round without a

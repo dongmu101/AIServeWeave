@@ -56,7 +56,7 @@ func TestCLIUsageReconciliation(t *testing.T) {
 				emitFixture(&wire, delta)
 				emitFixture(&wire, map[string]string{"type": "message_stop"})
 				fmt.Fprintf(&wire, `{"type":"result","subtype":"success",%s}`+"\n", tc.result)
-				s := &messagesSession{ctx: t.Context(), request: testMessagesRequest(), events: make(chan bridgeEvent, 8)}
+				s := &messagesSession{ctx: t.Context(), request: testMessagesRequest(), events: make(chan bridgeEvent, 8), changed: make(chan struct{})}
 				s.request.native = true
 				final, err := bridgeEvents(&wire, s)
 				if err != nil {
@@ -140,7 +140,7 @@ func TestCLIUsageDoesNotTurnFailureIntoSuccess(t *testing.T) {
 	var wire bytes.Buffer
 	fixtureRound(&wire, "", "partial")
 	fmt.Fprintln(&wire, `{"type":"result","subtype":"error_during_execution","is_error":true,"usage":{"input_tokens":100}}`)
-	s := &messagesSession{ctx: t.Context(), request: testMessagesRequest(), events: make(chan bridgeEvent, 8)}
+	s := &messagesSession{ctx: t.Context(), request: testMessagesRequest(), events: make(chan bridgeEvent, 8), changed: make(chan struct{})}
 	if _, err := bridgeEvents(&wire, s); !errors.Is(err, errCLIResult) {
 		t.Fatal(err)
 	}

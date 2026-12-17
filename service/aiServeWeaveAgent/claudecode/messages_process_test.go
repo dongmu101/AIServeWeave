@@ -33,7 +33,7 @@ func TestBridgeEventsFailureLocation(t *testing.T) {
 		{"next line read failure", "stream_read_failed", io.MultiReader(strings.NewReader("{\"type\":\"system\",\"subtype\":\"status\"}\n"), iotest.ErrReader(errors.New("private-payload"))), 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := &messagesSession{ctx: context.Background(), request: testMessagesRequest(), events: make(chan bridgeEvent, 4)}
+			s := &messagesSession{ctx: context.Background(), request: testMessagesRequest(), events: make(chan bridgeEvent, 4), changed: make(chan struct{})}
 			_, cause := bridgeEvents(tc.reader, s)
 			if !errors.Is(cause, errCLIProtocol) {
 				t.Fatalf("error=%v, want CLI protocol error", cause)
@@ -78,7 +78,7 @@ func TestUnsafeToolFailureLocation(t *testing.T) {
 		{"missing upstream id", "missing_upstream_tool_id", guardedRequest(), "{\"type\":\"stream_event\",\"event\":{\"type\":\"message_start\"}}\n{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"name\":\"read_file\",\"input\":{}}}}\n", 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := &messagesSession{ctx: context.Background(), request: tc.request, events: make(chan bridgeEvent, 4)}
+			s := &messagesSession{ctx: context.Background(), request: tc.request, events: make(chan bridgeEvent, 4), changed: make(chan struct{})}
 			_, cause := bridgeEvents(strings.NewReader(tc.wire), s)
 			if !errors.Is(cause, errUnsafeTools) {
 				t.Fatalf("tool isolation was bypassed: %v", cause)
@@ -117,7 +117,7 @@ func TestBridgeEventsTrailingNotifications(t *testing.T) {
 			fixtureRound(&input, "", "answer")
 			fmt.Fprintln(&input, `{"type":"result","subtype":"success"}`)
 			fmt.Fprintln(&input, tc.trailing)
-			s := &messagesSession{ctx: context.Background(), request: testMessagesRequest(), events: make(chan bridgeEvent, 16)}
+			s := &messagesSession{ctx: context.Background(), request: testMessagesRequest(), events: make(chan bridgeEvent, 16), changed: make(chan struct{})}
 			final, err := bridgeEvents(&input, s)
 			if tc.wantErr {
 				if !errors.Is(err, errCLIProtocol) {
@@ -165,7 +165,7 @@ func TestBridgeEventsLifecycleNotifications(t *testing.T) {
 					if native {
 						req = guardedRequest()
 					}
-					s := &messagesSession{ctx: context.Background(), request: req, events: make(chan bridgeEvent, 16)}
+					s := &messagesSession{ctx: context.Background(), request: req, events: make(chan bridgeEvent, 16), changed: make(chan struct{})}
 					final, err := bridgeEvents(&input, s)
 					if err != nil || string(final) != `{"type":"message_stop"}` {
 						t.Fatalf("documented lifecycle notification broke inference: %v / %s", err, final)

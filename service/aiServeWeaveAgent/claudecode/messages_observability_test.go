@@ -140,7 +140,7 @@ func TestMessagesQuotaDiagnostics(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := rt.(*Runtime)
-		s := &messagesSession{ctx: t.Context(), request: testMessagesRequest(), events: make(chan bridgeEvent, 4)}
+		s := &messagesSession{ctx: t.Context(), request: testMessagesRequest(), events: make(chan bridgeEvent, 4), changed: make(chan struct{})}
 		_, cause := bridgeEvents(strings.NewReader(tc.event+"\n"+`{"type":"result","is_error":true}`+"\n"), s)
 		public := r.roundError(cause)
 		r.Close()

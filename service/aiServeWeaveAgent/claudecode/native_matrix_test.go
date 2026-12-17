@@ -34,7 +34,7 @@ func TestNativeIndependentParallelHistory(t *testing.T) {
 		history := append([]any{map[string]string{"role": "user", "content": first}}, nativeParallelHistory()...)
 		input := map[string]any{"messages": history, "model": "sonnet", "max_tokens": 2048, "tools": json.RawMessage(`[{"name":"read_file","input_schema":{"type":"object"},"cache_control":{"type":"ephemeral","ttl":"1h"}}]`)}
 		req := nativeFixtureRequest(t, string(mustMarshal(input)))
-		s := &messagesSession{ctx: t.Context(), request: req, events: make(chan bridgeEvent, 16)}
+		s := &messagesSession{ctx: t.Context(), request: req, events: make(chan bridgeEvent, 16), changed: make(chan struct{})}
 		if err := b.runProcess(s); err != nil {
 			t.Fatal(err)
 		}

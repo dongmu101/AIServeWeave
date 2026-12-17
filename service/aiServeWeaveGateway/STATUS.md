@@ -982,7 +982,7 @@ Antigravity 或订阅 Claude 返回额度拒绝时，本次请求不再派发。
 **会话钉选**（`scheduler/sessionpin.go`）：成功服务带会话 key 的 Chat/ChatStream 与原生 Messages 首轮后，调度器记住这次的账户（节点与运行时，不区分模型：同一对话会混用主模型与较轻的模型，按模型钉选会被每次切换覆盖），下次排序时该账户的候选排在哈希首选之前。这样对话离开首选（额度用完、冷却、额度紧张）后会留在迁去的账户上，首选恢复后也不迁回去，提示缓存只重建一次。钉选只是排序偏好：被钉选的候选没有空闲槽、额度或资源紧张、冷却或熔断时照常让位，之后服务的候选成为新的钉选。它不为快到期的其他账户让位；所有账户都紧张时，它在紧张账户之间也排在已用比例更低的账户之前（`scheduler/policy.go` 的 `orderRank` 与 `compareInTier`）。
 
 - 钉选在最后一次刷新后保留 `-session-pin-ttl`（默认 1h）。只在钉选变化、或已过 TTL 四分之一时写入；每个带会话 key 的请求读取一次，读写各有 250ms 超时，失败时这次请求按哈希排序。
-- 配置了 `-redis-addr` 时存放在 Redis 键 `aisw:sched:session-pin:<哈希>` 中，所有副本共享（代码在 `scheduler/redissessionpin/`）；只保存按租户限定的会话 key 的 64 位哈希与候选，不保存 key 本身。未配置 Redis 时每个副本各自保存在内存中（至多 65536 条）。Claude CLI 后端在 Agent 侧以 `DISABLE_PROMPT_CACHING=1` 运行，因此亲和带来的缓存收益主要体现在 Codex 与支持前缀缓存的 HTTP 后端上。关闭 flag 后会话 key 被忽略，行为与此前相同。
+- 配置了 `-redis-addr` 时存放在 Redis 键 `aisw:sched:session-pin:<哈希>` 中，所有副本共享（代码在 `scheduler/redissessionpin/`）；只保存按租户限定的会话 key 的 64 位哈希与候选，不保存 key 本身。未配置 Redis 时每个副本各自保存在内存中（至多 65536 条）。Claude CLI 兼容桥接自 2026-12-17 起保留 CLI 默认的提示缓存，但常驻 CLI 已被续接绑定在原节点，亲和带来的额外缓存收益主要体现在 Codex 与支持前缀缓存的 HTTP 后端上。关闭 flag 后会话 key 被忽略，行为与此前相同。
 
 ## 工作流 Job 的持久队列（asynq，2026-11-14）
 
@@ -1396,7 +1396,7 @@ Claude CLI 模型同样支持 `/v1/responses`（JSON 与 SSE）。Gateway 先按
 
 - `thinking` 按 [Claude 运行时说明「思考内容」](../aiServeWeaveAgent/claudecode/README.md#思考内容) 改写。
 - 去掉 `context_management`：保留的 CLI 自行管理上下文，也不回放此前的思考。
-- 去掉 system、消息、嵌套 `tool_result` 与工具上的 `cache_control`：CLI 以 `DISABLE_PROMPT_CACHING=1` 运行。
+- 去掉 system、消息、嵌套 `tool_result` 与工具上的 `cache_control`：CLI 用文本记录重建提示，按自己的提示布局放置缓存断点（Agent 自 2026-12-17 起保留 CLI 默认的提示缓存），调用方断点无法对应。
 - `tools` 换成 `anthropicBridgeTools` 的结果，只保留 `name`/`description`/`input_schema`。与其他后端不同，`defer_loading` 工具从一开始就按声明顺序下发（`tool_removal` 仍会停用工具）：Claude Code 会在提示里按名称列出延迟工具，模型可能未经 ToolSearch 直接调用；只下发已激活工具时，这类调用会因未声明而让整轮失败（`undeclared_upstream_tool`），且每加载一个工具都会改变工具列表、迫使保留的 CLI 会话重建。`tool_result` 里的 `tool_reference` 仍渲染为 `Tool loaded and now callable: <name>` 文本。
 - 对话中途 `role:"system"` 轮次的文本空一行后追加到紧邻其前、且不含 `tool_result` 的 user 消息（Claude Code 的环境轮次就在第一条 user 之后），单个提问因此仍是一条提问；否则自成一条 user 消息，落在工具调用与结果之间时挪到结果之后。无法理解的 system 轮次返回带 `capability_rejected: mid_conv_system` 的 400。
 

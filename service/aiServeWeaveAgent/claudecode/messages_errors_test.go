@@ -49,7 +49,7 @@ func TestMessagesCapabilityRejection(t *testing.T) {
 			input.WriteString("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true}\n")
 			req := guardedRequest()
 			req.betaFeatures = "future-feature-2099-01-01"
-			s := &messagesSession{ctx: context.Background(), request: req, events: make(chan bridgeEvent, 4)}
+			s := &messagesSession{ctx: context.Background(), request: req, events: make(chan bridgeEvent, 4), changed: make(chan struct{})}
 			_, cause := bridgeEvents(&input, s)
 			var logs bytes.Buffer
 			r := &Runtime{cfg: runtime.Config{ID: "fixture"}, logger: slog.New(slog.NewJSONHandler(&logs, nil))}
@@ -76,7 +76,7 @@ func TestMessagesRejectionIgnoresOrdinaryAssistant(t *testing.T) {
 	_ = json.NewEncoder(&input).Encode(map[string]any{"type": "assistant", "message": map[string]any{"model": "real-model", "content": []any{map[string]string{"type": "text", "text": "API Error: 400 prompt is too long"}}}})
 	fixtureRound(&input, "", "answer")
 	input.WriteString("{\"type\":\"result\",\"subtype\":\"success\"}\n")
-	s := &messagesSession{ctx: context.Background(), request: guardedRequest(), events: make(chan bridgeEvent, 16)}
+	s := &messagesSession{ctx: context.Background(), request: guardedRequest(), events: make(chan bridgeEvent, 16), changed: make(chan struct{})}
 	if _, err := bridgeEvents(&input, s); err != nil {
 		t.Fatalf("ordinary assistant text classified as an API error: %v", err)
 	}
@@ -101,7 +101,7 @@ func TestMessagesRejectionRequiresFailedAPIRound(t *testing.T) {
 			} else {
 				input.WriteString("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true}\n")
 			}
-			s := &messagesSession{ctx: context.Background(), request: guardedRequest(), events: make(chan bridgeEvent, 16)}
+			s := &messagesSession{ctx: context.Background(), request: guardedRequest(), events: make(chan bridgeEvent, 16), changed: make(chan struct{})}
 			_, err := bridgeEvents(&input, s)
 			if tc.recovered && err != nil {
 				t.Fatalf("recovered round failed: %v", err)
@@ -136,7 +136,7 @@ func TestLoginRefreshBusyIsRetryable(t *testing.T) {
 	} {
 		for _, request := range []messagesRequest{testMessagesRequest(), guardedRequest()} {
 			t.Run(tc.name+"/native="+map[bool]string{true: "yes", false: "no"}[request.isNative()], func(t *testing.T) {
-				s := &messagesSession{ctx: context.Background(), request: request, events: make(chan bridgeEvent, 4)}
+				s := &messagesSession{ctx: context.Background(), request: request, events: make(chan bridgeEvent, 4), changed: make(chan struct{})}
 				_, cause := bridgeEvents(strings.NewReader(tc.wire), s)
 				if !errors.Is(cause, tc.want) {
 					t.Fatalf("error=%v, want %v", cause, tc.want)

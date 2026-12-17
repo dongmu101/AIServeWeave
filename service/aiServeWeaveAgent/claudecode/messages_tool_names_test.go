@@ -51,7 +51,7 @@ func TestNativeToolNamesAndMCPConfig(t *testing.T) {
 			b := newMessagesBridge(os.Args[0], "sonnet", nil, runtime.NewSystemClock())
 			defer b.close()
 			b.env = append(probeEnv(os.Environ()), "AISW_CLAUDE_INPUT_FIXTURE="+dir)
-			session := &messagesSession{ctx: t.Context(), request: tc.request, events: make(chan bridgeEvent, 16)}
+			session := &messagesSession{ctx: t.Context(), request: tc.request, events: make(chan bridgeEvent, 16), changed: make(chan struct{})}
 			if err := b.runProcess(session); err != nil {
 				t.Fatal(err)
 			}
@@ -126,7 +126,7 @@ func TestNativeToolUsePreservesCallerName(t *testing.T) {
 			emitFixture(&input, map[string]any{"type": "content_block_stop", "index": 0})
 			emitFixture(&input, map[string]any{"type": "message_delta", "delta": map[string]string{"stop_reason": "tool_use"}, "usage": map[string]int{"output_tokens": 7}})
 			emitFixture(&input, map[string]string{"type": "message_stop"})
-			s := &messagesSession{ctx: context.Background(), request: req, events: make(chan bridgeEvent, 16)}
+			s := &messagesSession{ctx: context.Background(), request: req, events: make(chan bridgeEvent, 16), changed: make(chan struct{})}
 			if _, err := bridgeEvents(&input, s); err != nil && !errors.Is(err, errTerminalStop) {
 				t.Fatalf("bridgeEvents: %v", err)
 			}

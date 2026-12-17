@@ -10,7 +10,7 @@
 
 ## Claude Code
 
-- [CLI 参数](https://code.claude.com/docs/en/cli-reference)和 [Headless](https://code.claude.com/docs/en/headless) 对应 [启动参数与事件解析](../service/aiServeWeaveAgent/claudecode/messages_process.go)。检查 `--print`、`--verbose`、`stream-json`、部分消息和会话持久化。订阅登录依赖 CLI 自己的凭据，`--bare` 会跳过该登录方式。
+- [CLI 参数](https://code.claude.com/docs/en/cli-reference)和 [Headless](https://code.claude.com/docs/en/headless) 对应 [启动参数](../service/aiServeWeaveAgent/claudecode/messages_process.go)与[事件解析](../service/aiServeWeaveAgent/claudecode/messages_events.go)。检查 `--print`、`--verbose`、`stream-json`、部分消息和会话持久化。订阅登录依赖 CLI 自己的凭据，`--bare` 会跳过该登录方式。
 - [权限模式](https://code.claude.com/docs/en/permissions)和 [MCP](https://code.claude.com/docs/en/mcp) 对应 [初始化探测](../service/aiServeWeaveAgent/claudecode/models.go)及 [MCP 状态与重试](../service/aiServeWeaveAgent/claudecode/headless.go)。区分工具可见性和免确认权限。检查新版本的 `system/init`、`system/api_retry` 和最终 `result`。
 - [Agent SDK 消息类型](https://code.claude.com/docs/en/agent-sdk/typescript) 列出 `permissionMode`、`parent_tool_use_id` 等字段。子代理消息不进入主回合。
 - `--permission-prompts none` 的可用性由本机初始化探测决定。原生 Messages、计数和 `get_usage` 等扩展需另跑对应契约测试。详见[本地验证命令](../service/aiServeWeaveAgent/claudecode/README.md#程序化调用与重试)。
