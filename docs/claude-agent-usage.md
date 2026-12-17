@@ -36,7 +36,7 @@ deepseek:
 | enabled | 强制开启思考 |
 | disabled | 强制关闭思考并移除 output_config.effort，保留其他输出设置 |
 
-`tool_continuity` 默认关闭。开启后，原生 Messages 在工具调用后暂存私有思考块及签名，仅在后续工具结果匹配时补回上游请求。按运行时、租户、密钥 ID、模型、用户历史摘要和工具调用顺序匹配。缺少身份、已关闭思考或调用者已提供思考块时不补回。Chat 和 Responses 不使用此缓存。
+`tool_continuity` 默认关闭。开启后，原生 Messages 在工具调用后暂存私有思考块及签名，仅在后续工具结果匹配时补回上游请求。按运行时、租户、密钥 ID、模型、公开模型、会话摘要、用户历史摘要和工具调用顺序（ID 与名称）匹配。建议每条独立会话固定使用唯一的 `X-Claude-Code-Session-Id`。缺少身份、已关闭思考或调用者已提供思考块时不补回。Chat 和 Responses 不使用此缓存。
 
 调用方应原样保留上轮的 `tool_use.id`，并在 `tool_result.tool_use_id` 引用该值。同时改写两处 ID 也会导致私有续接失配。原生透传 Messages 遇到上游 HTTP 400 或 422 时，Gateway 返回 HTTP 400 `invalid_request_error`，隐藏上游错误正文。Agent 不会自动关闭思考重试。
 
