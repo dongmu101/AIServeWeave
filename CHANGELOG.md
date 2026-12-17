@@ -19,6 +19,12 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Added
 
+- Claude Code Agent 的采购成本与缓存诊断：控制面新增可选配置 `Billing.ClaudeAgentCosts`（按节点 ID、Agent 实例 ID、公开模型 ID 填写四项采购单价，缺项启动报错），运维用量接口与 Console 运维用量页新增 `upstream_cost_micro`、`gross_profit_micro`、`cache_prefix`、`cache_savings_micro`、`cache_miss_cost_micro` 及对应汇总字段；租户接口不展示。Gateway 上报 `claude_agent_id` 与 `cache_prefix`。**数据库 schema 变更**：迁移 `usage_records/0009`、`0010`、`0011`（MySQL 与 PostgreSQL，只加可空或带默认值的列和注释），`sql/init.sql` 已重新生成。先升级控制面并执行迁移，再升级 Gateway 与 Console。见 [Claude Agent 用量说明](docs/claude-agent-usage.md#controlplane-的采购价)。
+
+- Claude Code Agent 运行时新增 `supports_safeguards`（默认关闭），声明 API 上游支持 Messages `safeguards`；开启后带安全策略的请求原样转发。新增能力 `anthropic_messages_safeguards`。模型只能由未声明该能力的 Claude Code Agent 提供时，Gateway 返回 400 `unsupported_safeguards`（与官方 API 一致，客户端可自行去掉策略重试），节点暂不可用或缺少协议头能力时仍为 503。Agent 与 Gateway 都需升级。见 [Agent STATUS](service/aiServeWeaveAgent/STATUS.md)。
+
+- DeepSeek 运行时新增四项历史工具输出优化 `compact_bash`、`diff_reads`、`compact_grep`、`compact_json`，默认关闭，只处理最后一条 assistant 之前的成功工具结果。只需升级 Agent。见 [历史工具输出](docs/claude-agent-usage.md#历史工具输出)。
+
 - Agent 的 CLI 自动发现新增 Claude Code 与 Antigravity：`-auto-discover`（默认开）下，服务账户已订阅登录的 `claude` 注册为 `claude-local`，已登录的 `agy`（PATH 或 `~/.local/bin`）注册为 `antigravity-local`，与 `codex-local` 一样每 2 分钟检查、注册后进入额度监视、热重载不移除；已有同 kind 运行时或 `allowed_runtimes` 不含对应 ID 时跳过。**行为变化**：已登录这两种 CLI 的节点升级后会自动上报它们，不想共享时用 `-auto-discover=false` 或 `allowed_runtimes` 排除。只需升级 Agent。见 [Agent README](service/aiServeWeaveAgent/README.md#运行时热重载)。
 
 - 租户自有对象存储与火山方舟 Key 改为始终开启，部署无需配置：`TenantStorage`、`Ark` 未设置主密钥时，控制面用 HKDF-SHA256 从 `Auth.AccessSecret` 派生各自的主密钥（此时更换 `AccessSecret` 会让已保存的凭据需要重新填写；已设置主密钥的部署行为不变）。`TenantStorage.AllowPrivateEndpoints` 不再要求设置主密钥。Console 不再显示「本部署未开启租户自有对象存储」「当前部署未开启火山方舟 Key 配置」，旧控制面下对应表单直接不显示。只需升级控制面与 Console。见 [ControlPlane STATUS](service/aiServeWeaveControlPlane/STATUS.md#租户自有对象存储2026-11-27)。

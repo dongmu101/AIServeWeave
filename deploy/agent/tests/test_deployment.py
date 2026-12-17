@@ -51,7 +51,12 @@ echo switched
                     '--setenv=PATH=/custom/bin', '--wait'):
             self.assertIn(arg, args)
         self.assertNotIn('EnvironmentFile=', result.stdout)
-        self.assertNotIn('terminal-only', result.stdout)
+        # systemd-run copies a caller variable only when asked (--setenv=NAME or -E NAME),
+        # so the service environment is exactly HOME and PATH.
+        options = args[:args.index('--')]
+        self.assertEqual([a for a in options if a.startswith(('--setenv', '-E'))],
+                         ['--setenv=HOME=/home/node', '--setenv=PATH=/custom/bin'])
+        self.assertNotIn('ANTHROPIC_AUTH_TOKEN', result.stdout)
         self.assertEqual(args[-4:], ['/candidate', '-config', '/var/lib/7x-agent/agent.yaml', '-check-config'])
 
 class DeploymentTests(unittest.TestCase):

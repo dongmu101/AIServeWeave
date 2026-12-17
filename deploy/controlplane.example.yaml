@@ -153,7 +153,7 @@ Ark:
 #   SignupGrantCredits: 0       # Console 保存的注册赠送设置优先
 #   RefundWindowDays: 30        # 与 AISW_CONSOLE_LEGAL_REFUND_WINDOW_DAYS 同步
 #   LedgerTimezone: Asia/Taipei # 用量账目日界，默认 UTC
-#   ClaudeAgentCosts: # 示例采购价，微美元/百万 token，Model 填公开模型 ID
+#   ClaudeAgentCosts: # 示例采购价，微美元/百万 token，Model 填公开模型 ID；四项价格必填，不适用填 0
 #     - NodeID: node_example
 #       RuntimeID: deepseek-agent
 #       Model: claude-opus-5-5

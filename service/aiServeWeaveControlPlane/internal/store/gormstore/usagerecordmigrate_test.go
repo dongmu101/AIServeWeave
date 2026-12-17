@@ -43,8 +43,9 @@ func TestLoadUsageRecordsMigrationsParsesEmbeddedSQL(t *testing.T) {
 			// (tenant_id, created_at, id) 索引；0007 添加表和字段注释；0008 把注释中的计费单位改为美元。
 			// 0009 adds nullable upstream cost estimates.
 			// 0010 adds private prefix diagnostics and estimated cache economics.
-			if len(files) != 10 {
-				t.Fatalf("loadMigrations(usage_records, %s) returned %d files, want 10", dialect, len(files))
+			// 0011 comments the 0010 columns.
+			if len(files) != 11 {
+				t.Fatalf("loadMigrations(usage_records, %s) returned %d files, want 11", dialect, len(files))
 			}
 		})
 	}

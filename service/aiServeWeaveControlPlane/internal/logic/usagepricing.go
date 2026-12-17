@@ -351,9 +351,14 @@ func (s *Service) ledgerLocation() *time.Location {
 }
 
 // applyPurchaseCost prices actual usage and the same turn at ordinary input
-// prices. Adjusted counters lack a reliable uncached comparison.
+// prices. Adjusted counters lack a reliable uncached comparison. Reported 1h
+// writes use the same twice-input rule as the tenant charge.
 func applyPurchaseCost(r *model.UsageRecord, prices pricing.PriceList) {
-	cost := pricing.Compute(r.PromptTokens, r.CompletionTokens, r.ReportedDetails, prices, "")
+	compute := pricing.Compute
+	if r.ReportedAttributes[pricing.AttrClaudePromptCacheTTL] == pricing.PromptCacheTTL1h {
+		compute = pricing.ComputeClaudeHourCache
+	}
+	cost := compute(r.PromptTokens, r.CompletionTokens, r.ReportedDetails, prices, "")
 	if cost.Unpriced {
 		return
 	}

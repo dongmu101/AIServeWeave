@@ -89,7 +89,7 @@ func (o CacheOptions) compactResults(doc object) {
 			if id == "" || part["cache_control"] != nil || (part["is_error"] != nil && string(part["is_error"]) != "false") {
 				continue
 			}
-			body, wrapped := resultText(part["content"])
+			body := resultText(part["content"])
 			if body == "" {
 				continue
 			}
@@ -97,11 +97,9 @@ func (o CacheOptions) compactResults(doc object) {
 			if len(next) >= len(body) {
 				continue
 			}
-			if wrapped {
-				part["content"], _ = json.Marshal([]map[string]string{{"type": "text", "text": next}})
-			} else {
-				part["content"], _ = json.Marshal(next)
-			}
+			// A plain string keeps the bytes earlier releases sent for a
+			// duplicate, so enabling the new options never re-keys old prefixes.
+			part["content"], _ = json.Marshal(next)
 			blocks[j], _ = json.Marshal(part)
 			dirty = true
 		}
@@ -116,16 +114,16 @@ func (o CacheOptions) compactResults(doc object) {
 	}
 }
 
-func resultText(raw json.RawMessage) (string, bool) {
+func resultText(raw json.RawMessage) string {
 	var body string
 	if json.Unmarshal(raw, &body) == nil {
-		return body, false
+		return body
 	}
 	var blocks []object
 	if json.Unmarshal(raw, &blocks) != nil || len(blocks) != 1 || len(blocks[0]) != 2 || text(blocks[0], "type") != "text" {
-		return "", false
+		return ""
 	}
-	return text(blocks[0], "text"), true
+	return text(blocks[0], "text")
 }
 
 func (h *resultHistory) reduce(call toolCall, body string, historical bool) string {
@@ -155,7 +153,10 @@ func (h *resultHistory) shorten(call toolCall, body string) string {
 		}
 		return body
 	}
-	if !h.opts.CompactJSON && !(call.name == "Bash" && h.opts.CompactBash) && !(call.name == "Grep" && h.opts.CompactGrep) {
+	// Bash may print a file verbatim (cat x.json) that a later Edit quotes,
+	// and an unmatched result has no known tool, so neither is reformatted.
+	compactJSON := h.opts.CompactJSON && call.name != "" && call.name != "Bash"
+	if !compactJSON && !(call.name == "Bash" && h.opts.CompactBash) && !(call.name == "Grep" && h.opts.CompactGrep) {
 		return body
 	}
 	// Never clip a JSON object or array as if it were a log. Compact only
@@ -164,7 +165,7 @@ func (h *resultHistory) shorten(call toolCall, body string) string {
 	if len(body) >= largeResult && (strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[")) {
 		var buf bytes.Buffer
 		if json.Compact(&buf, []byte(body)) == nil {
-			if h.opts.CompactJSON {
+			if compactJSON {
 				return buf.String()
 			}
 			return body
@@ -201,42 +202,28 @@ func bashExcerpt(body string) string {
 	return fmt.Sprintf("%s\n[... %d bytes omitted from Bash output ...]\n%s", body[:left], right-left, body[right:])
 }
 
+// grepExcerpt keeps the leading lines unchanged and in order. Repeated lines,
+// blank lines and "--" context separators stay, so every retained line means
+// what it meant in the full output; only the tail is replaced by a count.
 func grepExcerpt(body string) string {
-	// Bound memory even for millions of distinct lines.
-	seen := make(map[string]bool)
-	lines := make([]string, 0, grepLimit)
-	size := 0
-	skipped := 0
+	kept, lines := 0, 0
 	for line := range strings.SplitAfterSeq(body, "\n") {
 		if line == "" {
 			continue
 		}
-		key := strings.TrimSuffix(line, "\n")
-		if seen[key] {
-			continue
+		lines++
+		if lines <= grepLimit {
+			kept += len(line)
 		}
-		if len(seen) >= grepLimit {
-			skipped++
-			continue
-		}
-		seen[key] = true
-		lines = append(lines, line)
-		size += len(line)
 	}
-	if skipped > 0 {
-		// Leave room for the notice even if the only excess line is short.
-		for len(lines) > 0 {
-			note := fmt.Sprintf("[Grep: %d more lines omitted]\n", skipped)
-			if size+len(note) < len(body) {
-				return strings.Join(lines, "") + note
-			}
-			size -= len(lines[len(lines)-1])
-			lines = lines[:len(lines)-1]
-			skipped++
-		}
+	if lines <= grepLimit {
 		return body
 	}
-	return strings.Join(lines, "")
+	note := fmt.Sprintf("[Grep: %d more lines omitted]\n", lines-grepLimit)
+	if kept+len(note) >= len(body) {
+		return body
+	}
+	return body[:kept] + note
 }
 
 // Use the last full read with exactly the same file and range. An appended

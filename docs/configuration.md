@@ -111,7 +111,7 @@ runtimes:
         compact_tool_results: true  # 完全重复的大段结果改为引用
         compact_bash: true          # 长日志保留首尾
         diff_reads: true            # 同文件、同参数的重复读取发送行差异
-        compact_grep: true          # 逐行去重并限制结果行数
+        compact_grep: true          # 超过 200 行时保留前 200 行
         compact_json: true          # 移除 JSON 格式空白
 ```
 
