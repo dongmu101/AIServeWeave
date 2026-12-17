@@ -6,12 +6,12 @@
 
 ## Agent 的 DeepSeek 配置
 
-将以下字段合并到已有的 `claude_code_agent` 实例，保留原有的密钥、模型和别名配置。
+以下示例开启全部缓存和工具输出优化。将 `deepseek` 段合并到已有的 `claude_code_agent` 实例，保留原有的密钥、模型和别名配置。新建实例请参考[完整的 runtimes 示例](configuration.md#deepseek-缓存与工具输出优化示例)。
 
 ```yaml
 base_url: https://api.deepseek.com/anthropic
 deepseek:
-  thinking: passthrough
+  thinking: auto
   tool_continuity: true
   cache:
     enabled: true
@@ -20,7 +20,11 @@ deepseek:
     stable_tools: true
     stable_history: true
     reuse_documents: true
-    compact_tool_results: false
+    compact_tool_results: true  # 若要完整保留当前轮工具结果，改为 false
+    compact_bash: true
+    diff_reads: true
+    compact_grep: true
+    compact_json: true
 ```
 
 只有 DeepSeek 官方 Anthropic 端点加载该适配器。其他厂商和自建代理请省略整个 `deepseek` 段，显式设置非默认选项会触发配置校验错误。协议相同或公开模型同名均不会启用适配器。带有效 `safeguards` 的请求跳过思考改写与续接，配置不会赋予节点安全检查能力。
@@ -47,11 +51,21 @@ DeepSeek 的[上下文缓存](https://api-docs.deepseek.com/zh-cn/guides/kv_cach
 | stable_history | 统一历史消息的 JSON 对象字段顺序，保留数组顺序、文本和数字精度。工具输入依赖对象键顺序时关闭 |
 | reuse_documents | 在原生 Messages 中复用相同内嵌 base64 文档的转换结果，包括 PDF 生成的页面图片。原生图片本来直接透传。按运行时、租户和密钥 ID 隔离，最多 32 份，估算载荷总计 16 MiB，每份保留 5 分钟。转换结果含原文，限进程内存，关闭运行时清空。敏感文档可关闭 |
 | compact_tool_results | 单次请求内重复的成功纯文本工具结果达到 4096 字节时保留第一次原文，用向前引用代替后续副本。跳过错误、混合媒体和带缓存标记的结果。不改用户正文，不调用摘要模型。可能影响模型引用工具结果，建议先小流量验证 |
+| compact_bash | 历史 Bash 输出超过 16 KiB 且截取能缩短内容时，首尾各保留约 8 KiB，按 UTF-8 字符边界切分，标明省略字节数。检测到常见报错或堆栈标记时保留原文 |
+| diff_reads | 对同一请求中 `file_path` 和全部读取参数相同、各至少 4096 字节的历史 Read，以最近保留的完整结果为基准，发送变化行及其位置。行数变化时发送去除公共首尾后的整个变化区间。补丁不比原文短时保留原文 |
+| compact_grep | 历史 Grep 输出按整行去重，按首次出现顺序保留最多 200 行结果。超限时附省略提示。依赖重复次数或上下文排列的查询请关闭 |
+| compact_json | 对历史工具返回的完整 JSON 对象或数组文本，达到 4096 字节时移除字符串外的格式空白，保留数字原文、键顺序与字符串内容。跳过 Read，避免改变文件格式 |
 | diagnostics | 原生 Messages 比较本运行时相同租户、密钥、模型和会话的上一次完成请求。按系统、工具、消息顺序记录第一处变化。最多 128 个会话，每个最多 2048 条消息，只保留摘要，30 分钟后视为无基线 |
 
 Gateway 默认开启 `-session-affinity`。优先使用明确的会话标识，如 `X-Claude-Code-Session-Id`。未提供标识且首条为用户消息的无安全策略原生 Messages 使用租户、调用身份、公开模型和首条内容摘要作为路由提示。相同开场白可能合并诊断基线，请尽量提供独立会话 ID。相同会话对同优先级模型按权重稳定选取，仍按授权、可用性、负载和冷却规则切换。权重按会话分配，单个长会话的请求量可能偏向一个上游。关闭会话亲和后恢复逐次抽选。
 
 前缀比较只使用应用本地配置后准备发送的 system、tools、messages。输入只是追加时计入前缀保持一致。上游淘汰、模型切换、分词和其他参数都可能让实际命中率不同。比较前后请使用同模型、相近任务和相同时间跨度，并同时观察总输入、命中率及采购成本。
+
+### 历史工具输出
+
+`compact_bash`、`diff_reads`、`compact_grep`、`compact_json` 独立于旧的 `compact_tool_results`，都需要 `cache.enabled: true`。四项只处理最后一条 assistant 消息之前的成功工具结果，支持字符串和单一文本块。原有精确去重开关仍可替换当前轮的重复副本。要保证当前轮原文完整，请将它保持为 `false`。
+
+Agent 按 `tool_use_id` 匹配上一条 assistant 消息中的工具，工具名区分大小写。只改变发给上游的历史副本，保留工具 ID、用户正文、错误结果、含缓存标记的结果和混合媒体。不会读取本机文件或跨请求保存文件内容。建议先试 `compact_json`，再按任务启用其他三项。截取可能遗漏日志中间的重要内容，差分引用也可能增加模型理解难度。当前轮转为历史时，前缀可能变化，需结合总输入量和实际成本评估。
 
 ## ControlPlane 的采购价
 

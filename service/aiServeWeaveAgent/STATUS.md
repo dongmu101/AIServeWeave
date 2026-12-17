@@ -4,6 +4,8 @@
 
 DeepSeek 官方端点可选启用前缀诊断、系统提示和工具稳定化、历史格式统一、文档复用及工具结果压缩。默认关闭，思考设置默认透传。见[配置和升级说明](../../docs/claude-agent-usage.md)。
 
+已实现历史 Bash、Read、Grep 和 JSON 工具结果优化。模拟 HTTPS 上游已验证并行调用匹配和当前轮保留，真实 DeepSeek 节省量和任务准确率尚未验收。
+
 ## Claude Code Agent API 安全策略（2026-12-17）
 
 [Claude Code Agent](cliagent/CLAUDE_AGENT.md) 可使用 `supports_safeguards: true` 显式声明 API 上游支持安全策略，保留原始提示和历史，透传实际判定。默认关闭。Agent 和 Gateway 默认测试通过。本机 Claude Code CLI 配合模拟 HTTPS 上游的隧道测试通过，覆盖 SSE 与聚合 JSON。未部署，未验证真实上游。

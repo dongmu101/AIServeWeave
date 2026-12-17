@@ -55,6 +55,10 @@ runtimes:
   #       stable_history: true
   #       reuse_documents: false  # 在内存中保留文档转换结果 5 分钟
   #       compact_tool_results: false  # 重复的大段工具文本改为引用
+  #       compact_bash: false  # 历史长日志保留首尾各约 8 KiB
+  #       diff_reads: false  # 同文件、同参数的历史 Read 发送行差异
+  #       compact_grep: false  # 历史 Grep 逐行去重，最多 200 行结果
+  #       compact_json: false  # 精简大段 JSON 工具输出中的格式空白
   #   supports_safeguards: false  # 仅在该运行时所有模型均支持服务端安全检查时开启
   #   base_url: https://api.deepseek.com/anthropic
   #   api_key: "REPLACE_WITH_YOUR_KEY"  # 必填，勿提交真实 Key

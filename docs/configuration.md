@@ -85,6 +85,38 @@
 
 模型下载、托管 ComfyUI 和节点升级使用单独的启动参数或清单。开发示例使用相对路径，独立部署的 `-check-config` 还要求身份文件使用绝对路径，详见 [Agent 独立部署](../deploy/agent/README.md)。
 
+### DeepSeek 缓存与工具输出优化示例
+
+以下示例为 Agent 的 `runtimes` 添加一个使用本机 Claude Code CLI 的实例。请替换密钥和上游模型 ID。已有实例只需合并 `deepseek` 段，它与 `base_url` 同级。保留现有的 `agent_mode`、模型别名和其他运行时，避免重复声明 `runtimes`。
+
+```yaml
+runtimes:
+  - id: deepseek-agent
+    kind: claude_code_agent
+    agent_mode: native
+    base_url: https://api.deepseek.com/anthropic
+    api_key: "REPLACE_WITH_YOUR_KEY"
+    models: [deepseek-flash]
+    supports_safeguards: false
+    deepseek:
+      thinking: auto
+      tool_continuity: true
+      cache:
+        enabled: true
+        diagnostics: true
+        stable_system: true
+        stable_tools: true
+        stable_history: true
+        reuse_documents: true       # 转换结果在内存中保留 5 分钟
+        compact_tool_results: true  # 完全重复的大段结果改为引用
+        compact_bash: true          # 长日志保留首尾
+        diff_reads: true            # 同文件、同参数的重复读取发送行差异
+        compact_grep: true          # 逐行去重并限制结果行数
+        compact_json: true          # 移除 JSON 格式空白
+```
+
+示例启用了全部优化。省略 `deepseek` 时，思考设置默认透传，工具续接和本地缓存优化默认关闭。要完整保留当前轮工具结果，请把 `compact_tool_results` 设为 `false`。其余四项工具优化只处理历史结果。其他厂商和自建代理请省略整个 `deepseek` 段。详见[各选项的适用范围和限制](claude-agent-usage.md#提高前缀复用率)。
+
 ## 命令行帮助
 
 在仓库根目录运行以下命令可按功能查看全部已注册参数、类型与默认值。使用发布包时也可以直接给相应程序加 `-h`。

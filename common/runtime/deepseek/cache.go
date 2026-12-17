@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -22,6 +21,10 @@ type CacheOptions struct {
 	Diagnostics        bool `yaml:"diagnostics,omitempty"`
 	ReuseDocuments     bool `yaml:"reuse_documents,omitempty"`
 	CompactToolResults bool `yaml:"compact_tool_results,omitempty"`
+	CompactBash        bool `yaml:"compact_bash,omitempty"`
+	DiffReads          bool `yaml:"diff_reads,omitempty"`
+	CompactGrep        bool `yaml:"compact_grep,omitempty"`
+	CompactJSON        bool `yaml:"compact_json,omitempty"`
 }
 
 // canonical preserves array order and numeric literals, including large tool IDs.
@@ -58,8 +61,8 @@ func (o CacheOptions) Prepare(doc object) {
 	if o.StableTools && doc["tools"] != nil {
 		stableTools(doc)
 	}
-	if o.CompactToolResults {
-		compactResults(doc)
+	if o.CompactToolResults || o.CompactBash || o.DiffReads || o.CompactGrep || o.CompactJSON {
+		o.compactResults(doc)
 	}
 	if o.StableHistory && doc["messages"] != nil {
 		doc["messages"] = canonical(doc["messages"])
@@ -82,71 +85,6 @@ func stableTools(doc object) {
 	slices.SortFunc(tools, func(a, b object) int { return strings.Compare(text(a, "name"), text(b, "name")) })
 	raw, _ := json.Marshal(tools)
 	doc["tools"] = canonical(raw)
-}
-
-// Only refer backwards within this request. Replaying a longer conversation
-// never changes an earlier decision. No summarizer, model call or shared text.
-func compactResults(doc object) {
-	var msgs []json.RawMessage
-	if json.Unmarshal(doc["messages"], &msgs) != nil {
-		return
-	}
-	seen := make(map[[32]byte]int)
-	changed := false
-	ordinal := 0
-	for i, raw := range msgs {
-		msg := parse(raw)
-		if text(msg, "role") != "user" {
-			continue
-		}
-		var blocks []json.RawMessage
-		if json.Unmarshal(msg["content"], &blocks) != nil {
-			continue
-		}
-		dirty := false
-		for j, b := range blocks {
-			part := parse(b)
-			if text(part, "type") != "tool_result" {
-				continue
-			}
-			ordinal++
-			if part["cache_control"] != nil || part["is_error"] != nil && string(part["is_error"]) != "false" || text(part, "tool_use_id") == "" {
-				continue
-			}
-			result := part["content"]
-			if len(result) < 4096 {
-				continue
-			}
-			var body string
-			if json.Unmarshal(result, &body) != nil {
-				var lines []object
-				if json.Unmarshal(result, &lines) != nil || len(lines) != 1 || len(lines[0]) != 2 || text(lines[0], "type") != "text" {
-					continue
-				}
-				body = text(lines[0], "text")
-			}
-			if len(body) < 4096 {
-				continue
-			}
-			key := sha256.Sum256([]byte(body))
-			first, ok := seen[key]
-			if !ok {
-				seen[key] = ordinal
-				continue
-			}
-			part["content"], _ = json.Marshal(fmt.Sprintf("[Exact duplicate of tool result #%d above, counting from 1. Reuse its full text.]", first))
-			blocks[j], _ = json.Marshal(part)
-			dirty = true
-		}
-		if dirty {
-			msg["content"], _ = json.Marshal(blocks)
-			msgs[i], _ = json.Marshal(msg)
-			changed = true
-		}
-	}
-	if changed {
-		doc["messages"], _ = json.Marshal(msgs)
-	}
 }
 
 type fingerprint struct {

@@ -2,6 +2,8 @@
 
 ## Claude Code Agent 用量与成本（2026-12-17）
 
+DeepSeek [历史工具输出优化](docs/claude-agent-usage.md#历史工具输出)支持 Bash、Read、Grep 及 JSON，四项默认关闭。已验证模拟上游，未做生产用量对比。
+
 已实现 [DeepSeek 前缀优化与诊断、会话路由、重复工具结果压缩、附件复用与缓存收益估算](docs/claude-agent-usage.md)。本地 Go 回归与运维页模拟浏览器测试通过。真实上游工具续接、数据库迁移与账单核对尚未验收。
 
 ## Claude Code 安全检查回退（2026-12-17）
