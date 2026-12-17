@@ -57,7 +57,7 @@ Gateway 要求同时具备单个 `User-Agent`（首个产品名为 `claude-cli`�
 
 客户端会话 ID 在 Gateway 内用于识别、会话亲和哈希及短时诊断标签。发往 Claude 订阅的隧道请求会过滤客户端 `metadata`，并排除 `X-Claude-Code-Session-Id`、`X-Claude-Code-Agent-Id` 和 `X-Claude-Code-Parent-Agent-Id`。详见[客户端信息隔离](../aiServeWeaveAgent/claudecode/README.md#客户端信息隔离)。
 
-桥接将自适应思考转换为预算，关闭提示词缓存，保留客户端工具名。自定义工具支持 `defer_loading`，引用后才会启用。空数组和 null 表示未启用 `safeguards`。第三方订阅请求使用非空策略、服务端工具、严格工具、强制工具选择、结构化输出、上下文管理或原生工具续接时，无法桥接的请求返回 400。原生工具结果需要由原生客户端续接。
+桥接将自适应思考转换为预算，关闭提示词缓存，保留客户端工具名。自定义工具支持 `defer_loading`；桥接时延迟工具从一开始就注册给 CLI，模型未加载就调用也能到达客户端。空数组和 null 表示未启用 `safeguards`。第三方订阅请求使用非空策略、服务端工具、严格工具、强制工具选择、结构化输出、上下文管理或原生工具续接时，无法桥接的请求返回 400。原生工具结果需要由原生客户端续接。
 
 对于同名模型，订阅运行时 `claude` 和 API 运行时 `claude_code_agent` 独立参与调度。非空 `safeguards` 要求 `anthropic_messages_safeguards`，兼容只声明 `anthropic_messages` 的旧版 Claude 订阅节点。若同时携带推理扩展头，同一候选还须支持 `anthropic_messages_protocol_headers`。API 上游须[显式启用服务端安全检查](../aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md)。先升级 Gateway，再升级 Agent。
 

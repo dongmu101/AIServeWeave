@@ -157,6 +157,25 @@ func anthropicToolResultReferences(raw json.RawMessage) []string {
 // tool_reference 块，激活一个已声明的工具；tool_removal 停用一个工具。引用未声明的
 // 工具会被忽略：客户端只引用自己声明过的工具，为一个过时的引用让回合失败不值得。
 func anthropicActiveTools(req anthropicMessagesRequest) ([]anthropicToolJSON, error) {
+	return anthropicTools(req, false)
+}
+
+// anthropicBridgeTools is anthropicActiveTools with every declared tool
+// active from the start, deferred or not, so the list stays in declaration
+// order and does not change when a deferred tool is loaded. The Claude CLI
+// bridge registers each tool with the CLI: a deferred tool the model calls
+// before loading it still reaches the client, and loading one keeps the CLI
+// session. tool_removal still deactivates a tool.
+//
+// anthropicBridgeTools 与 anthropicActiveTools 相同，但所有已声明工具（无论是否延迟）
+// 从一开始就处于激活状态，因此列表保持声明顺序，加载延迟工具时不会变化。Claude CLI
+// 桥接把每个工具注册给 CLI：模型在加载前就调用延迟工具时仍能到达客户端，加载工具也不会
+// 让 CLI 会话重建。tool_removal 仍会停用工具。
+func anthropicBridgeTools(req anthropicMessagesRequest) ([]anthropicToolJSON, error) {
+	return anthropicTools(req, true)
+}
+
+func anthropicTools(req anthropicMessagesRequest, includeDeferred bool) ([]anthropicToolJSON, error) {
 	declared := make(map[string]anthropicToolJSON, len(req.Tools))
 	active := map[string]bool{}
 	var order []string
@@ -171,7 +190,7 @@ func anthropicActiveTools(req anthropicMessagesRequest) ([]anthropicToolJSON, er
 	}
 	for _, t := range req.Tools {
 		declared[t.Name] = t
-		if !t.DeferLoading {
+		if !t.DeferLoading || includeDeferred {
 			activate(t.Name)
 		}
 	}

@@ -90,6 +90,14 @@ const (
 	ClaudeResetLimit     = "claude_limit_with_reset"
 )
 
+// ClaudeUnsafeTools is the fixed message of an upstream_error Messages round
+// the Agent stopped because the model called a tool the round may not run
+// (see the Agent's unsafe_tools), so the Gateway can say so instead of a
+// generic backend failure. It carries no tool name or CLI text.
+// ClaudeUnsafeTools 是 Agent 因模型调用了本回合不允许执行的工具而中止的 Messages 回合
+// （upstream_error）的固定消息，让 Gateway 给出明确说明而不是笼统的后端失败。不含工具名或 CLI 文本。
+const ClaudeUnsafeTools = "Claude Messages operation failed: unsafe_tools"
+
 // NoticeQuota calls deps.Quota.Notice for runtimeID when a guard is set.
 //
 // NoticeQuota 在设置了守卫时以 runtimeID 调用 deps.Quota.Notice。

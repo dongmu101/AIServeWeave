@@ -3,6 +3,7 @@ package claudecode
 import (
 	"encoding/json"
 	"strconv"
+	"strings"
 )
 
 // A result describes the whole CLI invocation. It is safe to use it for a
@@ -186,4 +187,103 @@ func cacheCreationBreakdown(total json.RawMessage, totals, model map[string]json
 	}
 	raw, _ := json.Marshal(out)
 	return raw
+}
+
+// samplingUsage collects the usage of the model calls a bridged round merges
+// into one public message. The CLI answers a tool call it cannot run (one the
+// round did not declare) itself and samples again; those samplings stay
+// hidden, so their counts are added to the message the client sees.
+// samplingUsage 汇总桥接回合合并进同一条公开消息的各次模型调用的用量。CLI 自己答复它无法
+// 执行的工具调用（本回合未声明的工具）并再次采样；这些采样不对外展示，因此其计数加到客户端
+// 看到的那条消息上。
+type samplingUsage struct {
+	carry   map[string]uint64          // hidden samplings' totals / 已隐藏采样的合计
+	current map[string]json.RawMessage // this sampling: message_start then message_delta / 本次采样
+}
+
+// begin records a message_start's usage as the current sampling.
+func (u *samplingUsage) begin(event json.RawMessage) {
+	var start struct {
+		Message struct {
+			Usage map[string]json.RawMessage `json:"usage"`
+		} `json:"message"`
+	}
+	_ = json.Unmarshal(event, &start)
+	u.current = start.Message.Usage
+	if u.current == nil {
+		u.current = make(map[string]json.RawMessage)
+	}
+}
+
+// update overlays a message_delta's usage on the current sampling.
+func (u *samplingUsage) update(usage json.RawMessage) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(usage, &fields) != nil {
+		return
+	}
+	if u.current == nil {
+		u.current = make(map[string]json.RawMessage)
+	}
+	for k, v := range fields {
+		u.current[k] = v
+	}
+}
+
+// hide adds the current sampling to the carried totals.
+func (u *samplingUsage) hide() {
+	if u.carry == nil {
+		u.carry = make(map[string]uint64)
+	}
+	for key, n := range usageCounts(u.current) {
+		u.carry[key] += n
+	}
+	u.current = nil
+}
+
+// merged returns the current sampling's usage with the carried totals added,
+// or nil when nothing was carried.
+func (u *samplingUsage) merged() json.RawMessage {
+	if len(u.carry) == 0 {
+		return nil
+	}
+	out := make(map[string]json.RawMessage, len(u.current)+len(cliTokenKeys))
+	for k, v := range u.current {
+		out[k] = v
+	}
+	counts := usageCounts(u.current)
+	split := make(map[string]json.RawMessage)
+	_ = json.Unmarshal(u.current["cache_creation"], &split)
+	for key, n := range u.carry {
+		total, _ := json.Marshal(counts[key] + n)
+		if name, nested := strings.CutPrefix(key, "cache_creation."); nested {
+			split[name] = total
+		} else {
+			out[key] = total
+		}
+	}
+	if len(split) > 0 {
+		out["cache_creation"], _ = json.Marshal(split)
+	}
+	raw, _ := json.Marshal(out)
+	return raw
+}
+
+// usageCounts reads the token counts of a usage object, the cache write
+// breakdown under "cache_creation.<key>".
+func usageCounts(usage map[string]json.RawMessage) map[string]uint64 {
+	out := make(map[string]uint64)
+	for _, key := range cliTokenKeys {
+		if n, ok := tokenCount(usage[key.api]); ok {
+			out[key.api] = n
+		}
+	}
+	var split map[string]json.RawMessage
+	if json.Unmarshal(usage["cache_creation"], &split) == nil {
+		for k, v := range split {
+			if n, ok := tokenCount(v); ok {
+				out["cache_creation."+k] = n
+			}
+		}
+	}
+	return out
 }

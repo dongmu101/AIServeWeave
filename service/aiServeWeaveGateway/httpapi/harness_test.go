@@ -154,8 +154,10 @@ func TestClaudeMessagesRouting(t *testing.T) {
 						return errors.New("unexpected Chat marker or cache policy")
 					}
 					if tc.bridge && strings.Contains(tc.body, `"tools"`) {
-						if strings.Contains(string(got.JSON), "hidden") {
-							return errors.New("unreferenced deferred tool was activated")
+						// The bridge registers deferred tools up front; see anthropicBridgeTools.
+						// 桥接预先注册延迟工具，见 anthropicBridgeTools。
+						if strings.Contains(tc.body, `"defer_loading":true`) && !strings.Contains(string(got.JSON), `"name":"hidden"`) {
+							return errors.New("deferred tool was not registered with the bridge")
 						}
 						for _, want := range []string{`"name":"read"`, `"system":"custom"`, `"type":"enabled"`, `"effort":"high"`} {
 							if !strings.Contains(string(got.JSON), want) {

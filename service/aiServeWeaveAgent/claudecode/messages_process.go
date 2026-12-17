@@ -484,6 +484,19 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 		matcher.sequences = nil
 	} // the native provider applies stop_sequences / 原生提供方处理停止序列
 	stopped := "" // the matched stop sequence, once found / 命中的停止序列（命中后设置）
+	// A bridged round's CLI registers only the declared bridge tools (checked
+	// at init), so it cannot run a tool the round did not declare: it answers
+	// the call with an error and samples again. Such a call is kept from the
+	// client, and when it was the message's only call the next sampling
+	// continues the same public message, its usage added (see samplingUsage).
+	// 桥接回合的 CLI 只注册已声明的桥接工具（init 时校验），无法执行本回合未声明的工具：它以
+	// 错误答复该调用并再次采样。这类调用不转发给客户端；若它是消息中唯一的调用，下一次采样接续
+	// 同一条公开消息，用量相加（见 samplingUsage）。
+	var cliTools map[string]bool // tools the CLI registered at init / CLI 在 init 时注册的工具
+	hiddenBlock := false         // the current block is a hidden call / 当前块是被隐藏的调用
+	hiddenCalls, visibleCalls := 0, 0
+	continuing := false // the public message continues into the next sampling / 公开消息接续到下一次采样
+	var sampled samplingUsage
 	lineNumber := 0
 	protocolError := func(reason string) error { return &cliEventError{line: lineNumber, reason: reason} }
 	unsafeToolError := func(reason string) error {
@@ -613,6 +626,10 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 				if err := s.checkInit(line, envelope.Tools, lineNumber); err != nil {
 					return nil, err
 				}
+				cliTools = make(map[string]bool, len(envelope.Tools))
+				for _, name := range envelope.Tools {
+					cliTools[name] = true
+				}
 				if s.request.needsMCPBridge() {
 					s.markBridge("mcp_init")
 				}
@@ -703,8 +720,16 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 					return nil, protocolError("unexpected_message_start")
 				}
 				usage.start(envelope.Event, s.request.Model)
-				active, stopReason, index, publicIndex = true, "", 0, 0
+				sampled.begin(envelope.Event)
+				hiddenCalls, visibleCalls = 0, 0
 				rejection = nil
+				if continuing {
+					// The client already has this public message's start.
+					// 客户端已收到这条公开消息的开始事件。
+					active, stopReason, index, continuing = true, "", 0, false
+					continue
+				}
+				active, stopReason, index, publicIndex = true, "", 0, 0
 			case "content_block_start":
 				if !active || blockActive || event.Index != index {
 					return nil, protocolError("unexpected_block_start")
@@ -741,15 +766,28 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 					// tool it did not declare is forwarded as it is and the
 					// caller answers it (Claude Code replies "no such tool"),
 					// as it would talking to the API directly. Only a name the
-					// local CLI could run itself stays refused. Bridged rounds
-					// run calls through the local MCP bridge and stay strict.
+					// local CLI could run itself stays refused. A bridged round
+					// keeps an undeclared call from the client and lets the CLI,
+					// which never registered it, answer the model; a name the
+					// CLI did register (EndConversation) stays refused.
 					// 原生回合的工具由调用方执行，因此未声明工具的调用原样转发，由调用方答复（Claude
 					// Code 会回复「没有这个工具」），与直连 API 时一致。只有本机 CLI 自己能执行的名称
-					// 仍被拒绝。桥接回合经本机 MCP 桥执行调用，保持严格。
+					// 仍被拒绝。桥接回合不把未声明的调用转发给客户端，由从未注册它的 CLI 答复模型；
+					// CLI 确实注册过的名称（EndConversation）仍被拒绝。
+					if !found && !native && cliTools != nil && !cliTools[current.Name] && stopped == "" {
+						kind, inHistory := s.request.undeclaredTool(current.Name, aliases)
+						s.noteHiddenTool(kind, inHistory)
+						hiddenBlock = true
+						hiddenCalls++
+						continue
+					}
 					if !found && (!native || localCLITool(current.Name)) {
 						failure := &cliEventError{line: lineNumber, reason: "undeclared_upstream_tool", cause: errUnsafeTools}
 						failure.toolKind, failure.toolInHistory = s.request.undeclaredTool(current.Name, aliases)
 						return nil, failure
+					}
+					if !native {
+						visibleCalls++
 					}
 					if current.ID == "" {
 						return nil, unsafeToolError("missing_upstream_tool_id")
@@ -783,6 +821,16 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 				if !active || !blockActive || event.Index != index {
 					return nil, protocolError("unexpected_block_delta")
 				}
+				if hiddenBlock {
+					if event.Delta.Type != "input_json_delta" {
+						return nil, protocolError("unsupported_block_delta")
+					}
+					argumentBytes += len(event.Delta.PartialJSON)
+					if argumentBytes > maxEventBytes {
+						return nil, errCapacity
+					}
+					continue
+				}
 				// A native round forwards every delta as the Messages API
 				// would; only a bridged round, which rebuilds the content
 				// itself, limits them to what it understands.
@@ -801,6 +849,11 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 			case "content_block_stop":
 				if !active || !blockActive || event.Index != index {
 					return nil, protocolError("unexpected_block_stop")
+				}
+				if hiddenBlock {
+					hiddenBlock, blockActive = false, false
+					index++
+					continue
 				}
 				if current.Type == "tool_use" && stopped == "" && !native {
 					if len(arguments) != 0 {
@@ -842,6 +895,24 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 						return nil, protocolError("invalid_safeguard_results")
 					}
 					envelope.Event, results = mapped, mappedResults
+					sampled.update(event.Usage)
+					if stopped == "" && event.Delta.StopReason == "tool_use" && hiddenCalls > 0 && visibleCalls == 0 {
+						// Only hidden calls: the CLI answers them and samples
+						// again into the same public message.
+						// 只有被隐藏的调用：CLI 答复后再次采样，接续同一条公开消息。
+						sampled.hide()
+						stopReason, continuing = "tool_use", true
+						continue
+					}
+					if merged := sampled.merged(); merged != nil {
+						var obj map[string]json.RawMessage
+						if json.Unmarshal(envelope.Event, &obj) == nil {
+							obj["usage"] = merged
+							envelope.Event, _ = json.Marshal(obj)
+							event.Usage = merged
+						}
+						sampled.carry = nil
+					}
 				}
 				if stopped != "" {
 					// Whatever the CLI's own reason, the round ended at the sequence.
@@ -883,6 +954,9 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 				// 工具 ID 只需在回合内唯一。
 				clear(seenIDs)
 				clear(publicIDs)
+				if continuing {
+					continue
+				}
 				if stopReason == "tool_use" && native {
 					return append(json.RawMessage(nil), envelope.Event...), errTerminalStop
 				}

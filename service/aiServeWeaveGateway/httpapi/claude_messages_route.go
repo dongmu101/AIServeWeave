@@ -154,7 +154,7 @@ func thirdPartyBridgeRejection(req anthropicMessagesRequest, doc map[string]json
 	return ""
 }
 
-// nativeBridgeShape applies defer_loading via anthropicActiveTools before
+// nativeBridgeShape registers deferred tools via anthropicBridgeTools,
 // retaining only the name, description and schema.
 func bridgeToolRejection(raw json.RawMessage) string {
 	var tools []map[string]json.RawMessage

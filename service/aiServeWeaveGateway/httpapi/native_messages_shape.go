@@ -25,9 +25,11 @@ import (
 //     edits have nothing to act on.
 //   - cache_control is removed from system, message, nested tool_result and
 //     tool blocks: prompt caching is an optimisation the bridge disables.
-//   - tools become anthropicActiveTools(req) with only name, description
-//     and input_schema, so a defer_loading tool stays hidden until it is
-//     referenced, as on every other backend.
+//   - tools become anthropicBridgeTools(req) with only name, description
+//     and input_schema. Unlike other backends, a defer_loading tool is
+//     registered from the start: the model may call a tool the client listed
+//     by name before loading it, and a tool list that grows on each load
+//     would restart the retained CLI session.
 //   - messages go through nativeBridgeMessages.
 //
 // A system turn that cannot be understood is an error carrying
@@ -40,8 +42,9 @@ import (
 //     上下文编辑没有作用对象。
 //   - 去掉 system、消息、嵌套 tool_result 与工具上的 cache_control：提示缓存是桥接已关闭
 //     的优化。
-//   - tools 改为 anthropicActiveTools(req)，只保留 name、description 与 input_schema，
-//     因此 defer_loading 工具在被引用之前保持隐藏，与其他后端一致。
+//   - tools 改为 anthropicBridgeTools(req)，只保留 name、description 与 input_schema。
+//     与其他后端不同，defer_loading 工具从一开始就注册：模型可能在加载前按客户端列出的名称
+//     直接调用它，而每次加载都增长的工具列表会让保留的 CLI 会话重建。
 //   - messages 经 nativeBridgeMessages 处理。
 //
 // 无法理解的 system 轮次返回带 anthropicMidConvSystemRejected 的错误，让 Claude Code
@@ -52,7 +55,7 @@ func nativeBridgeShape(document map[string]json.RawMessage, req anthropicMessage
 		document["system"] = withoutCacheControl(system)
 	}
 	if _, ok := document["tools"]; ok {
-		active, err := anthropicActiveTools(req)
+		active, err := anthropicBridgeTools(req)
 		if err != nil {
 			return err
 		}

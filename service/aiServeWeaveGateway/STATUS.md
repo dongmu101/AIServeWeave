@@ -1397,7 +1397,7 @@ Claude CLI 模型同样支持 `/v1/responses`（JSON 与 SSE）。Gateway 先按
 - `thinking` 按 [Claude 运行时说明「思考内容」](../aiServeWeaveAgent/claudecode/README.md#思考内容) 改写。
 - 去掉 `context_management`：保留的 CLI 自行管理上下文，也不回放此前的思考。
 - 去掉 system、消息、嵌套 `tool_result` 与工具上的 `cache_control`：CLI 以 `DISABLE_PROMPT_CACHING=1` 运行。
-- `tools` 换成 `anthropicActiveTools` 的结果，只保留 `name`/`description`/`input_schema`；未被引用的 `defer_loading` 工具不下发，`tool_result` 里的 `tool_reference` 渲染为 `Tool loaded and now callable: <name>` 文本。
+- `tools` 换成 `anthropicBridgeTools` 的结果，只保留 `name`/`description`/`input_schema`。与其他后端不同，`defer_loading` 工具从一开始就按声明顺序下发（`tool_removal` 仍会停用工具）：Claude Code 会在提示里按名称列出延迟工具，模型可能未经 ToolSearch 直接调用；只下发已激活工具时，这类调用会因未声明而让整轮失败（`undeclared_upstream_tool`），且每加载一个工具都会改变工具列表、迫使保留的 CLI 会话重建。`tool_result` 里的 `tool_reference` 仍渲染为 `Tool loaded and now callable: <name>` 文本。
 - 对话中途 `role:"system"` 轮次的文本空一行后追加到紧邻其前、且不含 `tool_result` 的 user 消息（Claude Code 的环境轮次就在第一条 user 之后），单个提问因此仍是一条提问；否则自成一条 user 消息，落在工具调用与结果之间时挪到结果之后。无法理解的 system 轮次返回带 `capability_rejected: mid_conv_system` 的 400。
 
 整形只取决于消息本身，同一对话各轮折叠结果一致，续接的历史比对不受影响。已用 Claude Code 2.1.317 实际发出的首轮与工具续接请求离线核对：整形前被 Agent 拒绝，整形后通过 Agent 严格校验，续接的历史哈希与会话配置一致；尚未用真实 CLI 端到端验收。

@@ -545,6 +545,10 @@ func (r *Runtime) roundError(err error, fields ...any) error {
 		return &runtime.RuntimeError{Code: runtime.ErrorBackpressure, RuntimeID: r.cfg.ID, Kind: runtime.KindClaude, Operation: "messages",
 			Message: "Claude Messages operation failed: " + string(runtime.ErrorBackpressure), Retryable: true}
 	}
+	if errors.Is(err, errUnsafeTools) {
+		return &runtime.RuntimeError{Code: runtime.ErrorUpstream, RuntimeID: r.cfg.ID, Kind: runtime.KindClaude, Operation: "messages",
+			Message: runtime.ClaudeUnsafeTools}
+	}
 	if errors.Is(err, errMissingResult) || errors.Is(err, errCLIExit) || errors.Is(err, errCLIProtocol) ||
 		errors.Is(err, errCLIResult) || errors.Is(err, errUnsafeTools) || errors.Is(err, errCLIStart) || errors.Is(err, errProbeSetup) {
 		return &runtime.RuntimeError{Code: runtime.ErrorUpstream, RuntimeID: r.cfg.ID, Kind: runtime.KindClaude, Operation: "messages",

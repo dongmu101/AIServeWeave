@@ -75,6 +75,21 @@ type bridgeRound struct {
 	mode   string
 	start  time.Time
 	phases map[string]time.Duration
+	// hidden counts undeclared tool calls the CLI answered itself, with the
+	// last one's fixed classification (see messagesRequest.undeclaredTool).
+	// hidden 统计由 CLI 自行答复的未声明工具调用，并保留最后一次的固定分类。
+	hidden          int
+	hiddenKind      string
+	hiddenInHistory bool
+}
+
+// noteHiddenTool records an undeclared tool call kept from the client.
+// noteHiddenTool 记录一次未转发给客户端的未声明工具调用。
+func (s *messagesSession) noteHiddenTool(kind string, inHistory bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.round.hidden++
+	s.round.hiddenKind, s.round.hiddenInHistory = kind, inHistory
 }
 
 func (s *messagesSession) markBridge(phase string) {
@@ -107,6 +122,12 @@ func (s *messagesSession) reportBridge(sink runtime.Metrics, runtimeID string, a
 	attrs = append(attrs, "bridge_mode", round.mode)
 	if sink != nil {
 		sink.Counter(cliphase.MetricClaudeBridgeEvents, map[string]string{"runtime_id": runtimeID, "event": round.mode}).Add(1)
+	}
+	if round.hidden > 0 {
+		attrs = append(attrs, "bridge_hidden_tool_calls", round.hidden, "bridge_hidden_tool_kind", round.hiddenKind, "bridge_hidden_tool_in_history", round.hiddenInHistory)
+		if sink != nil {
+			sink.Counter(cliphase.MetricClaudeBridgeEvents, map[string]string{"runtime_id": runtimeID, "event": "hidden_tool_call"}).Add(float64(round.hidden))
+		}
 	}
 	for phase, d := range round.phases {
 		attrs = append(attrs, "bridge_"+phase+"_ms", d.Milliseconds())

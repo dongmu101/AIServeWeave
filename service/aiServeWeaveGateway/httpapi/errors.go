@@ -186,6 +186,9 @@ func dispatchErrorDetails(logger *slog.Logger, err error) (status int, errType, 
 		}
 	case rtErr.Kind == runtime.KindClaude:
 		attrs = append(attrs, "stage", "agent", "status", rtErr.StatusCode)
+		if rtErr.Message == runtime.ClaudeUnsafeTools {
+			attrs = append(attrs, "reason", "unsafe_tools")
+		}
 	default:
 		attrs = append(attrs, "error", rtErr)
 	}
@@ -208,6 +211,9 @@ func dispatchErrorDetails(logger *slog.Logger, err error) (status int, errType, 
 		return 503, "api_error", "subscription_unavailable", "the Claude subscription is temporarily unavailable"
 	}
 	if rtErr.Kind == runtime.KindClaude && rtErr.Operation == "messages" && rtErr.Code == runtime.ErrorUpstream {
+		if rtErr.Message == runtime.ClaudeUnsafeTools {
+			return http.StatusBadGateway, "api_error", "unsafe_tool_call", "the model called a tool this request did not declare, so the turn was stopped"
+		}
 		switch rtErr.StatusCode {
 		case 529:
 			return 529, "overloaded_error", "overloaded_error", "Claude is temporarily overloaded"
