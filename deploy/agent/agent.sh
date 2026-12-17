@@ -97,6 +97,18 @@ run_agent() {
     runuser -u "$service_user" -- env HOME="$user_home" PATH="$cli_path" "$@"
   else "$@"; fi
 }
+service_env=/etc/7x-agent/agent.env
+check_candidate() {
+  if [ "$goos" = linux ]; then
+    # Let systemd read the same credentials as the service before stopping the old Agent.
+    # 停止旧 Agent 前，由 systemd 按后台服务的方式读取凭据，避免误用 SSH 环境。
+    systemd-run --quiet --wait --pipe --collect --uid="$service_user" --working-directory="$state" \
+      --setenv="HOME=$user_home" --setenv="PATH=$cli_path" --property="EnvironmentFile=-$service_env" \
+      -- "$candidate" -config "$config" -check-config </dev/null
+  else
+    run_agent "$candidate" -config "$config" -check-config
+  fi
+}
 load_environment() {
   if [ "$goos" = linux ]; then
     if [ -f "$root/service-user" ]; then
@@ -145,7 +157,8 @@ service_start() {
 last_error() {
   if [ "$goos" = linux ]; then journalctl -u 7x-agent.service -n 300 -o cat --no-pager 2>/dev/null
   else tail -n 300 "$HOME/Library/Logs/7x-agent/agent.log" 2>/dev/null; fi |
-    grep '"level":"ERROR"' | tail -n 1 | sed -n 's/.*"error":"\([^"]*\)".*/\1/p'
+    grep '"level":"ERROR"' | tail -n 1 |
+    sed -nE 's/.*"error":"(([^"\\]|\\.)*)".*/\1/p' | sed -E 's/\\(["\\])/\1/g'
 }
 # explain_failure turns the Agent's last error into what to do about it.
 # explain_failure 把 Agent 的最后一条错误翻译成处理办法。
@@ -159,6 +172,8 @@ explain_failure() {
   fi
   echo "agent deployment: the Agent reports: $err" >&2
   case "$err" in
+    *"claude_code_agent requires a local API key"*)
+      hint="check api_key_file in $config or, for native DeepSeek, the service account's Claude settings.json and environment";;
     *Unauthenticated*|*"invalid or expired"*)
       hint="the one-time enrollment token is invalid or expired. Generate a new install code on the platform and run the installer again; it replaces this unfinished install";;
     *"pending operator approval"*) hint="an operator must approve this node on the platform; the Agent keeps retrying";;
@@ -286,7 +301,7 @@ if [ ! -f "$config" ];then
     run_agent "$candidate" -config "$config" -init-config -node-id "$node_id" -registry "$registry" -gateway "$gateway" -ca-file "$state/identity/ca.crt" -bootstrap-token-file "$state/identity/bootstrap.token" -cert-file "$state/identity/node.crt" -key-file "$state/identity/node.key"
   fi
 fi
-if ! $stage;then run_agent "$candidate" -config "$config" -check-config;fi
+if ! $stage;then check_candidate;fi
 mkdir -p "$release_dir"
 if [ ! -f "$release_dir/$asset" ];then cp "$candidate" "$release_dir/$asset";fi
 chmod 755 "$release_dir/$asset"
@@ -319,7 +334,7 @@ if [ "$goos" = linux ];then
     # systemd 不会对 WorkingDirectory 去引号：带引号的路径会被判为非绝对路径。
     printf 'WorkingDirectory=%s\n' "${state//%/%%}"
     printf 'Environment=%s %s\n' "$(systemd_value "HOME=$user_home")" "$(systemd_value "PATH=$cli_path")"
-    echo 'EnvironmentFile=-/etc/7x-agent/agent.env'
+    echo "EnvironmentFile=-$service_env"
     printf 'ExecStart=%s -config %s\n' "$(systemd_value "$service_binary")" "$(systemd_value "$config")"
     printf 'ExecReload=%s -config %s -control reload\n' "$(systemd_value "$entry")" "$(systemd_value "$config")"
     # mixed: a stop signals the Agent only; CLIs serving in-flight requests keep running until it has drained.
@@ -347,7 +362,7 @@ mv -f "$work/next" "$entry"
 if ! $stage;then
   if [ "$goos" = linux ];then
     mkdir -p /etc/7x-agent;chmod 700 /etc/7x-agent
-    if [ ! -f /etc/7x-agent/agent.env ];then install -m 600 /dev/null /etc/7x-agent/agent.env;fi
+    if [ ! -f "$service_env" ];then install -m 600 /dev/null "$service_env";fi
     install -m 644 "$unit" /etc/systemd/system/7x-agent.service
     systemctl daemon-reload;systemctl enable 7x-agent.service
   else

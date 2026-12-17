@@ -111,9 +111,12 @@ arm64 使用对应文件。在线安装将 `--file ... --checksums ...` 换成 `
 
 - 版本二进制：`/usr/local/lib/7x-agent/releases/<version>/`；稳定入口：`/usr/local/bin/7x-agent`。
 - 可写配置：`/var/lib/7x-agent/agent.yaml`；身份：该目录下 `identity/`。普通服务账户必须能创建和替换文件；身份 0600、目录 0700。
-- 服务环境：`/etc/7x-agent/agent.env`，root:root 0600，systemd EnvironmentFile 语法。HOME、PATH 已显式设置。按需添加托管 API 环境变量；不把密钥写入命令行或工单。
+- 服务环境：`/etc/7x-agent/agent.env`，root:root 0600，systemd EnvironmentFile 语法。HOME、PATH 已显式设置。按需添加托管 API 环境变量，不把密钥写入命令行或工单。
+- 本版脚本在切换版本前通过 `systemd-run` 执行 `-check-config`，使用服务账户、工作目录、HOME、PATH 和上述环境文件。SSH 临时导出的 Key 无法供后台服务使用。校验失败会保留运行中的旧版本。直接在终端运行 `-check-config` 仍使用当前进程环境。
 - CLI 以 `--user` 对应账户登录；nvm/asdf 等非标准安装目录须显式加入 `--path`。后续修改 `/usr/local/lib/7x-agent/cli-path` 后重新 install/upgrade，或在 agent.env 覆盖 PATH。不依赖 shell profile。脚本不读取、复制或清理 CLI 登录。
 - 日志：`journalctl -u 7x-agent -f`，容量由系统 journald 策略控制。
+
+若旧版脚本只显示 `declared runtime \`，可用 `journalctl -u 7x-agent.service -n 300 -o cat --no-pager | grep -F 'declared runtime' | tail -1` 查看完整原因。若出现 `claude_code_agent requires a local API key`，请按[宿主机模式凭据说明](../../service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#宿主机模式)配置服务可读的 Key。已切换版本的节点可直接执行 `sudo systemctl restart 7x-agent`，无需重新注册。
 
 ```bash
 sudo bash agent.sh status

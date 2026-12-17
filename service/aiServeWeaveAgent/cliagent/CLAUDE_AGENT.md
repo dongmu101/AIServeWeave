@@ -10,6 +10,8 @@
 
 使用支持 `agent_mode` 的 Agent，在本地设置页选择 **DeepSeek + Claude Code Agent**，运行模式选 **宿主机 CLI**。也可以在 `agent.yaml` 中修改原有的同 ID 条目。使用白名单时，在现有 `gateway.allowed_runtimes` 中加入 `deepseek-agent`，保留原有 ID。更改白名单后重启 Agent。
 
+**以下示例要求服务账户已有 DeepSeek API 凭据。** 如果只有 Claude 订阅登录，或 Key 只在 SSH 终端中可用，请把 DeepSeek API Key 单独保存为服务账户可读的 `0600` 文件，在下方 `agent_mode` 同级添加 `api_key_file: /var/lib/7x-agent/deepseek.key`（Ubuntu 示例）。文件里只写 Key。
+
 ```yaml
 runtimes:
   - id: deepseek-agent
@@ -22,7 +24,7 @@ runtimes:
 
 - Agent 以服务账户查找 PATH 和 `$HOME/.local/bin` 中的 `claude`，通过 `claude --version` 探测后上报声明的模型。无需 Docker、镜像或 Claude 订阅。宿主机模式忽略旧的 `agent_image`，不自动切换运行模式。
 - 已配置的 `api_key_file`、`api_key`、`api_key_env` 仍按此顺序优先使用。要复用 CLI 凭据，请删除这三项。Agent 先检查服务进程环境，再检查服务账户 `~/.claude/settings.json` 中的 `env`（设置了绝对路径 `CLAUDE_CONFIG_DIR` 时在该目录查找）。同一来源须同时包含 `ANTHROPIC_BASE_URL=https://api.deepseek.com/anthropic` 和 `ANTHROPIC_AUTH_TOKEN` 或 `ANTHROPIC_API_KEY`，优先使用前者。其他上游需显式配置自己的 Key。不会读取订阅令牌、项目配置或执行凭据脚本。
-- 通过 `install.sh` 安装的 Linux 服务不会继承 SSH 终端的临时变量。使用服务账户的 Claude 设置文件可以同时供升级校验和后台服务读取。修改文件后重新加载运行时，修改环境变量后重启服务。
+- 通过 `install.sh` 安装的 Linux 服务不会继承 SSH 终端的临时变量。使用服务账户的 Claude 设置文件可以同时供升级校验和后台服务读取。以 root 运行时默认读取 `/root/.claude/settings.json`。修改文件后重新加载运行时，修改环境变量或服务已启动失败时[重启服务](../../../deploy/agent/README.md)。
 - 每次请求使用临时 HOME 和工作目录，禁用本机 Bash、文件工具、Skills、用户 Hooks、MCP 及会话持久化。CLI 通过带临时令牌的本机回环接口调用 Agent，只有 Agent 持有真实上游 Key 并按上游响应统计用量。进程仍有服务账户的系统权限，建议使用非 root 专用账户。需要在工作区执行工具时使用 Docker 模式。
 - 检查 `deepseek-agent` 的状态和模型数。上例预期 `healthy`、`model_count: 1`。若日志提示 native 探测失败，检查服务账户能否执行 `claude --version`。若提示 Docker 探测失败，请确认运行版本和 `agent_mode` 是否生效。探测不发送付费请求。
 

@@ -2,6 +2,7 @@
 黑盒暂存测试；服务管理器验收在真实目标系统上单独执行。
 """
 import hashlib
+import json
 import os
 from pathlib import Path
 import platform
@@ -13,6 +14,44 @@ import unittest
 
 REPO = Path(__file__).resolve().parents[3]
 SCRIPT = REPO / 'deploy/agent/agent.sh'
+
+class ServiceTests(unittest.TestCase):
+    def run_functions(self, commands, log=''):
+        # Exercise the maintenance helpers without touching the host service manager.
+        # 只运行维护函数，不操作宿主机服务。
+        source = SCRIPT.read_text()
+        helpers = source[source.index('run_agent() {'):source.index('\nload_environment\n')]
+        return subprocess.run(['bash', '-c', 'set -euo pipefail\ngoos=linux\n' + helpers + '\n' + commands],
+                              input=log, capture_output=True, text=True)
+
+    def test_start_failure_preserves_quoted_runtime_and_reason(self):
+        error = ('declared runtime "deepseek-agent" (claude_code_agent): '
+                 'runtime[claude_code_agent/deepseek-agent] validate_config: invalid_config: '
+                 'claude_code_agent requires a local API key')
+        lines = [dict(level='ERROR', error='older'), dict(level='ERROR', error=error, detail='unrelated')]
+        log = ''.join(json.dumps(line, separators=(',', ':')) + '\n' for line in lines)
+        result = self.run_functions('config=/agent.yaml\njournalctl() { cat; }\nexplain_failure\n', log)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('the Agent reports: ' + error + '\n', result.stderr)
+        self.assertIn('settings.json', result.stderr)
+        self.assertNotIn('unrelated', result.stderr)
+
+    def test_linux_check_uses_service_environment_and_propagates_failure(self):
+        result = self.run_functions('''
+service_user=node user_home=/home/node state=/var/lib/7x-agent cli_path=/custom/bin
+candidate=/candidate config=$state/agent.yaml
+export ANTHROPIC_AUTH_TOKEN=terminal-only
+systemd-run() { printf '%s\\n' "$@"; return 2; }
+check_candidate
+echo switched
+''')
+        self.assertEqual(result.returncode, 2, result.stderr)
+        args = result.stdout.splitlines()
+        for arg in ('--uid=node', '--working-directory=/var/lib/7x-agent', '--setenv=HOME=/home/node',
+                    '--setenv=PATH=/custom/bin', '--property=EnvironmentFile=-/etc/7x-agent/agent.env', '--wait'):
+            self.assertIn(arg, args)
+        self.assertNotIn('terminal-only', result.stdout)
+        self.assertEqual(args[-4:], ['/candidate', '-config', '/var/lib/7x-agent/agent.yaml', '-check-config'])
 
 class DeploymentTests(unittest.TestCase):
     @classmethod
