@@ -142,7 +142,7 @@ type cliEventReader struct {
 // 与 Messages API 一样，会话的回合数、工具调用数与行数都不设上限；只有重复工具 ID 检查
 // 以回合为范围，在每次 message_stop 后重新开始。
 func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error) {
-	position := &cliLineReader{Reader: reader}
+	position := &cliLineReader{Reader: idleReader{reader, s}}
 	scanner := bufio.NewScanner(position)
 	scanner.Buffer(make([]byte, 4096), maxEventBytes+1)
 	r := newCLIEventReader(s)
@@ -169,6 +169,25 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 		return nil, errMissingResult
 	}
 	return r.final, nil
+}
+
+// idleReader records in readIdleSince when bridgeEvents waits for CLI output
+// (see callToolID).
+// idleReader 在 bridgeEvents 等待 CLI 输出时记录 readIdleSince（见 callToolID）。
+type idleReader struct {
+	reader io.Reader
+	s      *messagesSession
+}
+
+func (r idleReader) Read(p []byte) (int, error) {
+	r.s.mu.Lock()
+	r.s.readIdleSince = time.Now()
+	r.s.mu.Unlock()
+	n, err := r.reader.Read(p)
+	r.s.mu.Lock()
+	r.s.readIdleSince = time.Time{}
+	r.s.mu.Unlock()
+	return n, err
 }
 
 func newCLIEventReader(s *messagesSession) *cliEventReader {
@@ -694,7 +713,6 @@ func (r *cliEventReader) messageDelta(event *cliStreamEvent) (bool, error) {
 }
 
 func (r *cliEventReader) messageStop(event *cliStreamEvent) (bool, error) {
-	s := r.s
 	if !r.active || r.blockActive || r.stopReason == "" {
 		return false, r.protocolError("unexpected_message_stop")
 	}
@@ -709,12 +727,6 @@ func (r *cliEventReader) messageStop(event *cliStreamEvent) (bool, error) {
 	clear(r.publicIDs)
 	if r.continuing {
 		return false, nil
-	}
-	if !r.native {
-		s.mu.Lock()
-		s.publicStops++
-		s.signalLocked()
-		s.mu.Unlock()
 	}
 	if r.stopReason == "tool_use" && r.native {
 		r.terminal = append(json.RawMessage(nil), event.raw...)

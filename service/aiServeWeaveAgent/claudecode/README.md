@@ -179,6 +179,10 @@ Agent 为后台 CLI 设置 `CLAUDE_CODE_MAX_RETRIES=0`、`CLAUDE_CODE_DISABLE_NO
 
 原生回合使用权限为 `0600` 的临时 `--settings` 文件，进程结束后清理。完整设置文件最多 2 MiB，按附件转换、JSON 转义后的实际字节数计算。超限时在启动 CLI 前返回 HTTP 413（`capability_rejected: prompt_too_long`），不截断历史或发送占位请求。可缩短历史或减小附件。
 
+这个上限来自 CLI 本身：2026-12-17 用 Claude Code 2.1.351 实测，2、4、16、31 MiB 的设置文件都在发出请求之前被拒绝。CLI 只从环境变量 `CLAUDE_CODE_EXTRA_BODY` 读取请求体，没有文件形式；改用命令行或进程环境变量传递会受操作系统更小的限制（Linux 单个环境变量 128 KiB，macOS 参数与环境合计 1 MiB），设置文件已是容量最大的载体。请求体在设置文件中是 JSON 字符串，引号、反斜杠和换行转义各多占 1 字节；Claude Code 风格、代码较多的文档实测约为原始文档的 1.10 倍。Agent 重新编码文档（工具名别名、附件转换）时不再把 `<`、`>`、`&` 转义成 `\u003c` 等形式：这类转义在设置文件里每个占 7 字节，代码较多的历史此前会膨胀到约 1.45 倍。
+
+同日用真实 CLI 对回环模拟 API 验证：Claude Code 把这里的 413 与上游的 "prompt is too long" 一样识别为 "Prompt is too long"，多轮对话会尝试自动压缩；只有单轮请求本身（例如一张很大的图片）超限时无法压缩，需要调用方缩小附件。
+
 `Claude Messages round started` 的 `request_bytes` 是 Agent 收到的文档长度。原生回合结束时记录转换前的 `history_bytes`、`system_bytes`、`tools_bytes` 及图片、文档、视频的数量与块字节数。媒体统计包含工具结果中的嵌套块，已计入历史长度，不能重复相加。`media_counts_complete=false` 表示无法完整统计。`settings_bytes` 是最终文件所需长度，未到编码阶段为 0。`settings_oversized=true` 表示超过 2 MiB。
 
 ## 推理 Token 用量
@@ -297,7 +301,7 @@ CLI 没有停止序列选项，`stop_sequences` 由桥接在 CLI 流出的文本
 
 Chat Completions 的 `stop` 仍明确返回 400，未接入此模拟。此行为只有离线测试覆盖（含伪造 CLI 的端到端用例），需同时更新 Agent；尚未用真实 CLI 验收。
 
-同名同参并行工具通过 MCP 回调中的 `_meta["claudecode/toolUseId"]` 匹配 CLI 事件的原始 ID，并同时核对名称和规范化参数。对外继续使用独立的 `toolu_aisw_` ID。缺少回调 ID 时仅允许唯一匹配，无法消歧时拒绝，绝不按回调顺序分配结果。MCP 回调与 CLI 输出是两条独立的流，Agent 按客户端接收的速度读取 CLI 输出，回调可能比对应的模型事件早到任意时长。2026-12-17 起，回调不再固定等待 10 秒，而是等到 Agent 读完回调到达时正在进行的公开消息（没有则为下一条）：结果投递前 CLI 能发起的调用都在这条消息里，届时仍未匹配才拒绝；会话结束时也立即拒绝。匹配后的工具等待时限仍为 1 小时。桥接 MCP 服务按 [MCP 生命周期](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle#version-negotiation) 协商协议版本：CLI 请求 `2025-11-25`、`2025-06-18` 或 `2025-03-26` 时原样返回，其他版本返回 `2025-11-25`。工具仅在调用方执行；Agent 临时目录内无用户项目，内建执行工具、hooks、memory、浏览器与其他 MCP 均关闭。
+同名同参并行工具通过 MCP 回调中的 `_meta["claudecode/toolUseId"]` 匹配 CLI 事件的原始 ID，并同时核对名称和规范化参数。对外继续使用独立的 `toolu_aisw_` ID。缺少回调 ID 时仅允许唯一匹配，无法消歧时拒绝，绝不按回调顺序分配结果。MCP 回调与 CLI 输出是两条独立的流，Agent 按客户端接收的速度读取 CLI 输出，回调可能比对应的模型事件早到任意时长。2026-12-17 起，10 秒等待只计 Agent 已追上 CLI 输出的时间（阻塞等待 CLI 新输出、已写出的行都已处理），等待客户端接收事件的时间不计，因此客户端或网络较慢时不会误拒；追上后仍满 10 秒未匹配才拒绝，会话结束时立即拒绝。匹配后的工具等待时限仍为 1 小时。桥接 MCP 服务按 [MCP 生命周期](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle#version-negotiation) 协商协议版本：CLI 请求 `2025-11-25`、`2025-06-18` 或 `2025-03-26` 时原样返回，其他版本返回 `2025-11-25`。工具仅在调用方执行；Agent 临时目录内无用户项目，内建执行工具、hooks、memory、浏览器与其他 MCP 均关闭。
 
 ## 终止原因与故障排查
 

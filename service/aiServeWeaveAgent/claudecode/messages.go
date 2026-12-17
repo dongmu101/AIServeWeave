@@ -335,38 +335,36 @@ type messagesSession struct {
 	prepared            *bridgeInput
 	rebuild             bool
 
-	authStatus           int           // CLI synthetic error only, read after bridgeEvents returns
-	stats                headlessStats // guarded by mu, reset after each public round
-	processor            *attachments.Processor
-	cacheMu              sync.Mutex
-	attachmentCache      map[[32]byte][]messageBlock
-	attachmentCacheBytes int
-	owner                principal
-	request              messagesRequest
-	messages             []bridgeMessage
-	history              [32]byte
-	ctx                  context.Context
-	cancel               context.CancelFunc
-	cancelCause          context.CancelCauseFunc
-	done                 chan struct{}
-	events               chan bridgeEvent
-	mu                   sync.Mutex
-	busy                 bool
-	waiting              bool
-	pending              map[string]*pendingTool
+	authStatus  int           // CLI synthetic error only, read after bridgeEvents returns
+	stats       headlessStats // guarded by mu, reset after each public round
+	processor   *attachments.Processor
+	attachments *attachmentCache // shared by the runtime; nil converts every time / 运行时共享；nil 时每次都转换
+	owner       principal
+	request     messagesRequest
+	messages    []bridgeMessage
+	history     [32]byte
+	ctx         context.Context
+	cancel      context.CancelFunc
+	cancelCause context.CancelCauseFunc
+	done        chan struct{}
+	events      chan bridgeEvent
+	mu          sync.Mutex
+	busy        bool
+	waiting     bool
+	pending     map[string]*pendingTool
 	// roundTools is the complete tool set exposed by the last tool_use response.
 	// pending may also retain older delivered results for late MCP callbacks.
 	// roundTools 是最近一轮 tool_use 响应公开的完整工具集合；pending 还可能保留
 	// 已投递但尚待迟到 MCP 回调取走的旧结果，不能用于本轮数量校验。
 	roundTools map[string]*pendingTool
-	// publicStops counts the public messages the stdout reader has finished.
-	// Every tool call of a message is in pending before its message_stop, so
-	// an MCP callback still unmatched after one more stop matches nothing.
-	// publicStops 记录 stdout 读取已结束的公开消息数。消息的工具调用都在其 message_stop
-	// 之前登记，因此 MCP 回调在多经过一次结束后仍未匹配，即不对应任何调用。
-	publicStops uint64
-	changed     chan struct{}
-	activity    chan bool
+	// readIdleSince is when the stdout reader last blocked waiting for CLI
+	// output; zero while it handles lines or waits for the client to accept
+	// them. While it is set, every line the CLI has written has been handled.
+	// readIdleSince 是 stdout 读取最近一次阻塞等待 CLI 输出的时刻；处理输出行或等待客户端
+	// 接收时为零。非零期间，CLI 已写出的每一行都已处理完毕。
+	readIdleSince time.Time
+	changed       chan struct{}
+	activity      chan bool
 	// idleSince is when the session last began waiting for tool results;
 	// eviction picks the session idle the longest. Guarded by mu.
 	// idleSince 是会话最近一次开始等待工具结果的时间；淘汰时选择空闲最久的会话。受 mu 保护。
@@ -394,6 +392,7 @@ type messagesBridge struct {
 
 	account        *accountGuard
 	processor      *attachments.Processor
+	attachments    *attachmentCache
 	program, model string
 	keys           map[string]principal
 	clock          runtime.Clock
@@ -444,6 +443,7 @@ const (
 func newMessagesBridge(program, model string, keys map[string]principal, clock runtime.Clock) *messagesBridge {
 	b := &messagesBridge{program: program, model: model, keys: keys, clock: clock, sessions: make(map[*messagesSession]bool), capacity: 2, consumed: make(map[string]time.Time)}
 	b.processor, _ = attachments.New(attachments.Config{})
+	b.attachments = newAttachmentCache(attachmentCacheBudget)
 	b.start = b.runSession
 	return b
 }
@@ -758,7 +758,7 @@ func (b *messagesBridge) acquireContext(ctx context.Context, owner principal, re
 	// session with no way to retry; here it rejects the request unapplied.
 	// 在任何会话看到结果之前转换其中的附件。结果一经投递即被消费，届时转换失败只能结束会话且
 	// 无法重试；在此失败则以「未应用」拒绝本次请求。
-	if err := b.prepareResults(ctx, req, results); err != nil {
+	if err := b.prepareResults(ctx, owner, req, results); err != nil {
 		return nil, err
 	}
 	b.mu.Lock()
@@ -830,7 +830,7 @@ func (b *messagesBridge) acquireContext(ctx context.Context, owner principal, re
 						s.busy = true
 						s.mu.Unlock()
 						b.mu.Unlock()
-						tmp := &messagesSession{request: req, processor: b.processor}
+						tmp := &messagesSession{request: req, processor: b.processor, attachments: b.attachments, owner: owner}
 						input, err := tmp.bridgeInput(ctx)
 						b.mu.Lock()
 						s.mu.Lock()
@@ -916,7 +916,7 @@ func (b *messagesBridge) acquireContext(ctx context.Context, owner principal, re
 	}
 	sessionCtx, cancelCause := context.WithCancelCause(context.Background())
 	cancel := func() { cancelCause(context.Canceled) }
-	s := &messagesSession{processor: b.processor, quotaNotice: b.quotaNotice, quotaRefused: b.quotaRefused, owner: owner, request: req, messages: req.Messages, ctx: sessionCtx, cancel: cancel, cancelCause: cancelCause, done: make(chan struct{}), events: make(chan bridgeEvent), busy: true, pending: make(map[string]*pendingTool), changed: make(chan struct{}), activity: make(chan bool, 1)}
+	s := &messagesSession{processor: b.processor, attachments: b.attachments, quotaNotice: b.quotaNotice, quotaRefused: b.quotaRefused, owner: owner, request: req, messages: req.Messages, ctx: sessionCtx, cancel: cancel, cancelCause: cancelCause, done: make(chan struct{}), events: make(chan bridgeEvent), busy: true, pending: make(map[string]*pendingTool), changed: make(chan struct{}), activity: make(chan bool, 1)}
 	if req.isNative() {
 		s.phases = cliphase.New(b.clock)
 	}

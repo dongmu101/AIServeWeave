@@ -27,7 +27,7 @@ func TestAttachmentPreparationKeepsOriginalHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := historyHash(req.Messages)
-	s := &messagesSession{processor: p, request: req}
+	s := &messagesSession{processor: p, request: req, attachments: newAttachmentCache(attachmentCacheBudget)}
 	prepared, err := s.prepareMessages(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -47,11 +47,11 @@ func TestAttachmentPreparationKeepsOriginalHistory(t *testing.T) {
 	if historyHash([]bridgeMessage{{Role: "user", Content: changed}}) == before {
 		t.Fatal("changed document authenticated as original")
 	}
-	if len(s.attachmentCache) != 1 {
+	if s.attachments.len() != 1 {
 		t.Fatal("session did not retain prepared content")
 	}
 	_, err = s.prepareMessages(t.Context())
-	if err != nil || len(s.attachmentCache) != 1 {
+	if err != nil || s.attachments.len() != 1 {
 		t.Fatal("identical attachment was not reused")
 	}
 }

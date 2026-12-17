@@ -42,9 +42,13 @@ Claude Code Agent 自我介绍优先使用 Gateway 传入的公开 ID。直连�
 
 [CLI 运行时](README.md#额度耗尽与限流) 区分过载、限流和本机容量，按作用范围报告剩余等待时长，校验编码大小和工具历史。新增脱敏回合计数与耗时。本地默认回归和模拟隧道测试通过。未部署，真实账户待验收。
 
+## Claude 附件缓存与原生设置文件（2026-12-17）
+
+附件转换结果改为在运行时内跨回合、跨会话共享（按租户区分，64 MiB 按最近最少使用淘汰，同一附件并发只转换一次），原生路径不再每轮重新转换历史附件，桥接重建与恢复也复用（[附件说明](attachments/README.md)）。原生文档重新编码时不再转义 `<`、`>`、`&`，代码较多且需要改写工具名或转换附件的历史在 2 MiB 设置文件中的占用从约 1.45 倍降到约 1.10 倍（[设置文件上限](claudecode/README.md#原生大请求与-cli-设置文件上限)）。Claude Code 2.1.351 实测仍拒绝 2 MiB 以上的设置文件；客户端会把超限 413 识别为 "Prompt is too long" 并尝试压缩。Agent 全包测试通过；真实订阅未验收。
+
 ## Claude 兼容桥接优化（2026-12-17）
 
-[兼容桥接](claudecode/README.md#生命周期与限额)恢复 CLI 默认提示缓存（不再设置 `DISABLE_PROMPT_CACHING=1`）；MCP 回调不再固定等待 10 秒，改为等到其所属公开消息读完；存活会话的工具结果附件改在续接准入时转换，失败带「未应用」回执拒绝且保留会话；桥接 MCP 按规范协商协议版本；事件解析拆到 `messages_events.go`。Gateway 对任何带明确 `NOT_APPLIED` 回执的错误释放续接租约，需同时更新 Gateway。Agent、Gateway 与 common 全包回归通过，本机 Claude Code 2.1.351 回环契约测试确认请求带缓存标记、并行同参调用与隐藏工具续接正常。真实订阅的缓存命中率与额度变化未验收。
+[兼容桥接](claudecode/README.md#生命周期与限额)恢复 CLI 默认提示缓存（不再设置 `DISABLE_PROMPT_CACHING=1`）；MCP 回调的 10 秒等待只计 stdout 读取已追上 CLI 输出的时间，客户端较慢时不再误拒（同日修正：最初按「公开消息结束」判定的版本会让 `TestClaudeLongToolContinuation` 约 10% 失败）；存活会话的工具结果附件改在续接准入时转换，失败带「未应用」回执拒绝且保留会话；桥接 MCP 按规范协商协议版本；事件解析拆到 `messages_events.go`。Gateway 对任何带明确 `NOT_APPLIED` 回执的错误释放续接租约，需同时更新 Gateway。Agent、Gateway 与 common 全包回归通过，本机 Claude Code 2.1.351 回环契约测试确认请求带缓存标记、并行同参调用与隐藏工具续接正常。真实订阅的缓存命中率与额度变化未验收。
 
 ## Claude 原生 Messages（2026-12-16）
 

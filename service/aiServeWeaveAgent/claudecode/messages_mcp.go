@@ -7,6 +7,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"time"
 )
 
 // callTool forwards a matched model call; it never executes submitted arguments.
@@ -34,15 +35,16 @@ func (s *messagesSession) callToolID(ctx context.Context, name string, input jso
 	hash := s.toolInputHash(name, input)
 	// MCP and CLI stdout are independent streams, and stdout is read at the
 	// pace the client accepts the published events. A callback can therefore
-	// race ahead of its model event by any amount of time. It waits until the
-	// reader finishes the public message in progress on arrival (or the next
-	// one, if none is): that message holds every call the CLI can make before
-	// its results are delivered, so a callback still unmatched by then is
-	// rejected.
+	// race ahead of its model event by any amount of time. Only time the
+	// reader spends caught up, blocked on CLI output with every written line
+	// handled, counts towards callbackGrace; time it waits on a slow client
+	// does not. A callback still unmatched after that much caught-up time
+	// matches nothing the CLI wrote and is rejected.
 	// MCP 与 CLI stdout 是两条独立的流，stdout 按客户端接收公开事件的速度读取，回调可能
-	// 比模型事件早到任意时长。回调一直等到 stdout 读完到达时正在进行的公开消息（没有则为下一条）：
-	// 在结果投递前 CLI 能发起的调用都在这条消息里，届时仍未匹配才拒绝。
-	stops, arrived := uint64(0), false
+	// 比模型事件早到任意时长。只有 stdout 读取已追上（阻塞等待 CLI 输出、已写出的行都已处理）的
+	// 时间才计入 callbackGrace，等待慢客户端的时间不计。追上后仍等满该时长未匹配，说明 CLI
+	// 写出的内容里没有对应调用，此时拒绝。
+	arrived := time.Now()
 	for {
 		s.mu.Lock()
 		var candidate *pendingTool
@@ -87,23 +89,43 @@ func (s *messagesSession) callToolID(ctx context.Context, name string, input jso
 			s.mu.Unlock()
 			return toolResult{}, errCallRejected
 		}
-		if !arrived {
-			stops, arrived = s.publicStops, true
-		} else if s.publicStops != stops {
-			s.mu.Unlock()
-			return toolResult{}, errCallRejected
+		wait := callbackPoll
+		if idle := s.readIdleSince; !idle.IsZero() {
+			if idle.Before(arrived) {
+				idle = arrived
+			}
+			wait = callbackGrace - time.Since(idle)
+			if wait <= 0 {
+				s.mu.Unlock()
+				return toolResult{}, errCallRejected
+			}
 		}
 		changed := s.changed
 		s.mu.Unlock()
+		timer := time.NewTimer(min(wait, callbackPoll))
 		select {
 		case <-changed:
+		case <-timer.C:
 		case <-ctx.Done():
+			timer.Stop()
 			return toolResult{}, ctx.Err()
 		case <-s.ctx.Done():
+			timer.Stop()
 			return toolResult{}, errClosed
 		}
+		timer.Stop()
 	}
 }
+
+// callbackGrace is how long an unmatched MCP callback waits once the stdout
+// reader has caught up (see callToolID); callbackPoll is how often it checks
+// whether the reader has. Variables so tests can shorten them.
+// callbackGrace 是 stdout 读取追上后未匹配的 MCP 回调还要等待的时长（见 callToolID）；
+// callbackPoll 是检查读取是否已追上的间隔。定义为变量，便于测试缩短。
+var (
+	callbackGrace = 10 * time.Second
+	callbackPoll  = time.Second
+)
 
 func bridgeMCPHandler(s *messagesSession, token, host string) http.Handler {
 	aliases := s.request.toolAliases()

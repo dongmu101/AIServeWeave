@@ -31,38 +31,27 @@ func (s *messagesSession) prepareBlocks(ctx context.Context, list []messageBlock
 			}
 			block.Content, _ = json.Marshal(prepared)
 		} else if block.Type == "document" || block.Type == "video" {
-			key := canonical(struct {
-				Part attachments.Part
-				Tool bool
-			}{attachmentPart(block), tool})
-			s.cacheMu.Lock()
-			cached, ok := s.attachmentCache[key]
-			s.cacheMu.Unlock()
-			if !ok {
-				parts, err := s.processor.Convert(ctx, attachmentPart(block), tool)
+			part := attachmentPart(block)
+			cached, err := s.attachments.convert(ctx, attachmentKey(s.owner.tenant, part, tool), func(ctx context.Context) ([]messageBlock, int, error) {
+				parts, err := s.processor.Convert(ctx, part, tool)
 				if err != nil {
-					return nil, &attachmentFailure{err}
+					return nil, 0, err
 				}
+				converted := make([]messageBlock, 0, len(parts))
 				for _, part := range parts {
-					cached = append(cached, messageBlock{Type: part.Type, Text: part.Text, Title: part.Title, Source: part.Source})
+					converted = append(converted, messageBlock{Type: part.Type, Text: part.Text, Title: part.Title, Source: part.Source})
 				}
-				s.cacheMu.Lock()
-				encoded, _ := json.Marshal(cached)
+				encoded, _ := json.Marshal(converted)
 				if len(encoded) > maxRequestBytes {
-					s.cacheMu.Unlock()
-					return nil, &attachmentFailure{attachments.ErrLimit}
+					return nil, 0, attachments.ErrLimit
 				}
-				if s.attachmentCacheBytes+len(encoded) > maxRequestBytes {
-					s.attachmentCache = nil
-					s.attachmentCacheBytes = 0
-				}
-				if s.attachmentCache == nil {
-					s.attachmentCache = make(map[[32]byte][]messageBlock)
-				}
-				s.attachmentCache[key] = cached
-				s.attachmentCacheBytes += len(encoded)
-				s.cacheMu.Unlock()
+				return converted, len(encoded), nil
+			})
+			if err != nil {
+				return nil, &attachmentFailure{err}
 			}
+			// Cached content is shared: append copies the blocks, never the slice.
+			// 缓存内容是共享的：append 复制内容块，而不共用切片。
 			output = append(output, cached...)
 			continue
 		}
@@ -80,14 +69,14 @@ func (s *messagesSession) prepareBlocks(ctx context.Context, list []messageBlock
 // Results without such blocks are left untouched and cost nothing.
 // prepareResults 原地转换桥接工具结果中的文档与视频块，只留下 MCP 能承载的文本和图片。
 // 不含此类块的结果保持不变，没有额外开销。
-func (b *messagesBridge) prepareResults(ctx context.Context, req messagesRequest, results map[string]toolResult) error {
+func (b *messagesBridge) prepareResults(ctx context.Context, owner principal, req messagesRequest, results map[string]toolResult) error {
 	var tmp *messagesSession
 	for id, result := range results {
 		if !slices.ContainsFunc(result.Content, func(block messageBlock) bool { return block.Type == "document" || block.Type == "video" }) {
 			continue
 		}
 		if tmp == nil {
-			tmp = &messagesSession{request: req, processor: b.processor}
+			tmp = &messagesSession{request: req, processor: b.processor, attachments: b.attachments, owner: owner}
 		}
 		prepared, err := tmp.prepareBlocks(ctx, result.Content, true)
 		if err != nil {
@@ -219,7 +208,7 @@ func (s *messagesSession) nativeBlocks(ctx context.Context, raw json.RawMessage)
 	if !changed {
 		return raw, false, nil
 	}
-	encoded, err := json.Marshal(output)
+	encoded, err := encodeMessagesJSON(output)
 	return encoded, true, err
 }
 
@@ -257,14 +246,19 @@ func (s *messagesSession) nativeMessages(ctx context.Context) (json.RawMessage, 
 	if !changed {
 		return nil, nil
 	}
-	encoded, err := json.Marshal(messages)
+	encoded, err := encodeMessagesJSON(messages)
 	if err != nil || len(encoded) > maxRequestBytes {
 		return nil, &attachmentFailure{attachments.ErrLimit}
 	}
 	return encoded, nil
 }
 
+// mustMarshal never escapes <, > and & as \u003c and so on. Re-encoded
+// native content goes into the CLI settings file, where each such escape
+// costs seven bytes instead of one against maxCLISettingsBytes.
+// mustMarshal 不把 <、>、& 转义为 \u003c 等形式。重新编码的原生内容会写入 CLI 设置文件，
+// 每个这样的转义在 maxCLISettingsBytes 中占 7 字节而不是 1 字节。
 func mustMarshal(v any) json.RawMessage {
-	data, _ := json.Marshal(v)
+	data, _ := encodeMessagesJSON(v)
 	return data
 }
