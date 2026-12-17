@@ -38,6 +38,8 @@ deepseek:
 
 `tool_continuity` 默认关闭。开启后，原生 Messages 在工具调用后暂存私有思考块及签名，仅在后续工具结果匹配时补回上游请求。按运行时、租户、密钥 ID、模型、用户历史摘要和工具调用顺序匹配。缺少身份、已关闭思考或调用者已提供思考块时不补回。Chat 和 Responses 不使用此缓存。
 
+调用方应原样保留上轮的 `tool_use.id`，并在 `tool_result.tool_use_id` 引用该值。同时改写两处 ID 也会导致私有续接失配。原生透传 Messages 遇到上游 HTTP 400 或 422 时，Gateway 返回 HTTP 400 `invalid_request_error`，隐藏上游错误正文。Agent 不会自动关闭思考重试。
+
 每个运行时最多保存 64 条，每轮上限 128 KiB，10 分钟过期。仅保存在进程内存中，不写盘、不返回客户端。重启、切换节点或历史变化可能无法续接。续接用于保持工具上下文，可能增加输入量。上线前请用实际工具链验证。参见 [DeepSeek Anthropic 兼容说明](https://api-docs.deepseek.com/zh-cn/guides/anthropic_api/)。
 
 ## 提高前缀复用率

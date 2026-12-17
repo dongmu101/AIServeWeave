@@ -352,3 +352,45 @@ func TestDeepSeekPrivateToolReplay(t *testing.T) {
 		stream.Close()
 	}
 }
+
+func TestAgentNativeToolHistoryRejection(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		want   runtime.ErrorCode
+	}{
+		{400, runtime.ErrorInvalidConfig},
+		{422, runtime.ErrorInvalidConfig},
+		{500, runtime.ErrorUpstream},
+	} {
+		t.Run(http.StatusText(tc.status), func(t *testing.T) {
+			r := agentRuntime(t, func(w http.ResponseWriter, q *http.Request) {
+				raw, _ := io.ReadAll(q.Body)
+				if strings.Count(string(raw), "changed_id") != 2 || str(object(object(raw)["thinking"]), "type") != "enabled" {
+					t.Error("tool IDs or thinking policy changed")
+				}
+				http.Error(w, "private upstream details", tc.status)
+			})
+			r.models = map[string]bool{agentAlias: true}
+			cfg := r.cfg
+			cfg.BaseURL = runtime.DefaultBaseURL(runtime.KindClaudeCodeAgent)
+			cfg.DeepSeek.ToolContinuity = true
+			cfg.DeepSeek.Thinking = "auto"
+			r.provider = providerFor(cfg)
+			req := runtime.MessagesRequest{Native: true, Model: agentAlias, TenantID: "tenant", KeyID: "key", JSON: json.RawMessage(`{
+				"max_tokens":2048,"thinking":{"type":"enabled","budget_tokens":1024},
+				"messages":[{"role":"user","content":"read"},
+				{"role":"assistant","content":[{"type":"tool_use","id":"changed_id","name":"Read","input":{}}]},
+				{"role":"user","content":[{"type":"tool_result","tool_use_id":"changed_id","content":"ok"}]}]}`)}
+			stream, err := r.Messages(t.Context(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stream.Close()
+			_, err = stream.Recv()
+			var failure *runtime.RuntimeError
+			if !errors.As(err, &failure) || failure.Code != tc.want || strings.Contains(err.Error(), "private upstream details") {
+				t.Fatalf("want safe %s, got %v", tc.want, err)
+			}
+		})
+	}
+}

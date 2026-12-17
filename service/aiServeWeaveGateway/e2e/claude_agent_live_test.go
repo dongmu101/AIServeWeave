@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -383,5 +384,51 @@ func testClaudeAgentAPIRoutes(t *testing.T, mode string) {
 	streamed := post("messages", `{"model":"public-tools","max_tokens":100,"stream":true,"messages":[{"role":"user","content":"go"},{"role":"assistant","content":[{"type":"tool_use","id":"tool_1","name":"Bash","input":{"x":1}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool_1","content":"client-value"}]}]}`)
 	if !strings.Contains(streamed, "accepted") || !strings.Contains(streamed, "message_stop") {
 		t.Fatal(streamed)
+	}
+}
+
+func TestClaudeAgentToolHistoryRejectionThroughTunnel(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(dir+"/claude", []byte("#!/bin/sh\necho 'Claude Code 2.1.351'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	var calls atomic.Int32
+	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		data, _ := io.ReadAll(req.Body)
+		if strings.Count(string(data), "changed_id") != 2 {
+			t.Error("changed caller tool IDs")
+		}
+		calls.Add(1)
+		http.Error(w, "private provider details", http.StatusBadRequest)
+	}))
+	defer provider.Close()
+	f := newFleetWithBackend(t, 1, runtime.KindClaudeCodeAgent, func(cfg runtime.Config, deps runtime.Dependencies) (runtime.Runtime, error) {
+		cfg.AgentMode = runtime.AgentModeNative
+		cfg.BaseURL = provider.URL
+		cfg.ModelAliases = map[string][]string{"deepseek-flash": {"runtime-tools"}}
+		deps.HTTPClient = provider.Client()
+		return cliagent.New(cfg, deps)
+	})
+	f.awaitReady(f.replicas...)
+	api := httpapi.New(scheduler.New(f.replicas[0].server, scheduler.Config{}), httpapi.Config{Verifier: claudeLiveVerifier{}})
+	defer api.Close()
+	for _, stream := range []bool{false, true} {
+		body := fmt.Sprintf(`{"model":"runtime-tools","stream":%t,"max_tokens":2048,"thinking":{"type":"enabled","budget_tokens":1024},
+	"messages":[{"role":"user","content":"read"},
+	{"role":"assistant","content":[{"type":"tool_use","id":"changed_id","name":"Read","input":{}}]},
+	{"role":"user","content":[{"type":"tool_result","tool_use_id":"changed_id","content":"ok"}]}]}`, stream)
+		req := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer claude-live-first")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Anthropic-Version", "2023-06-01")
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, req)
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "invalid_request_error") || strings.Contains(w.Body.String(), "private provider details") {
+			t.Fatalf("stream=%t: %d %s", stream, w.Code, w.Body.String())
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("got %d upstream requests, want 2", calls.Load())
 	}
 }

@@ -1,5 +1,9 @@
 # 项目状态
 
+## Claude Code Agent 工具续接错误分类（2026-12-18）
+
+原生透传 Messages 收到上游 HTTP 400 或 422 时，Agent 将其标记为请求错误，Gateway 返回 400。模拟上游、流式与非流式 mTLS 隧道回归通过。只需升级 Agent，尚未部署。生产改写工具 ID 的 502 仍需核对上游状态并复测。
+
 ## Claude Code Agent 生产验收（2026-12-17）
 
 Agent、Gateway 与控制面已部署。生产 Gateway 上的宿主机模式 Claude Code Agent 通过三种接口、一对多别名、调用方工具、多轮思考工具链、七类附件、并发与原版 Claude Code 验收。前缀诊断已在生产开启，运维用量页按类计数与脚本构造一致。见[验收记录](docs/acceptance/claude-code-agent-deepseek-2026-12-17/README.md)。

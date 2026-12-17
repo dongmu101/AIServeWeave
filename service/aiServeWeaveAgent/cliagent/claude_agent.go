@@ -371,8 +371,15 @@ func (r *Runtime) postMessages(ctx context.Context, model string, body map[strin
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		if resp.StatusCode == 401 || resp.StatusCode == 403 {
+		switch resp.StatusCode {
+		case http.StatusUnauthorized, http.StatusForbidden:
 			return nil, ErrAuthentication
+		case http.StatusBadRequest, http.StatusUnprocessableEntity:
+			// Native Messages carries caller-supplied history. A rejected
+			// request must not look like a transient backend failure.
+			if protocol.Native {
+				return nil, ErrRequest
+			}
 		}
 		return nil, ErrTurn
 	}
