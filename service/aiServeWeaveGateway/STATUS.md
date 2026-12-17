@@ -1,5 +1,9 @@
 # aiserveweave-gateway
 
+## Claude Code 安全检查回退（2026-12-17）
+
+仅更新 Gateway。可用 API 节点满足原生 Messages 和协议头要求、仅缺服务端安全检查时，返回点名 `safeguards` 的 400 供客户端回退。Gateway 默认测试通过。本机 Claude Code 2.1.346 对本地 Gateway 和模拟节点的测试观察到带策略的 400 和后续不带策略的 200。未部署此修复，未验证生产 VS Code 或真实上游。
+
 ## Claude Code Agent API 安全策略（2026-12-17）
 
 [Gateway](README.md#claude-cli-订阅的执行路径) 按同一候选的策略和扩展协议头能力选路，兼容旧订阅节点。无合适节点时返回所需能力并记录 `required_capabilities`。Agent 和 Gateway 默认测试通过。本机 Claude Code CLI 配合模拟 HTTPS 上游的隧道测试通过，覆盖 SSE 与聚合 JSON。未部署，未验证真实上游。

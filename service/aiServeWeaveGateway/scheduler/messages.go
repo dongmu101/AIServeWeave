@@ -14,6 +14,10 @@ import (
 	"AIServeWeave/service/aiServeWeaveGateway/routing"
 )
 
+// ErrSafeguardsUnsupported lets the client choose its own classifier.
+// The Gateway must never remove a policy and resubmit a request.
+var ErrSafeguardsUnsupported = errors.New("safeguards is not supported for this model")
+
 // ErrClaudeCacheBodyTooLarge means applying the cache policy prevents dispatch to Claude.
 // ErrClaudeCacheBodyTooLarge 表示应用缓存策略后请求体过大，无法派发给 Claude。
 var ErrClaudeCacheBodyTooLarge = errors.New("scheduler: Messages body exceeds the size limit with the configured Claude prompt cache")
@@ -298,6 +302,32 @@ func (s *Scheduler) MessagesStartWithAntigravity(ctx context.Context, req runtim
 	return stream, c, nil
 }
 
+// supportsClientRetry checks the same authorized route without the policy.
+// Keep outages and missing header support distinct from unsupported safeguards.
+func (s *Scheduler) supportsClientRetry(ctx context.Context, req runtime.MessagesRequest, key affinity) bool {
+	if subscription, _ := ctx.Value(messagesBackendKey{}).(bool); subscription {
+		return false
+	}
+	if len(req.Headers) > 0 && s.servedRecently(ctx, req.Model, runtime.CapabilityMessagesSafeguards) {
+		return false
+	}
+	routes := s.routes.Load()
+	native := s.candidatesKeyed(ctx, routes, req.Model, runtime.CapabilityMessagesNative, key, rand.Float64)
+	var headers []Candidate
+	if len(req.Headers) > 0 {
+		headers = s.candidatesKeyed(ctx, routes, req.Model, runtime.CapabilityMessagesProtocolHeaders, key, rand.Float64)
+	}
+	for _, c := range native {
+		if c.Kind != runtime.KindClaudeCodeAgent || (len(req.Headers) > 0 && !slices.Contains(headers, c)) {
+			continue
+		}
+		if _, cooling := s.breakers.limited(c, s.clock.Now()); !cooling {
+			return true
+		}
+	}
+	return false
+}
+
 // attemptMessagesStart runs one pass over the current candidates. busy
 // reports whether every candidate it tried was full, the only failure
 // MessagesStart waits on.
@@ -318,7 +348,11 @@ func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.Messag
 	}
 	s.metrics.Selection(capability, len(candidates))
 	if len(candidates) == 0 {
-		return nil, Candidate{}, s.noCandidatesFor(ctx, req.Model, capability), false
+		err := s.noCandidatesFor(ctx, req.Model, capability)
+		if err == ErrNoCapableNode && ctx.Value(guardedMessagesKey{}) != nil && s.supportsClientRetry(ctx, req, key) {
+			err = ErrSafeguardsUnsupported
+		}
+		return nil, Candidate{}, err, false
 	}
 	var lastErr error
 	var cooled cooledCandidates

@@ -561,6 +561,12 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		})
 		stream, err = d.stream, d.err
 		candidate := d.candidate
+		if errors.Is(err, scheduler.ErrSafeguardsUnsupported) {
+			h.logger.Info("Messages safeguards unsupported", "request_id", requestIDFrom(r.Context()), "model", req.Model,
+				"stage", "gateway_schedule", "status", 400, "code", "unsupported_safeguards", "guarded", true)
+			fail(http.StatusBadRequest, "invalid_request_error", "unsupported_safeguards", "This model does not support the `safeguards` field.")
+			return
+		}
 		// A model the caller may not use falls through to dispatchError's
 		// not-found, like any other front door; only a missing native node is
 		// an outage.

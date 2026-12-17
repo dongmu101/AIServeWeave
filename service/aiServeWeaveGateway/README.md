@@ -77,6 +77,7 @@ Gateway 要求同时具备单个 `User-Agent`（首个产品名为 `claude-cli`�
 | 504、502 | 分别检查超时与未识别的 CLI 失败或事件协议异常。 |
 | 429，`code=rate_limited` | `stage=agent` 表示 Agent 返回限流，`stage=gateway_cooldown` 表示候选仍在冷却。调度记录的 `runtime_model` 是解析别名后的模型，`cooldown_ms` 是当时剩余的冷却毫秒数。失败记录仅在有等待时长时附带 `retry_after_ms`。 |
 | 429，`code=backpressure` | 查并发、排队及 Agent 的 `reason`。单凭 HTTP 429 无法判断订阅额度是否耗尽。 |
+| 400，`stage=gateway_schedule`、`code=unsupported_safeguards` | 有可用的 `claude_code_agent` 能处理普通原生请求和所需扩展头，但路由不支持服务端检查。Gateway 返回点名 `safeguards` 的 `invalid_request_error`，不代删策略或重发。支持[客户端回退](https://code.claude.com/docs/en/llm-gateway-protocol)的 Claude Code 可自行改用独立分类请求。检查下一条请求是否成功。 |
 | 503，`stage=gateway_schedule`、`code=node_unavailable` | 原生 Messages 没有符合条件的节点。响应列出请求所需能力，日志字段为 `required_capabilities`。按 `model`、`guarded` 和时间检查节点发布的模型、能力以及 Agent 的 `Claude Code login check failed`。隧道连接正常时，Claude 运行时仍可能未就绪。这类请求没有派发到 Agent。 |
 | 404，`no node can serve this request` | 按 `request_id` 和 `model` 核对模型可见性及路由。无可用节点时，同一客户端发出的其他模型请求可能走 Chat 兼容路径并返回 404。 |
 

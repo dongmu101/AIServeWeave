@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"runtime"
 	"slices"
 	"strings"
@@ -928,9 +929,10 @@ func TestOpusAPISafeguards(t *testing.T) {
 		enabled, headers, needHeaders, thirdParty, subscription bool
 		want                                                    int
 	}{
-		{name: "disabled", headers: true, want: 503},
-		{name: "disabled third party", thirdParty: true, want: 503},
-		{name: "headers cannot bypass disabled policy", headers: true, needHeaders: true, want: 503},
+		{name: "disabled", headers: true, want: 400},
+		{name: "disabled third party", thirdParty: true, want: 400},
+		{name: "headers cannot bypass disabled policy", headers: true, needHeaders: true, want: 400},
+		{name: "missing both requirements", needHeaders: true, want: 503},
 		{name: "missing headers", enabled: true, needHeaders: true, want: 503},
 		{name: "vscode", enabled: true, headers: true, want: 200},
 		{name: "vscode with headers", enabled: true, headers: true, needHeaders: true, want: 200},
@@ -964,7 +966,11 @@ func TestOpusAPISafeguards(t *testing.T) {
 			}
 			connectNode(t, h, "node-a", "claude", snap, func(req *tunnelv1.RequestHeaders, body [][]byte, reply func(*tunnelv1.AgentFrame) error) error {
 				m, err := tunnelwire.UnmarshalMessagesRequest(req.GetPayload())
-				if err != nil || !tc.enabled || !strings.Contains(string(m.JSON), policy) || (m.Headers.Get("Anthropic-Future-Inference") == "enabled") != tc.needHeaders {
+				if tc.want == 400 {
+					if err != nil || !m.Native || strings.Contains(string(m.JSON), "safeguards") {
+						t.Error("expected only an unguarded client retry")
+					}
+				} else if err != nil || !tc.enabled || !strings.Contains(string(m.JSON), policy) || (m.Headers.Get("Anthropic-Future-Inference") == "enabled") != tc.needHeaders {
 					t.Error("incorrect guarded dispatch")
 				}
 				return respond(req, body, reply)
@@ -984,6 +990,84 @@ func TestOpusAPISafeguards(t *testing.T) {
 			if w.Code != tc.want || (tc.want == 503 && (!strings.Contains(w.Body.String(), "safeguards") || strings.Contains(w.Body.String(), "opaque") || tc.needHeaders && !strings.Contains(w.Body.String(), "protocol_headers"))) {
 				t.Fatalf("status %d: %.150s", w.Code, w.Body.String())
 			}
+			if tc.want == 400 {
+				var failure struct {
+					Error struct{ Type, Message string }
+				}
+				if json.Unmarshal(w.Body.Bytes(), &failure) != nil || failure.Error.Type != "invalid_request_error" || !strings.Contains(failure.Error.Message, "safeguards") || strings.Contains(w.Body.String(), "opaque") || w.Header().Get("Retry-After") != "" {
+					t.Fatalf("invalid fallback: %s", w.Body)
+				}
+				if gatewaytest.IdleCount(h, "node-a") != 1 {
+					t.Fatal("guarded request used a slot")
+				}
+				retry := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(`{"model":"`+model+`","max_tokens":1024,"stream":true,"messages":[{"role":"user","content":"hi"}]}`))
+				retry.Header = req.Header.Clone()
+				rec := httptest.NewRecorder()
+				front.ServeHTTP(rec, retry)
+				if rec.Code != 200 || !strings.Contains(rec.Body.String(), "message_stop") {
+					t.Fatalf("client retry: %d %.150s", rec.Code, rec.Body.String())
+				}
+			}
+
 		})
+	}
+}
+
+// Exercise the installed client against a local Gateway and simulated API node only.
+func TestClaudeClientSafeguardsFallback(t *testing.T) {
+	if os.Getenv("AISW_NATIVE_CLAUDE_TEST") != "1" {
+		t.Skip("requires local Claude Code CLI")
+	}
+	const model = "claude-opus-5-5"
+	h := gatewaytest.NewHarness(t, tunnelserver.Config{})
+	sched := scheduler.New(h.Srv, scheduler.Config{Clock: h.Clock})
+	front := httpapi.New(sched, httpapi.Config{Verifier: acceptingVerifier(), Logger: slog.New(slog.DiscardHandler)})
+	defer front.Close()
+	snap := nativeSnapshot("claude", model, true)
+	snap.Descriptor.Kind = rt.KindClaudeCodeAgent
+	caps := snap.Discovery.Models[0].Capabilities
+	delete(caps, rt.CapabilityMessages)
+	caps[rt.CapabilityMessagesProtocolHeaders] = rt.CapabilityEvidence{Level: rt.SupportSupported}
+	events := []string{
+		`{"type":"message_start","message":{"id":"msg_demo","type":"message","role":"assistant","model":"claude-opus-5-5","content":[],"usage":{"input_tokens":10,"output_tokens":0}}}`,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"fallback-confirmed"}}`,
+		`{"type":"content_block_stop","index":0}`,
+		`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}`,
+		`{"type":"message_stop"}`,
+	}
+	connectNode(t, h, "node-a", "claude", snap, messagesEventsHandler(events, nil, nil))
+	var mu sync.Mutex
+	var attempts []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/messages" {
+			http.NotFound(w, r)
+			return
+		}
+		raw, _ := io.ReadAll(r.Body)
+		var doc struct{ Safeguards []json.RawMessage }
+		_ = json.Unmarshal(raw, &doc)
+		r.Body = io.NopCloser(strings.NewReader(string(raw)))
+		rec := httptest.NewRecorder()
+		front.ServeHTTP(rec, r)
+		mu.Lock()
+		attempts = append(attempts, fmt.Sprintf("guarded=%t status=%d", len(doc.Safeguards) > 0, rec.Code))
+		mu.Unlock()
+		maps.Copy(w.Header(), rec.Header())
+		w.WriteHeader(rec.Code)
+		_, _ = w.Write(rec.Body.Bytes())
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "claude", "--restricted", "-p", "--model", model, "--permission-mode", "auto", "--tools", "Read", "--setting-sources", "", "--strict-mcp-config", "--settings", `{"disableAllHooks":true,"autoMemoryEnabled":false}`, "--no-session-persistence", "--no-chrome", "--disable-slash-commands", "Say hello")
+	cmd.Dir = t.TempDir()
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + cmd.Dir, "CLAUDE_CONFIG_DIR=" + cmd.Dir, "ANTHROPIC_BASE_URL=" + server.URL, "ANTHROPIC_API_KEY=" + goodKey, "CLAUDE_CODE_AUTO_MODE_SERVER=1", "DISABLE_TELEMETRY=1", "DISABLE_NON_ESSENTIAL_MODEL_CALLS=1", "ANTHROPIC_DEFAULT_HAIKU_MODEL=" + model, "ANTHROPIC_DEFAULT_SONNET_MODEL=" + model}
+	output, err := cmd.Output()
+	mu.Lock()
+	defer mu.Unlock()
+	t.Log(attempts)
+	if err != nil || !strings.Contains(string(output), "fallback-confirmed") || !slices.Equal(attempts, []string{"guarded=true status=400", "guarded=false status=200"}) {
+		t.Fatalf("expected classifier fallback, exit error: %v", err)
 	}
 }
