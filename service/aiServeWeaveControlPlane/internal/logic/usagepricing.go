@@ -317,6 +317,15 @@ func (s *Service) chargeUsage(ctx context.Context, records []model.UsageRecord) 
 			// 运维把这台平台节点设为免费；与自有节点相同，记录保留本应产生的费用明细。
 			r.CostMicro, doc.FreeNode = 0, true
 		}
+		// Purchase cost is independent of the tenant price, plan and exemptions.
+		if r.ClaudeAgentID != "" && !doc.OwnKey && !doc.OwnNode {
+			if prices, ok := s.billing.ClaudeAgentCosts[ClaudeAgentRoute{r.NodeID, r.ClaudeAgentID, r.Model}]; ok {
+				cost := pricing.Compute(r.PromptTokens, r.CompletionTokens, r.ReportedDetails, prices, "")
+				if !cost.Unpriced {
+					r.UpstreamCostMicro = &cost.CostMicro
+				}
+			}
+		}
 		encoded, err := json.Marshal(doc)
 		if err != nil {
 			return err

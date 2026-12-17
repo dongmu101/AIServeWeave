@@ -140,6 +140,7 @@ func TestAgentSharedAdmission(t *testing.T) {
 func TestAgentDocumentBlocks(t *testing.T) {
 	r := agentRuntime(t, func(http.ResponseWriter, *http.Request) { t.Error("unexpected upstream call") })
 	r.cfg.BaseURL = runtime.DefaultBaseURL(runtime.KindClaudeCodeAgent)
+	r.provider = providerFor(r.cfg)
 	doc := map[string]json.RawMessage{}
 	msg := json.RawMessage(`{"role":"user","content":[{"type":"tool_result","tool_use_id":"id1","content":[{"type":"document","source":{"type":"base64","media_type":"text/plain","data":"aGk="},"cache_control":{"type":"ephemeral"}}]},{"type":"image","source":{"type":"file","file_id":"img"}}]}`)
 	if err := r.nativeDocuments(context.Background(), []json.RawMessage{msg}, doc); err != nil {
@@ -294,5 +295,60 @@ func TestAgentMessagesSafeguards(t *testing.T) {
 	}
 	if got != verdict {
 		t.Fatalf("changed upstream verdict: %s", got)
+	}
+}
+
+func TestDeepSeekPrivateToolReplay(t *testing.T) {
+	r := agentRuntime(t, func(w http.ResponseWriter, q *http.Request) {
+		raw, _ := io.ReadAll(q.Body)
+		doc := object(raw)
+		if str(object(doc["thinking"]), "type") != "enabled" {
+			t.Error("missing thinking policy")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		if strings.Contains(string(raw), "tool_result") {
+			if !strings.Contains(string(raw), "fixture-signature") {
+				t.Error("lost private block")
+			}
+			writeAgentSSE(w, 3)
+			return
+		}
+		for _, s := range []string{
+			`{"type":"message_start","message":{"id":"test"}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"private","signature":"fixture-signature"}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"tool_1","name":"Read","input":{}}}`,
+			`{"type":"content_block_stop","index":1}`,
+			`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":5}}`,
+			`{"type":"message_stop"}`,
+		} {
+			fmt.Fprintf(w, "data: %s\n\n", s)
+		}
+	})
+	r.models = map[string]bool{agentAlias: true}
+	cfg := r.cfg
+	cfg.DeepSeek.Thinking = "enabled"
+	cfg.DeepSeek.ToolContinuity = true
+	if providerFor(cfg).prepare != nil || cfg.Validate() == nil {
+		t.Fatal("other provider inherited DeepSeek options")
+	}
+	cfg.BaseURL = runtime.DefaultBaseURL(runtime.KindClaudeCodeAgent)
+	r.provider = providerFor(cfg) // Keep the actual HTTP transport on the fixture.
+	for _, extra := range []string{"", `,{"role":"assistant","content":[{"type":"tool_use","id":"tool_1","name":"Read","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool_1","content":"ok"}]}`} {
+		req := runtime.MessagesRequest{Native: true, Model: agentAlias, TenantID: "tenant", KeyID: "key", JSON: json.RawMessage(`{"max_tokens":50,"messages":[{"role":"user","content":"read"}` + extra + `]}`)}
+		stream, err := r.Messages(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for {
+			event, err := stream.Recv()
+			if err == io.EOF {
+				break
+			}
+			if err != nil || strings.Contains(string(event.JSON), "fixture-signature") || strings.Contains(string(event.JSON), "private") {
+				t.Fatalf("unsafe public event or error: %v", err)
+			}
+		}
+		stream.Close()
 	}
 }

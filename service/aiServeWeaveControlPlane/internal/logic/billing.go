@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"AIServeWeave/common/pricing"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/billing"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/model"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/store"
@@ -28,6 +29,8 @@ import (
 // ErrInvalidSignature 表示签名校验不通过的 webhook。
 var ErrInvalidSignature = errors.New("logic: invalid webhook signature")
 
+type ClaudeAgentRoute struct{ NodeID, RuntimeID, Model string }
+
 // BillingConfig is what billing needs beyond the store: the provider, where
 // a tenant returns to after checkout, what a self-registered tenant starts
 // with, and how many days after a purchase its tenant may ask for a refund
@@ -36,6 +39,7 @@ var ErrInvalidSignature = errors.New("logic: invalid webhook signature")
 // BillingConfig 是计费在 store 之外所需的一切：服务商、租户结账后返回的地址、自助注册
 // 的租户起步时拥有的美元，以及购买后多少天内租户可以申请退款（为零时关闭租户退款申请）。
 type BillingConfig struct {
+	ClaudeAgentCosts map[ClaudeAgentRoute]pricing.PriceList
 	// Provider is Dodo. Nil turns credit packages, checkouts, the customer
 	// portal, the webhook and refunds off.
 	//

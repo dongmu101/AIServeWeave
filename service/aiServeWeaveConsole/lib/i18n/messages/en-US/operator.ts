@@ -257,6 +257,10 @@ const operator = {
   "operator.tryADifferentTimeRangeOrTenantId": "Try a different time range or tenant, or check whether the fleet has handled any inference calls.",
   "operator.usageByTenant": "By tenant",
   "operator.usageAllTenants": "All tenants",
+  "operator.cacheHitRate": "Cache hit rate",
+  "operator.upstreamCost": "Est. upstream cost",
+  "operator.grossProfit": "Est. gross profit",
+  "operator.costedRequests": "Requests with cost estimates",
   "operator.usageShare": "Share",
   "operator.usageTenantCount": {
     "one": "{count} tenant",

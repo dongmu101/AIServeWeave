@@ -41,8 +41,9 @@ func TestLoadUsageRecordsMigrationsParsesEmbeddedSQL(t *testing.T) {
 			// 0001 建表；0002 把它转换为按时间分区；0003 新增 key_id 与 user_id；0004
 			// 加宽 id 列以容纳 UUIDv7 id；0005 新增计量项细分与计价列；0006 新增逐笔列表所用的
 			// (tenant_id, created_at, id) 索引；0007 添加表和字段注释；0008 把注释中的计费单位改为美元。
-			if len(files) != 8 {
-				t.Fatalf("loadMigrations(usage_records, %s) returned %d files, want 8", dialect, len(files))
+			// 0009 adds nullable upstream cost estimates.
+			if len(files) != 9 {
+				t.Fatalf("loadMigrations(usage_records, %s) returned %d files, want 9", dialect, len(files))
 			}
 		})
 	}

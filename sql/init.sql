@@ -899,6 +899,9 @@ ALTER TABLE usage_records
     MODIFY COLUMN charged BOOLEAN NULL COMMENT '是否实际扣费，未记录扣费结果时为 NULL',
     ALGORITHM=INPLACE, LOCK=NONE;
 
+-- usage_records/mysql/0009_upstream_cost.sql
+ALTER TABLE usage_records ADD COLUMN upstream_cost_micro BIGINT NULL COMMENT '上游估算成本（微美元），未知时为空';
+
 -- ============================================================
 -- api_docs
 -- ============================================================

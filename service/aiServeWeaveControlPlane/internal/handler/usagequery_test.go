@@ -16,6 +16,7 @@ import (
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/fleet"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/logic"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/model"
+	"AIServeWeave/service/aiServeWeaveControlPlane/internal/store"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/store/memstore"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/svc"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/types"
@@ -245,5 +246,24 @@ func TestTenantPricesIncludesConfiguredDirectModelsFromAuthorizedServingNodes(t 
 	unavailable.Store(true)
 	if items = read(); len(items) != 1 || items[0].Model != "published" {
 		t.Fatalf("gateway unavailable: %+v", items)
+	}
+}
+
+func TestPurchaseCostsAreOperatorOnly(t *testing.T) {
+	cost := int64(23)
+	charged := false
+	rec := model.UsageRecord{UpstreamCostMicro: &cost, Charged: &charged, CostMicro: 46}
+	summary := store.UsageSummary{UpstreamCostMicro: cost, CostedRequests: 1}
+	for _, setting := range [][2]bool{{false, true}, {true, false}, {false, false}} {
+		row := renderUsageRecord(rec, setting[0], setting[1])
+		agg := renderUsageSummary(summary, setting[0], setting[1])
+		if row.UpstreamCostMicro != nil || row.GrossProfitMicro != nil || agg.UpstreamCostMicro != nil || agg.GrossProfitMicro != nil || agg.CostedRequests != 0 {
+			t.Fatal("private costs exposed")
+		}
+	}
+	row := renderUsageRecord(rec, true, true)
+	agg := renderUsageSummary(summary, true, true)
+	if row.GrossProfitMicro == nil || *row.GrossProfitMicro != -23 || agg.GrossProfitMicro == nil || *agg.GrossProfitMicro != -23 {
+		t.Fatal("exempt cost counted as revenue")
 	}
 }

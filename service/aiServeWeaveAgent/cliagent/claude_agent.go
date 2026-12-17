@@ -227,7 +227,7 @@ func (r *Runtime) agentExchange(c *call, model string, input agentInput, in io.W
 }
 
 func (r *Runtime) relayMessages(c *call, model string, body map[string]json.RawMessage, enc *json.Encoder, total *runtime.Usage) error {
-	resp, err := r.postMessages(c.ctx, model, body, runtime.MessagesRequest{})
+	resp, err := r.postAgentMessages(c.ctx, model, body)
 	if err != nil {
 		return err
 	}
@@ -323,6 +323,13 @@ func agentUsage(r io.Reader, sse bool) (*runtime.Usage, error) {
 			return nil, ErrTurn
 		}
 	}
+}
+
+func (r *Runtime) postAgentMessages(ctx context.Context, model string, body map[string]json.RawMessage) (*http.Response, error) {
+	if r.provider.prepare != nil {
+		r.provider.prepare(body)
+	}
+	return r.postMessages(ctx, model, body, runtime.MessagesRequest{})
 }
 
 func (r *Runtime) postMessages(ctx context.Context, model string, body map[string]json.RawMessage, protocol runtime.MessagesRequest) (*http.Response, error) {

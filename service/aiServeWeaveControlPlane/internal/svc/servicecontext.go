@@ -30,6 +30,7 @@ import (
 	gormlogger "gorm.io/gorm/logger"
 
 	commonmetrics "AIServeWeave/common/metrics"
+	"AIServeWeave/common/pricing"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/agentenrollment"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/alertengine"
@@ -458,7 +459,17 @@ func NewServiceContext(ctx context.Context, cfg config.Config) (*ServiceContext,
 		if err != nil {
 			return nil, err
 		}
+		costs := make(map[logic.ClaudeAgentRoute]pricing.PriceList)
+		for _, item := range cfg.Billing.ClaudeAgentCosts {
+			costs[logic.ClaudeAgentRoute{NodeID: item.NodeID, RuntimeID: item.RuntimeID, Model: item.Model}] = pricing.PriceList{
+				{Meter: pricing.MeterInput, PriceMicroPerM: item.Input},
+				{Meter: pricing.MeterOutput, PriceMicroPerM: item.Output},
+				{Meter: pricing.MeterCacheRead, PriceMicroPerM: item.CacheRead},
+				{Meter: pricing.MeterCacheWrite, PriceMicroPerM: item.CacheWrite},
+			}
+		}
 		billingCfg := logic.BillingConfig{
+			ClaudeAgentCosts:   costs,
 			ReturnURL:          cfg.Billing.ReturnURL,
 			SignupGrantCredits: cfg.Billing.SignupGrantCredits,
 			RefundWindowDays:   cfg.Billing.RefundWindowDays,

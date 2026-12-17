@@ -1102,7 +1102,7 @@ func (h *handlers) geminiGenerateOnce(w http.ResponseWriter, r *http.Request, co
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(body)
 	h.logTTFT(r, canonical.Model, candidate.NodeID, start, false)
-	h.recordUsageOn(r.Context(), candidate.NodeID, resp.Usage, time.Since(start), UsageEndpointGeminiGenerate, canonical.Model)
+	h.recordUsageOn(r.Context(), candidate, resp.Usage, time.Since(start), UsageEndpointGeminiGenerate, canonical.Model)
 }
 
 // geminiStreamWriter frames streamed responses the two ways Gemini does:
@@ -1213,7 +1213,7 @@ func (h *handlers) geminiGenerateStream(w http.ResponseWriter, r *http.Request, 
 				observedStream(w).content()
 			}
 			observedStream(w).end(streamCompleted)
-			h.recordUsageOn(r.Context(), candidate.NodeID, usage, time.Since(start), UsageEndpointGeminiGenerate, canonical.Model)
+			h.recordUsageOn(r.Context(), candidate, usage, time.Since(start), UsageEndpointGeminiGenerate, canonical.Model)
 			return
 		}
 		if err != nil {
@@ -1392,7 +1392,7 @@ func (h *handlers) geminiEmbed(w http.ResponseWriter, r *http.Request, rawModel 
 			Embedding geminiEmbedding `json:"embedding"`
 		}{vectors[0]})
 	}
-	h.recordUsageOn(r.Context(), candidate.NodeID, resp.Usage, time.Since(start), UsageEndpointGeminiEmbed, model)
+	h.recordUsageOn(r.Context(), candidate, resp.Usage, time.Since(start), UsageEndpointGeminiEmbed, model)
 }
 
 // -----------------------------------------------------------------------

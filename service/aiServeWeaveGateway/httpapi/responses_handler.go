@@ -172,7 +172,7 @@ func (h *handlers) responsesOnce(w http.ResponseWriter, r *http.Request, req res
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(body)
-	h.recordUsageOn(r.Context(), candidate.NodeID, resp.Usage, time.Since(start), UsageEndpointResponses, resp.Model)
+	h.recordUsageOn(r.Context(), candidate, resp.Usage, time.Since(start), UsageEndpointResponses, resp.Model)
 }
 
 // persistResponseTurn asynchronously persists one turn's contribution —
@@ -409,7 +409,7 @@ func (h *handlers) responsesStream(w http.ResponseWriter, r *http.Request, req r
 	}
 	em.event(terminal, map[string]any{"response": obj})
 	observedStream(w).end(streamCompleted)
-	h.recordUsageOn(r.Context(), candidate.NodeID, usage, time.Since(start), UsageEndpointResponses, obj.Model)
+	h.recordUsageOn(r.Context(), candidate, usage, time.Since(start), UsageEndpointResponses, obj.Model)
 
 	// An assistant reply is only worth persisting when the stream produced
 	// something: text or a tool call.

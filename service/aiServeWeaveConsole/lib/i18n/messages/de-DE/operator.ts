@@ -257,6 +257,10 @@ const operator = {
   "operator.tryADifferentTimeRangeOrTenantId": "Wählen Sie ein anderes Zeitfenster oder einen anderen Mandanten oder prüfen Sie, ob in der Flotte bereits Inferenzaufrufe ausgeführt wurden.",
   "operator.usageByTenant": "Nach Mandant",
   "operator.usageAllTenants": "Alle Mandanten",
+  "operator.cacheHitRate": "Cache-Trefferrate",
+  "operator.upstreamCost": "Geschätzte Anbieterkosten",
+  "operator.grossProfit": "Geschätzter Rohertrag",
+  "operator.costedRequests": "Anfragen mit Kostenschätzung",
   "operator.usageShare": "Anteil",
   "operator.usageTenantCount": {
     "one": "{count} Mandant",

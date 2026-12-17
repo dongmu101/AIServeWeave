@@ -42,6 +42,7 @@ var errConsumerGone = errors.New("cliagent: stream consumer closed")
 // Runtime serves remote inference using an isolated local CLI process per call.
 // Runtime 为每次远程推理创建独立的本地 CLI 进程。
 type Runtime struct {
+	provider    messagesProvider
 	spec        *cliSpec
 	cfg         runtime.Config
 	deps        runtime.Dependencies
@@ -132,7 +133,7 @@ func NewFactoryWithAttachments(executable string, processor *attachments.Process
 			cfg.MaxConcurrent = cliprocess.AccountConcurrency(cfg.MaxConcurrent)
 		}
 		root, cancel := context.WithCancel(context.Background())
-		return &Runtime{spec: spec, attachments: processor, cfg: cfg, upstreams: upstreams, deps: deps, executable: executable, env: os.Environ(), root: root, cancel: cancel,
+		return &Runtime{provider: providerFor(cfg), spec: spec, attachments: processor, cfg: cfg, upstreams: upstreams, deps: deps, executable: executable, env: os.Environ(), root: root, cancel: cancel,
 			limiter: runtime.NewLimiter(cfg.MaxConcurrent)}, nil
 	}
 }
@@ -152,6 +153,9 @@ func (r *Runtime) Close() error {
 	r.cancel()
 	r.mu.Unlock()
 	r.wg.Wait()
+	if r.provider.close != nil {
+		r.provider.close()
+	}
 	return nil
 }
 

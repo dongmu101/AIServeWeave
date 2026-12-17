@@ -65,6 +65,14 @@ func renderUsageRecord(r model.UsageRecord, operator, costs bool) types.UsageRec
 		out.Tier, out.OwnNode, out.FreeNode, out.Unpriced = doc.Tier, doc.OwnNode, doc.FreeNode, doc.Unpriced
 		if operator {
 			out.Ref = doc.Ref
+			if r.UpstreamCostMicro != nil {
+				out.UpstreamCostMicro = r.UpstreamCostMicro
+				var revenue int64
+				if r.Charged != nil && *r.Charged {
+					revenue = r.CostMicro
+				}
+				out.GrossProfitMicro = int64Ptr(revenue - *r.UpstreamCostMicro)
+			}
 		}
 	}
 	return out

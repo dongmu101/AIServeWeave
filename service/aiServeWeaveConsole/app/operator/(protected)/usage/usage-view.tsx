@@ -18,7 +18,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatCredits } from "@/lib/console/billing";
 import { parseTenants, type OperatorTenant } from "@/lib/console/contract";
 import { MAX_TENANTS_PER_NODE } from "@/lib/console/node-access";
-import { groupUsage, rangeSince, usageTotals, type UsageGroup, type UsageRange, type UsageTotals } from "@/lib/console/operator-usage";
+import { cacheHitRate, groupUsage, rangeSince, usageTotals, type UsageGroup, type UsageRange, type UsageTotals } from "@/lib/console/operator-usage";
 import { billingShown, parseUsageSummary, type UsageSummary } from "@/lib/console/usage";
 import type { Locale } from "@/lib/i18n/locale";
 
@@ -221,6 +221,15 @@ function UsageBody({ summary, tenantId, onTenant: setTenantId, tab, onTab: setTa
         {billing ? <Tile label={t("tenant.usageCost")} value={formatCredits(totals.costMicro ?? 0, locale)} notes={[t("tenant.usageCreditsNote")]} /> : null}
       </div>
 
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Tile label={t("operator.cacheHitRate")} value={hitRate(totals, locale)} />
+        {billing ? <>
+          <Tile label={t("operator.costedRequests")} value={`${(totals.purchase?.count ?? 0).toLocaleString(locale)} / ${totals.requestCount.toLocaleString(locale)}`} />
+          <Tile label={t("operator.upstreamCost")} value={totals.purchase ? formatCredits(totals.purchase.cost, locale) : "—"} />
+          <Tile label={t("operator.grossProfit")} value={totals.purchase ? formatCredits(totals.purchase.profit, locale) : "—"} />
+        </> : null}
+      </div>
+
       <Tabs value={shownTab} onValueChange={(next) => { if (next === "tenant" || next === "model") setTab(next); }} className="gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <TabsList className="h-auto! flex-wrap justify-start">
@@ -347,11 +356,17 @@ function UsageTable({ heading, groups, totals, billing, locale, name }: {
             <TableHead><Message id="operator.usageShare" /></TableHead>
             <TableHead className="text-right"><Message id="tenant.inputTokens" /></TableHead>
             <TableHead className="text-right"><Message id="tenant.usageCacheRead" /></TableHead>
+            <TableHead className="text-right"><Message id="operator.cacheHitRate" /></TableHead>
             <TableHead className="text-right"><Message id="tenant.usageCacheWrite" /></TableHead>
             <TableHead className="text-right"><Message id="tenant.outputTokens" /></TableHead>
             <TableHead className="text-right"><Message id="tenant.totalTokens" /></TableHead>
             <TableHead className={cn("text-right", billing ? undefined : "pr-4")}><Message id="tenant.requests" /></TableHead>
             {billing ? <TableHead className="pr-4 text-right"><Message id="tenant.usageCost" /></TableHead> : null}
+            {billing ? <>
+              <TableHead className="text-right"><Message id="operator.costedRequests" /></TableHead>
+              <TableHead className="text-right"><Message id="operator.upstreamCost" /></TableHead>
+              <TableHead className="pr-4 text-right"><Message id="operator.grossProfit" /></TableHead>
+            </> : null}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -377,16 +392,27 @@ function UsageTable({ heading, groups, totals, billing, locale, name }: {
   );
 }
 
+function hitRate(totals: UsageTotals, locale: Locale) {
+  const rate = cacheHitRate(totals);
+  return rate === null ? "—" : new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 2 }).format(rate);
+}
+
 function NumberCells({ totals, billing, locale }: { totals: UsageTotals; billing: boolean; locale: Locale }) {
   return (
     <>
       <TableCell className="text-right tabular-nums">{totals.promptTokens.toLocaleString(locale)}</TableCell>
       <TableCell className="text-right text-muted-foreground tabular-nums">{totals.cacheReadTokens.toLocaleString(locale)}</TableCell>
+      <TableCell className="text-right tabular-nums">{hitRate(totals, locale)}</TableCell>
       <TableCell className="text-right text-muted-foreground tabular-nums">{totals.cacheWriteTokens.toLocaleString(locale)}</TableCell>
       <TableCell className="text-right tabular-nums">{totals.completionTokens.toLocaleString(locale)}</TableCell>
       <TableCell className="text-right font-medium tabular-nums">{totals.totalTokens.toLocaleString(locale)}</TableCell>
       <TableCell className={cn("text-right tabular-nums", billing ? undefined : "pr-4")}>{totals.requestCount.toLocaleString(locale)}</TableCell>
       {billing ? <TableCell className="pr-4 text-right font-mono whitespace-nowrap">{formatCredits(totals.costMicro ?? 0, locale)}</TableCell> : null}
+      {billing ? <>
+        <TableCell className="text-right tabular-nums">{(totals.purchase?.count ?? 0).toLocaleString(locale)}</TableCell>
+        <TableCell className="text-right font-mono">{totals.purchase ? formatCredits(totals.purchase.cost, locale) : "—"}</TableCell>
+        <TableCell className="pr-4 text-right font-mono">{totals.purchase ? formatCredits(totals.purchase.profit, locale) : "—"}</TableCell>
+      </> : null}
     </>
   );
 }

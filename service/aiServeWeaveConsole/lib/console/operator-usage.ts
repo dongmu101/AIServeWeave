@@ -24,6 +24,7 @@ export interface UsageTotals {
   cacheWriteTokens: number;
   /** null while every row came without a cost, i.e. billing is off. / 所有行都不带费用（即计费关闭）时为 null。 */
   costMicro: number | null;
+  purchase?: UsageSummaryEntry["purchase"];
 }
 
 /** usageTotals adds up rows.
@@ -38,6 +39,11 @@ export function usageTotals(items: readonly UsageSummaryEntry[]): UsageTotals {
       cacheReadTokens: acc.cacheReadTokens + item.cacheReadTokens,
       cacheWriteTokens: acc.cacheWriteTokens + item.cacheWriteTokens,
       costMicro: addCost(acc.costMicro, item.costMicro),
+      ...(acc.purchase || item.purchase ? { purchase: {
+        count: (acc.purchase?.count ?? 0) + (item.purchase?.count ?? 0),
+        cost: (acc.purchase?.cost ?? 0) + (item.purchase?.cost ?? 0),
+        profit: (acc.purchase?.profit ?? 0) + (item.purchase?.profit ?? 0),
+      } } : {}),
     }),
     { promptTokens: 0, completionTokens: 0, totalTokens: 0, requestCount: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costMicro: null },
   );
@@ -87,4 +93,8 @@ export type UsageRange = "all" | "7d" | "30d" | "custom";
 export function rangeSince(range: Exclude<UsageRange, "custom">, now: number = Date.now()): string {
   if (range === "all") return "";
   return new Date(now - (range === "7d" ? 7 : 30) * 86_400_000).toISOString();
+}
+
+export function cacheHitRate(totals: UsageTotals): number | null {
+  return totals.promptTokens > 0 ? totals.cacheReadTokens / totals.promptTokens : null;
 }

@@ -83,5 +83,5 @@ func (h *handlers) embeddings(w http.ResponseWriter, r *http.Request) {
 	//
 	// 嵌入请求只有输入 token、没有输出 token，因此这里只贡献输入合计，不碰输出速率
 	// 分布——本该如此：这里没有输出流，也就没有速率可言。
-	h.recordUsageOn(r.Context(), candidate.NodeID, resp.Usage, time.Since(start), UsageEndpointEmbeddings, req.Model)
+	h.recordUsageOn(r.Context(), candidate, resp.Usage, time.Since(start), UsageEndpointEmbeddings, req.Model)
 }

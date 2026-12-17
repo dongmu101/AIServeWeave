@@ -255,6 +255,9 @@ func (c Config) Validate() error {
 		}
 	}
 
+	if err := c.DeepSeek.Validate(c.BaseURL); err != nil {
+		problems = append(problems, err.Error())
+	}
 	if c.Kind == KindClaudeCodeAgent {
 		if !strings.HasPrefix(c.BaseURL, "https://") || len(c.Headers) > 0 || c.TLS != (TLSConfig{}) {
 			problems = append(problems, "claude_code_agent requires HTTPS without custom headers or TLS overrides")
@@ -277,8 +280,8 @@ func (c Config) Validate() error {
 		if c.MaxConcurrent < 1 || c.RequestTimeout <= 0 || c.StreamIdleTimeout <= 0 {
 			problems = append(problems, "claude_code_agent requires positive concurrency and deadlines")
 		}
-	} else if c.SupportsSafeguards || c.AgentMode != "" || c.AgentImage != "" || c.AgentMaxTurns != 0 || len(c.ModelAliases) != 0 {
-		problems = append(problems, "supports_safeguards, agent_mode, agent_image, agent_max_turns and model_aliases require claude_code_agent")
+	} else if c.DeepSeek.Thinking != "" || c.DeepSeek.ToolContinuity || c.SupportsSafeguards || c.AgentMode != "" || c.AgentImage != "" || c.AgentMaxTurns != 0 || len(c.ModelAliases) != 0 {
+		problems = append(problems, "deepseek, supports_safeguards, agent_mode, agent_image, agent_max_turns and model_aliases require claude_code_agent")
 	}
 
 	seenModels := make(map[string]bool, len(c.Models))

@@ -511,7 +511,7 @@ func (h *handlers) chatNonStream(w http.ResponseWriter, r *http.Request, canonic
 	//
 	// 非流式响应的首字节就是它的末字节：TTFT 与总响应时间是同一个数字，因此只记录
 	// 后者，好让 TTFT 分布始终是关于流式的陈述。
-	h.recordUsageOn(r.Context(), candidate.NodeID, resp.Usage, time.Since(start), UsageEndpointChat, canonical.Model)
+	h.recordUsageOn(r.Context(), candidate, resp.Usage, time.Since(start), UsageEndpointChat, canonical.Model)
 }
 
 func (h *handlers) chatStream(w http.ResponseWriter, r *http.Request, canonical runtime.ChatRequest, start time.Time, limitParameters []string) {
@@ -568,7 +568,7 @@ func (h *handlers) chatStream(w http.ResponseWriter, r *http.Request, canonical 
 			_, _ = w.Write([]byte("data: [DONE]\n\n"))
 			flusher.Flush()
 			observedStream(w).end(streamCompleted)
-			h.recordUsageOn(r.Context(), candidate.NodeID, usage, time.Since(start), UsageEndpointChat, canonical.Model)
+			h.recordUsageOn(r.Context(), candidate, usage, time.Since(start), UsageEndpointChat, canonical.Model)
 			return
 		}
 		if err != nil {

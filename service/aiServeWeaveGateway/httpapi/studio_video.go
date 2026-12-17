@@ -19,6 +19,7 @@ import (
 	"AIServeWeave/common/reqid"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveGateway/flow"
+	"AIServeWeave/service/aiServeWeaveGateway/scheduler"
 )
 
 // The Studio video_generation node calls Volcengine Ark's video generation
@@ -271,7 +272,7 @@ func (d studioFlowDispatcher) ledgerVideo(ctx context.Context, cred ArkCredentia
 	if total < task.CompletionTokens {
 		total = task.CompletionTokens
 	}
-	d.h.ledgerUsage(ctx, "", runtime.Usage{
+	d.h.ledgerUsage(ctx, scheduler.Candidate{}, runtime.Usage{
 		CompletionTokens: int(task.CompletionTokens),
 		TotalTokens:      int(total),
 		Attributes:       map[string]string{pricing.AttrCredential: credential},

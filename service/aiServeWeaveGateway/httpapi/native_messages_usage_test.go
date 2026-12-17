@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"AIServeWeave/common/runtime"
+	"AIServeWeave/service/aiServeWeaveGateway/scheduler"
 )
 
 func TestNativeCompactionUsageIsChargedAndLedgered(t *testing.T) {
@@ -29,8 +30,8 @@ func TestNativeCompactionUsageIsChargedAndLedgered(t *testing.T) {
 			h := &handlers{usageLedger: ledger, metrics: newRecorder(nil), clock: runtime.NewSystemClock()}
 			ctx := context.WithValue(context.Background(), identityKey{}, Identity{TenantID: "tenant", KeyID: "key"})
 			ctx = context.WithValue(ctx, usageSinkKey{}, sink)
-			h.recordUsageOn(ctx, "node", usage, time.Second, UsageEndpointAnthropicMessages, "claude-opus-5-5")
-			if len(ledger.records) != 1 || ledger.records[0].PromptTokens != tc.input || ledger.records[0].CompletionTokens != tc.output || sink.tokens != tc.input+tc.output {
+			h.recordUsageOn(ctx, scheduler.Candidate{NodeID: "node", Kind: runtime.KindClaudeCodeAgent, RuntimeID: "api"}, usage, time.Second, UsageEndpointAnthropicMessages, "claude-opus-5-5")
+			if len(ledger.records) != 1 || ledger.records[0].ClaudeAgentID != "api" || ledger.records[0].PromptTokens != tc.input || ledger.records[0].CompletionTokens != tc.output || sink.tokens != tc.input+tc.output {
 				t.Fatalf("compaction usage not billed: records=%+v quota=%d", ledger.records, sink.tokens)
 			}
 			var original map[string]any

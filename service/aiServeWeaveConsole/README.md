@@ -1,5 +1,7 @@
 # AIServeWeave Console
 
+运维用量页展示加权缓存命中率、估算成本、成本覆盖请求数和毛利。见[配置和升级说明](../../docs/claude-agent-usage.md)。
+
 ## 更新与卸载 Agent
 
 租户所有者和管理员在「我的节点」(`/console/nodes`)、运维人员在「Agent 接入」(`/operator/agent-enrollment`) 可点击页首的「更新与卸载 Agent」。选择 Ubuntu 或 macOS，核对平台地址后复制命令，在节点主机执行。地址默认取当前 HTTPS 站点。若安装脚本由其他域名提供，请填写对应的 HTTPS 站点根地址。

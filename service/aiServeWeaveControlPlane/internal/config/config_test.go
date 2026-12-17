@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zeromicro/go-zero/core/conf"
+
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/config"
 )
 
@@ -164,5 +166,44 @@ func TestAgentInstallConfMounting(t *testing.T) {
 	}
 	if got := (config.AgentInstallConf{}).RedeemLimit(); got != 60 {
 		t.Errorf("RedeemLimit() of zero value = %d, want 60", got)
+	}
+}
+
+func TestClaudeAgentCostsValidation(t *testing.T) {
+	cfg := validConfig()
+	cfg.Billing.Enabled = true
+	cfg.Billing.Alipay = config.AlipayConf{Enabled: true, CreditsPerUnitMicro: 1000000, ReturnURL: "https://console.example/console/billing"}
+	cost := config.ClaudeAgentCost{NodeID: "node", RuntimeID: "api", Model: "public", Input: 1000, Output: 2000}
+	cfg.Billing.ClaudeAgentCosts = []config.ClaudeAgentCost{cost}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Billing.ClaudeAgentCosts = append(cfg.Billing.ClaudeAgentCosts, cost)
+	if cfg.Validate() == nil {
+		t.Fatal("duplicate route accepted")
+	}
+	cfg.Billing.ClaudeAgentCosts = cfg.Billing.ClaudeAgentCosts[:1]
+	cfg.Billing.ClaudeAgentCosts[0].CacheRead = -1
+	if cfg.Validate() == nil {
+		t.Fatal("negative cost accepted")
+	}
+}
+
+func TestClaudeAgentCostYAML(t *testing.T) {
+	var billing config.BillingConf
+	if err := conf.LoadFromYamlBytes([]byte(`ClaudeAgentCosts:
+  - NodeID: node
+    RuntimeID: api
+    Model: public
+    Input: 1000
+    Output: 2000
+    CacheRead: 0
+    CacheWrite: 500
+`), &billing); err != nil {
+		t.Fatal(err)
+	}
+	want := config.ClaudeAgentCost{NodeID: "node", RuntimeID: "api", Model: "public", Input: 1000, Output: 2000, CacheWrite: 500}
+	if len(billing.ClaudeAgentCosts) != 1 || billing.ClaudeAgentCosts[0] != want {
+		t.Fatalf("unexpected prices: %+v", billing.ClaudeAgentCosts)
 	}
 }

@@ -807,7 +807,8 @@ type UsageRecordRequest struct {
 	// unbilled when the record's tenant owns it.
 	//
 	// NodeID 只对商户自有节点发送；记录所属租户拥有该节点时，这次请求不计费。
-	NodeID string `json:"node_id,omitempty"`
+	NodeID        string `json:"node_id,omitempty"`
+	ClaudeAgentID string `json:"claude_agent_id,omitempty"`
 	// KeyID is the API key that made the request; the control plane resolves
 	// the key's creator from it.
 	//
@@ -875,9 +876,12 @@ type UsageSummaryEntryResponse struct {
 	//
 	// CacheReadTokens 与 CacheWriteTokens 是 PromptTokens 中提示缓存的部分。CostMicro
 	// 只在开启计费时出现。
-	CacheReadTokens  int64  `json:"cache_read_tokens"`
-	CacheWriteTokens int64  `json:"cache_write_tokens"`
-	CostMicro        *int64 `json:"cost_micro,omitempty"`
+	UpstreamCostMicro *int64 `json:"upstream_cost_micro,omitempty"`
+	GrossProfitMicro  *int64 `json:"gross_profit_micro,omitempty"`
+	CostedRequests    int64  `json:"costed_requests,omitempty"`
+	CacheReadTokens   int64  `json:"cache_read_tokens"`
+	CacheWriteTokens  int64  `json:"cache_write_tokens"`
+	CostMicro         *int64 `json:"cost_micro,omitempty"`
 }
 
 // UsageSummaryResponse is the settlement query's full result: one entry per

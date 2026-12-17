@@ -39,7 +39,7 @@ func TestPushUsageRecordsPostsTheBatchAndAuthenticates(t *testing.T) {
 		t.Fatalf("NewUsageLedgerClient() error = %v, want nil", err)
 	}
 	err = client.PushUsageRecords(context.Background(), []httpapi.UsageRecord{
-		{RequestID: "req_1", TenantID: "tnt_1", Model: "llama3", Endpoint: "chat", PromptTokens: 10, CompletionTokens: 5, TotalTokens: 15, CreatedAt: time.Now(), KeyID: "key_1",
+		{RequestID: "req_1", TenantID: "tnt_1", Model: "llama3", Endpoint: "chat", PromptTokens: 10, CompletionTokens: 5, TotalTokens: 15, CreatedAt: time.Now(), KeyID: "key_1", ClaudeAgentID: "agent-a",
 			Details: map[string]int64{"input.cache_read": 6}, Attributes: map[string]string{"service_tier": "flex"}},
 		{RequestID: "req_2", TenantID: "tnt_1", Model: "llama3", Endpoint: "chat", PromptTokens: 1, TotalTokens: 1, CreatedAt: time.Now()},
 	})
@@ -53,14 +53,14 @@ func TestPushUsageRecordsPostsTheBatchAndAuthenticates(t *testing.T) {
 		t.Fatalf("posted %d records, want 2", len(gotBody.Records))
 	}
 	first, second := gotBody.Records[0], gotBody.Records[1]
-	if string(first["request_id"]) != `"req_1"` || string(first["key_id"]) != `"key_1"` ||
+	if string(first["claude_agent_id"]) != `"agent-a"` || string(first["request_id"]) != `"req_1"` || string(first["key_id"]) != `"key_1"` ||
 		string(first["details"]) != `{"input.cache_read":6}` || string(first["attributes"]) != `{"service_tier":"flex"}` {
 		t.Errorf("first posted record = %s, want request_id req_1, key_id key_1 and its details and attributes", first)
 	}
 	// A control plane that predates these fields refuses them, so empty
 	// ones must be left out.
 	// 不认识这些字段的旧控制面会拒绝它们，因此为空时必须省略。
-	for _, field := range []string{"key_id", "node_id", "details", "attributes"} {
+	for _, field := range []string{"key_id", "node_id", "claude_agent_id", "details", "attributes"} {
 		if _, present := second[field]; present {
 			t.Errorf("second posted record carries an empty %s field: %s", field, second)
 		}

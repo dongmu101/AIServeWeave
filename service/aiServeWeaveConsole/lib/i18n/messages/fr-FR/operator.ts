@@ -257,6 +257,10 @@ const operator = {
   "operator.tryADifferentTimeRangeOrTenantId": "Choisissez une autre période ou un autre locataire, ou vérifiez que le parc a déjà traité des appels d’inférence.",
   "operator.usageByTenant": "Par locataire",
   "operator.usageAllTenants": "Tous les locataires",
+  "operator.cacheHitRate": "Taux de succès du cache",
+  "operator.upstreamCost": "Coût fournisseur estimé",
+  "operator.grossProfit": "Marge brute estimée",
+  "operator.costedRequests": "Requêtes avec coût estimé",
   "operator.usageShare": "Part",
   "operator.usageTenantCount": {
     "one": "{count} locataire",

@@ -1,5 +1,9 @@
 # 7x-agent
 
+## Claude Code Agent 用量（2026-12-17）
+
+DeepSeek 的思考策略与私有工具续接仅对官方端点生效，默认透传且不暂存。见[配置和升级说明](../../docs/claude-agent-usage.md)。
+
 ## Claude Code Agent API 安全策略（2026-12-17）
 
 [Claude Code Agent](cliagent/CLAUDE_AGENT.md) 可使用 `supports_safeguards: true` 显式声明 API 上游支持安全策略，保留原始提示和历史，透传实际判定。默认关闭。Agent 和 Gateway 默认测试通过。本机 Claude Code CLI 配合模拟 HTTPS 上游的隧道测试通过，覆盖 SSE 与聚合 JSON。未部署，未验证真实上游。

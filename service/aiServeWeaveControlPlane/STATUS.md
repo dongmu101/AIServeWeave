@@ -1,3 +1,7 @@
+## Claude Code Agent 用量（2026-12-17）
+
+新增用量库迁移 0009 和可选的 Billing.ClaudeAgentCosts，采购价独立于租户扣费。见[配置和升级说明](../../docs/claude-agent-usage.md)。
+
 ## 平台邮件发送与注册邮箱验证码（2026-12-13）
 
 平台运维在 `/operator/v1/email` 配置 Brevo 或 SMTP。启用后，自助注册须先收取 6 位邮箱验证码。

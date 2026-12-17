@@ -1097,9 +1097,12 @@ type UsageSummary struct {
 	//
 	// CacheReadTokens 与 CacheWriteTokens 是 PromptTokens 中提示缓存的部分；CostMicro
 	// 是扣费为该分组记录算出的费用（计费关闭时或计价出现之前写入的记录为零）。
-	CacheReadTokens  int64
-	CacheWriteTokens int64
-	CostMicro        int64
+	UpstreamCostMicro   int64
+	MatchedRevenueMicro int64
+	CostedRequests      int64
+	CacheReadTokens     int64
+	CacheWriteTokens    int64
+	CostMicro           int64
 }
 
 // UsageRecordListFilter narrows a ListUsageRecords call. TenantID is

@@ -44,6 +44,7 @@ package agentconfig
 
 import (
 	"AIServeWeave/common/runtime"
+	"AIServeWeave/common/runtime/deepseek"
 	"AIServeWeave/service/aiServeWeaveAgent/attachments"
 	"AIServeWeave/service/aiServeWeaveAgent/internal/localstate"
 	"bytes"
@@ -290,6 +291,7 @@ type RuntimeConfig struct {
 	// 写法见 ModelList。
 	Models             ModelList           `yaml:"models,omitempty"`
 	ModelAliases       map[string][]string `yaml:"model_aliases,omitempty"`
+	DeepSeek           deepseek.Options    `yaml:"deepseek,omitempty"`
 	SupportsSafeguards bool                `yaml:"supports_safeguards,omitempty"`
 	AgentMode          string              `yaml:"agent_mode,omitempty"`
 	AgentImage         string              `yaml:"agent_image,omitempty"`
@@ -567,6 +569,9 @@ func Save(path string, cfg *Config) error {
 				}
 			}
 			entry["model_aliases"] = aliases
+		}
+		if rc.DeepSeek != (deepseek.Options{}) {
+			entry["deepseek"] = nonZeroYAMLFields(rc.DeepSeek)
 		}
 		if rc.SupportsSafeguards {
 			entry["supports_safeguards"] = true

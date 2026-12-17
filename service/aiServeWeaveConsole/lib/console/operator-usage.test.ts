@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { groupUsage, rangeSince, usageTotals } from "./operator-usage.ts";
+import { cacheHitRate, groupUsage, rangeSince, usageTotals } from "./operator-usage.ts";
 import { parseUsageSummary } from "./usage.ts";
 
 const row = (tenant_id: string, model: string, total: number, extra: Record<string, number> = {}) => ({
@@ -40,4 +40,15 @@ test("presets start 7 or 30 days back, and all is unbounded", () => {
   assert.equal(rangeSince("all", now), "");
   assert.equal(rangeSince("7d", now), "2026-11-11T12:00:00.000Z");
   assert.equal(rangeSince("30d", now), "2026-10-19T12:00:00.000Z");
+});
+
+test("weighted cache hit rate and profit only cover priced purchases", () => {
+  const totals = usageTotals(parseUsageSummary({ items: [
+    row("a", "m", 100, { cache_read_tokens: 80, costed_requests: 1, upstream_cost_micro: 6, gross_profit_micro: -2 }),
+    row("b", "m", 20, { cost_micro: 200 }),
+    row("c", "m", 10, { costed_requests: 1, upstream_cost_micro: 0, gross_profit_micro: 1 }),
+  ] }).items);
+  assert.equal(cacheHitRate(totals), 0.8);
+  assert.equal(cacheHitRate(usageTotals([])), null);
+  assert.deepEqual(totals.purchase, { count: 2, cost: 6, profit: -1 });
 });

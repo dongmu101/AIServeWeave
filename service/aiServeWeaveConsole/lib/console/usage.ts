@@ -45,6 +45,7 @@ export interface UsageSummaryEntry {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   costMicro: number | null;
+  purchase?: { count: number; cost: number; profit: number };
 }
 
 /** UsageSummary is the parsed response of a usage summary endpoint.
@@ -136,6 +137,11 @@ function parseEntry(value: unknown): UsageSummaryEntry {
     cacheReadTokens: optionalNum(source, "cache_read_tokens", 0),
     cacheWriteTokens: optionalNum(source, "cache_write_tokens", 0),
     costMicro: optionalNum(source, "cost_micro", null),
+    ...(optionalNum(source, "costed_requests", 0) > 0 ? { purchase: {
+      count: num(source, "costed_requests"),
+      cost: num(source, "upstream_cost_micro"),
+      profit: num(source, "gross_profit_micro"),
+    } } : {}),
   };
 }
 

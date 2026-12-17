@@ -12,6 +12,7 @@ import (
 	"AIServeWeave/common/pricing"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveGateway/ratelimit"
+	"AIServeWeave/service/aiServeWeaveGateway/scheduler"
 )
 
 // This file enforces a tenant's quota on the way in, and charges what the
@@ -66,7 +67,7 @@ type usageSinkKey struct{}
 // 从不是客户端的自由文本：本方法只在派发成功路径上被调用，此时调度器早已
 // 把请求解析到了一个 modelroute 别名上。
 func (h *handlers) recordUsage(ctx context.Context, usage runtime.Usage, elapsed time.Duration, endpoint, model string) {
-	h.recordUsageOn(ctx, "", usage, elapsed, endpoint, model)
+	h.recordUsageOn(ctx, scheduler.Candidate{}, usage, elapsed, endpoint, model)
 }
 
 // recordUsageOn is recordUsage for a request known to have been served by
@@ -74,12 +75,12 @@ func (h *handlers) recordUsage(ctx context.Context, usage runtime.Usage, elapsed
 //
 // recordUsageOn 是已知由 nodeID 服务的请求所用的 recordUsage；该节点为商户自有时，
 // 账本记录会带上它。
-func (h *handlers) recordUsageOn(ctx context.Context, nodeID string, usage runtime.Usage, elapsed time.Duration, endpoint, model string) {
+func (h *handlers) recordUsageOn(ctx context.Context, candidate scheduler.Candidate, usage runtime.Usage, elapsed time.Duration, endpoint, model string) {
 	h.metrics.Usage(usage, elapsed)
 	if sink, ok := ctx.Value(usageSinkKey{}).(*usageSink); ok {
 		sink.tokens += usage.TotalTokens
 	}
-	h.ledgerUsage(ctx, nodeID, usage, endpoint, model)
+	h.ledgerUsage(ctx, candidate, usage, endpoint, model)
 }
 
 // ledgerUsage enqueues usage into the durable usage ledger, when one is
@@ -96,7 +97,7 @@ func (h *handlers) recordUsageOn(ctx context.Context, nodeID string, usage runti
 // 不上报用量；此时无可计费之物）与没有解析出租户身份的请求（未启用鉴权的
 // 部署没有可记账的租户——与 rateLimit 已经采用的同一种空操作）。
 // nodeID 写入记录，使控制面不对商户自有节点或运维设为免费的平台节点计费。
-func (h *handlers) ledgerUsage(ctx context.Context, nodeID string, usage runtime.Usage, endpoint, model string) {
+func (h *handlers) ledgerUsage(ctx context.Context, candidate scheduler.Candidate, usage runtime.Usage, endpoint, model string) {
 	if h.usageLedger == nil {
 		return
 	}
@@ -108,10 +109,15 @@ func (h *handlers) ledgerUsage(ctx context.Context, nodeID string, usage runtime
 		return
 	}
 	details, attributes := h.usageDetails(usage)
+	var agentID string
+	if candidate.Kind == runtime.KindClaudeCodeAgent {
+		agentID = candidate.RuntimeID
+	}
 	accepted := h.usageLedger.enqueue(UsageRecord{
 		Details:          details,
 		Attributes:       attributes,
-		NodeID:           nodeID,
+		NodeID:           candidate.NodeID,
+		ClaudeAgentID:    agentID,
 		KeyID:            identity.KeyID,
 		UserID:           identity.UserID,
 		RequestID:        requestIDFrom(ctx),

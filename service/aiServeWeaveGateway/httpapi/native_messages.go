@@ -684,7 +684,7 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 					usage.Details[pricing.MeterCacheWrite1h] > 0 {
 					usage.Attributes = map[string]string{pricing.AttrClaudePromptCacheTTL: pricing.PromptCacheTTL1h}
 				}
-				h.recordUsageOn(r.Context(), record.Candidate.NodeID, usage, time.Since(start), endpoint, req.Model)
+				h.recordUsageOn(r.Context(), record.Candidate, usage, time.Since(start), endpoint, req.Model)
 				return
 			}
 		}

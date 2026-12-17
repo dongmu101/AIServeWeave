@@ -2083,7 +2083,8 @@ func createUsageRecords(ctx *svc.ServiceContext) http.HandlerFunc {
 			batch[i] = logic.CreateUsageRecordParams{
 				RequestID: rec.RequestID, TenantID: rec.TenantID, Model: rec.Model, Endpoint: rec.Endpoint,
 				PromptTokens: rec.PromptTokens, CompletionTokens: rec.CompletionTokens, TotalTokens: rec.TotalTokens,
-				CreatedAt: rec.CreatedAt, NodeID: rec.NodeID, KeyID: rec.KeyID, UserID: rec.UserID,
+				CreatedAt: rec.CreatedAt, NodeID: rec.NodeID,
+				ClaudeAgentID: rec.ClaudeAgentID, KeyID: rec.KeyID, UserID: rec.UserID,
 				Details: rec.Details, Attributes: rec.Attributes,
 			}
 		}
@@ -2125,6 +2126,11 @@ func renderUsageSummary(u store.UsageSummary, includeTenant, costs bool) types.U
 	}
 	if includeTenant {
 		out.TenantID = u.TenantID
+		if costs && u.CostedRequests > 0 {
+			out.CostedRequests = u.CostedRequests
+			out.UpstreamCostMicro = int64Ptr(u.UpstreamCostMicro)
+			out.GrossProfitMicro = int64Ptr(u.MatchedRevenueMicro - u.UpstreamCostMicro)
+		}
 	}
 	if u.KeyID != "" && !u.LastUsedAt.IsZero() {
 		out.LastUsedAt = &u.LastUsedAt

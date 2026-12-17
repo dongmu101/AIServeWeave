@@ -1,5 +1,9 @@
 # aiserveweave-gateway
 
+## Claude Code Agent 用量（2026-12-17）
+
+仅 Claude Code Agent 用量上报附带 claude_agent_id，升级前先更新控制面。见[配置和升级说明](../../docs/claude-agent-usage.md)。
+
 ## Claude Code 安全检查回退（2026-12-17）
 
 仅更新 Gateway。可用 API 节点满足原生 Messages 和协议头要求、仅缺服务端安全检查时，返回点名 `safeguards` 的 400 供客户端回退。Gateway 默认测试通过。本机 Claude Code 2.1.346 对本地 Gateway 和模拟节点的测试观察到带策略的 400 和后续不带策略的 200。未部署此修复，未验证生产 VS Code 或真实上游。

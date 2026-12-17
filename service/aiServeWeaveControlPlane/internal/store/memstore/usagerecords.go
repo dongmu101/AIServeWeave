@@ -58,6 +58,13 @@ func (s *Store) SummarizeUsage(_ context.Context, filter store.UsageRecordFilter
 		if filter.ByKey && r.CreatedAt.After(agg.LastUsedAt) {
 			agg.LastUsedAt = r.CreatedAt
 		}
+		if r.UpstreamCostMicro != nil {
+			agg.CostedRequests++
+			agg.UpstreamCostMicro += *r.UpstreamCostMicro
+			if r.Charged != nil && *r.Charged {
+				agg.MatchedRevenueMicro += r.CostMicro
+			}
+		}
 		agg.CacheReadTokens += r.CacheReadTokens
 		agg.CacheWriteTokens += r.CacheWriteTokens
 		agg.CostMicro += r.CostMicro

@@ -63,7 +63,8 @@ type UsageRecord struct {
 	//
 	// NodeID 是 Gateway 上报的、服务该请求的节点，没有则为空。它决定记录是否扣费（商户
 	// 自有节点或被设为免费的平台节点不扣费），不被存储。旧版 Gateway 只上报商户自有节点。
-	NodeID string `gorm:"-"`
+	NodeID        string `gorm:"-"`
+	ClaudeAgentID string `gorm:"-"`
 	// CacheReadTokens and CacheWriteTokens are the prompt-cache reads and
 	// writes (every TTL), taken out of Details so summaries can add them up;
 	// both are part of PromptTokens. Other meters live only in Details.
@@ -81,11 +82,13 @@ type UsageRecord struct {
 	// CostMicro、BaseCostMicro、RatePPM、PriceSource 与 Charged 是扣费为这条记录所作
 	// 的决定；在计价写入它们之前（.scratch/token-pricing 第 04 项），以及计费关闭时写入
 	// 的记录，它们保持为零或空，Charged 为 nil。
-	CostMicro     int64  `gorm:"not null;default:0"`
-	BaseCostMicro int64  `gorm:"not null;default:0"`
-	RatePPM       int64  `gorm:"column:rate_ppm;not null;default:0"`
-	PriceSource   string `gorm:"size:16;not null;default:''"`
-	Charged       *bool
+	// Nil when no operator purchase price was available. Never affects the debit.
+	UpstreamCostMicro *int64
+	CostMicro         int64  `gorm:"not null;default:0"`
+	BaseCostMicro     int64  `gorm:"not null;default:0"`
+	RatePPM           int64  `gorm:"column:rate_ppm;not null;default:0"`
+	PriceSource       string `gorm:"size:16;not null;default:''"`
+	Charged           *bool
 	// Details is the record's meter breakdown as UsageDetails JSON, or nil
 	// when the Gateway reported none.
 	//

@@ -374,3 +374,34 @@ func TestChargeUsageLeavesAFreePlatformNodeUnbilled(t *testing.T) {
 		t.Fatalf("tenant-owned node err = %v, want ErrConflict", err)
 	}
 }
+
+func TestClaudeAgentPurchaseIsSeparateFromDebit(t *testing.T) {
+	f, capture := chargingFixture(t)
+	f.svc = logic.New(capture, f.clock, logic.WithBilling(logic.BillingConfig{
+		Provider: &accountTestProvider{}, ClaudeAgentCosts: map[logic.ClaudeAgentRoute]pricing.PriceList{
+			{NodeID: "node", RuntimeID: "api", Model: "claude-x"}: {
+				{Meter: pricing.MeterInput, PriceMicroPerM: 1000000},
+				{Meter: pricing.MeterOutput, PriceMicroPerM: 2000000},
+				{Meter: pricing.MeterCacheRead, PriceMicroPerM: 100000},
+				{Meter: pricing.MeterCacheWrite, PriceMicroPerM: 500000},
+			},
+		},
+	}))
+	now := f.clock.Now()
+	applyClaudeCatalog(t, f, 3e-6, now)
+	p := cachedRequest("req_api", "claude-x", now)
+	p.NodeID, p.ClaudeAgentID = "node", "api"
+	r := pushOne(t, f, capture, p)
+	if r.UpstreamCostMicro == nil || *r.UpstreamCostMicro != 510 || r.CostMicro != 3105 {
+		t.Fatal("incorrect purchase or sale price")
+	}
+	p.ClaudeAgentID = ""
+	p.RequestID = "req_sub"
+	if sub := pushOne(t, f, capture, p); sub.UpstreamCostMicro != nil || sub.CostMicro != r.CostMicro {
+		t.Fatal("subscription counted as API")
+	}
+	rows, err := f.svc.SummarizeUsage(t.Context(), store.UsageRecordFilter{TenantID: f.tenant.ID})
+	if err != nil || len(rows) != 1 || rows[0].CostedRequests != 1 || rows[0].UpstreamCostMicro != 510 || rows[0].MatchedRevenueMicro != 3105 || rows[0].CostMicro != 6210 {
+		t.Fatalf("invalid totals %+v %v", rows, err)
+	}
+}

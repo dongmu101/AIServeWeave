@@ -272,3 +272,23 @@ func TestSafeguardsRoundTrip(t *testing.T) {
 		t.Fatal("lost supports_safeguards")
 	}
 }
+
+func TestDeepSeekOptionsRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agent.yaml")
+	if err := os.WriteFile(path, []byte("runtimes:\n  - id: ds\n    kind: claude_code_agent\n    models: [deepseek-flash]\n    deepseek:\n      thinking: disabled\n      tool_continuity: true\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		options := cfg.Runtimes[0].DeepSeek
+		if options.Thinking != "disabled" || !options.ToolContinuity {
+			t.Fatalf("lost options: %+v", options)
+		}
+		if err := Save(path, cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

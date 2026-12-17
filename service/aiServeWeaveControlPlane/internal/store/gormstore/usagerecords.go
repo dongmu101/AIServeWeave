@@ -39,18 +39,21 @@ func (s *Store) CreateUsageRecords(ctx context.Context, records []model.UsageRec
 // usageSummaryRow 是 SummarizeUsage 的原始扫描目标——GORM 把结果 Scan 进一个
 // 匿名结构体切片时，需要一个带匹配列名 tag 的具名类型。
 type usageSummaryRow struct {
-	TenantID         string    `gorm:"column:tenant_id"`
-	UserID           string    `gorm:"column:user_id"`
-	KeyID            string    `gorm:"column:key_id"`
-	Model            string    `gorm:"column:model"`
-	PromptTokens     int64     `gorm:"column:prompt_tokens"`
-	CompletionTokens int64     `gorm:"column:completion_tokens"`
-	TotalTokens      int64     `gorm:"column:total_tokens"`
-	RequestCount     int64     `gorm:"column:request_count"`
-	LastUsedAt       time.Time `gorm:"column:last_used_at"`
-	CacheReadTokens  int64     `gorm:"column:cache_read_tokens"`
-	CacheWriteTokens int64     `gorm:"column:cache_write_tokens"`
-	CostMicro        int64     `gorm:"column:cost_micro"`
+	TenantID            string    `gorm:"column:tenant_id"`
+	UserID              string    `gorm:"column:user_id"`
+	KeyID               string    `gorm:"column:key_id"`
+	Model               string    `gorm:"column:model"`
+	PromptTokens        int64     `gorm:"column:prompt_tokens"`
+	CompletionTokens    int64     `gorm:"column:completion_tokens"`
+	TotalTokens         int64     `gorm:"column:total_tokens"`
+	RequestCount        int64     `gorm:"column:request_count"`
+	LastUsedAt          time.Time `gorm:"column:last_used_at"`
+	UpstreamCostMicro   int64
+	MatchedRevenueMicro int64
+	CostedRequests      int64
+	CacheReadTokens     int64 `gorm:"column:cache_read_tokens"`
+	CacheWriteTokens    int64 `gorm:"column:cache_write_tokens"`
+	CostMicro           int64 `gorm:"column:cost_micro"`
 }
 
 // SummarizeUsage implements store.UsageRecords — the settlement query. It
@@ -87,6 +90,9 @@ func (s *Store) SummarizeUsage(ctx context.Context, filter store.UsageRecordFilt
 			"COUNT(*) AS request_count, " +
 			"SUM(cache_read_tokens) AS cache_read_tokens, " +
 			"SUM(cache_write_tokens) AS cache_write_tokens, " +
+			"COUNT(upstream_cost_micro) AS costed_requests, " +
+			"COALESCE(SUM(upstream_cost_micro),0) AS upstream_cost_micro, " +
+			"SUM(CASE WHEN upstream_cost_micro IS NOT NULL AND charged THEN cost_micro ELSE 0 END) AS matched_revenue_micro, " +
 			"SUM(cost_micro) AS cost_micro" + lastUsed,
 	).Group(groups).Order(groups).Scan(&rows).Error
 	if err != nil {
@@ -98,6 +104,7 @@ func (s *Store) SummarizeUsage(ctx context.Context, filter store.UsageRecordFilt
 			TenantID: r.TenantID, UserID: r.UserID, KeyID: r.KeyID, Model: r.Model,
 			PromptTokens: r.PromptTokens, CompletionTokens: r.CompletionTokens,
 			TotalTokens: r.TotalTokens, RequestCount: r.RequestCount, LastUsedAt: r.LastUsedAt,
+			UpstreamCostMicro: r.UpstreamCostMicro, MatchedRevenueMicro: r.MatchedRevenueMicro, CostedRequests: r.CostedRequests,
 			CacheReadTokens: r.CacheReadTokens, CacheWriteTokens: r.CacheWriteTokens, CostMicro: r.CostMicro,
 		}
 	}

@@ -1,5 +1,9 @@
 # 项目状态
 
+## Claude Code Agent 用量与成本（2026-12-17）
+
+已实现 [DeepSeek 适配、缓存命中率与采购成本估算](docs/claude-agent-usage.md)。本地 Go 回归与运维页模拟浏览器测试通过。真实上游工具续接、数据库迁移与账单核对尚未验收。
+
 ## Claude Code 安全检查回退（2026-12-17）
 
 仅更新 Gateway。可用 API 节点满足原生 Messages 和协议头要求、仅缺服务端安全检查时，返回点名 `safeguards` 的 400 供客户端回退。Gateway 默认测试通过。本机 Claude Code 2.1.346 对本地 Gateway 和模拟节点的测试观察到带策略的 400 和后续不带策略的 200。未部署此修复，未验证生产 VS Code 或真实上游。

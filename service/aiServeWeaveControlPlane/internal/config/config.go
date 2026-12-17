@@ -28,6 +28,7 @@ import (
 	// 镜像里没有 zoneinfo 时，Billing.LedgerTimezone 也必须能解析。
 	_ "time/tzdata"
 
+	"AIServeWeave/common/pricing"
 	"github.com/zeromicro/go-zero/rest"
 
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/agentenrollment"
@@ -435,6 +436,17 @@ func registryComplete(registry RegistryConf) bool {
 	return registry.Addr != "" && registry.AdminToken != "" && registry.CACertFile != ""
 }
 
+// ClaudeAgentCost is a purchase price in micro-USD per million tokens.
+type ClaudeAgentCost struct {
+	NodeID     string
+	RuntimeID  string
+	Model      string
+	Input      int64
+	Output     int64
+	CacheRead  int64
+	CacheWrite int64
+}
+
 // validate checks an enabled tenant node block. Naming either address is
 // taken as intent to run the feature, so from then on both addresses and the
 // Registry must be right rather than the feature quietly staying off.
@@ -470,6 +482,7 @@ type AccountSalesConf struct {
 //
 // BillingConf 配置预充值美元计费。
 type BillingConf struct {
+	ClaudeAgentCosts []ClaudeAgentCost `json:",optional"`
 	// Enabled mounts the billing routes and the webhook, charges usage
 	// against prepaid balances, and lets key verification refuse an
 	// exhausted prepaid tenant.
@@ -1450,6 +1463,19 @@ func (c Config) Validate() error {
 // validate 校验一个已开启的计费配置块。key 前缀检查拦下一个否则要到第一次结账才会
 // 暴露的错误：把 test key 指向 live API，或者反过来。
 func (b BillingConf) validate() error {
+	seen := map[[3]string]bool{}
+	for _, cost := range b.ClaudeAgentCosts {
+		key := [3]string{cost.NodeID, cost.RuntimeID, cost.Model}
+		if seen[key] || cost.NodeID == "" || cost.RuntimeID == "" || cost.Model == "" {
+			return errors.New("Billing.ClaudeAgentCosts requires unique non-empty NodeID, RuntimeID and Model combinations")
+		}
+		seen[key] = true
+		for _, price := range []int64{cost.Input, cost.Output, cost.CacheRead, cost.CacheWrite} {
+			if price < 0 || price > pricing.MaxPriceMicroPerM {
+				return errors.New("Billing.ClaudeAgentCosts price outside supported range")
+			}
+		}
+	}
 	if !b.DodoConfigured() && !b.Alipay.Enabled && !b.Ezfp.Enabled {
 		return errors.New("config: billing needs Billing.Dodo (APIKey and WebhookSecret), Billing.Alipay.Enabled or Billing.Ezfp.Enabled")
 	}

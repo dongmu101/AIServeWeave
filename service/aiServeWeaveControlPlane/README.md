@@ -1,5 +1,7 @@
 # aiServeWeaveControlPlane
 
+新增用量库迁移 0009 和可选的 Billing.ClaudeAgentCosts，采购价独立于租户扣费。见[配置和升级说明](../../docs/claude-agent-usage.md)。
+
 [控制面配置索引](../../docs/configuration.md#控制面) · [本机开发](etc/controlplane.yaml) · [Compose 部署](../../deploy/controlplane.example.yaml)
 
 ## Claude CLI 重试历史

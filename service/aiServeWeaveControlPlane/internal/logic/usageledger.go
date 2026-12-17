@@ -36,7 +36,8 @@ type CreateUsageRecordParams struct {
 	// NodeID is the tenant-owned node that served the request, or empty.
 	//
 	// NodeID 是服务该请求的商户自有节点，没有则为空。
-	NodeID string
+	NodeID        string
+	ClaudeAgentID string
 	// KeyID is the API key that made the request, or empty.
 	//
 	// KeyID 是发起请求的 API key，没有则为空。
@@ -112,6 +113,7 @@ func (s *Service) CreateUsageRecords(ctx context.Context, batch []CreateUsageRec
 			TotalTokens:      p.TotalTokens,
 			CreatedAt:        p.CreatedAt,
 			NodeID:           p.NodeID,
+			ClaudeAgentID:    p.ClaudeAgentID,
 			KeyID:            p.KeyID,
 		}
 		applyUsageDetails(&record, p.Details, p.Attributes)

@@ -5,7 +5,7 @@ import { test, expect } from "./fixtures.ts";
 const row = (tenant_id: string, model: string, total: number, cost_micro: number) => ({
   tenant_id, model, prompt_tokens: total - 100, completion_tokens: 100, total_tokens: total, request_count: 2, cache_read_tokens: 10, cache_write_tokens: 0, cost_micro,
 });
-const summary = { items: [row("tnt_a", "model-x", 3000, 3_000_000), row("tnt_a", "model-y", 1000, 1_000_000), row("tnt_b", "model-x", 5000, 5_000_000)] };
+const summary = { items: [{ ...row("tnt_a", "model-x", 3000, 3_000_000), costed_requests: 2, upstream_cost_micro: 1_250_000, gross_profit_micro: 1_750_000 }, row("tnt_a", "model-y", 1000, 1_000_000), row("tnt_b", "model-x", 5000, 5_000_000)] };
 const alpha = {
   id: "tnt_a", name: "Alpha Studio", user_name: "Alice", email: "alice@example.com",
   status: "active", created_at: "2026-11-01T00:00:00Z",
@@ -29,6 +29,10 @@ test("operator usage ranks tenants by name, drills into one, and keeps it across
   );
   await expect(rows.nth(0).getByRole("button")).toHaveText("tnt_b\n1 个模型", { useInnerText: true });
   await expect(page.locator("tfoot")).toContainText("9,000");
+  await expect(page.locator("tfoot")).toContainText("0.34%");
+  await expect(page.locator("tfoot")).toContainText("1.25");
+  await expect(page.locator("tfoot")).toContainText("1.75");
+  await expect(page.getByText("2 / 6", { exact: true })).toBeVisible();
   await expect(page.getByText("消耗美元", { exact: true }).first()).toBeVisible();
 
   await page.getByRole("button", { name: /Alpha Studio/ }).click();

@@ -78,7 +78,7 @@ func (r *Runtime) callerChat(ctx context.Context, model string, req runtime.Chat
 		return ErrRequest
 	}
 	r.addDirectIdentity(doc, req.Model, req.PublicModel)
-	resp, err := r.postMessages(ctx, model, doc, runtime.MessagesRequest{})
+	resp, err := r.postAgentMessages(ctx, model, doc)
 	if err != nil {
 		return err
 	}
@@ -160,11 +160,18 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 	doc["stream"] = json.RawMessage("true")
 	return startCLIStream(r, parent, "messages", model, func(ctx context.Context, touch func(), s *chatStream[runtime.MessagesEvent]) error {
 		// The classifier context refers to the caller's original history and instructions.
+		var observe observeEvent
 		if !guarded {
 			if err := r.nativeDocuments(ctx, messages, doc); err != nil {
 				return err
 			}
 			r.addDirectIdentity(doc, req.Model, req.PublicModel)
+			if r.provider.prepare != nil {
+				r.provider.prepare(doc)
+			}
+			if r.provider.begin != nil {
+				observe = r.provider.begin(req, doc, messages)
+			}
 		}
 		resp, err := r.postMessages(ctx, model, doc, req)
 		if err != nil {
@@ -196,6 +203,9 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 			raw := json.RawMessage(data)
 			event := object(raw)
 			kind := str(event, "type")
+			if observe != nil && (kind != "message_stop" || finished) {
+				observe(kind, event)
+			}
 			switch kind {
 			case "ping":
 				continue

@@ -144,11 +144,7 @@ func (r *Runtime) agentPrompt(req runtime.ChatRequest, live bool) (agentInput, e
 // endpoint, expand inline binary documents to the same text and page images
 // used by Chat. Leave URL/file references and text sources with the provider.
 func (r *Runtime) nativeDocuments(ctx context.Context, messages []json.RawMessage, doc map[string]json.RawMessage) error {
-	origin, err := url.Parse(r.cfg.BaseURL)
-	if err != nil {
-		return ErrRequest
-	}
-	if !strings.EqualFold(origin.Hostname(), "api.deepseek.com") {
+	if !r.provider.expandDocuments {
 		return nil
 	}
 	budget := 32 << 20

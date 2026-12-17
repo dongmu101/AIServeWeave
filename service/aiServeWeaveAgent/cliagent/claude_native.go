@@ -99,7 +99,7 @@ func (h *nativeRelay) forward(w *nativeResponse, req *http.Request) error {
 	if tools := body["tools"]; len(tools) > 0 && string(tools) != "[]" && string(tools) != "null" {
 		return ErrUnexpectedTool
 	}
-	resp, err := h.r.postMessages(req.Context(), h.model, body, runtime.MessagesRequest{})
+	resp, err := h.r.postAgentMessages(req.Context(), h.model, body)
 	if err != nil {
 		return err
 	}

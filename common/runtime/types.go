@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"io"
 	"time"
+
+	"AIServeWeave/common/runtime/deepseek"
 )
 
 type Kind string
@@ -213,6 +215,7 @@ type Config struct {
 	// 发布的正是这些 ID，而不是端点返回的列表。仅限本地，从不通过隧道接收。
 	Models []string
 	// Local-only Claude Code sandbox policy, never populated from tunnel specs.
+	DeepSeek           deepseek.Options
 	SupportsSafeguards bool
 	AgentMode          string
 	AgentImage         string
