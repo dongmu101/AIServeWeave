@@ -16,7 +16,7 @@ runtimes:
     kind: codex
 ```
 
-不配置 `base_url`、API Key、Headers 或 TLS。Agent 与 `codex login` 必须使用同一系统账户及原有 CODEX_HOME；声明了 `account_dir` 时改用该目录作为 CODEX_HOME，可在同一台机器上挂多个账户（见 [Agent 多账户说明](../README.md#同一-cli-的多个账户)）。显式运行时白名单需包含 codex-local。模型目录由 app-server 的 `model/list` 提供；Probe/Health/Discover 不调用模型推理，每次都冷启动一个 app-server，受 `probe_timeout`（默认 60 秒）限制。Health 每隔约 10 秒运行一次，只做 `initialize` 与 `account/read` 确认登录，不读取模型目录（2026-11-18 起；此前每次都完整读取目录）；目录由 Probe 和每 5 分钟一次的 Discover 读取。Probe 后紧接着的 Discover 在 5 秒内复用上一次成功的结果一次，不再启动第二个进程。app-server 在空的 `sqlite_home` 中启动时，会把 CODEX_HOME 下的整个 `sessions` 目录建一遍索引；会话积累到 GB 级时，这一步要耗数秒 CPU。因此每个 app-server 进程（探测、额度查询、对话与生图）仍使用新建的私有 `sqlite_home`，但启动前先从该账户的「种子」复制一份状态库（`state_*.sqlite` 及其 `-wal`），只需为此后新增的会话建索引。种子只取自成功结束的非推理进程（模型目录探测与额度查询），最多每 5 分钟更新一次；推理进程的状态库含有该请求的会话，用完即删，从不成为种子。memories、goals、queue 与 logs 不复制，始终从空开始，因此不会有内容跨请求。种子位于用户缓存目录的 `AIServeWeave/codex-state/<账户目录摘要>/`（macOS 为 `~/Library/Caches`，Linux 为 `$XDG_CACHE_HOME` 或 `~/.cache`），权限 0700，每个账户目录一份；只在进程退出后复制，先写暂存目录再原子改名发布，被取代的种子保留 1 分钟后删除。首次运行、种子复制失败或缓存目录不可用时，退回从头建索引。超时错误会写明卡在哪一步（如 `no reply to initialize after 60s`）。启动仍然很慢时，可以把旧会话移出 CODEX_HOME，或在运行时声明里调大 `probe_timeout`（见 [Agent README](../README.md#探测期限)）。
+不配置 `base_url`、API Key、Headers 或 TLS。Agent 与 `codex login` 必须使用同一系统账户及原有 CODEX_HOME；声明了 `account_dir` 时改用该目录作为 CODEX_HOME，可在同一台机器上挂多个账户（见 [Agent 多账户说明](../README.md#同一-cli-的多个账户)）。模型目录由 app-server 的 `model/list` 提供；Probe/Health/Discover 不调用模型推理，每次都冷启动一个 app-server，受 `probe_timeout`（默认 60 秒）限制。Health 每隔约 10 秒运行一次，只做 `initialize` 与 `account/read` 确认登录，不读取模型目录（2026-11-18 起；此前每次都完整读取目录）；目录由 Probe 和每 5 分钟一次的 Discover 读取。Probe 后紧接着的 Discover 在 5 秒内复用上一次成功的结果一次，不再启动第二个进程。app-server 在空的 `sqlite_home` 中启动时，会把 CODEX_HOME 下的整个 `sessions` 目录建一遍索引；会话积累到 GB 级时，这一步要耗数秒 CPU。因此每个 app-server 进程（探测、额度查询、对话与生图）仍使用新建的私有 `sqlite_home`，但启动前先从该账户的「种子」复制一份状态库（`state_*.sqlite` 及其 `-wal`），只需为此后新增的会话建索引。种子只取自成功结束的非推理进程（模型目录探测与额度查询），最多每 5 分钟更新一次；推理进程的状态库含有该请求的会话，用完即删，从不成为种子。memories、goals、queue 与 logs 不复制，始终从空开始，因此不会有内容跨请求。种子位于用户缓存目录的 `AIServeWeave/codex-state/<账户目录摘要>/`（macOS 为 `~/Library/Caches`，Linux 为 `$XDG_CACHE_HOME` 或 `~/.cache`），权限 0700，每个账户目录一份；只在进程退出后复制，先写暂存目录再原子改名发布，被取代的种子保留 1 分钟后删除。首次运行、种子复制失败或缓存目录不可用时，退回从头建索引。超时错误会写明卡在哪一步（如 `no reply to initialize after 60s`）。启动仍然很慢时，可以把旧会话移出 CODEX_HOME，或在运行时声明里调大 `probe_timeout`（见 [Agent README](../README.md#探测期限)）。
 
 每个请求启动独立临时进程和 ephemeral thread，经公开 `thread/inject_items` 保留消息角色、function_call 的 call_id 和 function_call_output 的结果，不把工具结果伪装成用户提示词。历史完整注入后以空 input 启动回合；首次动态工具回调转换成 runtime.ToolCall，返回调用方后终止整个进程组。下一轮重新注入完整历史继续，Agent 不保存跨请求线程映射。
 
@@ -30,7 +30,7 @@ Gateway 在 Codex 成功响应（JSON、SSE 或 NDJSON）的首部中明确报�
 
 ```http
 X-Gateway-Ignored-Parameters: max_completion_tokens
-Warning: 299 AIServeWeave "Codex compatibility mode: output token limit is not enforced"
+Warning: 299 - "output token limit is not enforced"
 ```
 
 被忽略参数名称使用调用方的实际字段：Chat 的 `max_tokens` / `max_completion_tokens`（同时提供则都列出）、Responses 的 `max_output_tokens`、Anthropic Messages 的 `max_tokens`、Ollama 的 `options.num_predict`。未发送上限时不添加提示。提示取决于实际派发成功的后端，不通过模型名前缀猜测；其他后端继续收到原有上限，不添加 Codex 提示。Agent 同时记录不含请求内容的固定警告；生成的结束原因与用量保持真实后端结果，不伪造 `length` 或截断工具参数。

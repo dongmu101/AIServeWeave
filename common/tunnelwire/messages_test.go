@@ -44,13 +44,13 @@ func TestMessagesProtocolMetadata(t *testing.T) {
 // TestMessagesWireRoundTrip preserves raw block order and authenticated attribution.
 // TestMessagesWireRoundTrip 保留原始块顺序与已认证归属。
 func TestMessagesWireRoundTrip(t *testing.T) {
-	want := runtime.MessagesRequest{Model: "sonnet", TenantID: "tenant", KeyID: "key", JSON: json.RawMessage(`{"messages":[{"role":"user","content":[{"type":"text","text":"first"},{"type":"text","text":"second"}]}]}`)}
+	want := runtime.MessagesRequest{Model: "sonnet", PublicModel: "public-test", TenantID: "tenant", KeyID: "key", JSON: json.RawMessage(`{"messages":[{"role":"user","content":[{"type":"text","text":"first"},{"type":"text","text":"second"}]}]}`)}
 	data, err := MarshalMessagesRequest(want)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, err := UnmarshalMessagesRequest(data)
-	if err != nil || got.Model != want.Model || got.TenantID != want.TenantID || got.KeyID != want.KeyID || !bytes.Equal(got.JSON, want.JSON) {
+	if err != nil || got.Model != want.Model || got.PublicModel != want.PublicModel || got.TenantID != want.TenantID || got.KeyID != want.KeyID || !bytes.Equal(got.JSON, want.JSON) {
 		t.Fatalf("wire round trip matched=%t,error=%v,want true/nil", bytes.Equal(got.JSON, want.JSON), err)
 	}
 	event := runtime.MessagesEvent{JSON: json.RawMessage(`{"type":"message_stop"}`)}

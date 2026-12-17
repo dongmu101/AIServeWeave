@@ -201,13 +201,12 @@ type formValues struct {
 	KeyFile            string
 	CAFile             string
 	BootstrapTokenFile string
-	AllowedRuntimes    string
 	Labels             string
 	MaxGateways        string
 	Runtimes           string
-	// KeyedRuntimes lists the hosted runtime ids with a saved key file. The
+	// KeyedRuntimes lists the hosted runtime ids with a saved key. The
 	// page shows only that a key is saved, never the key.
-	// KeyedRuntimes 列出已保存 Key 文件的托管运行时 id。页面只显示已保存，从不显示 Key。
+	// KeyedRuntimes 列出已保存 Key的托管运行时 id。页面只显示已保存，从不显示 Key。
 	KeyedRuntimes        []string
 	AutoDiscover         bool
 	AutoDiscoverInterval string
@@ -272,10 +271,7 @@ func newIndexHandler(logger *slog.Logger, configPath string, sources Sources) ht
 				keepFileOnlyRuntimeFields(cfg.Runtimes, saved)
 			}
 			values.KeyedRuntimes = keyedRuntimes(saved)
-			// Keys are written before the YAML that points at them, and
-			// replaced files are removed only after the YAML no longer does.
-			// 先写 Key 文件再写指向它的 YAML；被替换的文件等 YAML 不再指向它之后才删除。
-			if err := applyAPIKeys(configPath, cfg.Runtimes, r.PostForm); err != nil {
+			if err := applyAPIKeys(cfg.Runtimes, r.PostForm); err != nil {
 				logger.Error("API key not saved", slog.String("error_kind", "api_key_failed"))
 				values.ErrorKey = "a0114"
 				values.Error = values.Text.Format("a0083", map[string]any{"error": values.Text.Text(values.ErrorKey)})
@@ -288,7 +284,6 @@ func newIndexHandler(logger *slog.Logger, configPath string, sources Sources) ht
 				render(w, values)
 				return
 			}
-			removeUnusedKeyFiles(configPath, saved, cfg.Runtimes)
 			values.KeyedRuntimes = keyedRuntimes(cfg.Runtimes)
 			logger.Info("config saved", slog.String("config_path", configPath))
 			values.MessageKey = "a0084"
@@ -335,7 +330,6 @@ func formValuesFromConfig(cfg *agentconfig.Config) formValues {
 		KeyFile:              cfg.Gateway.KeyFile,
 		CAFile:               cfg.Gateway.CAFile,
 		BootstrapTokenFile:   cfg.Gateway.BootstrapTokenFile,
-		AllowedRuntimes:      strings.Join(cfg.Gateway.AllowedRuntimes, ", "),
 		AutoDiscover:         true,
 		AutoDiscoverInterval: cfg.AutoDiscoverInterval,
 		MetricsAddr:          agentconfig.DefaultMetricsAddr,
@@ -364,8 +358,8 @@ func formValuesFromConfig(cfg *agentconfig.Config) formValues {
 		if hasAccountDir(runtime.Kind(rc.Kind)) {
 			line = rc.ID + "," + rc.Kind + "," + rc.AccountDir
 		}
-		if runtime.Kind(rc.Kind).UsesProviderKey() && (rc.APIKeyEnv != "" || rc.Models != "") {
-			line += "," + rc.APIKeyEnv + "," + strings.Join(rc.Models.IDs(), " ")
+		if runtime.Kind(rc.Kind).UsesProviderKey() && rc.Models != "" {
+			line += "," + strings.Join(rc.Models.IDs(), " ")
 		}
 		if rc.Kind == string(runtime.KindClaudeCodeAgent) && rc.AgentMode != "" {
 			line += ",agent_mode=" + rc.AgentMode
@@ -392,7 +386,6 @@ func formValuesFromRequest(r *http.Request) formValues {
 		KeyFile:              r.FormValue("key_file"),
 		CAFile:               r.FormValue("ca_file"),
 		BootstrapTokenFile:   r.FormValue("bootstrap_token_file"),
-		AllowedRuntimes:      r.FormValue("allowed_runtimes"),
 		Labels:               r.FormValue("labels"),
 		MaxGateways:          r.FormValue("max_gateways"),
 		Runtimes:             r.FormValue("runtimes"),
@@ -405,7 +398,7 @@ func formValuesFromRequest(r *http.Request) formValues {
 
 // toConfig converts the form's string-shaped input into agentconfig.Config.
 // Every list/map field tolerates a malformed entry by dropping it, the same
-// restraint main.go's own -labels/-allowed-runtimes parsing already uses:
+// restraint main.go's own -labels parsing already uses:
 // a typo in one line should not cost the operator their whole saved
 // configuration.
 func (v formValues) toConfig() *agentconfig.Config {
@@ -422,7 +415,6 @@ func (v formValues) toConfig() *agentconfig.Config {
 			KeyFile:            strings.TrimSpace(v.KeyFile),
 			CAFile:             strings.TrimSpace(v.CAFile),
 			BootstrapTokenFile: strings.TrimSpace(v.BootstrapTokenFile),
-			AllowedRuntimes:    splitList(v.AllowedRuntimes, ","),
 			Labels:             parseLabels(v.Labels),
 			MaxGateways:        maxGateways,
 		},
@@ -448,15 +440,15 @@ func keepFileOnlyGatewayFields(next *agentconfig.GatewayConfig, saved agentconfi
 
 // keepFileOnlyRuntimeFields copies the runtime fields the form cannot show
 // (ReasoningParser, ProbeTimeout, ShareUpstreamConnections,
-// CacheStartupRequests, CLITelemetry, APIKey and APIKeyFile) from the saved file onto the matching
+// CacheStartupRequests, CLITelemetry, APIKey) from the saved file onto the matching
 // runtimes, matched by id and kind, so saving from the page never silently
-// drops them. APIKey and APIKeyFile are kept only while base_url is unchanged too: a
+// drops them. APIKey is kept only while base_url is unchanged too: a
 // saved key never follows its runtime to a different endpoint, so a new
 // endpoint needs the key entered again.
 //
 // keepFileOnlyRuntimeFields 把表单无法展示的运行时字段（ReasoningParser、
-// ProbeTimeout、ShareUpstreamConnections、CacheStartupRequests、CLITelemetry、APIKey 与 APIKeyFile）从已保存的文件复制到按 id 与 kind 匹配的运行时上，使从页面保存永远不会
-// 悄悄丢掉它们。APIKey 和 APIKeyFile 还要求 base_url 未变才保留：已保存的 Key 从不跟随运行时
+// ProbeTimeout、ShareUpstreamConnections、CacheStartupRequests、CLITelemetry、APIKey）从已保存的文件复制到按 id 与 kind 匹配的运行时上，使从页面保存永远不会
+// 悄悄丢掉它们。APIKey 还要求 base_url 未变才保留：已保存的 Key 从不跟随运行时
 // 换到另一个端点，换端点需要重新填写 Key。
 func keepFileOnlyRuntimeFields(next, saved []agentconfig.RuntimeConfig) {
 	for i := range next {
@@ -466,7 +458,7 @@ func keepFileOnlyRuntimeFields(next, saved []agentconfig.RuntimeConfig) {
 				for _, model := range next[i].Models.IDs() {
 					if alias, ok := old.ModelAliases[model]; ok {
 						if next[i].ModelAliases == nil {
-							next[i].ModelAliases = map[string]string{}
+							next[i].ModelAliases = map[string][]string{}
 						}
 						next[i].ModelAliases[model] = alias
 					}
@@ -478,7 +470,6 @@ func keepFileOnlyRuntimeFields(next, saved []agentconfig.RuntimeConfig) {
 				next[i].CLITelemetry = old.CLITelemetry
 				if old.BaseURL == next[i].BaseURL {
 					next[i].APIKey = old.APIKey
-					next[i].APIKeyFile = old.APIKeyFile
 				}
 				break
 			}
@@ -527,7 +518,7 @@ func parseLabels(s string) map[string]string {
 // parseRuntimes parses one declaration per line into
 // agentconfig.RuntimeConfig: "id,kind,base_url" for every kind, where
 // base_url is the rest of the line as before, and
-// "id,kind,base_url[,api_key_env[,models]]" for hosted kinds, models being
+// "id,kind,base_url[,models]" for hosted kinds, models being
 // space-separated. Codex and Claude Code, which have no base_url, use the
 // same slot for their account directory: "id,kind,account_dir". A line missing a required field is dropped rather than
 // failing the whole save. CLI runtimes have no base_url; hosted providers
@@ -535,7 +526,7 @@ func parseLabels(s string) map[string]string {
 // kinds, which have none.
 //
 // parseRuntimes 每行解析一条声明：所有种类都是 "id,kind,base_url"，base_url 与
-// 以往一样取该行剩余部分；托管种类为 "id,kind,base_url[,api_key_env[,models]]"，
+// 以往一样取该行剩余部分；托管种类为 "id,kind,base_url[,models]"，
 // models 以空格分隔。没有 base_url 的 Codex 与 Claude Code 用同一列填写账户目录：
 // "id,kind,account_dir"。缺失必填字段的行被略过，而不是让整次保存失败。CLI 运行时
 // 没有 base_url；托管供应商可留空以使用官方端点，但两种 compatible 没有官方端点，
@@ -563,9 +554,9 @@ func parseRuntimes(s string) []agentconfig.RuntimeConfig {
 			rest, rc.AgentMode, _ = strings.Cut(rest, ",agent_mode=")
 		}
 		if k.UsesProviderKey() {
-			fields := append(strings.SplitN(rest, ",", 3), "", "")
-			rc.BaseURL, rc.APIKeyEnv = strings.TrimSpace(fields[0]), strings.TrimSpace(fields[1])
-			rc.Models = agentconfig.ModelList(strings.Join(agentconfig.ModelList(fields[2]).IDs(), " "))
+			baseURL, models, _ := strings.Cut(rest, ",")
+			rc.BaseURL = strings.TrimSpace(baseURL)
+			rc.Models = agentconfig.ModelList(strings.Join(agentconfig.ModelList(models).IDs(), " "))
 		}
 		if id == "" || kind == "" || (rc.BaseURL == "" && !k.IsLocalCLI() && runtime.DefaultBaseURL(k) == "") {
 			continue

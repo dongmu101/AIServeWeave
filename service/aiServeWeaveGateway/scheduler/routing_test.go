@@ -96,6 +96,9 @@ func TestAliasIsRewrittenToTheRuntimeModel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Chat: %v", err)
 	}
+	if resp.Model != "qwen-coder" {
+		t.Errorf("response model = %q, want public alias", resp.Model)
+	}
 	if resp.Message.Content != "node-a served qwen3-coder:30b" {
 		t.Errorf("the node saw %q, want the alias rewritten to qwen3-coder:30b", resp.Message.Content)
 	}

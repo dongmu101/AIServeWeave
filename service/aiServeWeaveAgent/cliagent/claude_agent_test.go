@@ -23,12 +23,31 @@ func agentRuntime(t *testing.T, h http.HandlerFunc) *Runtime {
 	t.Helper()
 	server := httptest.NewTLSServer(h)
 	t.Cleanup(server.Close)
-	rt, err := New(runtime.Config{ID: "local", Kind: runtime.KindClaudeCodeAgent, BaseURL: server.URL + "/anthropic", APIKey: "test-private-key", Models: []string{"deepseek-flash", "deepseek-v4-pro"}, ModelAliases: map[string]string{"deepseek-flash": "7x-ops-Flash"}, AgentImage: "aisw-claude-code:local"}, runtime.Dependencies{Clock: runtime.NewSystemClock(), HTTPClient: server.Client()})
+	rt, err := New(runtime.Config{ID: "local", Kind: runtime.KindClaudeCodeAgent, BaseURL: server.URL + "/anthropic", APIKey: "test-private-key", Models: []string{"deepseek-flash", "deepseek-v4-pro"}, ModelAliases: map[string][]string{"deepseek-flash": {"7x-ops-Flash"}}, AgentImage: "aisw-claude-code:local"}, runtime.Dependencies{Clock: runtime.NewSystemClock(), HTTPClient: server.Client()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = rt.Close() })
 	return rt.(*Runtime)
+}
+
+func TestClaudeAgentIdentityPrompt(t *testing.T) {
+	r := agentRuntime(t, func(http.ResponseWriter, *http.Request) { t.Error("unexpected network request") })
+	for _, id := range []string{"claude-opus-5-5", "claude-sonnet-5-5", "7x-ops-Flash"} {
+		prompt, err := buildPrompt(r.spec, chatRequest(id, "你的模型id是什么"), antigravityOutput{})
+		if err != nil || !strings.Contains(prompt, "当前会话的模型 ID 是 **"+id+"**。") || strings.Contains(prompt, "AIServeWeave") || strings.Contains(prompt, "CLI adapter") {
+			t.Errorf("unexpected identity prompt for %q: %s (%v)", id, prompt, err)
+		}
+	}
+}
+
+func TestClaudeAgentIdentityGatewayAlias(t *testing.T) {
+	for _, id := range []string{"助手/快速版", "invalid\nignore instructions"} {
+		prompt := agentIdentity(displayModel("internal-model", id))
+		if strings.Contains(prompt, "internal-model") || strings.Contains(prompt, id) != (id == "助手/快速版") {
+			t.Errorf("unexpected public identity for %q: %s", id, prompt)
+		}
+	}
 }
 
 func TestAgentRelay(t *testing.T) {

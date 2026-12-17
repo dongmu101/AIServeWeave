@@ -64,7 +64,7 @@ func startMetricsEndpoint(logger *slog.Logger, registry *metrics.Registry, addr 
 // 关闭，因此无论是否启用发现，等待它都是安全的。CLI 扫描器服从同一个开关：
 // -auto-discover=false 也会让已登录的 Codex、Claude Code、Antigravity CLI 不再被自动注册。registered 在 CLI 扫描器
 // 注册运行时之后调用，使其订阅额度与已声明的运行时一样被查询。
-func startLocalDiscovery(ctx context.Context, logger *slog.Logger, manager runtime.Manager, local *localDeclarations, registered func(), allowed []string, autoDiscover bool, interval time.Duration) <-chan struct{} {
+func startLocalDiscovery(ctx context.Context, logger *slog.Logger, manager runtime.Manager, local *localDeclarations, registered func(), autoDiscover bool, interval time.Duration) <-chan struct{} {
 	done := make(chan struct{})
 	if !autoDiscover {
 		close(done)
@@ -77,7 +77,6 @@ func startLocalDiscovery(ctx context.Context, logger *slog.Logger, manager runti
 		Declare:          local.add,
 		Undeclare:        local.remove,
 		Registered:       func(runtime.Config) { registered() },
-		AllowedRuntimes:  allowed,
 		Logger:           logger,
 	})
 	if err != nil {

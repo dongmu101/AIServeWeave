@@ -26,7 +26,7 @@ import (
 // initializeDeployment 仅首次创建部署配置，不替换现有状态。
 func initializeDeployment(path string, opts *tunnelOptions) error {
 	cfg := &agentconfig.Config{Gateway: agentconfig.GatewayConfig{
-		Endpoints: opts.seeds(), Registry: opts.registry, NodeID: opts.nodeID, CertFile: opts.certFile, KeyFile: opts.keyFile, CAFile: opts.caFile, BootstrapTokenFile: opts.bootstrapToken, AllowedRuntimes: opts.runtimeIDs(), Labels: opts.nodeLabels(), MaxGateways: opts.maxGateways,
+		Endpoints: opts.seeds(), Registry: opts.registry, NodeID: opts.nodeID, CertFile: opts.certFile, KeyFile: opts.keyFile, CAFile: opts.caFile, BootstrapTokenFile: opts.bootstrapToken, Labels: opts.nodeLabels(), MaxGateways: opts.maxGateways,
 		DirectFallback: opts.directFallback, DirectInterface: opts.directInterface, DirectDNS: opts.directDNSServers()}}
 	if err := validateDeployment(cfg); err != nil {
 		return err
@@ -98,24 +98,10 @@ func validateDeployment(cfg *agentconfig.Config) error {
 		}
 		seen[declared.ID] = true
 		if declared.Kind == runtime.KindClaudeCodeAgent && declared.AgentMode == runtime.AgentModeNative && declared.APIKey == "" {
-			return errors.New("native Claude Code requires a local API key or matching DeepSeek credentials in the service environment or Claude settings.json")
+			return errors.New("native Claude Code requires api_key in agent.yaml")
 		}
 		if err := declared.Normalize().Validate(); err != nil {
 			return errors.New("invalid runtime declaration; review local runtime settings")
-		}
-	}
-	for _, declared := range cfg.Runtimes {
-		if declared.APIKeyFile == "" || !runtime.Kind(declared.Kind).UsesProviderKey() {
-			continue
-		}
-		// A key file must be private and readable; startup would otherwise
-		// run with an empty key. / Key 文件必须私有且可读，否则启动后 Key 为空。
-		path := expandHome(declared.APIKeyFile)
-		if err := localstate.CheckPrivate(path, false); err != nil {
-			return errors.New("API key file is missing or not private; review local runtime settings")
-		}
-		if _, err := agentconfig.ReadAPIKeyFile(path); err != nil {
-			return errors.New("API key file is unreadable; review local runtime settings")
 		}
 	}
 	if cfg.MetricsAddr != nil && *cfg.MetricsAddr != "" {

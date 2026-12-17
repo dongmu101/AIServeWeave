@@ -29,34 +29,6 @@ func TestVSCodeEnvironment(t *testing.T) {
 	}
 }
 
-// The agent's own wiring has one decision worth testing on its own: how the
-// tunnel flags turn into a runtime allowlist. Getting this wrong widens the
-// last line of defence against a compromised gateway, so an empty result and
-// a populated one must both be unambiguous.
-func TestTunnelOptionsRuntimeIDs(t *testing.T) {
-	tests := []struct {
-		name  string
-		value string
-		want  []string
-	}{
-		{name: "no narrowing configured", value: "", want: nil},
-		{name: "a single id", value: "ollama-local", want: []string{"ollama-local"}},
-		{name: "several ids", value: "ollama-local,comfy-1", want: []string{"ollama-local", "comfy-1"}},
-		{name: "surrounding spaces are trimmed", value: " ollama-local , comfy-1 ", want: []string{"ollama-local", "comfy-1"}},
-		{name: "empty entries are dropped", value: ",ollama-local,,", want: []string{"ollama-local"}},
-		{name: "only separators is no narrowing", value: " , , ", want: nil},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			opts := &tunnelOptions{allowedRuntimes: tt.value}
-			if got := opts.runtimeIDs(); !slices.Equal(got, tt.want) {
-				t.Errorf("runtimeIDs(%q) = %v, want %v", tt.value, got, tt.want)
-			}
-		})
-	}
-}
-
 // The seed list only has to contain one reachable replica, so parsing it
 // leniently matters: a stray comma must not cost the operator a tunnel.
 func TestTunnelOptionsSeeds(t *testing.T) {
@@ -539,12 +511,11 @@ func TestAPIMartRegistryDiscovery(t *testing.T) {
 }
 
 func TestClaudeCodeAgentLocalPolicy(t *testing.T) {
-	t.Setenv("AISW_TEST_UPSTREAM", "fake-local-key")
 	local := runtimesFromConfig([]agentconfig.RuntimeConfig{{
-		ID: "local-agent", Kind: "claude_code_agent", APIKeyEnv: "AISW_TEST_UPSTREAM", Models: "deepseek-flash", ModelAliases: map[string]string{"deepseek-flash": "7x-ops-Flash"}, AgentImage: "custom:local", AgentMaxTurns: 4,
+		ID: "local-agent", Kind: "claude_code_agent", APIKey: "fake-local-key", Models: "deepseek-flash", ModelAliases: map[string][]string{"deepseek-flash": {"7x-ops-Flash"}}, AgentImage: "custom:local", AgentMaxTurns: 4,
 	}})
 	cfg := local[0].Normalize()
-	if cfg.ModelAliases["deepseek-flash"] != "7x-ops-Flash" || cfg.BaseURL != "https://api.deepseek.com/anthropic" || cfg.APIKey != "fake-local-key" || cfg.AgentMaxTurns != 4 || cfg.AgentImage != "custom:local" || cfg.MaxConcurrent != 8 || cfg.Validate() != nil {
+	if !slices.Equal(cfg.ModelAliases["deepseek-flash"], []string{"7x-ops-Flash"}) || cfg.BaseURL != "https://api.deepseek.com/anthropic" || cfg.APIKey != "fake-local-key" || cfg.AgentMaxTurns != 4 || cfg.AgentImage != "custom:local" || cfg.MaxConcurrent != 8 || cfg.Validate() != nil {
 		t.Fatal("invalid local defaults")
 	}
 	deps := newDependencies(slog.New(slog.DiscardHandler), metrics.New())
@@ -599,36 +570,27 @@ func TestInlineKeyDeployment(t *testing.T) {
 			t.Fatal("unexpected key source")
 		}
 	}
-	t.Setenv("AISW_TEST_KEY", "from-env")
-	rc.APIKeyEnv = "AISW_TEST_KEY"
 	check("sk-MixedCase-test")
-	rc.APIKeyFile = filepath.Join(dir, "key")
-	check("")
-	if err := agentconfig.WriteAPIKeyFile(rc.APIKeyFile, "from-file"); err != nil {
-		t.Fatal(err)
-	}
-	check("from-file")
-	rc.APIKeyFile = ""
 	rc.Kind = "deepseek"
 	check("sk-MixedCase-test")
 	rc.Kind = "claude"
 	check("")
 	rc.Kind = "deepseek"
 	rc.APIKey = ""
-	check("from-env")
+	check("")
 }
 
 func TestNativeClaudeConfig(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", dir)
-	for _, k := range []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "AISW_MISSING"} {
+	for _, k := range []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"} {
 		t.Setenv(k, "")
 	}
 	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"env":{"ANTHROPIC_BASE_URL":"https://api.deepseek.com/anthropic/","ANTHROPIC_AUTH_TOKEN":"settings-key"},"hooks":{}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "agent.yaml")
-	if err := os.WriteFile(path, []byte("runtimes:\n  - id: deepseek-agent\n    kind: claude_code_agent\n    agent_mode: native\n    models: [deepseek-flash]\n    model_aliases: {deepseek-flash: 7x-ops-Flash}\n"), 0600); err != nil {
+	if err := os.WriteFile(path, []byte("runtimes:\n  - id: deepseek-agent\n    kind: claude_code_agent\n    agent_mode: native\n    api_key: yaml-key\n    models: [deepseek-flash]\n    model_aliases: {deepseek-flash: 7x-ops-Flash}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := agentconfig.Load(path)
@@ -636,35 +598,13 @@ func TestNativeClaudeConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	resolve := func() runtime.Config { return runtimesFromConfig(cfg.Runtimes)[0].Normalize() }
-	if c := resolve(); c.AgentMode != "native" || c.APIKey != "settings-key" || c.Validate() != nil || c.ModelAliases["deepseek-flash"] != "7x-ops-Flash" {
-		t.Fatal("native YAML or CLI settings not resolved")
+	if c := resolve(); c.AgentMode != "native" || c.APIKey != "yaml-key" || c.Validate() != nil || !slices.Equal(c.ModelAliases["deepseek-flash"], []string{"7x-ops-Flash"}) {
+		t.Fatal("native YAML not resolved")
 	}
-	rc := &cfg.Runtimes[0]
-	rc.BaseURL = "https://other.example/anthropic"
-	if resolve().APIKey != "" {
-		t.Fatal("forwarded key to different endpoint")
-	}
-	rc.BaseURL = ""
-	t.Setenv("ANTHROPIC_API_KEY", "environment-key")
-	if resolve().APIKey == "environment-key" {
-		t.Fatal("used unbound Anthropic key")
-	}
+	cfg.Runtimes[0].APIKey = ""
 	t.Setenv("ANTHROPIC_BASE_URL", "https://api.deepseek.com/anthropic")
-	if resolve().APIKey != "environment-key" {
-		t.Fatal("matching environment credentials ignored")
-	}
-	rc.APIKeyEnv = "AISW_MISSING"
+	t.Setenv("ANTHROPIC_API_KEY", "environment-key")
 	if resolve().APIKey != "" {
-		t.Fatal("overrode explicit missing credential")
-	}
-	rc.APIKeyEnv = ""
-	rc.APIKey = "inline"
-	if resolve().APIKey != "inline" {
-		t.Fatal("inline key ignored")
-	}
-	rc.APIKey = ""
-	rc.AgentMode = ""
-	if resolve().APIKey != "" {
-		t.Fatal("Docker inherited local CLI key")
+		t.Fatal("unexpected external credential")
 	}
 }

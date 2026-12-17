@@ -33,7 +33,7 @@ class ServiceTests(unittest.TestCase):
         result = self.run_functions('config=/agent.yaml\njournalctl() { cat; }\nexplain_failure\n', log)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('the Agent reports: ' + error + '\n', result.stderr)
-        self.assertIn('settings.json', result.stderr)
+        self.assertIn('set api_key for the corresponding runtime in /agent.yaml', result.stderr)
         self.assertNotIn('unrelated', result.stderr)
 
     def test_linux_check_uses_service_environment_and_propagates_failure(self):
@@ -48,8 +48,9 @@ echo switched
         self.assertEqual(result.returncode, 2, result.stderr)
         args = result.stdout.splitlines()
         for arg in ('--uid=node', '--working-directory=/var/lib/7x-agent', '--setenv=HOME=/home/node',
-                    '--setenv=PATH=/custom/bin', '--property=EnvironmentFile=-/etc/7x-agent/agent.env', '--wait'):
+                    '--setenv=PATH=/custom/bin', '--wait'):
             self.assertIn(arg, args)
+        self.assertNotIn('EnvironmentFile=', result.stdout)
         self.assertNotIn('terminal-only', result.stdout)
         self.assertEqual(args[-4:], ['/candidate', '-config', '/var/lib/7x-agent/agent.yaml', '-check-config'])
 
@@ -119,6 +120,7 @@ class DeploymentTests(unittest.TestCase):
             if self.goos == 'darwin':
                 return Path(plistlib.loads((self.root/'7x-agent.plist').read_bytes())['ProgramArguments'][0])
             unit = (self.root/'7x-agent.service').read_text()
+            self.assertNotIn("EnvironmentFile=", unit)
             return Path(unit.split('ExecStart="', 1)[1].split('"', 1)[0])
         self.assertEqual(launch_path(), first)
         # Only staged, never executed. A distinct payload must select a different name.

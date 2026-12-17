@@ -15,7 +15,7 @@
 新版安装器、Gateway 和发布包统一使用 `7x-agent_<版本>_<系统>_<架构>`，Windows 另加 `.exe`。请使用同一版本的脚本、二进制和校验清单。新版不会自动移动旧目录，直接执行升级也不会搜索旧路径。
 
 1. 备份配置、身份目录和环境文件，用旧版维护脚本执行 `uninstall`，确认旧服务已退出。该命令保留配置和身份。
-2. 保持原账户、文件权限和所有权，将状态目录复制到下文对应系统的新位置。Ubuntu 还需迁移 `service-user`、`cli-path` 和 `/etc/7x-agent/agent.env`，macOS 需迁移 `cli-path` 和 `environment.json`。目标已有配置或证书时先核对节点身份，避免覆盖。
+2. 保持原账户、文件权限和所有权，将状态目录复制到下文对应系统的新位置。Ubuntu 还需迁移 `service-user` 和 `cli-path`，macOS 需迁移 `cli-path` 和 `environment.json`。目标已有配置或证书时先核对节点身份，避免覆盖。
 3. 更新 `agent.yaml` 中指向旧目录的绝对路径，尤其是 CA、证书和私钥。用新版维护脚本执行 `upgrade`，确认节点上线后再处理旧目录。旧命名的发布包只能用旧版脚本回退。
 
 ## Claude Code 长工具链 400 修复
@@ -111,12 +111,12 @@ arm64 使用对应文件。在线安装将 `--file ... --checksums ...` 换成 `
 
 - 版本二进制：`/usr/local/lib/7x-agent/releases/<version>/`；稳定入口：`/usr/local/bin/7x-agent`。
 - 可写配置：`/var/lib/7x-agent/agent.yaml`；身份：该目录下 `identity/`。普通服务账户必须能创建和替换文件；身份 0600、目录 0700。
-- 服务环境：`/etc/7x-agent/agent.env`，root:root 0600，systemd EnvironmentFile 语法。HOME、PATH 已显式设置。按需添加托管 API 环境变量，不把密钥写入命令行或工单。
-- 本版脚本在切换版本前通过 `systemd-run` 执行 `-check-config`，使用服务账户、工作目录、HOME、PATH 和上述环境文件。SSH 临时导出的 Key 无法供后台服务使用。校验失败会保留运行中的旧版本。直接在终端运行 `-check-config` 仍使用当前进程环境。
-- CLI 以 `--user` 对应账户登录；nvm/asdf 等非标准安装目录须显式加入 `--path`。后续修改 `/usr/local/lib/7x-agent/cli-path` 后重新 install/upgrade，或在 agent.env 覆盖 PATH。不依赖 shell profile。脚本不读取、复制或清理 CLI 登录。
+- 模型凭据只读 `agent.yaml` 中对应运行时的 `api_key`。此前通过环境变量或 Claude 设置提供 Key 的节点，请在升级前确认上游地址，将 Key 填入对应运行时，配置与备份权限设为 `0600`。安装器不会自动导入或删除旧环境文件。宿主机模式缺少 Key 时，升级校验会在停服前退出。
+- 切换版本前，脚本通过 `systemd-run` 使用服务账户、工作目录、HOME 和 PATH 执行 `-check-config`。直接在终端运行该命令时使用当前进程环境。
+- CLI 以 `--user` 对应账户登录；nvm/asdf 等非标准安装目录须显式加入 `--path`。后续修改 `/usr/local/lib/7x-agent/cli-path` 后重新 install/upgrade。不依赖 shell profile。脚本不读取、复制或清理 CLI 登录。
 - 日志：`journalctl -u 7x-agent -f`，容量由系统 journald 策略控制。
 
-若旧版脚本只显示 `declared runtime \`，可用 `journalctl -u 7x-agent.service -n 300 -o cat --no-pager | grep -F 'declared runtime' | tail -1` 查看完整原因。若出现 `claude_code_agent requires a local API key`，请按[宿主机模式凭据说明](../../service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#宿主机模式)配置服务可读的 Key。已切换版本的节点可直接执行 `sudo systemctl restart 7x-agent`，无需重新注册。
+若旧版脚本只显示 `declared runtime \`，可用 `journalctl -u 7x-agent.service -n 300 -o cat --no-pager | grep -F 'declared runtime' | tail -1` 查看完整原因。若出现 `claude_code_agent requires a local API key`，请按[宿主机模式凭据说明](../../service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#宿主机模式)在 `agent.yaml` 中配置对应运行时的 `api_key`。已切换版本的节点可直接执行 `sudo systemctl restart 7x-agent`，无需重新注册。
 
 ```bash
 sudo bash agent.sh status
@@ -142,7 +142,7 @@ bash agent.sh status
 
 程序和状态位于 `~/Library/Application Support/7x-agent`，服务定义为 `~/Library/LaunchAgents/7x-agent.plist`。服务定义使用 `ProcessType=Standard`：设为 `Background` 时 launchd 会对 Agent 及其拉起的 CLI 做后台 CPU 节流，每个 Claude 回合的 CLI 启动会从约 0.2 s 变慢到约 0.9 s。2026-11-30 之前安装的节点需要重新安装一次来刷新服务定义。默认捕获安装时 PATH；可用 `--path` 指定，并在安装根目录的 `cli-path` 调整后重新安装以刷新定义。日志在 `~/Library/Logs/7x-agent/agent.log`，每文件最多 10 MiB，保留当前文件和两个备份。`--root` 可指定其他当前用户安装目录；后续维护必须传同一根目录，一个用户只注册一个该名称的 LaunchAgent。
 
-打开本机 `http://127.0.0.1:8899`。`start/stop/status/reload` 与 Ubuntu 同名。HOME、CLI 登录、Keychain 和 account_dir 均属于当前用户；后台进程不会读取交互式 shell 启动文件。托管 API 等环境变量写入安装根目录的私有 `environment.json`（JSON 字符串键值对象，0600），然后 stop/start；不在 plist 或命令行保存密钥。托管 API Key 也可以直接在设置页面的「本地 AI」里填写，保存后热重载生效，不需要改 `environment.json` 或重启。
+打开本机 `http://127.0.0.1:8899`。HOME、CLI 登录、Keychain 和 account_dir 均属于当前用户。托管 API Key 在设置页「本地 AI」中填写，保存到 `agent.yaml` 后热重载生效。
 
 ## Windows
 
@@ -161,7 +161,7 @@ bash agent.sh status
 
 ARM64 主机选原生 arm64.exe；安装器按原生 OS 架构检查 PE，x64 PowerShell 仿真不会改变制品选择。安装路径默认为 `%LOCALAPPDATA%\7x-agent`，支持 `-Root` 指定本地 NTFS 路径；后续维护使用相同路径。ACL 仅授权当前用户、SYSTEM 和 Administrators；Agent 会检查身份文件 ACL，不以 Windows 的模拟 Unix mode 替代权限检查。拒绝网络目录、非 NTFS 和安装树上的重解析入口。
 
-计划任务名称含当前用户 SID；使用 InteractiveToken、最低权限、不保存密码、只在该用户登录后运行。明确设置无限执行时长、允许电池启动和持续运行、忽略重复实例、失败最多重试三次。任务运行私有 PowerShell 启动器并隐藏控制台，启动器复用 `environment.json` 的用户环境；此 JSON 可补充托管 API 环境变量，修改后重新 start。不得加入自动升级参数。脚本遵循本机执行策略；组织禁止脚本或计划任务时应按组织流程处理。
+计划任务名称含当前用户 SID；使用 InteractiveToken、最低权限、不保存密码、只在该用户登录后运行。明确设置无限执行时长、允许电池启动和持续运行、忽略重复实例、失败最多重试三次。任务运行私有 PowerShell 启动器并隐藏控制台，启动器复用 `environment.json` 的用户环境；托管 API Key 统一在本地设置页或 `agent.yaml` 中填写。不得加入自动升级参数。脚本遵循本机执行策略；组织禁止脚本或计划任务时应按组织流程处理。
 
 状态/停止/重载通过仅当前 SID 可用、拒绝远程连接的 named pipe，包含对端身份检查，不新增 TCP 控制端口。停止先确认 Agent 退出，随后才允许替换稳定 exe；CLI 在运行前加入 kill-on-close Job，关闭或崩溃回收后代。官方 `.exe` 可直接使用；常见 npm `.cmd` 包装器被解析为 Node 与已验证的 `node_modules` 脚本入口，不调用 cmd.exe。其他自定义包装器须改为受支持的绝对 exe 入口，不支持执行任意 shell 片段。
 

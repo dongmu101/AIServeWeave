@@ -215,17 +215,7 @@ type Spec struct {
 //
 // Config 控制 RunManifest 在一次调用里如何获取并校验每一个 Spec。
 type Config struct {
-	// Allowlist holds URL prefixes a Spec.SourceURL may match. An empty
-	// list rejects every pull — see
-	// docs/superpowers/specs/2026-09-17-p2-model-distribution-design.md 第
-	// 三节 for why this defaults to deny rather than mirroring
-	// tunnel.AllowedRuntimes's "empty allows everything".
-	//
-	// Allowlist 存放 Spec.SourceURL 可以匹配的 URL 前缀。空列表拒绝全部拉取
-	// ——为什么这里的默认方向是拒绝而不是照搬 tunnel.AllowedRuntimes 的
-	// 「空=放行」，见
-	// docs/superpowers/specs/2026-09-17-p2-model-distribution-design.md
-	// 第三节。
+	// Allowlist holds URL prefixes a Spec.SourceURL may match. Empty rejects all pulls.
 	Allowlist []string
 
 	// QuotaBytes bounds the total bytes this RunManifest call may write

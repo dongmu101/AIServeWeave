@@ -97,13 +97,12 @@ run_agent() {
     runuser -u "$service_user" -- env HOME="$user_home" PATH="$cli_path" "$@"
   else "$@"; fi
 }
-service_env=/etc/7x-agent/agent.env
 check_candidate() {
   if [ "$goos" = linux ]; then
-    # Let systemd read the same credentials as the service before stopping the old Agent.
-    # 停止旧 Agent 前，由 systemd 按后台服务的方式读取凭据，避免误用 SSH 环境。
+    # Check the candidate with the service account and working directory before stopping the old Agent.
+    # 停止旧 Agent 前，由 systemd 使用服务账户和工作目录校验新版本。
     systemd-run --quiet --wait --pipe --collect --uid="$service_user" --working-directory="$state" \
-      --setenv="HOME=$user_home" --setenv="PATH=$cli_path" --property="EnvironmentFile=-$service_env" \
+      --setenv="HOME=$user_home" --setenv="PATH=$cli_path" \
       -- "$candidate" -config "$config" -check-config </dev/null
   else
     run_agent "$candidate" -config "$config" -check-config
@@ -172,8 +171,8 @@ explain_failure() {
   fi
   echo "agent deployment: the Agent reports: $err" >&2
   case "$err" in
-    *"claude_code_agent requires a local API key"*)
-      hint="check api_key_file in $config or, for native DeepSeek, the service account's Claude settings.json and environment";;
+    *"claude_code_agent requires a local API key"*|*"native Claude Code requires api_key"*)
+      hint="verify the upstream URL and set api_key for the corresponding runtime in $config";;
     *Unauthenticated*|*"invalid or expired"*)
       hint="the one-time enrollment token is invalid or expired. Generate a new install code on the platform and run the installer again; it replaces this unfinished install";;
     *"pending operator approval"*) hint="an operator must approve this node on the platform; the Agent keeps retrying";;
@@ -334,7 +333,6 @@ if [ "$goos" = linux ];then
     # systemd 不会对 WorkingDirectory 去引号：带引号的路径会被判为非绝对路径。
     printf 'WorkingDirectory=%s\n' "${state//%/%%}"
     printf 'Environment=%s %s\n' "$(systemd_value "HOME=$user_home")" "$(systemd_value "PATH=$cli_path")"
-    echo "EnvironmentFile=-$service_env"
     printf 'ExecStart=%s -config %s\n' "$(systemd_value "$service_binary")" "$(systemd_value "$config")"
     printf 'ExecReload=%s -config %s -control reload\n' "$(systemd_value "$entry")" "$(systemd_value "$config")"
     # mixed: a stop signals the Agent only; CLIs serving in-flight requests keep running until it has drained.
@@ -361,8 +359,6 @@ ln -s "$release_dir/$asset" "$work/next"
 mv -f "$work/next" "$entry"
 if ! $stage;then
   if [ "$goos" = linux ];then
-    mkdir -p /etc/7x-agent;chmod 700 /etc/7x-agent
-    if [ ! -f "$service_env" ];then install -m 600 /dev/null "$service_env";fi
     install -m 644 "$unit" /etc/systemd/system/7x-agent.service
     systemctl daemon-reload;systemctl enable 7x-agent.service
   else

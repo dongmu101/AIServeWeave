@@ -169,6 +169,9 @@ func (req ChatRequest) ClaudeAgentDirect() bool {
 	return false
 }
 
+// MaxCLIModels limits the published catalogue after expanding model aliases.
+const MaxCLIModels = 256
+
 // ClaudeAgentModels builds the advertised catalogue and its inverse together.
 // 别名按原样发布。未指定别名的模型保留原来的 -agent 后缀。
 func (c Config) ClaudeAgentModels() ([]string, map[string]string, error) {
@@ -176,20 +179,28 @@ func (c Config) ClaudeAgentModels() ([]string, map[string]string, error) {
 	upstreams := make(map[string]string, len(c.Models))
 	matched := 0
 	for _, model := range c.Models {
-		id, ok := c.ModelAliases[model]
+		names, ok := c.ModelAliases[model]
 		if ok {
 			matched++
 		} else {
-			id = model + "-agent"
+			names = []string{model + "-agent"}
 		}
-		if !cliModelID.MatchString(model) || !cliModelID.MatchString(id) || strings.EqualFold(id, "default") {
-			return nil, nil, fmt.Errorf("invalid claude_code_agent model or model_aliases entry for %q", model)
+		if !cliModelID.MatchString(model) || len(names) == 0 {
+			return nil, nil, fmt.Errorf("invalid claude_code_agent model or empty alias list for %q", model)
 		}
-		if _, exists := upstreams[id]; exists {
-			return nil, nil, fmt.Errorf("model_aliases: duplicate public model ID %q", id)
+		if len(names) > MaxCLIModels-len(ids) {
+			return nil, nil, fmt.Errorf("claude_code_agent supports at most %d public model IDs", MaxCLIModels)
 		}
-		ids = append(ids, id)
-		upstreams[id] = model
+		for _, id := range names {
+			if !cliModelID.MatchString(id) || strings.EqualFold(id, "default") {
+				return nil, nil, fmt.Errorf("invalid model_aliases entry for %q", model)
+			}
+			if _, exists := upstreams[id]; exists {
+				return nil, nil, fmt.Errorf("model_aliases: duplicate public model ID %q", id)
+			}
+			ids = append(ids, id)
+			upstreams[id] = model
+		}
 	}
 	if matched != len(c.ModelAliases) {
 		return nil, nil, fmt.Errorf("model_aliases keys must be declared in models")
@@ -260,7 +271,7 @@ func (c Config) Validate() error {
 		if _, _, err := c.ClaudeAgentModels(); err != nil {
 			problems = append(problems, err.Error())
 		}
-		if c.AgentMaxTurns < 1 || c.AgentMaxTurns > 64 || len(c.Models) == 0 || len(c.Models) > 256 {
+		if c.AgentMaxTurns < 1 || c.AgentMaxTurns > 64 || len(c.Models) == 0 || len(c.Models) > MaxCLIModels {
 			problems = append(problems, "claude_code_agent requires 1-256 models and agent_max_turns in [1,64]")
 		}
 		if c.MaxConcurrent < 1 || c.RequestTimeout <= 0 || c.StreamIdleTimeout <= 0 {

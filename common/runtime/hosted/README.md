@@ -40,20 +40,20 @@ Key 以 `Authorization: Bearer` 发送。重定向一律不跟随，以 `protoco
 runtimes:
   - id: openai
     kind: openai
-    api_key_env: AISW_OPENAI_KEY     # 只存环境变量名
+    api_key: "sk-REPLACE-ME"
   - id: deepseek
     kind: deepseek
-    api_key_file: /etc/aisw/keys/deepseek.key   # 私有文件路径，优先于 api_key_env
+    api_key: "sk-REPLACE-ME"
   - id: my-gateway
     kind: openai_compatible
     base_url: https://llm.example.com/v1
-    api_key_env: MY_GATEWAY_KEY
+    api_key: "sk-REPLACE-ME"
     models: qwen3-coder glm-4.6      # 可选，空格或逗号分隔
 ```
 
 ### Key 只留在 Agent 本机
 
-Agent 启动和运行时重新加载时，按 `api_key_file` > `api_key` > `api_key_env` 选择凭据。指定文件后读取失败不会回退。可直接在私有 YAML 中写 `api_key: "sk-REPLACE-ME"`，配置和备份应限制为 `0600`。本地设置页不回显 Key，重新输入时改存到配置目录下的 `keys/<id>.key`（0600），并移除原来的明文值。本地声明的 Key 不经过隧道。这三种凭据来源也适用于 `claude_code_agent`。
+托管 API 和 `claude_code_agent` 只读取本机 YAML 的 `api_key`。本地设置页将输入的 Key 以明文保存在本机私有 YAML 中，页面不回显 Key，Key 不经过隧道。配置和备份应限制为 `0600`。
 
 建议给这些变量起 Agent 专用的名字（例如 `AISW_OPENAI_KEY`），不要直接用 `OPENAI_API_KEY`：本机 CLI 中的 OpenCode 与 Pi 会透传所有 `*_API_KEY` 变量，用通用名字会让它们也拿到这把 Key。
 
@@ -71,7 +71,7 @@ Gateway 下发同一个 ID 时，`base_url` 必须与本地声明指向同一地
 
 - **Key 不以明文过隧道。** 控制面把该节点全部远程运行时整份打包（`common/remoteprovider.Bundle`），用 HPKE（DHKEM(P-256, HKDF-SHA256) + HKDF-SHA256 + AES-256-GCM）封装给节点证书公钥；`info` 绑定 node_id 与版本号。公钥由 Gateway 从 mTLS 对端证书取得，控制面只在它的指纹与 Registry 记录一致时才封装，因此 Gateway 报告的公钥不可伪造，Gateway 也读不到、改不了内容。
 - **托管 API 不需要节点本地开关。** 商户节点与平台节点的 Agent 都直接接受托管 API 的下发（2026-11-02 起取消了 `remote_providers` 开关，旧配置里的这一项会被忽略）。能下发到哪台节点由控制面按 node_id 归属控制：商户只能写自己的 `tnode.` 节点，平台运维只能写平台节点。仍带开关的旧版 Agent 会回报 `disabled`，升级后即可接收。
-- **与本地声明隔离。** 远程 ID 必须以 `remote-` 开头；与本地声明同 ID 时本地胜出，远程项回报 `conflict`。远程运行时同样受 `allowed_runtimes` 约束。端点必须是 https，且不能是回环、私网或链路本地地址字面量（解析到私网的主机名无法在这里拦截）。
+- **与本地声明隔离。** 远程 ID 必须以 `remote-` 开头；与本地声明同 ID 时本地胜出，远程项回报 `conflict`。端点必须是 https，且不能是回环、私网或链路本地地址字面量（解析到私网的主机名无法在这里拦截）。
 - **整份、带版本。** 每次变更都发送整份列表，版本单调递增：同版本（多个副本各转发一份）不重复应用，更低版本回报 `stale`，空列表移除全部远程运行时。证书续期换了密钥后旧密文打不开，Agent 回报 `open_failed`，控制面对账时用新公钥重发。
 
 ### 本机 CLI 与本地推理服务

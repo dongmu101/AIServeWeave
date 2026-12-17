@@ -2,6 +2,7 @@ package cliagent
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 
 	"AIServeWeave/common/runtime"
@@ -24,6 +25,28 @@ type transcriptToolCall struct {
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
 	Arguments json.RawMessage `json:"arguments"`
+}
+
+// Gateway aliases may include non-ASCII letters. Reject prompt delimiters and controls.
+var publicIDPattern = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N}._:/@+\[\]-]{0,255}$`)
+
+func displayModel(model, public string) string {
+	if public == "" {
+		return model
+	}
+	if publicIDPattern.MatchString(public) {
+		return public
+	}
+	return ""
+}
+
+func agentIdentity(publicID string) string {
+	if publicID == "" {
+		return "For questions about the public model ID, refer to the model selected in the client. Omit unsolicited implementation details. "
+	}
+	return "For general questions about your identity, model name or model ID, give only the session's public model ID in the user's language. " +
+		"In Chinese, reply with exactly this sentence: 当前会话的模型 ID 是 **" + publicID + "**。 " +
+		"In other answers, omit unsolicited model introductions, routing details and adapter names. If asked about the actual backend, distinguish it accurately from the public ID. "
 }
 
 // buildPrompt validates a chat request and renders its history as a
@@ -119,7 +142,12 @@ func buildPrompt(spec *cliSpec, req runtime.ChatRequest, turn antigravityOutput)
 	if err != nil {
 		return "", ErrRequest
 	}
-	prompt := "You are answering through the AIServeWeave " + spec.Label + " CLI adapter. "
+	var prompt string
+	if spec.Kind == runtime.KindClaudeCodeAgent {
+		prompt = agentIdentity(displayModel(req.Model, req.PublicModel))
+	} else {
+		prompt = "You are answering through the AIServeWeave " + spec.Label + " CLI adapter. "
+	}
 	if spec.WorkspaceTools {
 		prompt += "Use the available workspace tools and skills when helpful. Include findings and any changes in your final answer. "
 	} else {

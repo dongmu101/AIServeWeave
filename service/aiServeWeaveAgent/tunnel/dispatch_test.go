@@ -23,7 +23,7 @@ import (
 // The dispatcher tests exercise tunnel.Dispatcher directly rather than
 // through a slot: the slot's frame loop already has its own tests, and going
 // straight at the Handler keeps each assertion about one decision — the
-// allowlist, the deadline, the quota, the payload contract.
+// runtime lookup, the deadline, the quota, the payload contract.
 
 const (
 	testRuntimeID = "ollama-local"
@@ -81,10 +81,9 @@ func newDispatchFixture(t *testing.T, mutate func(*tunnel.DispatchConfig)) *disp
 		clock: tunneltest.NewClock(tunnelNow),
 	}
 	cfg := tunnel.DispatchConfig{
-		Manager:         f.mgr,
-		AllowedRuntimes: []string{testRuntimeID},
-		Clock:           f.clock,
-		Logger:          slog.New(slog.DiscardHandler),
+		Manager: f.mgr,
+		Clock:   f.clock,
+		Logger:  slog.New(slog.DiscardHandler),
 	}
 	if mutate != nil {
 		mutate(&cfg)
@@ -184,28 +183,6 @@ func mustMarshal[T any](t *testing.T, marshal func(T) ([]byte, error), v T) []by
 // Gating
 // -----------------------------------------------------------------------
 
-func TestDispatchRefusesARuntimeOutsideTheAllowlist(t *testing.T) {
-	f := newDispatchFixture(t, func(cfg *tunnel.DispatchConfig) {
-		cfg.AllowedRuntimes = []string{"some-other-runtime"}
-	})
-
-	// The Manager holds the instance: only the allowlist stands between the
-	// replica and it, which is exactly the case the last line of defence is
-	// for.
-	called := false
-	rt := f.inference(0)
-	rt.ListModelsFunc = func(context.Context) ([]runtime.Model, error) {
-		called = true
-		return nil, nil
-	}
-
-	_, err := f.dispatch(tunnelv1.Operation_OPERATION_LIST_MODELS, nil, nil)
-	wantCode(t, err, runtime.ErrorInvalidConfig)
-	if called {
-		t.Error("a runtime outside the allowlist was called anyway")
-	}
-}
-
 func TestDispatchRefusesAnUnknownRuntime(t *testing.T) {
 	f := newDispatchFixture(t, nil)
 
@@ -217,11 +194,7 @@ func TestDispatchRefusesAnUnknownRuntime(t *testing.T) {
 }
 
 func TestDispatchRefusesAnEmptyRuntimeID(t *testing.T) {
-	f := newDispatchFixture(t, func(cfg *tunnel.DispatchConfig) {
-		// An empty allowlist means "no local narrowing", which must still not
-		// mean "any id at all, including none".
-		cfg.AllowedRuntimes = nil
-	})
+	f := newDispatchFixture(t, nil)
 	f.inference(0)
 
 	_, err := f.dispatch(tunnelv1.Operation_OPERATION_LIST_MODELS, nil, func(req *tunnel.Request) {
@@ -1286,9 +1259,8 @@ func TestDispatchServesOverASlotStream(t *testing.T) {
 	mgr.SetRuntime(testRuntimeID, backend)
 
 	dispatcher, err := tunnel.NewDispatcher(tunnel.DispatchConfig{
-		Manager:         mgr,
-		AllowedRuntimes: []string{testRuntimeID},
-		Logger:          slog.New(slog.DiscardHandler),
+		Manager: mgr,
+		Logger:  slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
 		t.Fatalf("NewDispatcher: %v", err)
@@ -1347,15 +1319,11 @@ func TestDispatchServesOverASlotStream(t *testing.T) {
 	f.expectReady(c)
 }
 
-func TestDispatchRefusesAForbiddenRuntimeOverASlotStream(t *testing.T) {
+func TestDispatchPicksUpNewRuntimeOverExistingSlot(t *testing.T) {
 	mgr := tunneltest.NewManager()
-	mgr.SetRuntime("internal-only", &tunneltest.InferenceRuntime{
-		BaseRuntime: tunneltest.BaseRuntime{Desc: runtime.Descriptor{ID: "internal-only"}}})
-
 	dispatcher, err := tunnel.NewDispatcher(tunnel.DispatchConfig{
-		Manager:         mgr,
-		AllowedRuntimes: []string{testRuntimeID},
-		Logger:          slog.New(slog.DiscardHandler),
+		Manager: mgr,
+		Logger:  slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
 		t.Fatalf("NewDispatcher: %v", err)
@@ -1368,8 +1336,6 @@ func TestDispatchRefusesAForbiddenRuntimeOverASlotStream(t *testing.T) {
 	f.start()
 	c := f.acceptSlots(1)[0]
 
-	// The control plane may hand the Manager whatever it likes; the allowlist
-	// still decides what a dispatched frame can reach.
 	f.sendFrame(c, &tunnelv1.GatewayFrame{
 		RequestId: "req-1",
 		Body: &tunnelv1.GatewayFrame_Headers{Headers: &tunnelv1.RequestHeaders{
@@ -1382,7 +1348,22 @@ func TestDispatchRefusesAForbiddenRuntimeOverASlotStream(t *testing.T) {
 	if got := end.GetError().GetCode(); got != string(runtime.ErrorInvalidConfig) {
 		t.Errorf("ResponseEnd code = %q, want %q", got, runtime.ErrorInvalidConfig)
 	}
-	// A refused request costs no slot.
+	// The same slot can reach a newly registered runtime without reconnecting.
+	f.expectReady(c)
+	mgr.SetRuntime("internal-only", &tunneltest.InferenceRuntime{
+		BaseRuntime:    tunneltest.BaseRuntime{Desc: runtime.Descriptor{ID: "internal-only", Kind: runtime.KindOllama}},
+		ListModelsFunc: func(context.Context) ([]runtime.Model, error) { return []runtime.Model{{ID: "demo"}}, nil },
+	})
+	f.sendFrame(c, &tunnelv1.GatewayFrame{
+		RequestId: "req-2",
+		Body: &tunnelv1.GatewayFrame_Headers{Headers: &tunnelv1.RequestHeaders{
+			RuntimeId: "internal-only", Operation: tunnelv1.Operation_OPERATION_LIST_MODELS,
+		}},
+	})
+	end, _ = f.expectEnd(c, "req-2")
+	if end.GetError() != nil {
+		t.Fatalf("registered runtime rejected: %v", end.GetError())
+	}
 	f.expectReady(c)
 }
 

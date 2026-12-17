@@ -41,16 +41,14 @@ type fixture struct {
 	declared  map[string]runtime.Config
 	lookups   int
 	lookupErr error
-	allowed   []string
 }
 
 func (f *fixture) scanner(t *testing.T) *Scanner {
 	t.Helper()
 	s, err := New(Config{
-		Manager:         f.manager,
-		Declare:         func(cfg runtime.Config) { f.declared[cfg.ID] = cfg },
-		Undeclare:       func(id string) { delete(f.declared, id) },
-		AllowedRuntimes: f.allowed,
+		Manager:   f.manager,
+		Declare:   func(cfg runtime.Config) { f.declared[cfg.ID] = cfg },
+		Undeclare: func(id string) { delete(f.declared, id) },
 		LookPath: func(file string) (string, error) {
 			if file != "codex" {
 				return "", errors.New("not found") // only Codex is installed here / 这里只装了 Codex
@@ -86,9 +84,6 @@ func TestScanOnce(t *testing.T) {
 		{name: "a claude runtime does not block codex", setup: func(f *fixture) {
 			f.manager.existing = []runtime.Snapshot{{Descriptor: runtime.Descriptor{ID: "claude-local", Kind: runtime.KindClaude}}}
 		}, wantAdded: 1, wantDeclared: true, wantLookups: 1},
-		{name: "allowlist without codex-local registers nothing", setup: func(f *fixture) { f.allowed = []string{"ollama-11434"} }, wantAdded: 0, wantLookups: 0},
-		{name: "allowlist with codex-local registers", setup: func(f *fixture) { f.allowed = []string{"ollama-11434", CodexID} }, wantAdded: 1, wantDeclared: true, wantLookups: 1},
-		{name: "empty allowlist means no narrowing", setup: func(f *fixture) { f.allowed = []string{} }, wantAdded: 1, wantDeclared: true, wantLookups: 1},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -171,14 +166,20 @@ func TestNewRequiresDependencies(t *testing.T) {
 	}
 }
 
+func claudeOnly(file string) (string, error) {
+	if file != "claude" {
+		return "", errors.New("not found")
+	}
+	return "/fixture/claude", nil
+}
+
 func TestDiscoveryKeepsRestrictedClaudeVisible(t *testing.T) {
 	f := newFixture()
 	scanner, err := New(Config{
 		Manager:          f.manager,
 		Declare:          func(cfg runtime.Config) { f.declared[cfg.ID] = cfg },
 		Undeclare:        func(id string) { delete(f.declared, id) },
-		AllowedRuntimes:  []string{ClaudeID},
-		LookPath:         func(string) (string, error) { return "/fixture/claude", nil },
+		LookPath:         claudeOnly,
 		ClaudeRestricted: func() bool { return true },
 	})
 	if err != nil {
@@ -199,12 +200,11 @@ func (c *scanClock) Now() time.Time { return c.now }
 
 func TestClaudeFailedLoginRetriesHourly(t *testing.T) {
 	f := newFixture()
-	f.allowed = []string{ClaudeID}
 	f.manager.addErr = errors.New("not logged in")
 	s := f.scanner(t)
 	clock := &scanClock{now: time.Now()}
 	s.cfg.Clock = clock
-	s.cfg.LookPath = func(file string) (string, error) { return file, nil }
+	s.cfg.LookPath = claudeOnly
 	s.scanOnce(t.Context())
 	f.manager.addErr = nil
 	clock.now = clock.now.Add(59 * time.Minute)

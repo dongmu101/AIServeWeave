@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"slices"
 	"strconv"
 	"time"
 
@@ -305,9 +304,6 @@ func (s *controlSession) sendHeartbeat() error {
 		InflightRequests: int32(c.inFlight()),
 	}
 	for id := range s.reported {
-		if !c.runtimeAllowed(id) {
-			continue
-		}
 		rt, ok := c.cfg.Manager.Get(id)
 		if !ok {
 			continue
@@ -725,7 +721,6 @@ func (s *controlSession) applyConfig(ctx context.Context, pb *tunnelv1.RuntimeCo
 
 	switch pb.GetAction() {
 	case tunnelv1.ConfigAction_CONFIG_ACTION_REMOVE:
-		// Removal names no address, so it needs no allowlist check.
 		if err := c.cfg.Manager.Remove(ctx, id); err != nil {
 			log.Error("control-plane runtime removal failed", slog.String("error", err.Error()))
 			return
@@ -737,11 +732,18 @@ func (s *controlSession) applyConfig(ctx context.Context, pb *tunnelv1.RuntimeCo
 		if cfg.ID == "" {
 			cfg.ID = id
 		}
-		if !c.runtimeAllowed(cfg.ID) {
-			// The last line of defence: a compromised Gateway must not be
-			// able to point this Agent at an address the operator never
-			// declared.
-			log.Error("refusing a control-plane runtime outside the local allowlist")
+		if cfg.ID == "" || (id != "" && cfg.ID != id) {
+			log.Error("invalid control-plane runtime ID")
+			return
+		}
+		// Configuration updates must not introduce a new upstream address.
+		if c.cfg.LocalRuntime == nil {
+			log.Error("local runtime declarations unavailable")
+			return
+		}
+		local, ok := c.cfg.LocalRuntime(cfg.ID)
+		if !ok || local.Kind != cfg.Kind || local.Normalize().BaseURL != cfg.Normalize().BaseURL {
+			log.Error("runtime does not match the local declaration")
 			return
 		}
 		if apiKeyRef != "" {
@@ -891,18 +893,6 @@ func (c *Client) inFlight() int {
 		return pool.InFlight()
 	}
 	return 0
-}
-
-// runtimeAllowed reports whether id is in the local allowlist. An empty
-// allowlist means the caller applied no narrowing, per ClientConfig.
-func (c *Client) runtimeAllowed(id string) bool {
-	if id == "" {
-		return false
-	}
-	if len(c.cfg.AllowedRuntimes) == 0 {
-		return true
-	}
-	return slices.Contains(c.cfg.AllowedRuntimes, id)
 }
 
 // resolveSecret turns an api_key_ref into a credential. Neither the reference

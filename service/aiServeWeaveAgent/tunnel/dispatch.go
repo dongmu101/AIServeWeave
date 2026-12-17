@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -20,12 +19,8 @@ import (
 // only consumer of the runtime interfaces, and the slot pool's only Handler
 // in production.
 //
-// Three rules shape everything here:
+// Two rules shape everything here:
 //
-//   - The allowlist is the last line of defence. A runtime_id that the
-//     operator never declared is refused even when the Manager holds it and
-//     even when the control plane asked for it. A compromised replica must
-//     not be able to turn this Agent into an internal port scanner.
 //   - Capability gating is not repeated. The runtime adapters already call
 //     CapabilitySet.Require on their own Discover results; the dispatcher's
 //     only job is to carry the resulting RuntimeError across the tunnel
@@ -54,11 +49,6 @@ type DispatchConfig struct {
 	// quota shared by every replica, so its rejections are attributed to the
 	// node and to the runtime instance, never to a replica.
 	NodeID string
-	// AllowedRuntimes is the local allowlist. An empty list means the caller
-	// applied no narrowing, so main.go must pass every id in the runtimes
-	// section for the README's default to hold; anything outside the list is
-	// refused whoever asked for it.
-	AllowedRuntimes []string
 	// MaxDeadline caps the deadline a replica may impose. A longer one is
 	// truncated to this value rather than rejected: the request is
 	// answerable, just not for as long as the replica hoped. Default 30m.
@@ -126,7 +116,6 @@ func NewDispatcher(cfg DispatchConfig) (*Dispatcher, error) {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
-	cfg.AllowedRuntimes = slices.Clone(cfg.AllowedRuntimes)
 
 	return &Dispatcher{
 		cfg:      cfg,
@@ -147,17 +136,9 @@ func (d *Dispatcher) Handle(ctx context.Context, req *Request, sink ResponseSink
 	}
 
 	id := headers.GetRuntimeId()
-	if !d.allowed(id) {
-		// Deliberately the same answer whether the id is unknown or merely
-		// forbidden: a caller probing which runtimes exist learns nothing.
-		return &runtime.RuntimeError{
-			Code:      runtime.ErrorInvalidConfig,
-			RuntimeID: id,
-			Operation: dispatchOperation,
-			Message:   "runtime is not in this agent's allowlist",
-		}
+	if id == "" {
+		return &runtime.RuntimeError{Code: runtime.ErrorInvalidConfig, Operation: dispatchOperation, Message: "missing runtime ID"}
 	}
-
 	rt, ok := d.cfg.Manager.Get(id)
 	if !ok {
 		d.forget(id)
@@ -628,17 +609,6 @@ func (d *Dispatcher) run(ctx context.Context, rt runtime.Runtime, spec tunnelwir
 // -----------------------------------------------------------------------
 // Gating
 // -----------------------------------------------------------------------
-
-// allowed reports whether id may be dispatched to.
-func (d *Dispatcher) allowed(id string) bool {
-	if id == "" {
-		return false
-	}
-	if len(d.cfg.AllowedRuntimes) == 0 {
-		return true
-	}
-	return slices.Contains(d.cfg.AllowedRuntimes, id)
-}
 
 // inferenceRuntime and workflowRuntime narrow a Runtime to the interface an
 // operation needs. A backend that does not implement it is a capability gap,

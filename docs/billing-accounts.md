@@ -32,7 +32,7 @@ CLAUDE_CONFIG_DIR="$HOME/.claude-a" claude auth login
 CODEX_HOME="$HOME/.codex-a" codex login
 ```
 
-在运维计费页的「账号现货」点击「添加账号」，先选择 `agent-one`，再分别选择 `Claude Code · claude-a`、`Codex · codex-a`，各自填写币种、月价和 Dodo 产品 ID。选择器使用 Agent 上报的真实类型，只列出 Claude Code / Codex，排除已有商品和商户自有节点；不会把其他运行时当作 CLI 账号。实际 Agent ID 以节点清单为准，若配置了 `gateway.allowed_runtimes`，须同时允许这两个运行时 ID。CLI 登录、模型能力与账号额度沿用各自的适配器。
+在运维计费页的「账号现货」点击「添加账号」，先选择 `agent-one`，再分别选择 `Claude Code · claude-a`、`Codex · codex-a`，各自填写币种、月价和 Dodo 产品 ID。选择器使用 Agent 上报的真实类型，只列出 Claude Code / Codex，排除已有商品和商户自有节点；不会把其他运行时当作 CLI 账号。实际 Agent ID 以节点清单为准。CLI 登录、模型能力与账号额度沿用各自的适配器。
 
 Claude Code / Codex 是本地账号来源；Dodo Payments 是收款通道，不提供这些账号。售卖账号需要在本机 `deploy/controlplane.yaml` 同时开启账号库存与在线支付：
 

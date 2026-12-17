@@ -152,9 +152,6 @@ func applyConfig(cfg *agentconfig.Config, explicit map[string]bool, opts *tunnel
 	if !explicit["bootstrap-token-file"] && gw.BootstrapTokenFile != "" {
 		opts.bootstrapToken = gw.BootstrapTokenFile
 	}
-	if !explicit["allowed-runtimes"] && len(gw.AllowedRuntimes) > 0 {
-		opts.allowedRuntimes = strings.Join(gw.AllowedRuntimes, ",")
-	}
 	if !explicit["labels"] && len(gw.Labels) > 0 {
 		pairs := make([]string, 0, len(gw.Labels))
 		for k, v := range gw.Labels {
@@ -213,10 +210,6 @@ func applyConfig(cfg *agentconfig.Config, explicit map[string]bool, opts *tunnel
 // probe_timeout becomes ProbeTimeout; empty leaves the kind's default.
 //
 // probe_timeout 转为 ProbeTimeout；留空则使用该种类的默认值。
-//
-// Hosted providers and claude_code_agent use the local key file first,
-// then the inline key or named environment variable, and deduplicate declared model IDs.
-// 托管供应商和 claude_code_agent 依次选用本地 Key 文件、明文 Key 或指定环境变量。模型 ID 去重。
 func runtimesFromConfig(declared []agentconfig.RuntimeConfig) []runtime.Config {
 	if len(declared) == 0 {
 		return nil
@@ -234,16 +227,7 @@ func runtimesFromConfig(declared []agentconfig.RuntimeConfig) []runtime.Config {
 		if !out[i].Kind.UsesProviderKey() {
 			continue
 		}
-		switch {
-		case rc.APIKeyFile != "":
-			out[i].APIKey, _ = agentconfig.ReadAPIKeyFile(expandHome(rc.APIKeyFile))
-		case rc.APIKey != "":
-			out[i].APIKey = string(rc.APIKey)
-		case rc.APIKeyEnv != "":
-			out[i].APIKey = os.Getenv(rc.APIKeyEnv)
-		case out[i].Kind == runtime.KindClaudeCodeAgent && rc.AgentMode == runtime.AgentModeNative:
-			out[i].APIKey = nativeClaudeKey(rc.BaseURL)
-		}
+		out[i].APIKey = string(rc.APIKey)
 		for _, id := range rc.Models.IDs() {
 			if !slices.Contains(out[i].Models, id) {
 				out[i].Models = append(out[i].Models, id)

@@ -13,7 +13,7 @@
 
 - **兼容 API**：OpenAI Chat Completions / Responses（含工具循环）/ Embeddings / Images，Anthropic Messages，Ollama 原生 API，统一支持 SSE。
 - **多种后端**：Ollama、vLLM、SGLang、TensorRT-LLM、TokenSpeed、ComfyUI；托管供应商（OpenAI、Claude、Gemini、DeepSeek、Qwen 等）；本机 CLI（Codex、Claude Code、Gemini CLI 等）。
-- **NAT 穿透**：Agent 只出站、不监听端口；运行时白名单保证 Gateway 失守也无法让节点访问未声明地址。
+- **NAT 穿透**：Agent 只出站、不监听端口；派发时按 ID 查找已注册的运行时。
 - **调度与路由**：逻辑模型别名、节点标签、优先级与权重、健康过滤、熔断、首 token 前重试、前缀亲和。
 - **ComfyUI 工作流**：受控模板、异步 Job、SSE 进度、取消、产物持久化到对象存储。
 - **多租户**：API Key、配额与限流（可选 Redis 跨副本）、审计、可吊销会话。

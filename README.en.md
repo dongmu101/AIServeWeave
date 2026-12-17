@@ -15,7 +15,7 @@ Nodes don't need a public address — the Agent dials out and joins the platform
 
 - **Compatible APIs**: OpenAI Chat Completions / Responses (including tool loops) / Embeddings / Images, Anthropic Messages and the native Ollama API, all with SSE streaming.
 - **Many backends**: Ollama, vLLM, SGLang, TensorRT-LLM, TokenSpeed, ComfyUI; hosted providers (OpenAI, Claude, Gemini, DeepSeek, Qwen and more); local CLIs (Codex, Claude Code, Gemini CLI and more).
-- **NAT traversal**: the Agent only makes outbound connections and never listens on a port; a runtime allowlist ensures that even a compromised Gateway cannot make a node reach an undeclared address.
+- **NAT traversal**: the Agent opens outbound tunnels and resolves each dispatch against its registered runtimes.
 - **Scheduling and routing**: logical model aliases, node labels, priority and weight, health filtering, circuit breaking, retry before the first token, prefix affinity.
 - **ComfyUI workflows**: curated templates, asynchronous jobs, SSE progress, cancellation, artifacts persisted to object storage.
 - **Multi-tenancy**: API keys, quotas and rate limits (optionally shared across replicas via Redis), auditing, revocable sessions.

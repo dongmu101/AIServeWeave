@@ -777,6 +777,7 @@ func retryAfterToProto(d time.Duration) *durationpb.Duration {
 // between an unset sampling parameter and one explicitly set to zero.
 func ChatRequestToProto(req runtime.ChatRequest) *tunnelv1.ChatRequest {
 	pb := &tunnelv1.ChatRequest{
+		PublicModel:    req.PublicModel,
 		Model:          req.Model,
 		Messages:       chatMessagesToProto(req.Messages),
 		Temperature:    req.Temperature,
@@ -804,6 +805,7 @@ func ChatRequestFromProto(pb *tunnelv1.ChatRequest) runtime.ChatRequest {
 		return runtime.ChatRequest{}
 	}
 	req := runtime.ChatRequest{
+		PublicModel:    pb.GetPublicModel(),
 		Model:          pb.GetModel(),
 		Messages:       chatMessagesFromProto(pb.GetMessages()),
 		Temperature:    pb.Temperature,

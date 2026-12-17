@@ -1,5 +1,5 @@
 # Agent 本机开发示例。命令行显式参数优先。配置索引见 ../../docs/configuration.md。
-# 本地设置页保存时会重写 YAML。请在自己的配置副本中修改节点 ID、证书路径和白名单。
+# 本地设置页保存时会重写 YAML。请在自己的配置副本中修改节点 ID 和证书路径。
 
 # ── 01  节点连接与凭据 / Connection and credentials ──────────────────
 gateway:
@@ -13,9 +13,6 @@ gateway:
   key_file: ./data/compose-current/key.pem
   bootstrap_token_file: ./data/compose-current/bootstrap-token
 
-  # 只有白名单内的运行时可接收远程请求。以下示例只放行 codex-local。
-  allowed_runtimes:
-    - codex-local
   labels:
     gpu: "4090"
     region: home-mac
@@ -41,26 +38,28 @@ runtimes:
     base_url: ""
     # account_dir: ~/.codex
 
-  # Claude Code + DeepSeek。白名单加入 deepseek-agent。
-  # native 使用宿主机 CLI，禁用本机工具。复用服务账户的 DeepSeek 配置时省略凭据字段。
+  # Claude Code + DeepSeek。
+  # native 使用宿主机 CLI，禁用本机工具。在此实例配置 API Key。
   # 省略 agent_mode 默认为 docker，需预先构建镜像并配置凭据。
   # - id: deepseek-agent
   #   kind: claude_code_agent
   #   agent_mode: native
   #   base_url: https://api.deepseek.com/anthropic
-  #   # api_key: "sk-REPLACE-ME"  # 可选，勿提交真实 Key
+  #   api_key: "REPLACE_WITH_YOUR_KEY"  # 必填，勿提交真实 Key
   #   models: [deepseek-flash]
   #   model_aliases:
-  #     deepseek-flash: 7x-ops-Flash
+  #     # 单个别名也可写成 deepseek-flash: 7x-ops-Flash
+  #     deepseek-flash:
+  #       - 7x-ops-Flash
+  #       - 7x-ops-Fast
   #   # agent_image: aisw-claude-code:local  # 仅 Docker 模式
   #   agent_max_turns: 12
 
-  # 托管 API 与 claude_code_agent 按 api_key_file > api_key > api_key_env 选取凭据。模型列表按需指定。
+  # 托管 API 与 claude_code_agent 只读取本条目的 api_key，含密钥的配置和备份权限设为 0600。模型列表按需指定。
   # - id: team-api
   #   kind: openai
   #   base_url: https://api.openai.com/v1
-  #   api_key_env: OPENAI_API_KEY
-  #   api_key_file: /etc/aisw/provider.key
+  #   api_key: "sk-REPLACE-ME"
   #   models: "example-model"
 
   # 本地 HTTP 后端可按需启用思考标签解析。

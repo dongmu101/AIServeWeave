@@ -2,11 +2,27 @@
 
 ## Ubuntu 升级时的凭据校验（2026-12-16）
 
-[部署脚本](../../deploy/agent/README.md)在切换版本前通过 systemd 按服务账户和环境文件校验配置，保留日志中带引号的运行时 ID 和完整报错。已用 v5.1.0 和模拟凭据在 macOS 复现并验证诊断，部署脚本测试通过 35 项、跳过 1 项 Ubuntu 专用测试。systemd 调用仅用桩验证，未发布，Ubuntu 实机升级待验收。
+[部署脚本](../../deploy/agent/README.md)在切换版本前通过 systemd 按服务账户、工作目录、HOME 和 PATH 校验配置，保留日志中带引号的运行时 ID 和完整报错。已用 v5.1.0 和模拟凭据在 macOS 复现并验证诊断，部署脚本测试通过 35 项、跳过 1 项 Ubuntu 专用测试。systemd 调用仅用桩验证，未发布，Ubuntu 实机升级待验收。
+
+## 公开模型 ID 与响应过滤（2026-12-16）
+
+Claude Code Agent 自我介绍优先使用 Gateway 传入的公开 ID。直连请求过滤上游思考和响应头。签名思考块续接限制见 [适配器说明](cliagent/CLAUDE_AGENT.md#思考内容与响应头)。本地回归及本机 CLI 配合模拟上游的隧道测试通过。未部署，未验证真实上游。
+
+## Claude Code Agent 一对多别名（2026-12-16）
+
+[模型别名](cliagent/CLAUDE_AGENT.md#模型别名) 支持字符串及非空列表。仅需升级 Agent。配置读写、设置页保存、本机 Claude Code CLI 与模拟上游的 Gateway 隧道测试已通过，覆盖模型列表、Chat 和原生 Messages。未部署，未调用真实上游。
+
+## Claude Code Agent 模型自我介绍（2026-12-16）
+
+[模型自我介绍](cliagent/CLAUDE_AGENT.md#模型自我介绍) 使用公开别名，保留实际上游模型。仅需升级 Agent。本机 Claude Code 与模拟 TLS 上游已验证提示词和模型映射。未部署，真实模型回复待验收。
+
+## 运行时自动检查（2026-12-16）
+
+[Agent](README.md#运行时热重载) 按当前注册实例处理派发，移除重复的 ID 名单。升级前检查自动发现的本机账号，仅需更新 Agent。Agent 默认测试、核心包竞态测试和 Gateway 端到端测试通过，尚未部署。
 
 ## Claude Code 宿主机模式（2026-12-16）
 
-[宿主机模式](cliagent/CLAUDE_AGENT.md#宿主机模式) 支持 `agent_mode: native`，按服务账户的 DeepSeek 配置运行本机 CLI，禁用本机工具。旧配置默认使用 Docker。Agent 全包、共享运行时和 Gateway 端到端默认测试通过，关键路径竞态测试和 Linux amd64 交叉编译通过。macOS 上用 Claude Code 2.1.348、本地 Gateway、mTLS 隧道与模拟 HTTPS 上游验证模型别名、流式文本、附件、客户端工具、Messages 和取消。未调用真实 DeepSeek，未部署或在 Linux 服务器实测。
+[宿主机模式](cliagent/CLAUDE_AGENT.md#宿主机模式) 支持 `agent_mode: native`，按 `agent.yaml` 中的 `api_key`运行本机 CLI，禁用本机工具。旧配置默认使用 Docker。Agent 全包、共享运行时和 Gateway 端到端默认测试通过，关键路径竞态测试和 Linux amd64 交叉编译通过。macOS 上用 Claude Code 2.1.348、本地 Gateway、mTLS 隧道与模拟 HTTPS 上游验证模型别名、流式文本、附件、客户端工具、Messages 和取消。未调用真实 DeepSeek，未部署或在 Linux 服务器实测。
 
 ## Agent 进程名（2026-12-16）
 
@@ -156,7 +172,7 @@ APIMart 运行时固定官方地址与模型，支持基础图像调用和 Studi
 
 1. **禁止重复建设**：`workflow/` 仍是占位包，受控模板与输入绑定在 Gateway `workflow/`，不得在 Agent 侧实现。
 2. **禁止假定自升级可用**：`agentupgrade/` 的 `ROLLBACK` 返回 `ReasonNotImplemented`；Gateway 与控制面目前均无升级下发入口。
-3. **白名单语义相反**：`gateway.allowed_runtimes` 为空表示**放行全部**；`-model-pull-allowlist` 为空表示**拒绝全部**（刻意相反，勿统一）。
+3. `-model-pull-allowlist` 为空时拒绝所有 HTTP 模型拉取。
 4. **配置来源隔离**：
    - **本地 YAML / 设置页**：`-config`（默认工作目录 `config.yaml`）声明运行时的本地真相；`SIGHUP` 或设置页保存仅热重载 `-config` 声明的运行时，不触及 `-ollama-url`、自动发现与远程下发实例；设置页修改非 `runtimes:` 项需重启。
    - **Gateway 运行时配置下发**：仅能作用于本地推理服务（`ollama`/`vllm`/`sglang`/`trtllm`/`tokenspeed`/`comfyui`），不能新增本机 CLI 或托管供应商。
@@ -182,9 +198,9 @@ APIMart 运行时固定官方地址与模型，支持基础图像调用和 Studi
 | `agentconfig/` | `-config` YAML 覆盖 Gateway 与本地运行时（默认工作目录 `config.yaml`），显式 flag 优先；viper 为记录在案的依赖例外（[依赖边界](../../docs/agents/dependencies.md#agent-本地-yaml-配置例外)） | 已交付 |
 | `configui/` | 随 Agent 启动（仅监听 `127.0.0.1:8899`），编辑 YAML（仅 `runtimes:` 保存后热重载）、展示连接状态/本地模型/CLI 额度；`-config-ui` 仅运行页面，首次无配置自动进入（[README](README.md#本地设置页面)） | 已交付 |
 | `localdiscovery/` | 探测本机 Ollama（11434）、vLLM/TensorRT-LLM/TokenSpeed（8000，按序互斥）、SGLang（30000）；`-auto-discover=false` 关闭；`-ollama-url` 显式注册 Ollama | 已交付 |
-| `clidiscovery/` | 每 2m 检查 PATH 中已登录的 `codex`（ChatGPT）、`claude`（`claude.ai` 订阅）、`agy`（另查 `~/.local/bin`），分别注册 `codex-local`、`claude-local`、`antigravity-local`（已有同 kind 运行时或 `allowed_runtimes` 不含对应 ID 时跳过该 CLI）；注册后进入额度监视，热重载不移除 | 单元测试通过；未在真实 Codex、Claude Code、Antigravity 上验收 |
+| `clidiscovery/` | 每 2m 检查 PATH 中已登录的 `codex`（ChatGPT）、`claude`（`claude.ai` 订阅）、`agy`（另查 `~/.local/bin`），分别注册 `codex-local`、`claude-local`、`antigravity-local`（已有同 kind 运行时时跳过该 CLI）；注册后进入额度监视，热重载不移除 | 单元测试通过；未在真实 Codex、Claude Code、Antigravity 上验收 |
 | `cliusage/` | 读取本地 Codex / Claude Code 订阅窗口，展示并上报；提供 `cliusage/guard.go` 本地限流防重放（[README](README.md#本地-cli-账户额度)） | 仅一次性测试；真实耗尽未验收 |
-| `tunnel/` | 节点身份注册/续期、多副本连接、槽池、心跳、运行时配置应用、流式请求/产物转发；执行前强制校验 `allowed_runtimes`；支持停止排空与网络直连兜底 | 槽轮换等经实机联调；细节见下 |
+| `tunnel/` | 节点身份注册/续期、多副本连接、槽池、心跳、运行时配置应用、流式请求/产物转发；执行前查找当前注册的运行时；支持停止排空与网络直连兜底 | 槽轮换等经实机联调；细节见下 |
 | `hostresources/` + `admission/` | Hello 前用 `os/exec` 探测 CPU/内存/GPU 数量与显存（不引 `gopsutil`/NVML，失败留零不阻塞，macOS 显存留空）；Gateway 仅用 `min_gpu_memory_bytes` 过滤且不排除零显存节点；`usage_*.go` 采实时 CPU/内存/负载供 `admission/` 闸门与分类信号量（[README](README.md#整机准入与负载上报)） | Linux 容器与 macOS 采样实测通过；真实负载与 Windows 未验收 |
 | `comfyuimanaged/` | Shell out 到 `docker` 管理本地单容器 ComfyUI 生命周期及控制面启停/自定义节点安装（仅测试用假 `docker`） | 仅 `AISW_DOCKER_LIVE_TEST=1` 验证容器生命周期；协议与 GPU 直通未验收 |
 | `modelpull/` | 本地 JSON 清单驱动下载器（HTTP + Ollama），`-model-pull-manifest` 为空时关闭；零新增依赖 | 已交付 |

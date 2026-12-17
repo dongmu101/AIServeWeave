@@ -6,16 +6,14 @@
 // It lives in the Agent, not in common/localdiscovery: that scanner is shared
 // with the Gateway and only probes loopback HTTP backends, while a CLI runtime
 // spends the local subscription account and must stay an Agent-only decision.
-// The runtime is still declared locally (by this process, never by a Gateway),
-// and it honors the local runtime allowlist, so the local-only rules for CLI
-// runtimes hold.
+// The runtime is still declared locally (by this process, never by a Gateway).
 //
 // Package clidiscovery 在本机已安装并登录订阅 CLI（Codex、Claude Code、Antigravity）
 // 时自动注册它们，节点所有者登录过这些 CLI 之后不必再手写运行时声明。
 //
 // 它放在 Agent 而不是 common/localdiscovery：后者与 Gateway 共用，只探测回环 HTTP 后端，
 // 而 CLI 运行时会消耗本机订阅账户，必须只由 Agent 决定。运行时仍是本地声明（由本进程而非
-// Gateway 声明），并遵守本地运行时白名单，因此 CLI 运行时只能本地声明的约束依然成立。
+// Gateway 声明）。
 package clidiscovery
 
 import (
@@ -25,7 +23,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"AIServeWeave/common/runtime"
@@ -110,14 +107,6 @@ type Config struct {
 	// Keep an already restricted login visible as unhealthy after restart.
 	// 重启后保留已停用登录的不可调度状态，供运维查看。
 	ClaudeRestricted func() bool
-
-	// AllowedRuntimes is the Agent's runtime allowlist. When it is not empty,
-	// a CLI whose id (CodexID, ClaudeID, AntigravityID) it does not list is not
-	// registered, because the tunnel would refuse every request for it anyway.
-	//
-	// AllowedRuntimes 是 Agent 的运行时白名单。非空时，不注册 id（CodexID、ClaudeID、
-	// AntigravityID）不在其中的 CLI，因为隧道本来就会拒绝对它的所有请求。
-	AllowedRuntimes []string
 
 	// Interval is how often a scan runs. Zero uses DefaultInterval.
 	//
@@ -219,17 +208,14 @@ func (s *Scanner) scanOnce(ctx context.Context) {
 	}
 }
 
-// register registers t when the allowlist permits it, the executable is
+// register registers t when the executable is
 // found and the probe (which needs the CLI's subscription login) succeeds.
 // The executable is checked first and costs no process, so a node without
 // the CLI pays nothing per scan.
 //
-// register 在白名单允许、找到可执行文件、且探测（需要该 CLI 的订阅登录）成功时注册 t。
+// register 在找到可执行文件、且探测（需要该 CLI 的订阅登录）成功时注册 t。
 // 先检查可执行文件，这一步不启动进程，因此没有该 CLI 的节点每轮扫描都没有开销。
 func (s *Scanner) register(ctx context.Context, t target) {
-	if len(s.cfg.AllowedRuntimes) > 0 && !slices.Contains(s.cfg.AllowedRuntimes, t.id) {
-		return
-	}
 	// An installed but logged-out CLI must not run auth status every scan.
 	if t.kind == runtime.KindClaude && s.cfg.Clock.Now().Before(s.nextClaudeProbe) {
 		return

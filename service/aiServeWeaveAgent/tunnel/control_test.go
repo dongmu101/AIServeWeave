@@ -308,13 +308,19 @@ func TestControlReconcilesPeriodicallyInFull(t *testing.T) {
 	}
 }
 
+func withOllamaDeclaration(cfg *tunnel.ClientConfig) {
+	isolateStatus(cfg)
+	cfg.LocalRuntime = func(id string) (runtime.Config, bool) {
+		return runtime.Config{ID: id, Kind: runtime.KindOllama, BaseURL: "http://127.0.0.1:11434"}, id == "ollama-local"
+	}
+}
+
 func TestControlStatusCarriesNoCredentials(t *testing.T) {
 	const apiKey = "sk-live-super-secret"
 	const headerValue = "Bearer super-secret-header"
 
 	f := newClientFixture(t, func(cfg *tunnel.ClientConfig) {
-		isolateStatus(cfg)
-		cfg.AllowedRuntimes = []string{"ollama-local"}
+		withOllamaDeclaration(cfg)
 		cfg.Secrets = secretResolverFunc(func(context.Context, string) (string, error) { return apiKey, nil })
 	})
 	f.start()
@@ -443,10 +449,7 @@ func TestControlAppliesRuntimeConfiguration(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f := newClientFixture(t, func(cfg *tunnel.ClientConfig) {
-				isolateStatus(cfg)
-				cfg.AllowedRuntimes = []string{"ollama-local"}
-			})
+			f := newClientFixture(t, withOllamaDeclaration)
 			f.start()
 			sess := f.connect()
 
@@ -470,8 +473,8 @@ func TestControlRefusesUnsafeConfiguration(t *testing.T) {
 		wantLog string
 	}{
 		{
-			name:   "runtime id outside the local allowlist",
-			mutate: func(cfg *tunnel.ClientConfig) { cfg.AllowedRuntimes = []string{"ollama-local"} },
+			name:   "undeclared control-plane runtime",
+			mutate: func(cfg *tunnel.ClientConfig) {},
 			frame: configFrame(tunnelv1.ConfigAction_CONFIG_ACTION_ADD, &tunnelv1.RuntimeSpec{
 				Id:      "internal-scanner",
 				Kind:    "ollama",
@@ -479,8 +482,15 @@ func TestControlRefusesUnsafeConfiguration(t *testing.T) {
 			}),
 		},
 		{
+			name:   "declared runtime with changed endpoint",
+			mutate: func(cfg *tunnel.ClientConfig) {},
+			frame: configFrame(tunnelv1.ConfigAction_CONFIG_ACTION_ADD, &tunnelv1.RuntimeSpec{
+				Id: "ollama-local", Kind: "ollama", BaseUrl: "http://127.0.0.1:11435",
+			}),
+		},
+		{
 			name:   "credential named with no resolver configured",
-			mutate: func(cfg *tunnel.ClientConfig) { cfg.AllowedRuntimes = []string{"ollama-local"} },
+			mutate: func(cfg *tunnel.ClientConfig) {},
 			frame: configFrame(tunnelv1.ConfigAction_CONFIG_ACTION_ADD, &tunnelv1.RuntimeSpec{
 				Id:        "ollama-local",
 				Kind:      "ollama",
@@ -491,7 +501,6 @@ func TestControlRefusesUnsafeConfiguration(t *testing.T) {
 		{
 			name: "unresolvable credential",
 			mutate: func(cfg *tunnel.ClientConfig) {
-				cfg.AllowedRuntimes = []string{"ollama-local"}
 				cfg.Secrets = secretResolverFunc(func(context.Context, string) (string, error) {
 					return "", errors.New("no such secret")
 				})
@@ -517,7 +526,7 @@ func TestControlRefusesUnsafeConfiguration(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newClientFixture(t, func(cfg *tunnel.ClientConfig) {
-				isolateStatus(cfg)
+				withOllamaDeclaration(cfg)
 				tt.mutate(cfg)
 			})
 			f.start()
@@ -525,9 +534,7 @@ func TestControlRefusesUnsafeConfiguration(t *testing.T) {
 
 			f.send(sess, tt.frame)
 
-			// The stream survives, a status report still follows, and the
-			// Manager was never touched: the local allowlist is the last line
-			// of defence against a compromised control plane.
+			// A rejected update must leave the manager untouched and the stream live.
 			if st := f.recv(sess).GetStatus(); st == nil {
 				t.Fatal("a refused configuration must still be followed by a status report")
 			}
@@ -542,10 +549,7 @@ func TestControlRefusesUnsafeConfiguration(t *testing.T) {
 }
 
 func TestControlSurvivesAFailedConfiguration(t *testing.T) {
-	f := newClientFixture(t, func(cfg *tunnel.ClientConfig) {
-		isolateStatus(cfg)
-		cfg.AllowedRuntimes = []string{"ollama-local"}
-	})
+	f := newClientFixture(t, withOllamaDeclaration)
 	f.mgr.SetErrors(errors.New("probe failed"), nil, nil)
 	f.start()
 	sess := f.connect()

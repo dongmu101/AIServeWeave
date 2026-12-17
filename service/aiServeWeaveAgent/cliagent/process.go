@@ -51,7 +51,7 @@ const (
 	maxOutputBytes = 64 << 20 // whole stdout of one run; text itself is capped by maxTextBytes / 单次运行的全部 stdout；文本另有 maxTextBytes 上限
 	maxTextBytes   = 1 << 20
 	maxListBytes   = 1 << 20
-	maxModels      = 256
+	maxModels      = runtime.MaxCLIModels
 	maxRawModels   = 16 * maxModels // raw listing entries kept before filtering / 过滤前保留的原始列表条目数
 	maxDiagBytes   = 64 << 10
 )

@@ -1,6 +1,14 @@
 # DeepSeek 与 Claude Code Agent
 
-`kind: claude_code_agent` 默认在独立 Docker 容器内运行 Claude Code，支持内建文件工具、Bash、Skills、Hooks 与 Memory。配置 [`agent_mode: native`](cliagent/CLAUDE_AGENT.md#宿主机模式) 可直接运行本机 CLI，复用服务账户的 DeepSeek 配置，禁用本机工具。支持流式文本、图片、文档和原生 Messages。[PDF 与 Office 解析](attachments/README.md#内置文档解析)已随 Agent 打包，默认无需安装转换程序。自定义工具通过 API 直连上游，由客户端执行。默认并发 8。需显式配置，使用 DeepSeek API Key。现有 `kind: claude` 继续使用订阅登录并隔离本机工具。见[启用步骤与隔离范围](cliagent/CLAUDE_AGENT.md)。
+`kind: claude_code_agent` 默认在独立 Docker 容器内运行 Claude Code，支持内建文件工具、Bash、Skills、Hooks 与 Memory。配置 [`agent_mode: native`](cliagent/CLAUDE_AGENT.md#宿主机模式) 可直接运行本机 CLI，使用 `agent.yaml` 中的 `api_key`，禁用本机工具。支持流式文本、图片、文档和原生 Messages。[PDF 与 Office 解析](attachments/README.md#内置文档解析)已随 Agent 打包，默认无需安装转换程序。自定义工具通过 API 直连上游，由客户端执行。默认并发 8。需显式配置，使用 DeepSeek API Key。现有 `kind: claude` 继续使用订阅登录并隔离本机工具。见[启用步骤与隔离范围](cliagent/CLAUDE_AGENT.md)。
+
+## 运行时热重载
+
+Agent 向 Gateway 上报已注册运行时的模型、能力和健康状态。Gateway 按这些信息及节点和账号权限选路。请求到达时，Agent 按 ID 查询当前实例，拒绝空 ID 和未注册的实例。通过设置页保存运行时或发送 `SIGHUP` 后，新增和移除的实例随状态上报生效。
+
+升级后旧 YAML 中的 `gateway.allowed_runtimes` 会被忽略，下次保存时移除。若启动脚本传入了 `-allowed-runtimes`，升级前删除该参数。升级只需重启 Agent。
+
+**升级前请核对服务账户。** 默认开启的 `auto_discover` 会探测本机推理服务及已登录的 Codex、Claude Code 和 Antigravity。以前被名单排除的实例也可能接收请求、消耗订阅额度。要限定本机发现范围，可设置 `auto_discover: false`，仅在 `runtimes` 中声明需要使用的本机实例，修改发现开关后重启。需要 API Key 的 `claude_code_agent` 仍需显式配置。
 
 # install.sh 安装目录
 

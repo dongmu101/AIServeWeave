@@ -26,7 +26,6 @@ type tunnelOptions struct {
 	keyFile         string
 	caFile          string
 	bootstrapToken  string
-	allowedRuntimes string
 	labels          string
 	maxGateways     int
 	directFallback  bool
@@ -50,8 +49,6 @@ func registerTunnelFlags() *tunnelOptions {
 	flag.StringVar(&opts.keyFile, "key-file", "", "node private key path, mode 0600")
 	flag.StringVar(&opts.caFile, "ca-file", "", "registry CA bundle path")
 	flag.StringVar(&opts.bootstrapToken, "bootstrap-token-file", "", "one-time registration token path, deleted after use")
-	flag.StringVar(&opts.allowedRuntimes, "allowed-runtimes", "",
-		"comma-separated runtime ids the gateway may dispatch to; empty means every configured runtime")
 	flag.StringVar(&opts.labels, "labels", "",
 		"comma-separated key=value facts about this node for the gateway's routing rules, e.g. region=local,gpu=4090")
 	return opts
@@ -129,20 +126,6 @@ func (o *tunnelOptions) directDial() (tunnel.DirectDial, error) {
 		return nil, err
 	}
 	return dialer.DialContext, nil
-}
-
-// runtimeIDs parses the allowlist. An empty list means no local narrowing,
-// which is only safe because the agent currently configures no runtimes at
-// all; once runtimes are loaded from the config file, main must pass every
-// configured id here so the allowlist is a real allowlist.
-func (o *tunnelOptions) runtimeIDs() []string {
-	var ids []string
-	for _, id := range strings.Split(o.allowedRuntimes, ",") {
-		if id = strings.TrimSpace(id); id != "" {
-			ids = append(ids, id)
-		}
-	}
-	return ids
 }
 
 // modelPullOptions is the configuration for modelpull (STATUS.md's P2 model
@@ -327,8 +310,6 @@ func registerAgentUpgradeFlags() *agentUpgradeOptions {
 	return opts
 }
 
-// allowlistPrefixes parses -model-pull-allowlist the same way
-// tunnelOptions.runtimeIDs parses -allowed-runtimes.
 func (o *modelPullOptions) allowlistPrefixes() []string {
 	var prefixes []string
 	for _, p := range strings.Split(o.allowlist, ",") {

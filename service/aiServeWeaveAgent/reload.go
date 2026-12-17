@@ -25,14 +25,14 @@ var errNoReloadSource = errors.New("agent: no config file to reload runtimes fro
 // or provider comes online in seconds. It touches only the runtimes the file
 // declares (plus -ollama-url's, which the file cannot change): auto-discovered
 // and Gateway-configured instances are left alone, and every other setting
-// (Gateway endpoints, certificates, the runtime allowlist, metrics, logging)
+// (Gateway endpoints, certificates, metrics, logging)
 // still needs a restart, because the tunnel and listeners were built from it.
 //
 // runtimeReloader 重新读取 -config 文件的 runtimes: 列表，并据此调和运行中的 Agent
 // ——移除不再声明的运行时、添加新的、替换改动过的——无需重启，使新的 CLI 账户或供应商在
 // 几秒内上线。它只触碰文件声明的运行时（外加 -ollama-url 声明的那个，文件改变不了它）：
-// 自动发现的与 Gateway 下发的实例不受影响；其他所有设置（Gateway 端点、证书、运行时
-// 白名单、指标、日志）仍需重启，因为隧道与监听器是按它们建起来的。
+// 自动发现的与 Gateway 下发的实例不受影响；其他所有设置（Gateway 端点、证书、
+// 指标、日志）仍需重启，因为隧道与监听器是按它们建起来的。
 type runtimeReloader struct {
 	path    string
 	extra   []runtime.Config
@@ -42,7 +42,6 @@ type runtimeReloader struct {
 	// declarations change; nil when there is no quota monitor.
 	// refreshUsage 在声明变化后依据 local 重新选取 CLI 额度账户；没有额度监视器时为 nil。
 	refreshUsage func()
-	allowed      []string
 	logger       *slog.Logger
 	// remote supplies the runtimes the control plane provisioned
 	// (remoteproviders.Store); nil when the tunnel is off.
@@ -205,7 +204,7 @@ func (r *runtimeReloader) applyLocked(ctx context.Context, local []runtime.Confi
 	if r.refreshUsage != nil {
 		r.refreshUsage()
 	}
-	r.logChanges(changes, applied)
+	r.logChanges(changes)
 	if r.remote != nil {
 		r.remote.Observe(changes.Failed, changes.Conflicts)
 	}
@@ -230,23 +229,8 @@ func validateDeclared(declared []runtime.Config) error {
 	return nil
 }
 
-// logChanges reports a reload, and warns about any applied runtime the local
-// allowlist would refuse to execute, since the allowlist itself only changes
-// on restart.
-//
-// logChanges 报告一次重新加载，并对本地白名单会拒绝执行的已应用运行时发出警告，因为
-// 白名单本身只在重启时改变。
-func (r *runtimeReloader) logChanges(changes runtimeChanges, applied []runtime.Config) {
+func (r *runtimeReloader) logChanges(changes runtimeChanges) {
 	r.logger.Info("runtimes reloaded / 运行时已重新加载",
 		slog.Any("added", changes.Added), slog.Any("replaced", changes.Replaced),
 		slog.Any("removed", changes.Removed), slog.Any("failed", changes.Failed), slog.Any("conflicts", changes.Conflicts))
-	if len(r.allowed) == 0 {
-		return
-	}
-	for _, rc := range applied {
-		if !slices.Contains(r.allowed, rc.ID) {
-			r.logger.Warn("reloaded runtime is outside the runtime allowlist and will not execute until the allowlist includes it and the Agent restarts / 重新加载的运行时不在运行时白名单内，需加入白名单并重启 Agent 后才会执行",
-				slog.String("runtime_id", rc.ID))
-		}
-	}
 }

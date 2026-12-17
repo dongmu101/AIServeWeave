@@ -3,7 +3,9 @@ package runtime
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -265,5 +267,31 @@ func TestClaudeAgentMode(t *testing.T) {
 	cfg.AgentMode = "automatic"
 	if cfg.Normalize().Validate() == nil {
 		t.Fatal("accepted unknown mode")
+	}
+}
+
+func TestClaudeAgentModelsMultipleAliases(t *testing.T) {
+	cfg := Config{Models: []string{"flash", "pro"}, ModelAliases: map[string][]string{"flash": {"Flash-B", "Flash-A"}}}
+	ids, upstreams, err := cfg.ClaudeAgentModels()
+	if err != nil || !slices.Equal(ids, []string{"Flash-B", "Flash-A", "pro-agent"}) {
+		t.Fatalf("catalogue = %v, err = %v", ids, err)
+	}
+	if len(upstreams) != 3 || upstreams["Flash-B"] != "flash" || upstreams["Flash-A"] != "flash" || upstreams["pro-agent"] != "pro" {
+		t.Fatalf("unexpected upstream mapping: %v", upstreams)
+	}
+}
+
+func TestClaudeAgentAliasCatalogueLimit(t *testing.T) {
+	names := make([]string, MaxCLIModels)
+	for i := range names {
+		names[i] = fmt.Sprintf("flash-%d", i)
+	}
+	cfg := Config{Models: []string{"flash"}, ModelAliases: map[string][]string{"flash": names}}
+	if _, _, err := cfg.ClaudeAgentModels(); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Models = append(cfg.Models, "pro")
+	if _, _, err := cfg.ClaudeAgentModels(); err == nil {
+		t.Fatal("accepted more public IDs than the CLI can publish")
 	}
 }

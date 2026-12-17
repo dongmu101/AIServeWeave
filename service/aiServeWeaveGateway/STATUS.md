@@ -1,5 +1,9 @@
 # aiserveweave-gateway
 
+## 公开模型 ID 与响应过滤（2026-12-16）
+
+Chat 响应及流式分块恢复公开 ID。隧道向 Claude Code Agent 传递公开 ID，输出上限警告移除后端名称。本地回归及本机 CLI 配合模拟上游的隧道测试通过。未部署，未验证真实上游。
+
 ## Codex、Antigravity 与 Gemini CLI（2026-12-16）
 
 [派发规则](README.md#codexantigravity-与-gemini-cli-派发) 防止 CLI 在途断线、限流和过载后重放。新请求跳过冷却节点。Antigravity 的工具结果按运行时类型续接。本地默认回归和模拟隧道测试通过。未部署，真实账户待验收。

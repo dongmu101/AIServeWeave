@@ -1,5 +1,11 @@
 # AIServeWeave Gateway
 
+## 公开模型 ID 与响应头
+
+路由改写模型名后，Chat 的普通响应和流式分块使用请求的公开模型 ID。对 `claude_code_agent`，Gateway 还通过隧道向 Agent 传递客户端选中的公开 ID，供自我介绍和原生 Messages 使用。先升级 Gateway，再升级 Agent，无需修改 YAML。旧版 Agent 会忽略新增字段。
+
+该适配器会过滤上游思考块和响应头，详见 [模型自我介绍](../aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#模型自我介绍)。CLI 忽略输出上限时，Gateway 保留 `X-Gateway-Ignored-Parameters` 和 `Warning: 299 - "output token limit is not enforced"`，提示中省略后端名称。
+
 ## 对话违规检查
 
 Gateway 默认在调度前检查所有模型的 Messages、Chat Completions、Responses、Gemini 文本生成请求，流式和非流式共用规则。无需新增文件、Redis 或本地审核模型。升级并重启 Gateway 就会启用拦截。已有 Agent 和控制面 YAML 不需要修改。

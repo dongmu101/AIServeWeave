@@ -238,13 +238,6 @@ type GatewayConfig struct {
 	CAFile             string `yaml:"ca_file,omitempty"`
 	BootstrapTokenFile string `yaml:"bootstrap_token_file,omitempty"`
 
-	// AllowedRuntimes mirrors -allowed-runtimes: the runtime ids the
-	// Gateway may dispatch to. Empty means every configured runtime.
-	//
-	// AllowedRuntimes 对应 -allowed-runtimes：Gateway 可以下发调度的运行
-	// 时 id 列表；为空表示放行所有已配置的运行时。
-	AllowedRuntimes []string `yaml:"allowed_runtimes,omitempty"`
-
 	// Labels mirrors -labels: routing facts about this node.
 	//
 	// Labels 对应 -labels：关于本节点的路由事实。
@@ -288,22 +281,18 @@ type RuntimeConfig struct {
 	// endpoint.
 	// BaseURL 对使用登录的 CLI 留空（使用 CLI 自己的登录），对托管供应商可选
 	// （默认使用官方端点）。
-	BaseURL string `yaml:"base_url,omitempty"`
-	// Local provider credentials, in descending priority: file, inline, environment.
-	// 托管供应商和 claude_code_agent 按文件、明文、环境变量的顺序读取 Key。
-	APIKeyEnv  string    `yaml:"api_key_env,omitempty"`
-	APIKey     InlineKey `yaml:"api_key,omitempty" json:"-"`
-	APIKeyFile string    `yaml:"api_key_file,omitempty"`
+	BaseURL string    `yaml:"base_url,omitempty"`
+	APIKey  InlineKey `yaml:"api_key,omitempty" json:"-"`
 	// Models declares the catalogue for a hosted endpoint that cannot list
 	// its own models; when set it is authoritative. See ModelList for the
 	// accepted spellings.
 	// Models 为无法列出自身模型的托管端点声明模型目录；设置后以它为准。可接受的
 	// 写法见 ModelList。
-	Models        ModelList         `yaml:"models,omitempty"`
-	ModelAliases  map[string]string `yaml:"model_aliases,omitempty"`
-	AgentMode     string            `yaml:"agent_mode,omitempty"`
-	AgentImage    string            `yaml:"agent_image,omitempty"`
-	AgentMaxTurns int               `yaml:"agent_max_turns,omitempty"`
+	Models        ModelList           `yaml:"models,omitempty"`
+	ModelAliases  map[string][]string `yaml:"model_aliases,omitempty"`
+	AgentMode     string              `yaml:"agent_mode,omitempty"`
+	AgentImage    string              `yaml:"agent_image,omitempty"`
+	AgentMaxTurns int                 `yaml:"agent_max_turns,omitempty"`
 	// ReasoningParser is runtime.Config.ReasoningParser: "think_tags" or
 	// "think_tags_prefilled" splits inline <think> reasoning out of the
 	// replies of an OpenAI-compatible backend that does not separate it
@@ -401,9 +390,19 @@ func modelConfigHook(from, to reflect.Type, data any) (any, error) {
 		if !ok {
 			return nil, fmt.Errorf("model_aliases must be a mapping")
 		}
-		for _, value := range aliases {
-			if _, ok := value.(string); !ok {
-				return nil, fmt.Errorf("model_aliases values must be strings")
+		for model, value := range aliases {
+			// Wrap scalars before Viper's comma-separated slice hook runs.
+			switch names := value.(type) {
+			case string:
+				aliases[model] = []string{names}
+			case []any:
+				for _, name := range names {
+					if _, ok := name.(string); !ok {
+						return nil, fmt.Errorf("model_aliases entries must be strings")
+					}
+				}
+			default:
+				return nil, fmt.Errorf("model_aliases values must be strings or lists of strings")
 			}
 		}
 		return data, nil
@@ -452,7 +451,7 @@ func (rc *RuntimeConfig) resolveAliases() error {
 			byKey[key] = id
 		}
 	}
-	aliases := make(map[string]string, len(rc.ModelAliases))
+	aliases := make(map[string][]string, len(rc.ModelAliases))
 	for name, alias := range rc.ModelAliases {
 		id := byKey[strings.ToLower(name)]
 		if _, duplicate := aliases[id]; id == "" || duplicate {
@@ -521,7 +520,6 @@ func Save(path string, cfg *Config) error {
 		"key_file":             cfg.Gateway.KeyFile,
 		"ca_file":              cfg.Gateway.CAFile,
 		"bootstrap_token_file": cfg.Gateway.BootstrapTokenFile,
-		"allowed_runtimes":     cfg.Gateway.AllowedRuntimes,
 		"labels":               cfg.Gateway.Labels,
 		"max_gateways":         cfg.Gateway.MaxGateways,
 	}
@@ -551,12 +549,6 @@ func Save(path string, cfg *Config) error {
 		if rc.APIKey != "" {
 			entry["api_key"] = string(rc.APIKey)
 		}
-		if rc.APIKeyEnv != "" {
-			entry["api_key_env"] = rc.APIKeyEnv
-		}
-		if rc.APIKeyFile != "" {
-			entry["api_key_file"] = rc.APIKeyFile
-		}
 		if rc.Models != "" {
 			entry["models"] = string(rc.Models)
 		}
@@ -565,7 +557,15 @@ func Save(path string, cfg *Config) error {
 			if err := rc.resolveAliases(); err != nil {
 				return fmt.Errorf("agentconfig: runtime %q: %w", rc.ID, err)
 			}
-			entry["model_aliases"] = rc.ModelAliases
+			aliases := make(map[string]any, len(rc.ModelAliases))
+			for model, names := range rc.ModelAliases {
+				if len(names) == 1 {
+					aliases[model] = names[0]
+				} else {
+					aliases[model] = names
+				}
+			}
+			entry["model_aliases"] = aliases
 		}
 		if rc.AgentMode != "" {
 			entry["agent_mode"] = rc.AgentMode

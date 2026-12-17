@@ -66,6 +66,17 @@ log_level: debug
 		t.Fatalf("Load: %v", err)
 	}
 
+	// Older files may still contain the retired setting. A save must drop it.
+	if err := Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "allowed_runtimes") {
+		t.Fatal("saved obsolete runtime filter")
+	}
 	wantEndpoints := []string{"gw-1.example.com:8443", "gw-2.example.com:8443"}
 	if len(cfg.Gateway.Endpoints) != len(wantEndpoints) {
 		t.Fatalf("Endpoints = %v, want %v", cfg.Gateway.Endpoints, wantEndpoints)
@@ -145,7 +156,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 		},
 		Runtimes: []RuntimeConfig{
 			{ID: "ollama-local", Kind: "ollama", BaseURL: "http://127.0.0.1:11434"},
-			{ID: "sandbox", Kind: "claude_code_agent", APIKeyEnv: "AISW_KEY", Models: "deepseek-flash", AgentImage: "custom:1", AgentMaxTurns: 5},
+			{ID: "sandbox", Kind: "claude_code_agent", APIKey: "fixture", Models: "deepseek-flash", AgentImage: "custom:1", AgentMaxTurns: 5},
 		},
 		AutoDiscover: &autoDiscover,
 		MetricsAddr:  &metricsAddr,
@@ -190,7 +201,7 @@ func TestModelAliases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Runtimes[0].ModelAliases["DeepSeek-Flash"] != "7x-ops-Flash" {
+	if !reflect.DeepEqual(cfg.Runtimes[0].ModelAliases["DeepSeek-Flash"], []string{"7x-ops-Flash"}) {
 		t.Fatal("model spelling lost")
 	}
 	if err := Save(path, cfg); err != nil {
@@ -200,7 +211,26 @@ func TestModelAliases(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(again.Runtimes, cfg.Runtimes) {
 		t.Fatalf("round trip: %v", err)
 	}
-	for _, bad := range []string{"{missing: other}", "{pro: default}", "{pro: 'bad alias'}", "{pro: ''}", "{pro: 123}", "{pro: x, DeepSeek-Flash: x}", "{DeepSeek-Flash: pro-agent}", "[foo]"} {
+	cfg, err = read("\n      DeepSeek-Flash:\n        - claude-opus-5-5\n        - claude-sonnet-5-5\n      pro: Pro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]string{"DeepSeek-Flash": {"claude-opus-5-5", "claude-sonnet-5-5"}, "pro": {"Pro"}}
+	if !reflect.DeepEqual(cfg.Runtimes[0].ModelAliases, want) {
+		t.Fatalf("mixed aliases: %v", cfg.Runtimes[0].ModelAliases)
+	}
+	if err := Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	again, err = Load(path)
+	if err != nil || !reflect.DeepEqual(again.Runtimes, cfg.Runtimes) {
+		t.Fatalf("list round trip: %v", err)
+	}
+	for _, bad := range []string{
+		"{pro: []}", "{pro: [a, a]}", "{pro: [a, 3]}", "{pro: [a, default]}",
+		"{pro: [x,y], DeepSeek-Flash: y}", "{pro: 'x,y'}", "{missing: other}", "{pro: default}", "{pro: 'bad alias'}", "{pro: ''}", "{pro: 123}",
+		"{pro: x, DeepSeek-Flash: x}", "{DeepSeek-Flash: pro-agent}", "[foo]",
+	} {
 		if _, err := read(bad); err == nil {
 			t.Errorf("accepted %s", bad)
 		}

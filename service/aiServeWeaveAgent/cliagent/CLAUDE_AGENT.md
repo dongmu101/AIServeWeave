@@ -8,23 +8,21 @@
 
 ### 宿主机模式
 
-使用支持 `agent_mode` 的 Agent，在本地设置页选择 **DeepSeek + Claude Code Agent**，运行模式选 **宿主机 CLI**。也可以在 `agent.yaml` 中修改原有的同 ID 条目。使用白名单时，在现有 `gateway.allowed_runtimes` 中加入 `deepseek-agent`，保留原有 ID。更改白名单后重启 Agent。
-
-**以下示例要求服务账户已有 DeepSeek API 凭据。** 如果只有 Claude 订阅登录，或 Key 只在 SSH 终端中可用，请把 DeepSeek API Key 单独保存为服务账户可读的 `0600` 文件，在下方 `agent_mode` 同级添加 `api_key_file: /var/lib/7x-agent/deepseek.key`（Ubuntu 示例）。文件里只写 Key。
+使用支持 `agent_mode` 的 Agent，在本地设置页选择 **DeepSeek + Claude Code Agent**，运行模式选 **宿主机 CLI**。也可以在 `agent.yaml` 中修改原有的同 ID 条目。
 
 ```yaml
 runtimes:
   - id: deepseek-agent
     kind: claude_code_agent
     agent_mode: native
+    api_key: "sk-REPLACE-ME"
     models: [deepseek-flash]
     model_aliases:
       deepseek-flash: 7x-ops-Flash
 ```
 
 - Agent 以服务账户查找 PATH 和 `$HOME/.local/bin` 中的 `claude`，通过 `claude --version` 探测后上报声明的模型。无需 Docker、镜像或 Claude 订阅。宿主机模式忽略旧的 `agent_image`，不自动切换运行模式。
-- 已配置的 `api_key_file`、`api_key`、`api_key_env` 仍按此顺序优先使用。要复用 CLI 凭据，请删除这三项。Agent 先检查服务进程环境，再检查服务账户 `~/.claude/settings.json` 中的 `env`（设置了绝对路径 `CLAUDE_CONFIG_DIR` 时在该目录查找）。同一来源须同时包含 `ANTHROPIC_BASE_URL=https://api.deepseek.com/anthropic` 和 `ANTHROPIC_AUTH_TOKEN` 或 `ANTHROPIC_API_KEY`，优先使用前者。其他上游需显式配置自己的 Key。不会读取订阅令牌、项目配置或执行凭据脚本。
-- 通过 `install.sh` 安装的 Linux 服务不会继承 SSH 终端的临时变量。使用服务账户的 Claude 设置文件可以同时供升级校验和后台服务读取。以 root 运行时默认读取 `/root/.claude/settings.json`。修改文件后重新加载运行时，修改环境变量或服务已启动失败时[重启服务](../../../deploy/agent/README.md)。
+- 在设置页输入 DeepSeek Key，或将示例中的 `api_key` 替换为真实值。升级前请确认目标上游。Agent 不从 Claude 设置或服务环境导入密钥。
 - 每次请求使用临时 HOME 和工作目录，禁用本机 Bash、文件工具、Skills、用户 Hooks、MCP 及会话持久化。CLI 通过带临时令牌的本机回环接口调用 Agent，只有 Agent 持有真实上游 Key 并按上游响应统计用量。进程仍有服务账户的系统权限，建议使用非 root 专用账户。需要在工作区执行工具时使用 Docker 模式。
 - 检查 `deepseek-agent` 的状态和模型数。上例预期 `healthy`、`model_count: 1`。若日志提示 native 探测失败，检查服务账户能否执行 `claude --version`。若提示 Docker 探测失败，请确认运行版本和 `agent_mode` 是否生效。探测不发送付费请求。
 
@@ -37,7 +35,7 @@ runtimes:
 docker build -t aisw-claude-code:local deploy/agent/claude-code
 ```
 
-3. 在本地设置页选择 **DeepSeek + Claude Code Agent**，运行模式选 **Docker**，输入模型名和 Key。也可在 Agent 的 YAML 中合并如下声明，将 `api_key` 替换为真实 Key。使用运行时白名单时把 `deepseek-agent` 加入现有的 `gateway.allowed_runtimes`。
+3. 在本地设置页选择 **DeepSeek + Claude Code Agent**，运行模式选 **Docker**，输入模型名和 Key。也可在 Agent 的 YAML 中合并如下声明，将 `api_key` 替换为真实 Key。
 
 ```yaml
 runtimes:
@@ -52,7 +50,7 @@ runtimes:
     agent_max_turns: 64
 ```
 
-只需配置一种凭据。读取顺序为 `api_key_file` > `api_key` > `api_key_env`。配置文件路径后，读取失败不会回退。直接填写 `api_key` 时无需为升级脚本设置环境变量，请将 YAML 和备份权限设为 `0600`。使用 `api_key_env: AISW_DEEPSEEK_KEY` 时，升级校验和服务进程都需要该变量。
+配置与备份文件包含明文 Key，请将权限设为 `0600`。
 
 `base_url` 和 `agent_image` 使用默认值。示例把 `agent_max_turns` 从默认的 12 调到 64。它限制单次 CLI 任务的 Claude Code 回合数，可设为 1–64，直连请求不受此项影响。文档转换限制见[附件可选配置](#附件可选配置)。
 
@@ -66,6 +64,22 @@ curl "$GATEWAY_URL/v1/chat/completions" \
   -d '{"model":"7x-ops-Flash","messages":[{"role":"user","content":"调用 workspace-check 技能检查示例工作区。"}]}'
 ```
 
+## 模型自我介绍
+
+询问“你的模型 ID 是什么”时，Agent 提示模型只用一句话介绍本次请求选中的公开 ID。例如选择 `7x-ops-Flash` 时，建议回复“当前会话的模型 ID 是 **7x-ops-Flash**。”同一上游有多个别名时，提示词只使用本次选中的名称。
+
+普通 Chat 和 Responses 在 CLI 提示词中加入这条说明。原生 Messages、调用方工具等直连请求配置了 `model_aliases` 或 Gateway 改写模型名时，在原有 `system` 文本或内容块后追加说明，保留原始内容和缓存标记。
+
+公开 ID 仅用于标识服务对外发布的模型。别名不改变实际推理模型。提示词引导模型省略实现细节，回复仍由模型生成，无法保证固定措辞或隐藏所有上游信息。
+
+当 Gateway 再次映射别名时，客户端选中的 ID 优先于 Agent 的本地别名。Gateway 通过隧道的 `public_model` 单独传递它，推理仍使用原有路由。包含换行等不安全字符的公开名称不会插入提示词。模型生成的正文、用户引用和工具参数不做字符串替换。
+
+### 思考内容与响应头
+
+`claude_code_agent` 的 Chat、Responses 和原生 Messages 不返回上游的 `reasoning_content`、思考块或签名增量。Messages 保留可见内容块的相对顺序，索引从 0 连续编号，跳过未知事件，过滤已知的上游模型和提供方元数据。上游 HTTP 响应头（包括请求 ID 和限流信息）不透传。排查请求时使用 Gateway 的请求 ID。
+
+如果上游要求工具续接时回传签名思考块，调用方无法从过滤后的响应重建这些块。上线前请用目标上游验证开启思考后的多轮工具调用。
+
 ## 接口和工具执行位置
 
 | 请求 | 执行位置 | 调用方收到的内容 |
@@ -73,7 +87,7 @@ curl "$GATEWAY_URL/v1/chat/completions" \
 | 宿主机模式的 Chat Completions 或 Responses，使用文本、内联图片或文档 | 本机 Claude Code，禁用本机工具 | 主会话公开文本，支持流式返回，计量取自上游 |
 | Docker 模式的 Chat Completions 或 Responses，使用文本、内联图片或文档 | 临时容器里的 Claude Code，可调用预置工具和技能 | 返回主会话每轮的公开文本，含工具调用前的说明，轮次之间以空行分隔。`stream: true` 逐段返回，普通请求一次返回同一份文本 |
 | 请求声明 `tools`、指定 `tool_choice: "none"` 或历史含工具调用、结果 | Agent 直连上游，调用方执行自己的工具 | Chat 返回 `tool_calls`，Responses 返回 `function_call`。流式参数按调用序号拼接 |
-| `/v1/messages` | Agent 原生转发，调用方执行 `tool_use` | 保留内容块顺序、工具 ID、扩展字段及用量。按 `stream` 返回 SSE 或聚合后的 JSON |
+| `/v1/messages` | Agent 原生转发，调用方执行 `tool_use` | 保留可见内容块顺序、工具 ID 及用量。按 `stream` 返回 SSE 或聚合后的 JSON |
 | Chat 或 Responses 使用远程图片 URL | Agent 转发给上游解析 URL | 不启动容器，Agent 不下载远程图片 |
 
 容器使用 Claude Code 的 `stream-json` 和 `--include-partial-messages`。文本增量按 CLI 到达的粒度转发，一条 SSE 可以包含多个 token。工具参数、执行记录、思考和 Hooks 输出不作为容器文本增量转发。任务成功后汇总用量，不重复发送最终文本。CLI 未产生增量时，回退为最终结果文本。runner 拒绝非 JSON 输出行和超过 32 MiB 的单行。
@@ -125,10 +139,27 @@ attachments:
 
 ## 模型别名
 
-`model_aliases` 是仅适用于 `claude_code_agent` 的可选 YAML 映射。左侧填 `models` 中的上游模型 ID，右侧填要发布的完整名称。Agent 保留别名的大小写，调用 Claude Code 和上游时使用左侧的真实 ID。未指定别名的模型沿用 `<上游 ID>-agent`。每个模型只发布一个名称。设置页保存时保留仍在列表中的模型别名。
+`claude_code_agent` 支持将一个上游模型发布为多个名称。在 `model_aliases` 中，每个上游 ID 只写一次。单个别名可继续写成字符串，多个别名写成 YAML 列表。同一运行时的不同上游可以分别使用字符串和列表。
 
-- 别名需与同一运行时的其他公开名称（含默认名称）互不重复。未知上游、空名称、含空格或保留名 `default` 会导致配置校验失败。YAML 映射键忽略大小写，不能用别名区分仅大小写不同的上游 ID。
-- 如已启用 Gateway 路由表，在 Console 的「模型路由」把「运行时模型」更新为 `7x-ops-Flash`。要保留同名对外 ID，「模型别名」也填 `7x-ops-Flash`。按最终对外名称检查授权和价格。未启用路由表时无需新增路由。
+```yaml
+runtimes:
+  - id: claude
+    kind: claude_code_agent
+    agent_mode: native
+    api_key: "REPLACE_WITH_YOUR_KEY"
+    models: [deepseek-flash]
+    model_aliases:
+      deepseek-flash:
+        - claude-opus-5-5
+        - claude-sonnet-5-5
+```
+
+以上两个名称都是 `deepseek-flash` 的公开别名。它们使用同一个上游、API Key 和运行时并发额度。Agent 按本次请求选中的名称返回模型 ID 并生成自我介绍提示，调用 Claude Code 和上游时使用真实 ID。别名不会改变模型能力。
+
+- **单个名称**可写为 `deepseek-flash: 7x-ops-Flash`。未指定别名时发布 `<上游 ID>-agent`。指定别名后只发布列出的名称。如需保留原来的默认名称，也要把它写入列表。
+- **校验**要求上游 ID 已列在 `models` 中，且能忽略大小写唯一匹配。公开名称保留大小写，同一运行时内不能重复，包括与其他模型默认名称冲突。列表不能为空，名称必须是非空字符串，不能含空格或使用保留名 `default`。展开后每个运行时最多发布 256 个名称。
+- **配置与升级**只需更新 Agent。旧版 Agent 无法解析列表，请先升级再修改 YAML。设置页保存时会保留仍在模型列表中的全部别名。修改配置文件后可发送 `SIGHUP` 热重载运行时。
+- **Gateway 路由**未启用路由表时，用有权限的调用凭据查询 `/v1/models` 即可核对两个名称。启用路由表时，在 Console 的「模型路由」为每个名称分别配置对应的「运行时模型」。若希望客户端看到同名 ID，将「模型别名」也设为对应名称。按最终对外名称检查授权和价格。
 
 ## Docker 模式的工具、技能和记忆
 

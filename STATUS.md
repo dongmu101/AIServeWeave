@@ -2,6 +2,22 @@
 
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
+## 公开模型 ID 与响应过滤（2026-12-16）
+
+Gateway 与 Claude Code Agent 支持二次别名，过滤上游思考和响应头。先升级 Gateway，再升级 Agent。本地回归及本机 CLI 配合模拟上游的隧道测试通过。未部署，未验证真实上游。
+
+## Claude Code Agent 一对多别名（2026-12-16）
+
+[模型别名](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#模型别名) 支持字符串及非空列表。仅需升级 Agent。配置读写、设置页保存、本机 Claude Code CLI 与模拟上游的 Gateway 隧道测试已通过，覆盖模型列表、Chat 和原生 Messages。未部署，未调用真实上游。
+
+## Claude Code Agent 模型自我介绍（2026-12-16）
+
+[模型自我介绍](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#模型自我介绍) 使用公开别名，保留实际上游模型。仅需升级 Agent。本机 Claude Code 与模拟 TLS 上游已验证提示词和模型映射。未部署，真实模型回复待验收。
+
+## Agent 运行时自动检查（2026-12-16）
+
+[Agent](service/aiServeWeaveAgent/README.md#运行时热重载) 按当前注册实例处理派发，移除重复的 ID 名单。升级前检查自动发现的本机账号，仅需更新 Agent。Agent 默认测试、核心包竞态测试和 Gateway 端到端测试通过，尚未部署。
+
 ## Codex、Antigravity 与 Gemini CLI（2026-12-16）
 
 [Gateway](service/aiServeWeaveGateway/README.md#codexantigravity-与-gemini-cli-派发) 和 [Agent](service/aiServeWeaveAgent/README.md#额度耗尽与限流) 已调整 CLI 限流、工具续接、大小检查及脱敏诊断。Gemini 仅涉及生图。先升级 Gateway 再升级 Agent，无需迁移。本地默认回归和模拟隧道测试通过。未部署，真实账户待验收。

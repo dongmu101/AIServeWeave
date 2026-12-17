@@ -43,10 +43,12 @@ func ValidateMessagesSafeguards(raw json.RawMessage) error {
 // JSON contains inference semantics only; URL, headers, credentials and CLI settings are forbidden.
 // JSON 仅含推理语义，不接受 URL、请求头、凭据或 CLI 设置。
 type MessagesRequest struct {
-	Model    string
-	TenantID string
-	KeyID    string
-	JSON     json.RawMessage
+	// PublicModel is the Gateway catalogue ID for display only. Model selects the runtime model.
+	PublicModel string `json:"-"`
+	Model       string
+	TenantID    string
+	KeyID       string
+	JSON        json.RawMessage
 	// APIVersion and BetaFeatures are native inference protocol selectors, not arbitrary headers.
 	// APIVersion 与 BetaFeatures 是原生推理协议选择，不是任意 HTTP 请求头。
 	APIVersion   string
