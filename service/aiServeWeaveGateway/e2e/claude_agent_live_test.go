@@ -211,6 +211,8 @@ func TestNativeClaudeAgentAPIRoutes(t *testing.T) {
 }
 
 func testClaudeAgentAPIRoutes(t *testing.T, mode string) {
+	const policy = `[{"type":"dangerous_tool_use","classifier_context":{"opaque":"keep"}}]`
+	const results = `[{"type":"dangerous_tool_use","status":{"type":"available","tool_uses":{"tool_1":{"type":"evaluated","outcome":"flagged"}}}}]`
 	first := make(chan struct{})
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		b, _ := io.ReadAll(req.Body)
@@ -275,13 +277,21 @@ func testClaudeAgentAPIRoutes(t *testing.T, mode string) {
 			send("content_block_delta", `,"index":0,"delta":{"type":"input_json_delta","partial_json":"1}"}`)
 		}
 		send("content_block_stop", `,"index":0`)
-		send("message_delta", fmt.Sprintf(`,"delta":{"stop_reason":%q},"usage":{"output_tokens":2}`, stop))
+		if bytes.Contains(b, []byte("guarded-check")) {
+			if !bytes.Contains(b, []byte(policy)) || !bytes.Contains(b, []byte(`"system":"guarded-check"`)) || req.Header.Get("Anthropic-Beta") != "test-beta" {
+				t.Error("guarded document changed")
+			}
+			send("message_delta", `,"delta":{"stop_reason":"tool_use","safeguard_results":`+results+`},"usage":{"output_tokens":2}`)
+		} else {
+			send("message_delta", fmt.Sprintf(`,"delta":{"stop_reason":%q},"usage":{"output_tokens":2}`, stop))
+		}
 		send("message_stop", "")
 	}))
 	defer provider.Close()
 	f := newFleetWithBackend(t, 1, runtime.KindClaudeCodeAgent, func(cfg runtime.Config, deps runtime.Dependencies) (runtime.Runtime, error) {
 		cfg.AgentMode = mode
 		cfg.BaseURL = provider.URL
+		cfg.SupportsSafeguards = true
 		cfg.ModelAliases = map[string][]string{"deepseek-flash": {"runtime-fast", "runtime-tools"}}
 		deps.HTTPClient = provider.Client()
 		return cliagent.New(cfg, deps)
@@ -360,6 +370,14 @@ func testClaudeAgentAPIRoutes(t *testing.T, mode string) {
 	for _, want := range []string{"public-tools", "tool_use", "tool_1", `"x":1`} {
 		if !strings.Contains(native, want) {
 			t.Fatal(native)
+		}
+	}
+	for _, stream := range []string{"false", "true"} {
+		guarded := post("messages", `{"model":"public-tools","max_tokens":100,"stream":`+stream+`,"system":"guarded-check","safeguards":`+policy+`,"messages":[{"role":"user","content":"go"}],"tools":[{"name":"Bash","input_schema":{"type":"object"}}]}`)
+		for _, want := range []string{"public-tools", "tool_1", "safeguard_results", "flagged"} {
+			if !strings.Contains(guarded, want) {
+				t.Fatal(guarded)
+			}
 		}
 	}
 	streamed := post("messages", `{"model":"public-tools","max_tokens":100,"stream":true,"messages":[{"role":"user","content":"go"},{"role":"assistant","content":[{"type":"tool_use","id":"tool_1","name":"Bash","input":{"x":1}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool_1","content":"client-value"}]}]}`)

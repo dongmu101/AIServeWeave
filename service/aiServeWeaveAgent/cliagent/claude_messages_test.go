@@ -237,3 +237,62 @@ func TestNativePublicBlocks(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestAgentMessagesSafeguards(t *testing.T) {
+	const policy = `[{"type":"dangerous_tool_use","classifier_context":{"opaque":"policy"}}]`
+	const verdict = `[{"type":"dangerous_tool_use","status":{"type":"available","tool_uses":{"toolu_1":{"outcome":"flagged"}}}}]`
+	r := agentRuntime(t, func(w http.ResponseWriter, req *http.Request) {
+		raw, _ := io.ReadAll(req.Body)
+		doc := object(raw)
+		if doc["system"] != nil || string(doc["safeguards"]) != policy || req.Header.Get("Anthropic-Beta") != "test" || str(doc, "model") != "deepseek-flash" {
+			t.Error("upstream policy, beta or model changed")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: "+`{"type":"message_start","message":{"id":"msg_1"}}`+"\n\n"+
+			"data: "+`{"type":"message_delta","delta":{"stop_reason":"end_turn","safeguard_results":`+verdict+`}}`+"\n\n"+
+			"data: "+`{"type":"message_stop"}`+"\n\n")
+	})
+	r.models = map[string]bool{agentAlias: true}
+	req := runtime.MessagesRequest{TenantID: "t", KeyID: "k", Model: agentAlias, BetaFeatures: "test", JSON: json.RawMessage(`{"max_tokens":10,"messages":[{"role":"user","content":"hi"}],"safeguards":` + policy + `}`)}
+	if r.capabilities().Require(runtime.CapabilityMessagesSafeguards) == nil {
+		t.Fatal("unexpected default support")
+	}
+	reject := func(q runtime.MessagesRequest) {
+		t.Helper()
+		if stream, err := r.Messages(t.Context(), q); err == nil {
+			stream.Close()
+			t.Fatal("unexpected dispatch")
+		}
+	}
+	reject(req)
+	r.cfg.SupportsSafeguards = true
+	if err := r.capabilities().Require(runtime.CapabilityMessagesSafeguards); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"[]", "null", "[{}]"} {
+		q := req
+		q.JSON = json.RawMessage(strings.Replace(string(q.JSON), policy, bad, 1))
+		reject(q)
+	}
+	stream, err := r.Messages(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	var got string
+	for {
+		ev, err := stream.Recv()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if delta := object(object(ev.JSON)["delta"]); delta != nil {
+			got = string(delta["safeguard_results"])
+		}
+	}
+	if got != verdict {
+		t.Fatalf("changed upstream verdict: %s", got)
+	}
+}

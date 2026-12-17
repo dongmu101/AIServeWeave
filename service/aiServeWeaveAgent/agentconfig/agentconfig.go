@@ -288,11 +288,12 @@ type RuntimeConfig struct {
 	// accepted spellings.
 	// Models 为无法列出自身模型的托管端点声明模型目录；设置后以它为准。可接受的
 	// 写法见 ModelList。
-	Models        ModelList           `yaml:"models,omitempty"`
-	ModelAliases  map[string][]string `yaml:"model_aliases,omitempty"`
-	AgentMode     string              `yaml:"agent_mode,omitempty"`
-	AgentImage    string              `yaml:"agent_image,omitempty"`
-	AgentMaxTurns int                 `yaml:"agent_max_turns,omitempty"`
+	Models             ModelList           `yaml:"models,omitempty"`
+	ModelAliases       map[string][]string `yaml:"model_aliases,omitempty"`
+	SupportsSafeguards bool                `yaml:"supports_safeguards,omitempty"`
+	AgentMode          string              `yaml:"agent_mode,omitempty"`
+	AgentImage         string              `yaml:"agent_image,omitempty"`
+	AgentMaxTurns      int                 `yaml:"agent_max_turns,omitempty"`
 	// ReasoningParser is runtime.Config.ReasoningParser: "think_tags" or
 	// "think_tags_prefilled" splits inline <think> reasoning out of the
 	// replies of an OpenAI-compatible backend that does not separate it
@@ -566,6 +567,9 @@ func Save(path string, cfg *Config) error {
 				}
 			}
 			entry["model_aliases"] = aliases
+		}
+		if rc.SupportsSafeguards {
+			entry["supports_safeguards"] = true
 		}
 		if rc.AgentMode != "" {
 			entry["agent_mode"] = rc.AgentMode

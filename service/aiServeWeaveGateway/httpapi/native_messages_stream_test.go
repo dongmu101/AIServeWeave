@@ -919,3 +919,71 @@ func TestClaudeFilterLogCorrelatesWithHTTPResponse(t *testing.T) {
 	}
 	t.Fatalf("missing filter diagnostic: %s", &logs)
 }
+
+func TestOpusAPISafeguards(t *testing.T) {
+	const model = "claude-opus-5-5"
+	const policy = `[{"type":"dangerous_tool_use","classifier_context":{"hint":"opaque"}}]`
+	for _, tc := range []struct {
+		name                                                    string
+		enabled, headers, needHeaders, thirdParty, subscription bool
+		want                                                    int
+	}{
+		{name: "disabled", headers: true, want: 503},
+		{name: "disabled third party", thirdParty: true, want: 503},
+		{name: "headers cannot bypass disabled policy", headers: true, needHeaders: true, want: 503},
+		{name: "missing headers", enabled: true, needHeaders: true, want: 503},
+		{name: "vscode", enabled: true, headers: true, want: 200},
+		{name: "vscode with headers", enabled: true, headers: true, needHeaders: true, want: 200},
+		{name: "third party", enabled: true, thirdParty: true, want: 200},
+		{name: "same name legacy subscription", subscription: true, headers: true, want: 200},
+		{name: "cannot combine separate nodes", subscription: true, headers: true, needHeaders: true, want: 503},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := gatewaytest.NewHarness(t, tunnelserver.Config{})
+			sched := scheduler.New(h.Srv, scheduler.Config{Clock: h.Clock})
+			front := httpapi.New(sched, httpapi.Config{Verifier: acceptingVerifier(), Logger: slog.New(slog.DiscardHandler)})
+			defer front.Close()
+			snap := nativeSnapshot("claude", model, true)
+			snap.Descriptor.Kind = rt.KindClaudeCodeAgent
+			caps := snap.Discovery.Models[0].Capabilities
+			delete(caps, rt.CapabilityMessages)
+			supported := rt.CapabilityEvidence{Level: rt.SupportSupported}
+			caps[rt.CapabilityChatStream] = supported
+			if tc.enabled {
+				caps[rt.CapabilityMessagesSafeguards] = supported
+			}
+			if tc.headers {
+				caps[rt.CapabilityMessagesProtocolHeaders] = supported
+			}
+			events, _, _, _ := nativeScenario(1)
+			respond := messagesEventsHandler(events, nil, nil)
+			if tc.subscription {
+				sub := nativeSnapshot("claude", model, true)
+				sub.Descriptor.Kind = rt.KindClaude
+				connectNode(t, h, "node-b", "claude", sub, respond)
+			}
+			connectNode(t, h, "node-a", "claude", snap, func(req *tunnelv1.RequestHeaders, body [][]byte, reply func(*tunnelv1.AgentFrame) error) error {
+				m, err := tunnelwire.UnmarshalMessagesRequest(req.GetPayload())
+				if err != nil || !tc.enabled || !strings.Contains(string(m.JSON), policy) || (m.Headers.Get("Anthropic-Future-Inference") == "enabled") != tc.needHeaders {
+					t.Error("incorrect guarded dispatch")
+				}
+				return respond(req, body, reply)
+			})
+			req := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(`{"safeguards":`+policy+`,"model":"`+model+`","max_tokens":1024,"stream":true,"messages":[{"role":"user","content":"hi"}]}`))
+			if !tc.thirdParty {
+				setClaudeClientHeaders(req.Header)
+				req.Header.Set("User-Agent", "claude-vscode/1")
+			}
+			req.Header.Set("X-API-Key", goodKey)
+			req.Header.Set("Content-Type", "application/json")
+			if tc.needHeaders {
+				req.Header.Set("Anthropic-Future-Inference", "enabled")
+			}
+			w := httptest.NewRecorder()
+			front.ServeHTTP(w, req)
+			if w.Code != tc.want || (tc.want == 503 && (!strings.Contains(w.Body.String(), "safeguards") || strings.Contains(w.Body.String(), "opaque") || tc.needHeaders && !strings.Contains(w.Body.String(), "protocol_headers"))) {
+				t.Fatalf("status %d: %.150s", w.Code, w.Body.String())
+			}
+		})
+	}
+}

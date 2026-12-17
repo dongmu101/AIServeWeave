@@ -470,6 +470,7 @@ func keepFileOnlyRuntimeFields(next, saved []agentconfig.RuntimeConfig) {
 				next[i].CLITelemetry = old.CLITelemetry
 				if old.BaseURL == next[i].BaseURL {
 					next[i].APIKey = old.APIKey
+					next[i].SupportsSafeguards = old.SupportsSafeguards
 				}
 				break
 			}

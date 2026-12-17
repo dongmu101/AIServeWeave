@@ -258,3 +258,17 @@ func TestInlineKeyDiagnostics(t *testing.T) {
 		t.Fatal("key leaked in diagnostics")
 	}
 }
+
+func TestSafeguardsRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agent.yaml")
+	if err := Save(path, &Config{Runtimes: []RuntimeConfig{{ID: "api", Kind: "claude_code_agent", Models: "claude-opus-5-5", SupportsSafeguards: true}}}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Runtimes) != 1 || !cfg.Runtimes[0].SupportsSafeguards {
+		t.Fatal("lost supports_safeguards")
+	}
+}

@@ -136,14 +136,19 @@ func (r *Runtime) callerChat(ctx context.Context, model string, req runtime.Chat
 // Messages forwards one stateless native inference round. The host selects
 // the HTTPS origin, credentials and upstream model. No client tool is run here.
 func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) (runtime.Stream[runtime.MessagesEvent], error) {
-	if r.spec.Kind != runtime.KindClaudeCodeAgent || !req.Native {
+	if r.spec.Kind != runtime.KindClaudeCodeAgent {
 		return nil, r.wrap("messages", errUnsupported)
 	}
 	if strings.TrimSpace(req.KeyID) == "" || strings.TrimSpace(req.TenantID) == "" || !r.knownModel(req.Model) || len(req.JSON) > 32<<20 || req.ValidateProtocol() != nil {
 		return nil, r.wrap("messages", ErrRequest)
 	}
 	doc, err := runtime.DecodeMessagesDocument(req.JSON)
-	if err != nil || doc["safeguards"] != nil {
+	if err != nil {
+		return nil, r.wrap("messages", errUnsupported)
+	}
+	// A non-empty policy selects native execution even without the passthrough flag.
+	guarded, err := runtime.MessagesSafeguardsEnabled(doc["safeguards"])
+	if err != nil || (guarded && !r.cfg.SupportsSafeguards) || (!guarded && !req.Native) {
 		return nil, r.wrap("messages", errUnsupported)
 	}
 	var limit int
@@ -154,10 +159,13 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 	model := r.upstreams[req.Model]
 	doc["stream"] = json.RawMessage("true")
 	return startCLIStream(r, parent, "messages", model, func(ctx context.Context, touch func(), s *chatStream[runtime.MessagesEvent]) error {
-		if err := r.nativeDocuments(ctx, messages, doc); err != nil {
-			return err
+		// The classifier context refers to the caller's original history and instructions.
+		if !guarded {
+			if err := r.nativeDocuments(ctx, messages, doc); err != nil {
+				return err
+			}
+			r.addDirectIdentity(doc, req.Model, req.PublicModel)
 		}
-		r.addDirectIdentity(doc, req.Model, req.PublicModel)
 		resp, err := r.postMessages(ctx, model, doc, req)
 		if err != nil {
 			return err

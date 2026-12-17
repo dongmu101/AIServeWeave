@@ -213,9 +213,10 @@ type Config struct {
 	// 发布的正是这些 ID，而不是端点返回的列表。仅限本地，从不通过隧道接收。
 	Models []string
 	// Local-only Claude Code sandbox policy, never populated from tunnel specs.
-	AgentMode     string
-	AgentImage    string
-	AgentMaxTurns int
+	SupportsSafeguards bool
+	AgentMode          string
+	AgentImage         string
+	AgentMaxTurns      int
 	// ModelAliases maps upstream IDs to the exact IDs advertised by this local Agent.
 	ModelAliases map[string][]string
 	// ReasoningParser names a fallback that splits reasoning out of the

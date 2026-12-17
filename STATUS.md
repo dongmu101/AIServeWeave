@@ -1,5 +1,9 @@
 # 项目状态
 
+## Claude Code Agent API 安全策略（2026-12-17）
+
+先升级 Gateway，再升级 Agent。确认 API 上游支持后按[Agent 说明](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md)设置 `supports_safeguards: true`。默认关闭。Gateway 在无合适节点的 503 中列出所需能力。Agent 和 Gateway 默认测试通过。本机 Claude Code CLI 配合模拟 HTTPS 上游的隧道测试通过，覆盖 SSE 与聚合 JSON。未部署，未验证真实上游。
+
 发布记录见 [CHANGELOG.md](CHANGELOG.md)，部署与升级见 [发布说明](RELEASING.md) 和 [数据库升级与恢复](deploy/database-recovery.md)。
 
 ## 公开模型 ID 与响应过滤（2026-12-16）

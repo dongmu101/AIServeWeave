@@ -16,6 +16,7 @@ const (
 	// CapabilityMessagesNative 表示该 Messages 运行时接受 MessagesRequest.Native，
 	// 即原样、无状态转发的文档。
 	CapabilityMessagesNative          Capability = "anthropic_messages_native"
+	CapabilityMessagesSafeguards      Capability = "anthropic_messages_safeguards"
 	CapabilityMessagesProtocolHeaders Capability = "anthropic_messages_protocol_headers"
 	CapabilityMessagesTokenCount      Capability = "anthropic_messages_count_tokens"
 	CapabilityChat                    Capability = "chat"

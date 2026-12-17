@@ -106,6 +106,33 @@ func messagesCapability(req runtime.MessagesRequest) runtime.Capability {
 	return runtime.CapabilityMessages
 }
 
+type guardedMessagesKey struct{}
+
+// WithMessagesSafeguards binds the validated policy requirement to all dispatch attempts.
+func WithMessagesSafeguards(ctx context.Context) context.Context {
+	return context.WithValue(ctx, guardedMessagesKey{}, true)
+}
+
+// This composite requirement is internal to scheduling, never advertised by an Agent.
+const guardedWithHeaders runtime.Capability = runtime.CapabilityMessagesSafeguards + "+" + runtime.CapabilityMessagesProtocolHeaders
+
+func guardedCapability(headers bool) runtime.Capability {
+	if headers {
+		return guardedWithHeaders
+	}
+	return runtime.CapabilityMessagesSafeguards
+}
+
+// GuardedMessagesCandidates applies the same policy and header requirements as dispatch.
+func (s *Scheduler) GuardedMessagesCandidates(ctx context.Context, model string, headers bool) []Candidate {
+	ctx, admitted := admitModel(ctx, model)
+	if !admitted {
+		return nil
+	}
+	key := s.withPin(ctx, s.sessionAffinity(ctx))
+	return s.candidatesKeyed(ctx, s.routes.Load(), model, guardedCapability(headers), key, rand.Float64)
+}
+
 type ambiguousMessagesKey struct{}
 
 type messagesBackendKey struct{}
@@ -167,10 +194,12 @@ func (s *Scheduler) Messages(ctx context.Context, c Candidate, req runtime.Messa
 	if subscription, limited := ctx.Value(messagesBackendKey{}).(bool); limited && subscription != claude {
 		return nil, ErrNoCapableNode
 	}
-	if claude {
+	if claude || ctx.Value(guardedMessagesKey{}) != nil {
 		if ctx.Value(ambiguousMessagesKey{}) != nil {
 			return nil, &runtime.RuntimeError{Code: runtime.ErrorCapability, Message: ErrAmbiguousMessagesDocument.Error(), Cause: ErrAmbiguousMessagesDocument}
 		}
+	}
+	if claude {
 		var err error
 		req, err = req.ForClaudeCLI()
 		if err != nil {
@@ -278,6 +307,9 @@ func (s *Scheduler) MessagesStartWithAntigravity(ctx context.Context, req runtim
 func (s *Scheduler) attemptMessagesStart(ctx context.Context, req runtime.MessagesRequest, chat *AntigravityChat, claudeJSON json.RawMessage, attempts *int) (runtime.Stream[runtime.MessagesEvent], Candidate, error, bool) {
 	capability := messagesCapability(req)
 	key := s.withPin(ctx, s.sessionAffinity(ctx))
+	if ctx.Value(guardedMessagesKey{}) != nil {
+		capability = guardedCapability(len(req.Headers) > 0)
+	}
 	candidates := s.messagesStartCandidates(ctx, req.Model, capability, key, chat)
 	if subscription, limited := ctx.Value(messagesBackendKey{}).(bool); limited {
 		candidates = slices.DeleteFunc(candidates, func(c Candidate) bool {

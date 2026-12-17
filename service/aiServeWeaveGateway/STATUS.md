@@ -1,5 +1,9 @@
 # aiserveweave-gateway
 
+## Claude Code Agent API 安全策略（2026-12-17）
+
+[Gateway](README.md#claude-cli-订阅的执行路径) 按同一候选的策略和扩展协议头能力选路，兼容旧订阅节点。无合适节点时返回所需能力并记录 `required_capabilities`。Agent 和 Gateway 默认测试通过。本机 Claude Code CLI 配合模拟 HTTPS 上游的隧道测试通过，覆盖 SSE 与聚合 JSON。未部署，未验证真实上游。
+
 ## 公开模型 ID 与响应过滤（2026-12-16）
 
 Chat 响应及流式分块恢复公开 ID。隧道向 Claude Code Agent 传递公开 ID，输出上限警告移除后端名称。本地回归及本机 CLI 配合模拟上游的隧道测试通过。未部署，未验证真实上游。

@@ -66,7 +66,7 @@
 
 ## Agent
 
-[Claude Code Agent](../service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md) 使用本地声明的 `claude_code_agent`。默认 `agent_mode: docker`，选择 `agent_mode: native` 可调用本机 CLI 并使用本地 YAML 的 `api_key`，禁用本机工具。支持 `agent_image`、`agent_max_turns`、`models`、[`model_aliases`](../service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#模型别名) 和上游地址及 Key。每个上游 ID 可映射到一个字符串或非空别名列表。运行时默认并发 8。[PDF 和 Office](../service/aiServeWeaveAgent/attachments/README.md#内置文档解析) 默认使用 Agent 内置解析器。要改用外部程序，可在 `attachments` 中明确配置路径。
+[Claude Code Agent](../service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md) 使用本地声明的 `claude_code_agent`。默认 `agent_mode: docker`，选择 `agent_mode: native` 可调用本机 CLI 并使用本地 YAML 的 `api_key`，禁用本机工具。仅在确认上游所有声明模型都支持服务端安全检查后，才将 `supports_safeguards` 设为 `true`（默认关闭）。支持 `agent_image`、`agent_max_turns`、`models`、[`model_aliases`](../service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#模型别名) 和上游地址及 Key。每个上游 ID 可映射到一个字符串或非空别名列表。运行时默认并发 8。[PDF 和 Office](../service/aiServeWeaveAgent/attachments/README.md#内置文档解析) 默认使用 Agent 内置解析器。要改用外部程序，可在 `attachments` 中明确配置路径。
 
 [本机交互终端](../service/aiServeWeaveAgent/README.md#本机交互终端)使用独立命令 `7x-agent -pty claude`、`-pty codex` 或 `-pty antigravity`。该入口不加载服务配置，没有对应的 YAML 字段。
 

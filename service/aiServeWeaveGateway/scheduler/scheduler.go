@@ -1004,6 +1004,19 @@ func modelEligible(target routing.Target, cap runtime.Capability) func(*runtime.
 			if m.ID != target.RuntimeModel {
 				continue
 			}
+			if cap == runtime.CapabilityMessagesSafeguards || cap == guardedWithHeaders {
+				caps := snap.Discovery.Capabilities
+				if cap == guardedWithHeaders && !modelServes(caps, m.Capabilities, runtime.CapabilityMessagesProtocolHeaders) {
+					continue
+				}
+				// Older Claude subscriptions advertise safeguards through Messages.
+				_, declared := caps[runtime.CapabilityMessagesSafeguards]
+				_, modelDeclared := m.Capabilities[runtime.CapabilityMessagesSafeguards]
+				if snap.Descriptor.Kind == runtime.KindClaude && !declared && !modelDeclared {
+					return modelServes(caps, m.Capabilities, runtime.CapabilityMessages)
+				}
+				return modelServes(caps, m.Capabilities, runtime.CapabilityMessagesSafeguards)
+			}
 			if modelServes(snap.Discovery.Capabilities, m.Capabilities, cap) {
 				return true
 			}

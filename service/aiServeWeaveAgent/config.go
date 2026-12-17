@@ -218,7 +218,8 @@ func runtimesFromConfig(declared []agentconfig.RuntimeConfig) []runtime.Config {
 	for i, rc := range declared {
 		out[i] = runtime.Config{
 			ID: rc.ID, Kind: runtime.Kind(rc.Kind), BaseURL: rc.BaseURL,
-			AgentMode: rc.AgentMode, AgentImage: rc.AgentImage, AgentMaxTurns: rc.AgentMaxTurns, ModelAliases: rc.ModelAliases,
+			SupportsSafeguards: rc.SupportsSafeguards,
+			AgentMode:          rc.AgentMode, AgentImage: rc.AgentImage, AgentMaxTurns: rc.AgentMaxTurns, ModelAliases: rc.ModelAliases,
 			ReasoningParser: rc.ReasoningParser, AccountDir: expandHome(rc.AccountDir),
 			EnableCLITelemetry: rc.CLITelemetry != nil && *rc.CLITelemetry}
 		// agentconfig.Load has already rejected an invalid value.

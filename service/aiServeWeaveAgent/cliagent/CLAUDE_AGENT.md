@@ -92,7 +92,11 @@ curl "$GATEWAY_URL/v1/chat/completions" \
 
 容器使用 Claude Code 的 `stream-json` 和 `--include-partial-messages`。文本增量按 CLI 到达的粒度转发，一条 SSE 可以包含多个 token。工具参数、执行记录、思考和 Hooks 输出不作为容器文本增量转发。任务成功后汇总用量，不重复发送最终文本。CLI 未产生增量时，回退为最终结果文本。runner 拒绝非 JSON 输出行和超过 32 MiB 的单行。
 
-调用方工具与本地工作区互斥。即使外部函数取名 `Bash`，Agent 也不会把参数交给容器。下一轮需带上原调用和匹配的结果。Chat 使用 `role: "tool"` 和 `tool_call_id`，Responses 使用 `function_call_output` 和 `call_id`，Messages 使用用户消息中的 `tool_result` 和 `tool_use_id`。原生 Messages 每轮传入完整历史，无需 Redis 会话。上游必须支持 Messages SSE。API 版未声明 `count_tokens` 或 `safeguards`。
+调用方工具与本地工作区互斥。即使外部函数取名 `Bash`，Agent 也不会把参数交给容器。下一轮需带上原调用和匹配的结果。Chat 使用 `role: "tool"` 和 `tool_call_id`，Responses 使用 `function_call_output` 和 `call_id`，Messages 使用用户消息中的 `tool_result` 和 `tool_use_id`。原生 Messages 每轮传入完整历史，无需 Redis 会话。上游必须支持 Messages SSE。API 版未声明 `count_tokens`。
+
+**服务端安全检查**默认关闭。先升级 Gateway，再升级 Agent。确认目标上游和该运行时的所有模型均接受 `dangerous_tool_use` 并返回 `safeguard_results` 后，在 `agent.yaml` 对应的 `kind: claude_code_agent` 条目中加入 `supports_safeguards: true`，与 `models` 同级。重新加载运行时后，在模型详情确认 `anthropic_messages_safeguards` 已上报。更换上游需重新确认支持情况。不同模型支持情况不同时，请拆分运行时。
+
+非空策略随原始历史、系统提示、工具及协议选择发送至配置的 API 上游，`classifier_context` 可能包含客户端的本地路径。此时不转换附件、不追加别名身份提示，仅按路由映射上游模型并请求 SSE。Agent 透传上游实际返回的判定，不生成判定。未开启时拒绝非空策略，`null` 和 `[]` 按未启用处理。
 
 例如通过原生 Messages 请求调用方工具。请使用带租户和密钥身份的 Gateway 凭据。
 

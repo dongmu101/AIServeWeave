@@ -313,7 +313,7 @@ func TestGeminiImageConfigRoundTrip(t *testing.T) {
 }
 
 func TestClaudeCodeAgentSettingsRoundTrip(t *testing.T) {
-	cfg := &agentconfig.Config{Runtimes: []agentconfig.RuntimeConfig{{ID: "local", Kind: "claude_code_agent", Models: "deepseek-flash", ModelAliases: map[string][]string{"deepseek-flash": {"7x-ops-Flash", "7x-ops-Fast"}}, AgentMaxTurns: 6, AgentImage: "custom:local", APIKey: "fixture"}}}
+	cfg := &agentconfig.Config{Runtimes: []agentconfig.RuntimeConfig{{ID: "local", Kind: "claude_code_agent", Models: "deepseek-flash", ModelAliases: map[string][]string{"deepseek-flash": {"7x-ops-Flash", "7x-ops-Fast"}}, SupportsSafeguards: true, AgentMaxTurns: 6, AgentImage: "custom:local", APIKey: "fixture"}}}
 	next := parseRuntimes(formValuesFromConfig(cfg).Runtimes)
 	keepFileOnlyRuntimeFields(next, cfg.Runtimes)
 	if err := applyAPIKeys(next, url.Values{}); err != nil {

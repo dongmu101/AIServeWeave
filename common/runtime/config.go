@@ -277,8 +277,8 @@ func (c Config) Validate() error {
 		if c.MaxConcurrent < 1 || c.RequestTimeout <= 0 || c.StreamIdleTimeout <= 0 {
 			problems = append(problems, "claude_code_agent requires positive concurrency and deadlines")
 		}
-	} else if c.AgentMode != "" || c.AgentImage != "" || c.AgentMaxTurns != 0 || len(c.ModelAliases) != 0 {
-		problems = append(problems, "agent_mode, agent_image, agent_max_turns and model_aliases require claude_code_agent")
+	} else if c.SupportsSafeguards || c.AgentMode != "" || c.AgentImage != "" || c.AgentMaxTurns != 0 || len(c.ModelAliases) != 0 {
+		problems = append(problems, "supports_safeguards, agent_mode, agent_image, agent_max_turns and model_aliases require claude_code_agent")
 	}
 
 	seenModels := make(map[string]bool, len(c.Models))

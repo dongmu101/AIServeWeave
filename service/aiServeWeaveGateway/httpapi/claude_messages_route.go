@@ -74,7 +74,16 @@ func (h *handlers) selectClaudeExecutionPath(r *http.Request, req anthropicMessa
 	// backend can also serve a feature the subscription bridge cannot.
 	var candidates []scheduler.Candidate
 	if guarded {
-		candidates = h.sched.MessagesCandidates(r.Context(), req.Model)
+		candidates = h.sched.GuardedMessagesCandidates(r.Context(), req.Model, len(anthropicProtocolRequest(r.Header, true).Headers) > 0)
+		if len(candidates) == 0 {
+			// An API-only route with no eligible node should report the missing
+			// capabilities, not a Claude subscription bridge error.
+			for _, c := range h.sched.MessagesNativeCandidates(r.Context(), req.Model) {
+				if c.Kind == runtime.KindClaudeCodeAgent {
+					return messagesAPI, "other_runtime"
+				}
+			}
+		}
 	} else if passthrough {
 		candidates = h.sched.MessagesNativeCandidates(r.Context(), req.Model)
 	}

@@ -44,6 +44,7 @@ runtimes:
   # - id: deepseek-agent
   #   kind: claude_code_agent
   #   agent_mode: native
+  #   supports_safeguards: false  # 仅在该运行时所有模型均支持服务端安全检查时开启
   #   base_url: https://api.deepseek.com/anthropic
   #   api_key: "REPLACE_WITH_YOUR_KEY"  # 必填，勿提交真实 Key
   #   models: [deepseek-flash]

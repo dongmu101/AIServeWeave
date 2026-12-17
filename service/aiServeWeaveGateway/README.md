@@ -57,6 +57,8 @@ Gateway 要求同时具备单个 `User-Agent`（首个产品名为 `claude-cli`�
 
 桥接将自适应思考转换为预算，关闭提示词缓存，保留客户端工具名。自定义工具支持 `defer_loading`，引用后才会启用。空数组和 null 表示未启用 `safeguards`。第三方订阅请求使用非空策略、服务端工具、严格工具、强制工具选择、结构化输出、上下文管理或原生工具续接时，无法桥接的请求返回 400。原生工具结果需要由原生客户端续接。
 
+对于同名模型，订阅运行时 `claude` 和 API 运行时 `claude_code_agent` 独立参与调度。非空 `safeguards` 要求 `anthropic_messages_safeguards`，兼容只声明 `anthropic_messages` 的旧版 Claude 订阅节点。若同时携带推理扩展头，同一候选还须支持 `anthropic_messages_protocol_headers`。API 上游须[显式启用服务端安全检查](../aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md)。先升级 Gateway，再升级 Agent。
+
 同一模型配置了多种 Messages 后端时，优先按调度顺序选择。桥接无法表达的请求可交给获授权的其他 Messages 后端，按相应后端计费。已选用的 API 原文只发给非订阅后端，桥接文档只发给匹配的运行时。Claude 订阅返回 429 后停止本次派发。
 
 本次调整只需升级 Gateway。按 `request_id` 查询 `Messages route` 的 `path` 和 `reason`。路径包括 `native`、`mcp_bridge`、`api` 和 `rejected`。拒绝原因中，`native_tool_type` 表示非自定义工具类型，`native_tool_strict` 表示严格工具约束，`native_tool_extension` 表示桥接无法处理的工具扩展。对照 Agent 的 `Claude Messages round finished` 查看实际执行路径。主请求和异步标题请求有独立的请求编号。
@@ -75,7 +77,7 @@ Gateway 要求同时具备单个 `User-Agent`（首个产品名为 `claude-cli`�
 | 504、502 | 分别检查超时与未识别的 CLI 失败或事件协议异常。 |
 | 429，`code=rate_limited` | `stage=agent` 表示 Agent 返回限流，`stage=gateway_cooldown` 表示候选仍在冷却。调度记录的 `runtime_model` 是解析别名后的模型，`cooldown_ms` 是当时剩余的冷却毫秒数。失败记录仅在有等待时长时附带 `retry_after_ms`。 |
 | 429，`code=backpressure` | 查并发、排队及 Agent 的 `reason`。单凭 HTTP 429 无法判断订阅额度是否耗尽。 |
-| 503，`stage=gateway_schedule`、`code=node_unavailable` | 原生 Messages 没有符合条件的节点。按 `model`、`guarded` 和时间检查节点发布的模型、能力以及 Agent 的 `Claude Code login check failed`。隧道连接正常时，Claude 运行时仍可能未就绪。这类请求没有派发到 Agent。 |
+| 503，`stage=gateway_schedule`、`code=node_unavailable` | 原生 Messages 没有符合条件的节点。响应列出请求所需能力，日志字段为 `required_capabilities`。按 `model`、`guarded` 和时间检查节点发布的模型、能力以及 Agent 的 `Claude Code login check failed`。隧道连接正常时，Claude 运行时仍可能未就绪。这类请求没有派发到 Agent。 |
 | 404，`no node can serve this request` | 按 `request_id` 和 `model` 核对模型可见性及路由。无可用节点时，同一客户端发出的其他模型请求可能走 Chat 兼容路径并返回 404。 |
 
 Claude 的 429 响应保留 `rate_limit_error`。有等待时间时，错误消息和 `Retry-After` 使用相同的向上取整秒数。日志的 `reason` 区分上游临时限流（`temporary_rate_limit`）、上游指定重置（`upstream_rate_limit`）、Agent 暂停（`quota_backoff`、`quota_reset`、`quota_spent`）、网关冷却（`cooldown`）和容量不足（`capacity`）。旧版 Agent 缺少细分原因时只提示限流。Agent 估算的暂停时间不用于推断其他模型的额度重置窗口。

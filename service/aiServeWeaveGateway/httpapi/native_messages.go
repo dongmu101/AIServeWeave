@@ -111,7 +111,10 @@ func (h *handlers) awaitAnthropicMessagesCapability(ctx context.Context, req ant
 		return runtime.CapabilityMessagesNative, h.sched.AwaitModel(ctx, req.Model, runtime.CapabilityChatStream)
 	}
 	chat := conversationChatCapability(req.Stream)
-	if len(req.Safeguards) > 0 || hasBridgeResult(req.resultIDs) {
+	if len(req.Safeguards) > 0 {
+		return runtime.CapabilityMessages, h.sched.AwaitModel(ctx, req.Model, runtime.CapabilityMessagesSafeguards, runtime.CapabilityMessages, runtime.CapabilityMessagesNative, chat)
+	}
+	if hasBridgeResult(req.resultIDs) {
 		return runtime.CapabilityMessages, h.sched.AwaitModel(ctx, req.Model, runtime.CapabilityMessages, chat)
 	}
 	return h.sched.AwaitModelCapability(ctx, req.Model, runtime.CapabilityMessagesNative, runtime.CapabilityMessages, chat)
@@ -457,6 +460,9 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		fail(413, "invalid_request_error", "request_too_large", "native Messages request size limit exceeded")
 		return
 	}
+	if len(req.Safeguards) > 0 {
+		ctx = scheduler.WithMessagesSafeguards(ctx)
+	}
 	native := anthropicProtocolRequest(r.Header, nativeProtocol)
 	native.Model, native.TenantID, native.KeyID, native.JSON, native.Native = req.Model, identity.TenantID, principal, raw, passthrough
 	if err := native.ValidateProtocol(); err != nil {
@@ -562,10 +568,19 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		// 调用方不能使用的模型与其他前门一样落到 dispatchError 的 not-found；只有缺少
 		// 原生节点才算故障。
 		if errors.Is(err, scheduler.ErrNoCapableNode) && !errors.Is(err, scheduler.ErrModelNotAllowed) {
+			required := string(runtime.CapabilityMessages)
+			if len(req.Safeguards) > 0 {
+				required = string(runtime.CapabilityMessagesSafeguards)
+			} else if native.Native {
+				required = string(runtime.CapabilityMessagesNative)
+			}
+			if len(native.Headers) > 0 {
+				required += ", " + string(runtime.CapabilityMessagesProtocolHeaders)
+			}
 			h.logger.Warn("dispatch failed", "request_id", requestIDFrom(r.Context()), "model", req.Model,
-				"stage", "gateway_schedule", "status", 503, "code", "node_unavailable",
+				"required_capabilities", required, "stage", "gateway_schedule", "status", 503, "code", "node_unavailable",
 				"native", nativeProtocol, "guarded", len(req.Safeguards) > 0)
-			fail(503, "api_error", "node_unavailable", "native Messages node unavailable")
+			fail(503, "api_error", "node_unavailable", "native Messages node unavailable: no eligible node for required capabilities "+required)
 			return
 		}
 		record = messagesession.Record{TenantID: identity.TenantID, KeyID: principal, Model: req.Model, Candidate: candidate}

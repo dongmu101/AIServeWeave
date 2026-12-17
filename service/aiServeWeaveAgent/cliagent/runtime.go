@@ -330,7 +330,7 @@ func (r *Runtime) inspect(ctx context.Context) ([]runtime.Model, error) {
 	models := make([]runtime.Model, 0, len(ids))
 	known := make(map[string]bool, len(ids))
 	for _, id := range ids {
-		models = append(models, runtime.Model{ID: id, Capabilities: capabilities(r.spec)})
+		models = append(models, runtime.Model{ID: id, Capabilities: r.capabilities()})
 		known[id] = true
 	}
 	r.mu.Lock()
@@ -465,7 +465,8 @@ func pickVariant(levels map[string]string, reasoning *runtime.ReasoningConfig) s
 // capabilities marks the features available through this headless adapter.
 //
 // capabilities 标记此 headless 适配器支持的能力。
-func capabilities(spec *cliSpec) runtime.CapabilitySet {
+func (r *Runtime) capabilities() runtime.CapabilitySet {
+	spec := r.spec
 	result := runtime.CapabilitySet{}
 	for _, c := range []runtime.Capability{runtime.CapabilityChat, runtime.CapabilityChatStream} {
 		result[c] = runtime.CapabilityEvidence{Capability: c, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "isolated " + spec.Label + " CLI headless adapter"}
@@ -475,6 +476,10 @@ func capabilities(spec *cliSpec) runtime.CapabilitySet {
 		result[c] = runtime.CapabilityEvidence{Capability: c, Level: runtime.SupportUnsupported, Source: runtime.SourceRuntimeProfile, Detail: spec.Label + " CLI headless adapter"}
 	}
 	if spec.Kind == runtime.KindClaudeCodeAgent {
+		if r.cfg.SupportsSafeguards {
+			const cap = runtime.CapabilityMessagesSafeguards
+			result[cap] = runtime.CapabilityEvidence{Capability: cap, Level: runtime.SupportSupported, Source: runtime.SourceConfigOverride, Detail: "Configured upstream supports Messages safeguards"}
+		}
 		for _, c := range []runtime.Capability{runtime.CapabilityMessagesNative, runtime.CapabilityMessagesProtocolHeaders, runtime.CapabilityTools, runtime.CapabilityParallelToolCalls, runtime.CapabilityVision, runtime.CapabilityDocumentInput} {
 			result[c] = runtime.CapabilityEvidence{Capability: c, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "Claude Code Agent Messages relay"}
 		}
@@ -514,7 +519,7 @@ func (r *Runtime) Health(ctx context.Context) (runtime.HealthReport, error) {
 // Discover 发布本机已登录账户的模型目录。
 func (r *Runtime) Discover(ctx context.Context) (runtime.Discovery, error) {
 	models, err := r.inspect(ctx)
-	return runtime.Discovery{Models: models, Capabilities: capabilities(r.spec), DiscoveredAt: r.deps.Clock.Now()}, err
+	return runtime.Discovery{Models: models, Capabilities: r.capabilities(), DiscoveredAt: r.deps.Clock.Now()}, err
 }
 
 // ListModels reads models from the local CLI, without inference.

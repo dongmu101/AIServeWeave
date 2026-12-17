@@ -15,27 +15,33 @@ const MaxMessagesSafeguardsBytes = 32 << 20
 // ValidateMessagesSafeguards validates the supported safety request without inspecting or rewriting caller policy.
 // ValidateMessagesSafeguards 校验受支持的安全请求，不解释或改写调用方策略。
 func ValidateMessagesSafeguards(raw json.RawMessage) error {
+	_, err := MessagesSafeguardsEnabled(raw)
+	return err
+}
+
+// MessagesSafeguardsEnabled validates the policy and treats null and [] as disabled.
+func MessagesSafeguardsEnabled(raw json.RawMessage) (bool, error) {
 	if len(raw) == 0 || string(bytes.TrimSpace(raw)) == "null" {
-		return nil
+		return false, nil
 	}
 	failure := &RuntimeError{Code: ErrorCapability, Message: "safeguards must contain at most one dangerous_tool_use classifier_context object within the Messages size limit"}
 	var compact bytes.Buffer
 	if json.Compact(&compact, raw) != nil || compact.Len() > MaxMessagesSafeguardsBytes {
-		return failure
+		return false, failure
 	}
 	var guards []struct {
 		Type    string                     `json:"type"`
 		Context map[string]json.RawMessage `json:"classifier_context"`
 	}
 	if json.Unmarshal(raw, &guards) != nil || len(guards) > 1 {
-		return failure
+		return false, failure
 	}
 	for _, guard := range guards {
 		if guard.Type != "dangerous_tool_use" || guard.Context == nil {
-			return failure
+			return false, failure
 		}
 	}
-	return nil
+	return len(guards) > 0, nil
 }
 
 // MessagesRequest carries a bounded Anthropic Messages document and authenticated ownership.

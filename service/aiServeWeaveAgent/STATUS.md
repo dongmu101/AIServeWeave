@@ -1,5 +1,9 @@
 # 7x-agent
 
+## Claude Code Agent API 安全策略（2026-12-17）
+
+[Claude Code Agent](cliagent/CLAUDE_AGENT.md) 可使用 `supports_safeguards: true` 显式声明 API 上游支持安全策略，保留原始提示和历史，透传实际判定。默认关闭。Agent 和 Gateway 默认测试通过。本机 Claude Code CLI 配合模拟 HTTPS 上游的隧道测试通过，覆盖 SSE 与聚合 JSON。未部署，未验证真实上游。
+
 ## Ubuntu 升级时的凭据校验（2026-12-16）
 
 [部署脚本](../../deploy/agent/README.md)在切换版本前通过 systemd 按服务账户、工作目录、HOME 和 PATH 校验配置，保留日志中带引号的运行时 ID 和完整报错。已用 v5.1.0 和模拟凭据在 macOS 复现并验证诊断，部署脚本测试通过 35 项、跳过 1 项 Ubuntu 专用测试。systemd 调用仅用桩验证，未发布，Ubuntu 实机升级待验收。

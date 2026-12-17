@@ -191,6 +191,7 @@ func claudeCapabilities(cfg runtime.Config) runtime.CapabilitySet {
 	profile := runtime.CapabilitySet{
 		runtime.CapabilityMessages:                {Capability: runtime.CapabilityMessages, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "local Claude Code Messages sessions"},
 		runtime.CapabilityMessagesNative:          {Capability: runtime.CapabilityMessagesNative, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "structured Messages via Claude Code CLI settings"},
+		runtime.CapabilityMessagesSafeguards:      {Capability: runtime.CapabilityMessagesSafeguards, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "Claude Code native safeguards"},
 		runtime.CapabilityMessagesProtocolHeaders: {Capability: runtime.CapabilityMessagesProtocolHeaders, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "accepts native protocol headers and strips extensions for Claude client privacy"},
 	}
 	overrides := make(runtime.CapabilitySet, len(cfg.CapabilityOverrides))
