@@ -72,7 +72,7 @@ func TestAgentCallerTools(t *testing.T) {
 	r := agentRuntime(t, func(w http.ResponseWriter, req *http.Request) {
 		raw, _ := io.ReadAll(req.Body)
 		body := object(raw)
-		if !strings.Contains(string(body["system"]), agentAlias) || str(body, "model") != "deepseek-flash" || strings.Count(str(body, "system"), toolRecovery) != 1 {
+		if !strings.Contains(string(body["system"]), agentAlias) || str(body, "model") != "deepseek-flash" || strings.Count(str(body, "system"), agentToolInstructions) != 1 {
 			t.Error("missing caller-tool instructions or changed upstream model")
 		}
 		if str(object(body["tool_choice"]), "name") != "Bash" || str(object(body["tool_choice"]), "type") != "tool" || string(body["max_tokens"]) != "200" || !strings.Contains(string(raw), "doc.txt") {
@@ -395,6 +395,28 @@ func TestAgentNativeToolHistoryRejection(t *testing.T) {
 	}
 }
 
+func TestAgentToolInstructionsStableAcrossTurns(t *testing.T) {
+	r := agentRuntime(t, func(http.ResponseWriter, *http.Request) { t.Error("unexpected network request") })
+	var first string
+	for _, history := range []string{
+		`[{"role":"user","content":"inspect callers"}]`,
+		`[{"role":"user","content":"inspect callers"},{"role":"assistant","content":[{"type":"tool_use","id":"r","name":"Read","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"r","content":"source"}]}]`,
+	} {
+		doc := object([]byte(`{"system":"Do not edit.","tools":[{"name":"Read","input_schema":{"type":"object"}}]}`))
+		doc["messages"] = json.RawMessage(history)
+		r.addDirectInstructions(doc, agentAlias, "")
+		system := str(doc, "system")
+		if !strings.HasPrefix(system, "Do not edit.\n\n") || !strings.Contains(system, agentAlias) ||
+			strings.Count(system, codingGuidance) != 1 || strings.Count(system, toolRecovery) != 1 {
+			t.Fatal("lost caller instructions or duplicated tool guidance")
+		}
+		if (first != "" && system != first) || string(doc["messages"]) != history {
+			t.Fatal("tool history changed the system prefix or was rewritten")
+		}
+		first = system
+	}
+}
+
 func TestAgentRecoveryInstructions(t *testing.T) {
 	r := agentRuntime(t, func(w http.ResponseWriter, req *http.Request) {
 		raw, _ := io.ReadAll(req.Body)
@@ -402,8 +424,8 @@ func TestAgentRecoveryInstructions(t *testing.T) {
 		var system []map[string]json.RawMessage
 		if json.Unmarshal(doc["system"], &system) != nil || len(system) != 2 ||
 			str(system[0], "text") != "Never retry." || system[0]["cache_control"] == nil ||
-			str(system[1], "text") != toolRecovery {
-			t.Errorf("expected original system and recovery guidance without identity: %s", doc["system"])
+			str(system[1], "text") != agentToolInstructions {
+			t.Errorf("expected original system and tool guidance without identity: %s", doc["system"])
 		}
 		writeAgentSSE(w, 3)
 	})
@@ -438,7 +460,7 @@ func TestAgentRecoveryInstructions(t *testing.T) {
 		spec := *r.spec
 		spec.WorkspaceTools = enabled
 		prompt, err := buildPrompt(&spec, chatRequest(agentAlias, "check"), antigravityOutput{})
-		if err != nil || strings.Contains(prompt, toolRecovery) != enabled {
+		if err != nil || strings.Contains(prompt, toolRecovery) != enabled || strings.Contains(prompt, codingGuidance) != enabled {
 			t.Errorf("workspace tools=%v: %v, %s", enabled, err, prompt)
 		}
 	}

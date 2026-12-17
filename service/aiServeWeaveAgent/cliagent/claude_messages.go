@@ -61,7 +61,7 @@ func (r *Runtime) addDirectInstructions(doc map[string]json.RawMessage, model, p
 	tools, array := bytes.CutPrefix(bytes.TrimSpace(doc["tools"]), []byte("["))
 	if array && bytes.HasPrefix(bytes.TrimSpace(tools), []byte("{")) &&
 		str(object(doc["tool_choice"]), "type") != "none" {
-		hint += toolRecovery
+		hint += agentToolInstructions
 	}
 	if hint == "" {
 		return

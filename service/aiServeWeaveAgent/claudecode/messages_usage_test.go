@@ -130,7 +130,18 @@ func TestCLIUsageDoesNotReplayToolRounds(t *testing.T) {
 	}
 	close(s.events)
 	for item := range s.events {
-		if bytes.Contains(item.data, []byte("500")) {
+		// A generated tool ID can also contain the digits 500.
+		type usage struct {
+			CacheRead int `json:"cache_read_input_tokens"`
+		}
+		var event struct {
+			Usage   usage
+			Message struct{ Usage usage }
+		}
+		if err := json.Unmarshal(item.data, &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Usage.CacheRead != 0 || event.Message.Usage.CacheRead != 0 {
 			t.Fatal("process totals attributed to a single public round")
 		}
 	}

@@ -49,6 +49,13 @@ const toolRecovery = "Follow caller instructions, including retry limits, permis
 	"Use errors to adjust your approach. After a fix, rerun the failing check when allowed. " +
 	"Stop on denied access or exhausted options and report blockers honestly."
 
+const codingGuidance = "For complex code changes, inspect affected interfaces, callers and tests first. " +
+	"Plan briefly, then use tools to complete one verifiable step at a time. Focus each turn on the next change. " +
+	"Preserve compatibility and required guarantees such as atomicity and idempotency across all implementations and fallback paths. " +
+	"Test through public interfaces, including failure and boundary cases. Run relevant regressions, keep existing assertions intact and report any unverified work."
+
+const agentToolInstructions = toolRecovery + "\n\n" + codingGuidance
+
 func agentIdentity(publicID string) string {
 	if publicID == "" {
 		return "For questions about the public model ID, refer to the model selected in the client. Omit unsolicited implementation details. "
@@ -159,7 +166,7 @@ func buildPrompt(spec *cliSpec, req runtime.ChatRequest, turn antigravityOutput)
 	}
 	if spec.WorkspaceTools {
 		if spec.Kind == runtime.KindClaudeCodeAgent {
-			prompt += toolRecovery + " "
+			prompt += agentToolInstructions + " "
 		}
 		prompt += "Use the available workspace tools and skills when helpful. Include findings and any changes in your final answer. "
 	} else {
