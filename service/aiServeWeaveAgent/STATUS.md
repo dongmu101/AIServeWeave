@@ -2,7 +2,7 @@
 
 ## Claude Code Agent 生产验收（2026-12-17）
 
-已部署到生产节点。经生产 Gateway 验收宿主机模式：Chat、Responses、Messages、自我介绍、调用方工具、四种思考设置下的 Messages 多轮工具、七类附件、8 路并发与取消后恢复、本机 Claude Code 2.1.351 工具链均通过。带策略请求返回点名 `safeguards` 的 400。Docker 模式、一对多别名、用量入账与 DeepSeek 优化收益未验收。见[验收记录](../../docs/acceptance/claude-code-agent-deepseek-2026-12-17/README.md)。
+已部署到生产节点。经生产 Gateway 验收宿主机模式：Chat、Responses、Messages、自我介绍、一对多别名、调用方工具、四种思考设置下的 Messages 多轮工具（未开启私有续接）、七类附件、8 路并发与取消后恢复、本机 Claude Code 2.1.351 工具链均通过。带策略请求返回点名 `safeguards` 的 400。生产未配置 `deepseek` 段。Docker 模式、用量入账、私有续接与 DeepSeek 优化收益未验收。见[验收记录](../../docs/acceptance/claude-code-agent-deepseek-2026-12-17/README.md)。
 
 ## Claude Code Agent 用量（2026-12-17）
 

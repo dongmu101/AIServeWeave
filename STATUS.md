@@ -2,7 +2,7 @@
 
 ## Claude Code Agent 生产验收（2026-12-17）
 
-Agent、Gateway 与控制面已部署。生产 Gateway 上的宿主机模式 Claude Code Agent 通过三种接口、调用方工具、多轮思考工具链、七类附件、并发与原版 Claude Code 验收。Docker 模式、一对多别名、用量入账与 DeepSeek 优化收益仍待验收。见[验收记录](docs/acceptance/claude-code-agent-deepseek-2026-12-17/README.md)。
+Agent、Gateway 与控制面已部署。生产 Gateway 上的宿主机模式 Claude Code Agent 通过三种接口、一对多别名、调用方工具、多轮思考工具链、七类附件、并发与原版 Claude Code 验收。生产未配置 `deepseek` 段。Docker 模式、用量入账与 DeepSeek 优化收益仍待验收。见[验收记录](docs/acceptance/claude-code-agent-deepseek-2026-12-17/README.md)。
 
 ## Claude Code Agent 用量与成本（2026-12-17）
 
