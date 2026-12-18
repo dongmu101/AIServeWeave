@@ -4,6 +4,36 @@
 
 容器启动 Claude CLI 时设置 VS Code 标识（`terminal.type=vscode`、`app.entrypoint=claude-vscode`），遥测仍关闭。直连上游的请求不受影响。
 
+## 选择用法
+
+各用法使用同一个上游模型，能力差别在于模型能否操作代码并验证结果。
+
+| 需求 | 建议用法 |
+| --- | --- |
+| 在自己的仓库里改代码、跑测试、多轮推进 | [本机 Claude Code 连接 Gateway](#本机-claude-code-连接-gateway) |
+| 一次性计算、写一段代码并运行验证、分析附件 | Chat 或 Responses，节点使用 Docker 模式 |
+| 简单问答、写作 | 任意接口。宿主机模式不提供工具，只增加 Claude Code 系统提示的输入量 |
+
+### 本机 Claude Code 连接 Gateway
+
+客户端在本机执行全部工具，包括文件读写、终端、子代理、MCP 和 Hooks，再通过 Gateway 的 `/v1/messages` 调用本运行时的模型。Agent 走[原生 Messages](#接口和工具执行位置)，只转发模型调用，不启动容器。与 Docker 模式相比，客户端能操作真实仓库，保留会话与记忆，也不受容器的单次时限和回合数限制。
+
+```bash
+export ANTHROPIC_BASE_URL="https://your-gateway.example/v1"
+# ANTHROPIC_API_KEY 设置为控制面签发的调用方 Key。
+export ANTHROPIC_MODEL=7x-ops-Flash
+# 后台小任务和子代理也使用同一个公开 ID，否则客户端会请求 Gateway 上不存在的 Claude 默认模型。
+export ANTHROPIC_DEFAULT_OPUS_MODEL=7x-ops-Flash ANTHROPIC_DEFAULT_SONNET_MODEL=7x-ops-Flash \
+  ANTHROPIC_DEFAULT_HAIKU_MODEL=7x-ops-Flash CLAUDE_CODE_SUBAGENT_MODEL=7x-ops-Flash
+claude
+```
+
+- 示例中的 `7x-ops-Flash` 换成 `/v1/models` 中该 Key 可用的公开 ID。启用 Gateway 路由表时，按路由后的公开名称填写。
+- 工具在客户端本机执行，权限由客户端的权限模式管理。Gateway 和 Agent 不代为执行工具。
+- 本机同时使用 Claude 订阅登录时，用独立的 `CLAUDE_CONFIG_DIR` 隔离客户端配置，避免与 Gateway Key 混用。
+- 上游报告上下文超长时，Agent 返回 `prompt is too long`，客户端据此压缩后重试，见[上下文超长与压缩](#上下文超长与压缩)。
+- 该用法按原生 Messages 的协议路径实现，尚未用原版客户端经真实 Gateway 做实机验收。
+
 ## 启用
 
 ### 宿主机模式
@@ -29,7 +59,7 @@ runtimes:
 ### Docker 模式（默认）
 
 1. 在部署 Agent 的主机上准备可运行 Linux 容器的 Docker，确保 **Agent 服务账户**能访问本机 Docker 引擎。Docker 管理权限很高，建议用专用节点或独立的 rootless 引擎。运行时不自动安装 Docker，也不自动构建首个镜像。
-2. 在仓库根目录构建[示例镜像](../../../deploy/agent/claude-code/Dockerfile)。镜像基于 Node.js 24，安装构建时的 Claude Code 最新版，之后由 Agent [每天更新](#claude-code-自动更新)。
+2. 在仓库根目录构建[示例镜像](../../../deploy/agent/claude-code/Dockerfile)。镜像基于 Node.js 24，预装 Go、C/C++、Python 3、git 等离线工具链（见[工具、技能和记忆](#docker-模式的工具技能和记忆)），安装构建时的 Claude Code 最新版，之后由 Agent [每天更新](#claude-code-自动更新)。构建时需要访问 Docker Hub 和 Debian 软件源。
 
 ```sh
 docker build -t aisw-claude-code:local deploy/agent/claude-code
@@ -52,7 +82,7 @@ runtimes:
 
 配置与备份文件包含明文 Key，请将权限设为 `0600`。
 
-`base_url` 和 `agent_image` 使用默认值。示例把 `agent_max_turns` 从默认的 12 调到 64。它限制单次 CLI 任务的 Claude Code 回合数，可设为 1–64，直连请求不受此项影响。文档转换限制见[附件可选配置](#附件可选配置)。
+`base_url` 和 `agent_image` 使用默认值。示例把 `agent_max_turns` 从默认的 12 调到 64。它限制单次 CLI 任务中主会话的 Claude Code 回合数，可设为 1–64。子代理的回合另计，直连请求不受此项影响。文档转换限制见[附件可选配置](#附件可选配置)。
 
 ### Claude Code 自动更新
 
@@ -126,7 +156,7 @@ Docker 工作区任务和声明了可用工具的直连请求默认加入固定�
 
 Agent 不截断历史，也不调用摘要模型。压缩由 Claude Code 执行：
 
-- **Docker 与宿主机 CLI 任务**：上游返回 400、413 或 422 时，Agent 把状态码和原始错误文档交给本轮 CLI，不再立即中止任务。CLI 可以在任务内主动压缩，也可以在上游报告超长后压缩并重试。压缩请求同样经过 Agent、计入用量，也计入单次任务 `agent_max_turns + 4` 次的上游调用上限。CLI 最终仍失败时，调用方收到 400 `invalid_config`，不再是 502，Gateway 不会换节点重试。只有一条消息的请求无法压缩，宿主机模式的每个请求都属于这种情况，此时应由调用方缩短历史或附件。
+- **Docker 与宿主机 CLI 任务**：上游返回 400、413 或 422 时，Agent 把状态码和原始错误文档交给本轮 CLI，不再立即中止任务。CLI 可以在任务内主动压缩，也可以在上游报告超长后压缩并重试。压缩请求同样经过 Agent 并计入用量。Docker 模式不按次数限制上游调用，宿主机模式计入单次任务 `agent_max_turns + 4` 次的上游调用上限。CLI 最终仍失败时，调用方收到 400 `invalid_config`，不再是 502，Gateway 不会换节点重试。只有一条消息的请求无法压缩，宿主机模式的每个请求都属于这种情况，此时应由调用方缩短历史或附件。
 - **原生 `/v1/messages`**：上游报告输入超出上下文窗口时，Agent 返回固定的 Anthropic 错误 `prompt is too long`（能识别到时附带 `N tokens > M maximum`），状态码与上游一致，经 Gateway 原样返回。Claude Code 客户端据此压缩对话后重试。不透传上游原文和响应头。其他 400、422 仍返回通用的 `invalid_request_error`。
 - 带调用方工具的 Chat 和 Responses 行为不变。
 
@@ -209,14 +239,16 @@ runtimes:
 
 | 镜像构建目录 | 用途 |
 | --- | --- |
-| `project/` | 每次复制到临时工作区，含项目说明 `CLAUDE.md`。需要的编译器和依赖可预装在镜像内 |
-| `profile/skills/<名称>/SKILL.md` | Claude Code 的用户级技能，示例为 `workspace-check` |
+| `project/` | 每次复制到临时工作区，含项目说明 `CLAUDE.md`，说明运行环境、任务拆分、子代理和验证方式 |
+| `profile/skills/<名称>/SKILL.md` | Claude Code 的用户级技能：`verify-code` 先运行验证再作答，`deliver-patch` 以 `git diff` 补丁交付修改，`workspace-check` 检查安装 |
 | `profile/settings.json` | 管理员提供的可信 Hooks，示例为 SessionStart |
 | `profile/memory/MEMORY.md` | 预置 Memory。CLI 开启自动记忆，运行中的写入只在本次容器内有效 |
 
-- 允许 `Read`、`Glob`、`Grep`、`Edit`、`Write`、`Bash`、`Skill`。容器只使用预置工具，不启用外部 MCP。容器内允许执行命令。每请求创建新的工作区，结束后清理，不修改宿主机项目、不跨请求共享写入。需要保留改动时，请让模型在最终答复中给出补丁。
-- 容器使用非 root 用户、只读根文件系统、512 MiB 临时目录、2 CPU、1536 MiB 内存、128 个进程上限。没有宿主机挂载、Docker 套接字或外部网络。Agent 从宿主机的 `/etc/localtime` 链接或 `/etc/timezone` 识别时区，通过 `TZ` 传入合法时区名。无法识别时沿用容器系统时区。不会从请求或 SSH 会话读取时区。容器内 HTTP 请求通过标准输入输出中继，只有 Agent 负责添加真实 Key、固定目标模型和访问上游。
-- 每个运行时默认 **8 个并发请求**，所有接口共享，另受整机准入与资源限制。每次请求默认 5 分钟，空闲 60 秒。容器回合数可设 1–64，Agent 对额外上游调用再留 4 次余量。容器模式沿用[其他 CLI 的文本和采样限制](README.md)，`max_tokens` 仅作提示。直连模式会把输出上限交给上游。
+- 允许 `Read`、`Glob`、`Grep`、`Edit`、`Write`、`Bash`、`Skill`，以及子代理 `Agent` 和任务清单 `TaskCreate`、`TaskGet`、`TaskList`、`TaskUpdate`。旧版 CLI 的同类工具名为 `Task` 和 `TodoWrite`，也一并放行。容器只使用预置工具，不启用外部 MCP。容器内允许执行命令。每请求创建新的工作区，结束后清理，不修改宿主机项目、不跨请求共享写入。需要保留改动时，请让模型在最终答复中给出补丁。
+- 子代理在同一容器内运行，可以并行启动，输出不转发给调用方，结果交回主会话汇总。子代理的上游调用同样经 Agent 中继并计入用量，按到达顺序逐个转发。Agent 不按次数截断上游调用，单次任务由主会话回合数和请求时限约束。2026-12-18 用模拟上游实测：Claude Code 2.1.352 下主会话并行启动 5 个子代理，每个在容器内运行 `go test`，共 18 次上游调用，结果全部回到主会话。
+- 示例镜像预装 Go（与仓库相同的主版本）、gcc/g++/make、Python 3、git、jq、ripgrep、sqlite3 等，只能使用标准库和镜像内已有的依赖。Go 设置了 `GOPROXY=off` 和 `GOTOOLCHAIN=local`，需要下载模块时会立即报错，不会等待网络超时。已有部署需要按[构建步骤](#docker-模式默认)重新构建 `:local`，自动更新只叠加新版 Claude Code，不会加入这些工具链。
+- 容器使用非 root 用户、只读根文件系统、512 MiB 可执行临时目录（编译产物和测试二进制需要执行）、2 CPU、1536 MiB 内存、128 个进程上限。没有宿主机挂载、Docker 套接字或外部网络。Agent 从宿主机的 `/etc/localtime` 链接或 `/etc/timezone` 识别时区，通过 `TZ` 传入合法时区名。无法识别时沿用容器系统时区。不会从请求或 SSH 会话读取时区。容器内 HTTP 请求通过标准输入输出中继，只有 Agent 负责添加真实 Key、固定目标模型和访问上游。
+- 每个运行时默认 **8 个并发请求**，所有接口共享，另受整机准入与资源限制。每次请求默认 5 分钟，空闲 60 秒。主会话回合数可设 1–64。使用子代理的长任务更容易用满 5 分钟。容器模式沿用[其他 CLI 的文本和采样限制](README.md)，`max_tokens` 仅作提示。直连模式会把输出上限交给上游。
 - 成功请求汇总多次上游 Messages 响应的用量，包含上游报告的缓存明细。失败或取消前的请求仍可能产生上游费用。请为本运行时单独设定供应商预算。
 
 ## 验证

@@ -47,11 +47,14 @@ func hostZoneName() string {
 }
 
 // No host bind mounts, Docker socket, credentials or external network.
+// /tmp allows exec so compiled programs and go test binaries can run; the
+// model can already run arbitrary code through the image's interpreters.
 // 镜像只读，每个请求独享临时工作区和 HOME。容器不能直接访问上游。
+// /tmp 允许执行，编译产物和 go test 二进制才能运行；模型本就能经解释器执行任意代码。
 func sandboxArgs(name string) []string {
 	args := []string{"run", "--rm", "--name", name, "--pull=never", "--network=none", "--read-only",
 		"--cap-drop=ALL", "--security-opt=no-new-privileges", "--user=1000:1000", "--pids-limit=128",
-		"--memory=1536m", "--cpus=2", "--tmpfs", "/tmp:rw,nosuid,nodev,size=512m,mode=1777",
+		"--memory=1536m", "--cpus=2", "--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=512m,mode=1777",
 		"--env", "HOME=/tmp/home", "--env", "LANG=C.UTF-8", "--env", "LC_ALL=C.UTF-8",
 		"--workdir=/tmp", "--log-driver=none"}
 	if zone := hostZoneName(); zone != "" {
@@ -110,8 +113,8 @@ func (r *Runtime) runAgent(c *call, model string, input agentInput, emit func(ru
 	return r.agentExchange(c, model, input, in, out, emit, func() { _ = cmd.Cancel() })
 }
 
-// The untrusted runner may only request bounded Messages calls on this one
-// model. Its stdin carries response chunks, never upstream headers or keys.
+// The untrusted runner may only request size-bounded Messages calls on this
+// one model, within the call deadline. Its stdin carries response chunks, never upstream headers or keys.
 func (r *Runtime) agentExchange(c *call, model string, input agentInput, in io.Writer, out io.Reader, emit func(runtime.ChatEvent) error, abort func()) error {
 	enc := json.NewEncoder(in)
 	if enc.Encode(map[string]any{"model": model, "turns": r.cfg.AgentMaxTurns, "prompt": input.prompt, "images": input.images}) != nil {
@@ -192,10 +195,12 @@ func (r *Runtime) agentExchange(c *call, model string, input agentInput, in io.W
 			return err
 		}
 		if frame.Request != nil && frame.Result == nil {
+			// Subagents and compaction add upstream calls beyond the main
+			// agent's turns. The CLI's --max-turns and the call deadline
+			// bound the task, so the relay does not count calls against a cap.
+			// 子代理与压缩会在主 Agent 回合之外增加上游调用。任务由 CLI 的
+			// --max-turns 与调用时限约束，中继不按次数截断。
 			calls++
-			if calls > r.cfg.AgentMaxTurns+4 {
-				return ErrTurn
-			}
 			pending = make(chan error, 1)
 			go func(done chan error) {
 				err := r.relayMessages(&relay, model, frame.Request, enc, &usage)

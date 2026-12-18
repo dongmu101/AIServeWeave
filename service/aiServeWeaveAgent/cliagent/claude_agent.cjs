@@ -28,7 +28,8 @@ const server = http.createServer(async (req, res) => {
       if ((bytes += part.length) > 32 * 1024 * 1024) fail()
       parts.push(part)
     }
-    if (queue.length >= 4) fail()
+    // Parallel subagents may each wait here. The host still relays one
+    // request at a time; the container's memory bounds the queue.
     queue.push({ request: JSON.parse(Buffer.concat(parts)), res })
     next()
   } catch { fail() }
@@ -40,7 +41,11 @@ function start({ model, turns, prompt, images }) {
   fs.mkdirSync(cwd, { recursive: true })
   if (fs.existsSync('/opt/aisw/project')) fs.cpSync('/opt/aisw/project', cwd, { recursive: true })
   if (fs.existsSync('/opt/aisw/profile')) fs.cpSync('/opt/aisw/profile', home + '/.claude', { recursive: true })
-  const tools = 'Read,Glob,Grep,Edit,Write,Bash,Skill'
+  // Subagents and step tracking. Newer CLI versions name these Agent and
+  // TaskCreate/TaskGet/TaskList/TaskUpdate; older ones Task and TodoWrite.
+  // The CLI ignores names it does not know, so both sets are listed.
+  const tools = 'Read,Glob,Grep,Edit,Write,Bash,Skill,Agent,Task,' +
+    'TaskCreate,TaskGet,TaskList,TaskUpdate,TodoWrite'
   const env = {
     ...process.env, CLAUDE_CONFIG_DIR: home + '/.claude',
     TERM_PROGRAM: 'vscode',
