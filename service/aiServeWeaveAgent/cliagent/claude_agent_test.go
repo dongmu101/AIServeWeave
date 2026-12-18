@@ -285,3 +285,69 @@ func TestAgentStreamedTextMatchesChat(t *testing.T) {
 		t.Fatalf("result fallback %q", got)
 	}
 }
+
+// Exercise the actual container, CLI and relay with deterministic upstream
+// turns. Model planning is evaluated separately through live Messages.
+func TestAgentContainerTurnBudget(t *testing.T) {
+	if os.Getenv("AISW_CLAUDE_LONG_TASK_TEST") != "1" {
+		t.Skip("requires locally built aisw-claude-code:local")
+	}
+	for _, tc := range []struct {
+		name          string
+		budget, calls int
+		success       bool
+	}{
+		{"default limit", 0, 12, false},
+		{"extended limit", 64, 64, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var count atomic.Int32
+			r := agentRuntime(t, func(w http.ResponseWriter, req *http.Request) {
+				n := int(count.Add(1))
+				raw, err := io.ReadAll(req.Body)
+				if err != nil || !bytes.Contains(raw, []byte("initial-task-marker")) {
+					t.Errorf("turn %d lost task", n)
+				}
+				if n > 1 && !bytes.Contains(raw, []byte(fmt.Sprintf("checkpoint_%03d", n-1))) {
+					t.Errorf("turn %d missing previous tool output", n)
+				}
+				if tc.success && n == tc.calls {
+					writeAgentSSE(w, int32(n))
+					return
+				}
+				// The expected output does not occur literally in the command.
+				fixture := httptest.NewRecorder()
+				writeAgentSSE(fixture, 1)
+				frames := strings.NewReplacer(
+					"msg_1", fmt.Sprintf("msg_%d", n),
+					"toolu_check", fmt.Sprintf("toolu_step_%d", n),
+					"printf TOOL_%s OK", fmt.Sprintf("printf checkpoint_%%s %03d", n),
+				).Replace(fixture.Body.String())
+				w.Header().Set("Content-Type", "text/event-stream")
+				io.WriteString(w, frames)
+			})
+			if tc.budget != 0 {
+				r.cfg.AgentMaxTurns = tc.budget
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+			defer cancel()
+			models, err := r.ListModels(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reply, err := r.Chat(ctx, chatRequest(models[0].ID, "initial-task-marker"))
+			if int(count.Load()) != tc.calls {
+				t.Fatalf("got %d calls, want %d: %v", count.Load(), tc.calls, err)
+			}
+			if !tc.success {
+				if !errors.Is(err, ErrTurn) {
+					t.Fatalf("expected turn limit failure, got %v", err)
+				}
+				return
+			}
+			if err != nil || reply.Message.Content != "verified" || reply.Usage.TotalTokens != 12*tc.calls {
+				t.Fatalf("unexpected result: %+v, %v", reply, err)
+			}
+		})
+	}
+}
