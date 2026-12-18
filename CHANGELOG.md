@@ -19,6 +19,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Added
 
+- Docker 模式 Claude Code Agent 在本地缺少 `agent_image` 时自动拉取。默认的 `aisw-claude-code:local` 从 Docker Hub 拉取 `dongmu101/aisw-claude-code:latest` 并打标签，之后照常每日更新；自定义镜像按原名拉取。新部署无需手动构建或拉取镜像，需要 Agent 主机能访问镜像仓库。只需升级 Agent。见 [Docker 模式](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#docker-模式默认)。
+
 - Claude Code Agent 的采购成本与缓存诊断：控制面新增可选配置 `Billing.ClaudeAgentCosts`（按节点 ID、Agent 实例 ID、公开模型 ID 填写四项采购单价，缺项启动报错），运维用量接口与 Console 运维用量页新增 `upstream_cost_micro`、`gross_profit_micro`、`cache_prefix`、`cache_savings_micro`、`cache_miss_cost_micro` 及对应汇总字段；租户接口不展示。Gateway 上报 `claude_agent_id` 与 `cache_prefix`。**数据库 schema 变更**：迁移 `usage_records/0009`、`0010`、`0011`（MySQL 与 PostgreSQL，只加可空或带默认值的列和注释），`sql/init.sql` 已重新生成。先升级控制面并执行迁移，再升级 Gateway 与 Console。见 [Claude Agent 用量说明](docs/claude-agent-usage.md#controlplane-的采购价)。
 
 - Claude Code Agent 运行时新增 `supports_safeguards`（默认关闭），声明 API 上游支持 Messages `safeguards`；开启后带安全策略的请求原样转发。新增能力 `anthropic_messages_safeguards`。模型只能由未声明该能力的 Claude Code Agent 提供时，Gateway 返回 400 `unsupported_safeguards`（与官方 API 一致，客户端可自行去掉策略重试），节点暂不可用或缺少协议头能力时仍为 503。Agent 与 Gateway 都需升级。见 [Agent STATUS](service/aiServeWeaveAgent/STATUS.md)。

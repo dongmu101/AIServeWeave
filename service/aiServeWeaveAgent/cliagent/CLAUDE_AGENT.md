@@ -58,19 +58,28 @@ runtimes:
 
 ### Docker 模式（默认）
 
-1. 在部署 Agent 的主机上准备可运行 Linux 容器的 Docker，确保 **Agent 服务账户**能访问本机 Docker 引擎。Docker 管理权限很高，建议用专用节点或独立的 rootless 引擎。运行时不自动安装 Docker，也不自动构建首个镜像。
-2. 在仓库根目录构建[示例镜像](../../../deploy/agent/claude-code/Dockerfile)。镜像基于 Node.js 26，预装 Go、C/C++、Python 3、git 等离线工具链（见[工具、技能和记忆](#docker-模式的工具技能和记忆)），安装构建时的 Claude Code 最新版，之后由 Agent [每天更新](#claude-code-自动更新)。构建时需要访问 Docker Hub 和 Debian 软件源。
+1. 在部署 Agent 的主机上准备可运行 Linux 容器的 Docker，确保 **Agent 服务账户**能访问本机 Docker 引擎。Docker 管理权限很高，建议用专用节点或独立的 rootless 引擎。运行时不自动安装 Docker。
+2. 准备镜像。[示例镜像](../../../deploy/agent/claude-code/Dockerfile)基于 Node.js 26，预装 Go、C/C++、Python 3、git 等离线工具链（见[工具、技能和记忆](#docker-模式的工具技能和记忆)），安装构建时的 Claude Code 最新版，之后由 Agent [每天更新](#claude-code-自动更新)。
 
-```sh
-docker build -t aisw-claude-code:local deploy/agent/claude-code
+   - **自动拉取（默认）**：本地没有 `agent_image` 时，Agent 在运行时启动后于后台拉取。默认的 `aisw-claude-code:local` 从 Docker Hub 拉取 `docker.io/dongmu101/aisw-claude-code:latest` 并在本地标为 `:local`；自定义 `agent_image` 按原名拉取。镜像有数百 MB，拉取完成前运行时探测失败，完成后下一次健康检查恢复。拉取失败时 5 分钟后重试，之后每天检查一次镜像是否仍在。需要 Agent 主机能访问镜像仓库；私有仓库请先以服务账户执行 `docker login`。也可手动预拉：
 
-docker tag aisw-claude-code:local dongmu101/aisw-claude-code:latest
-docker push dongmu101/aisw-claude-code:latest
+     ```sh
+     docker pull dongmu101/aisw-claude-code:latest
+     docker tag dongmu101/aisw-claude-code:latest aisw-claude-code:local
+     ```
 
-docker buildx build --platform linux/amd64 \
-  -t dongmu101/aisw-claude-code:latest --push \
-  deploy/agent/claude-code
-```
+   - **手动构建**：在仓库根目录执行下面的命令，需要访问 Docker Hub 和 Debian 软件源。本地已有的镜像不会被拉取覆盖。后三条命令供维护者推送到 Hub，`make publish-claude-code` 推送多架构镜像。
+
+     ```sh
+     docker build -t aisw-claude-code:local deploy/agent/claude-code
+
+     docker tag aisw-claude-code:local dongmu101/aisw-claude-code:latest
+     docker push dongmu101/aisw-claude-code:latest
+
+     docker buildx build --platform linux/amd64 \
+       -t dongmu101/aisw-claude-code:latest --push \
+       deploy/agent/claude-code
+     ```
 
 Dockerfile 用 BuildKit 缓存挂载保存 apt 的索引和已下载的包，重新构建时只下载有变化的部分。需要 Docker 23 及以上版本，或启用了 BuildKit 的 Docker。Debian 软件源慢时，可加 `--build-arg APT_MIRROR=mirrors.aliyun.com` 换成镜像站，`make publish-claude-code` 和 `make release` 则传 `APT_MIRROR=mirrors.aliyun.com`。
 
@@ -85,25 +94,25 @@ runtimes:
       deepseek-flash: 7x-ops-Flash
     api_key: sk-xxxxxxxxxxxx
     base_url: https://api.deepseek.com/anthropic
-    agent_image: aisw-claude-code:latest
     agent_max_turns: 64
 ```
 
 配置与备份文件包含明文 Key，请将权限设为 `0600`。
 
-`base_url` 和 `agent_image` 使用默认值。示例把 `agent_max_turns` 从默认的 12 调到 64。它限制单次 CLI 任务中主会话的 Claude Code 回合数，可设为 1–64。子代理的回合另计，直连请求不受此项影响。文档转换限制见[附件可选配置](#附件可选配置)。
+`base_url` 和 `agent_image` 使用默认值，`agent_image` 省略即为 `aisw-claude-code:local`。示例把 `agent_max_turns` 从默认的 12 调到 64。它限制单次 CLI 任务中主会话的 Claude Code 回合数，可设为 1–64。子代理的回合另计，直连请求不受此项影响。文档转换限制见[附件可选配置](#附件可选配置)。
 
 ### Claude Code 自动更新
 
 `agent_image` 为默认的 `aisw-claude-code:local` 时，Agent 在运行时启动时检查一次，之后每 24 小时检查一次：向 npm 查询 `@anthropic-ai/claude-code` 的 `latest` 版本，镜像里不是这个版本时在后台更新。检查或构建失败时，一小时后重试，原镜像继续使用。
 
-- 首次更新时，把手动构建的镜像标记为 `aisw-claude-code:base`。每次更新都在 `:base` 上叠加一层 `npm install`，层数不随版本累积，镜像中 profile、project 的内容保持不变。
+- 镜像缺失时先按上文自动拉取，再检查版本。Hub 镜像不带版本标签，首次检查会在其上叠加一次安装。
+- 首次更新时，把手动构建或拉取的镜像标记为 `aisw-claude-code:base`。每次更新都在 `:base` 上叠加一层 `npm install`，层数不随版本累积，镜像中 profile、project 的内容保持不变。
 - 新镜像带标签 `ai.aiserveweave.claude-code.version`，通过隔离容器中的 `claude --version` 检查后才移动 `:local` 标签。之后的新请求使用新版，运行中的容器不受影响。旧镜像仍被容器占用时会保留，可用 `docker image prune` 清理。
 - 重新手动构建 `:local`（例如修改了 profile）后，下次检查会把它作为新的 `:base`。
 - 构建时 Agent 主机需要能访问 npm registry。Agent 环境中设置了 `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` 时，会以 Docker 预定义构建参数传入，不写入镜像历史。
-- 新版本不经回归测试就会生效。需要固定版本时，用其他镜像名构建并设置 `agent_image`，Agent 不更新自定义镜像。宿主机模式不受影响。
+- 新版本不经回归测试就会生效。需要固定版本时，用其他镜像名构建并设置 `agent_image`，Agent 只在缺失时拉取自定义镜像，不更新它。宿主机模式不受影响。
 
-日志中的 `updating Claude Code image`、`Claude Code image updated` 和 `Claude Code image build failed` 分别记录开始、完成和失败。失败时附带构建输出的末尾部分。
+日志中的 `pulling Claude Code image`、`Claude Code image pulled` 和 `Claude Code image pull failed` 记录拉取，`updating Claude Code image`、`Claude Code image updated` 和 `Claude Code image build failed` 分别记录开始、完成和失败。失败时附带构建输出的末尾部分。
 
 运行时只接受本地声明。自定义上游需支持 HTTPS、Bearer 认证、Anthropic Messages 的工具调用和用量字段。Agent 在根地址后追加 `/v1/messages`，不跟随重定向。Docker 模式探测只验证本机镜像、CLI 与配置，不验证 Key 余额或模型可用性。
 

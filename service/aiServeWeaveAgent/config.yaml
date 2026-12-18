@@ -40,7 +40,7 @@ runtimes:
 
   # Claude Code + DeepSeek。
   # native 使用宿主机 CLI，禁用本机工具。在此实例配置 API Key。
-  # 省略 agent_mode 默认为 docker，需预先构建镜像并配置凭据。
+  # 省略 agent_mode 默认为 docker，缺少镜像时 Agent 自动从 Docker Hub 拉取，需配置凭据。
   # - id: deepseek-agent
   #   kind: claude_code_agent
   #   agent_mode: native
@@ -68,7 +68,7 @@ runtimes:
   #     deepseek-flash:
   #       - 7x-ops-Flash
   #       - 7x-ops-Fast
-  #   # agent_image: aisw-claude-code:local  # 仅 Docker 模式
+  #   # agent_image: aisw-claude-code:local  # 仅 Docker 模式，缺失时自动拉取
   #   agent_max_turns: 12
 
   # 托管 API 与 claude_code_agent 只读取本条目的 api_key，含密钥的配置和备份权限设为 0600。模型列表按需指定。

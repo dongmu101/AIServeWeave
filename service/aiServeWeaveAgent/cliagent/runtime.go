@@ -99,10 +99,10 @@ func NewFactoryWithAttachments(executable string, processor *attachments.Process
 }
 
 // NewAgentFactory is NewFactoryWithAttachments for the Agent process: a Docker
-// Claude Code Agent on the default image also keeps that image's Claude Code
-// at the latest release, see keepImageCurrent.
-// NewAgentFactory 是供 Agent 进程使用的 NewFactoryWithAttachments：使用默认镜像的
-// Docker Claude Code Agent 还会让该镜像里的 Claude Code 保持最新版，见 keepImageCurrent。
+// Claude Code Agent also pulls a missing image and, on the default image,
+// keeps its Claude Code at the latest release, see keepImageCurrent.
+// NewAgentFactory 是供 Agent 进程使用的 NewFactoryWithAttachments：Docker Claude Code
+// Agent 还会拉取缺失的镜像；使用默认镜像时让其中的 Claude Code 保持最新版，见 keepImageCurrent。
 func NewAgentFactory(executable string, processor *attachments.Processor) runtime.Factory {
 	return newFactory(executable, processor, true)
 }
@@ -148,11 +148,11 @@ func newFactory(executable string, processor *attachments.Processor, updateImage
 		root, cancel := context.WithCancel(context.Background())
 		r := &Runtime{provider: providerFor(cfg), spec: spec, attachments: processor, cfg: cfg, upstreams: upstreams, deps: deps, executable: executable, env: os.Environ(), root: root, cancel: cancel,
 			limiter: runtime.NewLimiter(cfg.MaxConcurrent)}
-		// A custom image is the operator's to pin and update.
-		// 自定义镜像由运维自行固定版本和更新。
-		if updateImage && cfg.Kind == runtime.KindClaudeCodeAgent && cfg.AgentMode == runtime.AgentModeDocker && cfg.AgentImage == runtime.DefaultAgentImage {
+		// Any missing image is pulled; a custom one is the operator's to pin and update.
+		// 缺失的镜像都会拉取；自定义镜像由运维自行固定版本和更新。
+		if updateImage && cfg.Kind == runtime.KindClaudeCodeAgent && cfg.AgentMode == runtime.AgentModeDocker {
 			r.wg.Add(1)
-			go r.keepImageCurrent()
+			go r.keepImageCurrent(cfg.AgentImage == runtime.DefaultAgentImage)
 		}
 		return r, nil
 	}
@@ -307,7 +307,7 @@ func (r *Runtime) wrap(operation string, err error) error {
 		if r.cfg.AgentMode == runtime.AgentModeNative {
 			message = "native Claude Code probe failed; check claude --version as the Agent service user"
 		} else {
-			message = "Docker Claude Code probe failed; check Docker access and the local image, or set agent_mode: native for a host CLI"
+			message = "Docker Claude Code probe failed; check Docker access and the image, which the Agent pulls when missing, or set agent_mode: native for a host CLI"
 		}
 	}
 	failure := &runtime.RuntimeError{Code: code, StatusCode: status, RuntimeID: r.cfg.ID, Kind: r.spec.Kind, Operation: operation, Message: message, Cause: err}

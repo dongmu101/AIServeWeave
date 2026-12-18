@@ -1,5 +1,9 @@
 # 7x-agent
 
+## Claude Code Agent 镜像缺失时自动拉取（2026-12-18）
+
+Docker 模式的 `claude_code_agent` 在运行时启动后于后台检查 `agent_image`，本地没有时自动拉取：默认 `aisw-claude-code:local` 拉取 `docker.io/dongmu101/aisw-claude-code:latest` 并在本地打标签，之后照常每日更新 Claude Code；自定义镜像按原名拉取，不更新。拉取失败 5 分钟后重试，单次拉取期限 1 小时，本地已有的镜像不会被覆盖。容器启动仍为 `--pull=never`。见 [Docker 模式](cliagent/CLAUDE_AGENT.md#docker-模式默认)。只需升级 Agent。单元测试用假 Docker 覆盖默认与自定义镜像的已存在、缺失、拉取失败、打标签失败、拉取后仍缺失、取消、并发只拉一次和自定义镜像不查询 npm。未在真实 Docker 和 Docker Hub 上实测，生产节点未部署。
+
 ## Claude Code Agent 子代理、任务清单与离线工具链（2026-12-18）
 
 Docker 模式的 `claude_code_agent` 放行子代理（`Agent`/`Task`）和任务清单工具（`TaskCreate` 等/`TodoWrite`）。中继不再按 `agent_max_turns + 4` 截断上游调用，runner 也不再在排队请求达到 4 个时退出，单次任务由主会话回合数和请求时限约束，宿主机模式不变。容器 `/tmp` 改为可执行，编译产物和 `go test` 才能运行。示例镜像预装 Go、gcc/g++/make、Python 3、git、jq、ripgrep、sqlite3，新增 `verify-code`、`deliver-patch` 技能，并改写项目说明。文档新增[选择用法](cliagent/CLAUDE_AGENT.md#选择用法)，推荐在真实仓库中编程时用本机 Claude Code 连接 Gateway。见 [Docker 模式的工具、技能和记忆](cliagent/CLAUDE_AGENT.md#docker-模式的工具技能和记忆)。已有部署需升级 Agent 并重新构建 `:local` 镜像。本机 Docker 用模拟上游实测：Claude Code 2.1.352 并行启动 5 个子代理，均在容器内通过 `go test`，18 次上游调用全部成功；原有容器测试与回合上限测试通过。未用真实 DeepSeek 验证模型实际使用子代理和任务清单的效果，本机 Claude Code 连接 Gateway 的用法也未实机验收。生产节点未部署。

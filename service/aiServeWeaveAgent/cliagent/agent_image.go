@@ -14,19 +14,23 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"AIServeWeave/common/runtime"
 )
 
 // The Docker Claude Code Agent follows the newest Claude Code release. Once
 // a day the Agent asks npm for the "latest" version and, when the default
 // image carries another one, installs it as a layer over a base image and
 // moves the tag after a smoke test. Running containers keep their image.
-// The first image is still built by hand: the Agent holds no build context,
-// so whatever an operator put into profile and project stays as it was.
+// A missing image is pulled first: the default one from the published
+// imageHubSource, a custom one under its own name. A hand-built image is
+// never replaced, so whatever an operator put into profile and project stays.
 //
 // Docker 模式的 Claude Code Agent 跟随 Claude Code 最新版。Agent 每天向 npm 查询一次
 // "latest" 版本；默认镜像里的版本不同时，在基础镜像上叠加一层安装新版，冒烟检查通过后
-// 移动标签。运行中的容器继续使用原镜像。首个镜像仍需手动构建：Agent 不持有构建目录，
-// 运维放进 profile 和 project 的内容保持不变。
+// 移动标签。运行中的容器继续使用原镜像。本地缺少镜像时先拉取：默认镜像拉取已发布的
+// imageHubSource，自定义镜像按原名拉取。手动构建的镜像不会被替换，运维放进 profile 和
+// project 的内容保持不变。
 const (
 	// imageVersionLabel marks an image the Agent built, with its Claude Code version.
 	// imageVersionLabel 标记 Agent 构建的镜像及其 Claude Code 版本。
@@ -34,10 +38,20 @@ const (
 	// imageBaseTag keeps the hand-built image that every update is layered on,
 	// so the layers do not pile up from one release to the next.
 	// imageBaseTag 保留手动构建的镜像，每次更新都基于它叠加，层数不会随版本累积。
-	imageBaseTag       = "aisw-claude-code:base"
+	imageBaseTag = "aisw-claude-code:base"
+	// imageHubSource is what make publish-claude-code pushes; a host without
+	// the default image pulls it and tags it runtime.DefaultAgentImage.
+	// imageHubSource 是 make publish-claude-code 推送的镜像；主机缺少默认镜像时拉取它
+	// 并标为 runtime.DefaultAgentImage。
+	imageHubSource     = "docker.io/dongmu101/aisw-claude-code:latest"
 	imageCheckInterval = 24 * time.Hour
 	imageRetryInterval = time.Hour
 	imageUpdateTimeout = 15 * time.Minute
+	// A first pull is several hundred MB, so it gets its own deadline, and a
+	// failed one is retried soon: until it lands the runtime cannot serve.
+	// 首次拉取有数百 MB，单独设置期限；失败后很快重试，拉取完成前运行时无法服务。
+	imagePullTimeout       = time.Hour
+	imagePullRetryInterval = 5 * time.Minute
 )
 
 var (
@@ -58,17 +72,22 @@ func (r *Runtime) logger() *slog.Logger {
 	return slog.Default()
 }
 
-// keepImageCurrent checks at start and then daily, or hourly after a failure.
-// keepImageCurrent 启动时检查一次，之后每天一次；失败后改为一小时后重试。
-func (r *Runtime) keepImageCurrent() {
+// keepImageCurrent checks at start and then daily: it pulls a missing image
+// and, when follow is set, updates Claude Code. A failed pull is retried
+// after five minutes, a failed update after an hour.
+// keepImageCurrent 启动时检查一次，之后每天一次：拉取缺失的镜像，follow 为真时更新
+// Claude Code。拉取失败五分钟后重试，更新失败一小时后重试。
+func (r *Runtime) keepImageCurrent(follow bool) {
 	defer r.wg.Done()
 	for {
 		wait := imageCheckInterval
-		if err := r.updateImage(r.root); err != nil {
-			if r.root.Err() != nil {
-				return
-			}
+		if err := r.ensureImage(r.root); err != nil {
+			wait = imagePullRetryInterval
+		} else if follow && r.updateImage(r.root) != nil {
 			wait = imageRetryInterval
+		}
+		if r.root.Err() != nil {
+			return
 		}
 		fired, stop := r.deps.Clock.NewTimer(wait)
 		select {
@@ -78,6 +97,44 @@ func (r *Runtime) keepImageCurrent() {
 		case <-fired:
 		}
 	}
+}
+
+// ensureImage pulls the configured image when Docker does not have it. The
+// default image comes from imageHubSource and is tagged locally, so the
+// update above treats it like a hand-built image and layers on top of it.
+// ensureImage 在 Docker 本地没有配置的镜像时拉取。默认镜像来自 imageHubSource 并在本地
+// 打标签，之后的更新把它当作手动构建的镜像，在其上叠加。
+func (r *Runtime) ensureImage(parent context.Context) error {
+	ctx, cancel := context.WithTimeout(parent, imagePullTimeout)
+	defer cancel()
+	image := r.cfg.AgentImage
+	source := image
+	if image == runtime.DefaultAgentImage {
+		source = imageHubSource
+	}
+	log := r.logger().With("runtime_id", r.cfg.ID, "image", image)
+	imageMu.Lock()
+	defer imageMu.Unlock()
+	return withHome(r.spec, r.executable, r.env, func(c *call) error {
+		c.ctx = ctx
+		if _, _, err := inspectImage(c, image); err == nil {
+			return nil
+		}
+		log.Info("pulling Claude Code image / 正在拉取 Claude Code 镜像", "source", source)
+		diag, err := c.run([]string{"pull", "--quiet", source}, nil, func([]byte) (bool, error) { return false, nil })
+		if err == nil && source != image {
+			_, err = docker(c, "tag", source, image)
+		}
+		if err == nil {
+			_, _, err = inspectImage(c, image)
+		}
+		if err != nil {
+			log.Warn("Claude Code image pull failed; check Docker and registry access / Claude Code 镜像拉取失败，请检查 Docker 及镜像仓库访问", "source", source, "error", err, "output", tail(diag, 1024))
+			return err
+		}
+		log.Info("Claude Code image pulled / Claude Code 镜像已拉取", "source", source)
+		return nil
+	})
 }
 
 func (r *Runtime) updateImage(parent context.Context) error {
@@ -95,7 +152,7 @@ func (r *Runtime) updateImage(parent context.Context) error {
 		c.ctx = ctx
 		id, current, err := inspectImage(c, r.cfg.AgentImage)
 		if err != nil {
-			log.Warn("Claude Code image unavailable; check Docker or build it once by hand / Claude Code 镜像不可用，请检查 Docker 或先手动构建一次", "error", err)
+			log.Warn("Claude Code image unavailable; check Docker / Claude Code 镜像不可用，请检查 Docker", "error", err)
 			return err
 		}
 		if current == latest {

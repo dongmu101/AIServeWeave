@@ -69,10 +69,10 @@ PUBLISH_PLATFORMS ?= linux/amd64,linux/arm64
 PUBLISH_TAGS      ?= $(VERSION) latest
 BUILDER           ?= aisw-multiarch
 # The Claude Code Agent's Docker-mode image (deploy/agent/claude-code), which
-# make release pushes when it changed (see release-claude-code). Agent hosts
-# pull it and tag it aisw-claude-code:local.
+# make release pushes when it changed (see release-claude-code). An Agent host
+# without aisw-claude-code:local pulls :latest and tags it so by itself.
 # Claude Code Agent 的 Docker 模式镜像（deploy/agent/claude-code），有改动时 make release
-# 推送（见 release-claude-code）。Agent 主机拉取后标为 aisw-claude-code:local。
+# 推送（见 release-claude-code）。Agent 主机缺少 aisw-claude-code:local 时自动拉取 :latest 并打该标签。
 CLAUDE_CODE_IMAGE ?= $(HUB_REPO)/aisw-claude-code
 # Debian mirror host for that image's apt, e.g. mirrors.aliyun.com; empty uses deb.debian.org.
 # 该镜像 apt 使用的 Debian 镜像站，如 mirrors.aliyun.com；留空用 deb.debian.org。
@@ -416,7 +416,7 @@ publish-claude-code: builder ## 构建并推送 Claude Code Agent 镜像到 Dock
 	docker buildx build --builder $(BUILDER) --platform $(PUBLISH_PLATFORMS) --push \
 	  $(if $(APT_MIRROR),--build-arg APT_MIRROR=$(APT_MIRROR)) \
 	  $(LABEL_ARGS) $(foreach t,$(PUBLISH_TAGS),-t $(CLAUDE_CODE_IMAGE):$(t)) deploy/agent/claude-code
-	@echo "    Agent 主机上: docker pull $(CLAUDE_CODE_IMAGE):latest && docker tag $(CLAUDE_CODE_IMAGE):latest aisw-claude-code:local"
+	@echo "    缺少 aisw-claude-code:local 的 Agent 主机会自动拉取 $(CLAUDE_CODE_IMAGE):latest；已有镜像的主机由每日更新跟进 Claude Code"
 
 publish-%: builder
 	@test -n "$(SERVICE_$*)" || { echo "未知服务: $*（可选: registry controlplane gateway console studio）" >&2; exit 1; }
