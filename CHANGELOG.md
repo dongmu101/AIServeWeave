@@ -111,6 +111,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Changed
 
+- 发布：GitHub Release 不再包含 Gateway、控制面、Registry 的 darwin/arm64 二进制，Agent 不变。`make release` 另把 Claude Code Agent 镜像推到 Docker Hub 的 `docker.io/dongmu101/aisw-claude-code`（`:VERSION` 与 `:latest`，amd64 + arm64），Agent 主机拉取后标为 `aisw-claude-code:local`。见 [RELEASING.md](RELEASING.md)。
+
 - Docker 模式 Claude Code Agent 的镜像改为跟随 Claude Code 最新版。`agent_image` 为默认的 `aisw-claude-code:local` 时，Agent 启动时和之后每天向 npm 查询最新版，有新版就在后台构建并切换镜像，原镜像作为 `aisw-claude-code:base` 保留。示例 Dockerfile 默认安装 `latest`。**行为变化**：新版本不经回归测试就会生效，需要固定版本时请使用自定义 `agent_image`。构建时需要能访问 npm。只需升级 Agent。见 [Claude Code 自动更新](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#claude-code-自动更新)。
 
 - Claude Code Agent 的上下文超长可以自动压缩。Docker 与宿主机 CLI 任务遇到上游 400、413、422 时，Agent 把错误交给 CLI，CLI 压缩后重试，不再立即中止。原生 `/v1/messages` 遇到上游超长时，返回固定的 `prompt is too long` 错误，Claude Code 客户端据此压缩。**行为变化**：CLI 任务最终因上游拒绝而失败时，返回 400 而不是 502，Gateway 不会换节点重试。只需升级 Agent。见[上下文超长与压缩](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#上下文超长与压缩)。

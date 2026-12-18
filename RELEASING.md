@@ -50,7 +50,7 @@ Agent 的修复进入 `main` 后，源码部署者重新构建并重启 Agent �
 | 产物 | linux/amd64 | linux/arm64 | darwin/amd64 | darwin/arm64 | windows/amd64 | windows/arm64 |
 | --- | --- | --- | --- | --- | --- | --- |
 | Agent 二进制与安装包 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| 二进制（Gateway、控制面、Registry） | ✅ | ✅ | ✅ | ✅ | ❌ 不支持 | ❌ 不支持 |
+| 二进制（Gateway、控制面、Registry） | ✅ | ✅ | ✅ | ❌ 不发布 | ❌ 不支持 | ❌ 不支持 |
 | 容器镜像（Gateway、控制面、Registry、Console） | ✅ | ✅ | — | — | — | — |
 
 ✅ 表示发布流水线产出该制品，不代表已在该系统上完成实机验收；Agent 各系统的验收状态见
@@ -62,8 +62,9 @@ accepted on real hardware for that system; see the
 
 - Agent 交叉编译到 darwin 是因为它按设计跑在持有推理后端的宿主机上（README 与
   `deploy/docker-compose.yaml` 都把本机 Ollama/vLLM 当作常见场景），而不是因为另外
-  三个服务被期望脱离容器运行；它们同样提供 darwin 二进制，纯粹是同一条构建流水线的
-  副产品，没有为此单独验证过，容器镜像仍是三个数据面服务与 Registry 的推荐运行方式。
+  三个服务被期望脱离容器运行；它们只提供 darwin/amd64 二进制，纯粹是同一条构建流水线的
+  副产品，没有为此单独验证过，不再发布 darwin/arm64 版，容器镜像仍是三个数据面服务与
+  Registry 的推荐运行方式。
 - Windows 只发布 Agent 的原生 `.exe` 与 `.zip` 安装包：Agent 已有 Windows 适配（身份
   ACL、named pipe 控制、计划任务部署等），部署入口与支持的 Windows 版本见
   [Agent 部署](deploy/agent/README.md)。Gateway、控制面与 Registry 仍按 POSIX 假设编写
