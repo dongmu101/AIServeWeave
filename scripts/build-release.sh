@@ -43,9 +43,9 @@ for service in $SERVICES; do
   for platform in $PLATFORMS; do
     goos="${platform%/*}"
     goarch="${platform#*/}"
-    # Only the Agent ships for Windows and darwin/arm64; the other services run in containers.
-    # 只有 Agent 发布 Windows 与 darwin/arm64 版，其他服务以容器运行。
-    if [ "$service" != aiServeWeaveAgent ] && { [ "$goos" = windows ] || [ "$platform" = darwin/arm64 ]; };then continue;fi
+    # Only the Agent ships for Windows and macOS; the other services run in containers.
+    # 只有 Agent 发布 Windows 与 macOS 版，其他服务以容器运行。
+    if [ "$service" != aiServeWeaveAgent ] && [ "$goos" != linux ];then continue;fi
     extension=""
     if [ "$goos" = windows ];then extension=.exe;fi
     out="${OUT_DIR}/${bin_name}_${VERSION}_${goos}_${goarch}${extension}"
