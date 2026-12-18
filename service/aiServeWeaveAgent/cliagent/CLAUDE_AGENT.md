@@ -59,7 +59,7 @@ runtimes:
 ### Docker 模式（默认）
 
 1. 在部署 Agent 的主机上准备可运行 Linux 容器的 Docker，确保 **Agent 服务账户**能访问本机 Docker 引擎。Docker 管理权限很高，建议用专用节点或独立的 rootless 引擎。运行时不自动安装 Docker，也不自动构建首个镜像。
-2. 在仓库根目录构建[示例镜像](../../../deploy/agent/claude-code/Dockerfile)。镜像基于 Node.js 24，预装 Go、C/C++、Python 3、git 等离线工具链（见[工具、技能和记忆](#docker-模式的工具技能和记忆)），安装构建时的 Claude Code 最新版，之后由 Agent [每天更新](#claude-code-自动更新)。构建时需要访问 Docker Hub 和 Debian 软件源。
+2. 在仓库根目录构建[示例镜像](../../../deploy/agent/claude-code/Dockerfile)。镜像基于 Node.js 26，预装 Go、C/C++、Python 3、git 等离线工具链（见[工具、技能和记忆](#docker-模式的工具技能和记忆)），安装构建时的 Claude Code 最新版，之后由 Agent [每天更新](#claude-code-自动更新)。构建时需要访问 Docker Hub 和 Debian 软件源。
 
 ```sh
 docker build -t aisw-claude-code:local deploy/agent/claude-code
@@ -71,6 +71,8 @@ docker buildx build --platform linux/amd64 \
   -t dongmu101/aisw-claude-code:latest --push \
   deploy/agent/claude-code
 ```
+
+Dockerfile 用 BuildKit 缓存挂载保存 apt 的索引和已下载的包，重新构建时只下载有变化的部分。需要 Docker 23 及以上版本，或启用了 BuildKit 的 Docker。Debian 软件源慢时，可加 `--build-arg APT_MIRROR=mirrors.aliyun.com` 换成镜像站，`make publish-claude-code` 和 `make release` 则传 `APT_MIRROR=mirrors.aliyun.com`。
 
 3. 在本地设置页选择 **DeepSeek + Claude Code Agent**，运行模式选 **Docker**，输入模型名和 Key。也可在 Agent 的 YAML 中合并如下声明，将 `api_key` 替换为真实 Key。
 

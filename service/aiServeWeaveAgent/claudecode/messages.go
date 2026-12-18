@@ -741,6 +741,8 @@ func (b *messagesBridge) acquireContext(ctx context.Context, owner principal, re
 	var prepared *bridgeInput
 	var rebuiltLogin string
 	var wait time.Duration
+	restoreReason := ""
+	var historyChanges *historyDiff
 	for _, block := range last {
 		if block.Type == "tool_result" {
 			if req.isNative() {
@@ -798,8 +800,8 @@ func (b *messagesBridge) acquireContext(ctx context.Context, owner principal, re
 					}
 				}
 			}
-			ready = ready && s.historyHash(req.Messages[:len(req.Messages)-1]) == s.history
-			if ready && !mixed && sessionConfig(s.request) == sessionConfig(req) {
+			sameHistory := ready && s.historyHash(req.Messages[:len(req.Messages)-1]) == s.history
+			if sameHistory && !mixed && sessionConfig(s.request) == sessionConfig(req) {
 				s.toolDelivery = runtime.ToolApplied
 				s.startBridge("continued")
 				s.round.phases["tool_wait"] = max(0, b.clock.Now().Sub(s.idleSince))
@@ -815,10 +817,24 @@ func (b *messagesBridge) acquireContext(ctx context.Context, owner principal, re
 				s.touch()
 				return s, nil
 			}
+			// The calls are still undelivered and the settings match, so the
+			// caller's own transcript can resume them: a client may rewrite
+			// earlier turns (compaction, trimmed text), and rejecting that would
+			// only make it start over. The old CLI never sees these results.
+			// 调用尚未投递且设置一致时，以调用方自己的文本记录恢复：客户端可能改写了此前的回合
+			// （压缩、裁剪文本），拒绝只会让它从头重来。旧 CLI 不会收到这些结果。
 			if ready {
 				previous := s.request
 				previous.betaFeatures = req.betaFeatures
 				if sessionConfig(previous) == sessionConfig(req) {
+					switch {
+					case !sameHistory:
+						restoreReason, historyChanges = "history_mismatch", s.diffHistory(req.Messages[:len(req.Messages)-1])
+					case mixed:
+						restoreReason = "user_text"
+					default:
+						restoreReason = "beta_features"
+					}
 					if mixed {
 						if b.incompatible != "" || !b.sameLogin(s.loginDigest) {
 							s.mu.Unlock()

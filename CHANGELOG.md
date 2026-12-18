@@ -111,7 +111,7 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Changed
 
-- 发布：GitHub Release 不再包含 Gateway、控制面、Registry 的 darwin 二进制（amd64 与 arm64），这三个服务只发布 linux 版，Agent 不变。`make release` 另把 Claude Code Agent 镜像推到 Docker Hub 的 `docker.io/dongmu101/aisw-claude-code`（`:VERSION` 与 `:latest`，amd64 + arm64），Agent 主机拉取后标为 `aisw-claude-code:local`。见 [RELEASING.md](RELEASING.md)。
+- 发布：GitHub Release 不再包含 Gateway、控制面、Registry 的 darwin 二进制（amd64 与 arm64），这三个服务只发布 linux 版，Agent 不变。`make release` 在 `deploy/agent/claude-code` 自上一个发布 tag 以来有改动时，另把 Claude Code Agent 镜像推到 Docker Hub 的 `docker.io/dongmu101/aisw-claude-code`（`:VERSION` 与 `:latest`，amd64 + arm64），`CLAUDE_CODE=1` 或 `0` 可强制推送或跳过。Agent 主机拉取后标为 `aisw-claude-code:local`。该镜像的 Dockerfile 改用 BuildKit 缓存挂载保存 apt 的索引与安装包，并新增构建参数 `APT_MIRROR`。见 [RELEASING.md](RELEASING.md)。
 
 - Docker 模式 Claude Code Agent 的镜像改为跟随 Claude Code 最新版。`agent_image` 为默认的 `aisw-claude-code:local` 时，Agent 启动时和之后每天向 npm 查询最新版，有新版就在后台构建并切换镜像，原镜像作为 `aisw-claude-code:base` 保留。示例 Dockerfile 默认安装 `latest`。**行为变化**：新版本不经回归测试就会生效，需要固定版本时请使用自定义 `agent_image`。构建时需要能访问 npm。只需升级 Agent。见 [Claude Code 自动更新](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#claude-code-自动更新)。
 

@@ -69,13 +69,19 @@ PUBLISH_PLATFORMS ?= linux/amd64,linux/arm64
 PUBLISH_TAGS      ?= $(VERSION) latest
 BUILDER           ?= aisw-multiarch
 # The Claude Code Agent's Docker-mode image (deploy/agent/claude-code), which
-# make release also pushes. Agent hosts pull it and tag it aisw-claude-code:local.
-# Claude Code Agent 的 Docker 模式镜像（deploy/agent/claude-code），make release 一并推送。
-# Agent 主机拉取后标为 aisw-claude-code:local。
+# make release pushes when it changed (see release-claude-code). Agent hosts
+# pull it and tag it aisw-claude-code:local.
+# Claude Code Agent 的 Docker 模式镜像（deploy/agent/claude-code），有改动时 make release
+# 推送（见 release-claude-code）。Agent 主机拉取后标为 aisw-claude-code:local。
 CLAUDE_CODE_IMAGE ?= $(HUB_REPO)/aisw-claude-code
 # Debian mirror host for that image's apt, e.g. mirrors.aliyun.com; empty uses deb.debian.org.
 # 该镜像 apt 使用的 Debian 镜像站，如 mirrors.aliyun.com；留空用 deb.debian.org。
 APT_MIRROR        ?=
+# Whether make release pushes that image: auto only when deploy/agent/claude-code
+# changed since the previous release tag, 1 always, 0 never.
+# make release 是否推送该镜像：auto 只在 deploy/agent/claude-code 自上一个发布 tag 以来
+# 有改动时推送，1 总是推送，0 不推送。
+CLAUDE_CODE       ?= auto
 SOURCE_URL        ?= https://github.com/dongmu101/AIServeWeave
 
 ARCH            := $(lastword $(subst /, ,$(PLATFORM)))
@@ -104,7 +110,7 @@ SERVICE_registry     := aiServeWeaveRegistry
 SERVICE_controlplane := aiServeWeaveControlPlane
 SERVICE_gateway      := aiServeWeaveGateway
 
-.PHONY: help images local push save deploy publish publish-claude-code tag-latest release release-check release-tag release-github release-github-create release-github-finish release-github-fetch release-server builder builder-reset check-server check-git clean
+.PHONY: help images local push save deploy publish publish-claude-code release-claude-code tag-latest release release-check release-tag release-github release-github-create release-github-finish release-github-fetch release-server builder builder-reset check-server check-git clean
 
 help: ## 列出可用目标与变量
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -124,6 +130,7 @@ help: ## 列出可用目标与变量
 	@echo "    PUBLISH_PLATFORMS=...  publish 的平台（$(PUBLISH_PLATFORMS)）"
 	@echo "    CLAUDE_CODE_IMAGE=...  publish-claude-code 推送到的镜像（$(CLAUDE_CODE_IMAGE)）"
 	@echo "    APT_MIRROR=HOST        publish-claude-code 的 Debian 镜像站，如 mirrors.aliyun.com（默认 deb.debian.org）"
+	@echo "    CLAUDE_CODE=auto|1|0   make release 是否推送 Claude Code 镜像，auto 只在 deploy/agent/claude-code 有改动时推送（$(CLAUDE_CODE)）"
 	@echo "    当前版本: $(VERSION)"
 
 images: $(addprefix image-,$(SERVICES)) ## 为 PLATFORM 构建镜像并载入本机 Docker
@@ -270,7 +277,7 @@ release: release-check ## 同一正式版本发 GitHub Release + Docker Hub 镜�
 	@$(MAKE) --no-print-directory release-tag
 	@$(MAKE) --no-print-directory release-github
 	@$(MAKE) --no-print-directory publish PUBLISH_TAGS="$(VERSION) latest" PREBUILT=dist
-	@$(MAKE) --no-print-directory publish-claude-code PUBLISH_TAGS="$(VERSION) latest"
+	@$(MAKE) --no-print-directory release-claude-code
 	@if [[ -n "$(SERVER)" ]]; then $(MAKE) --no-print-directory release-server; else \
 	  echo; echo "  服务器上部署: deploy/upgrade.sh（或 make release-server SERVER=user@host）"; fi
 	@echo
@@ -379,11 +386,32 @@ publish-studio: builder web-studio
 	docker buildx build --builder $(BUILDER) --platform $(PUBLISH_PLATFORMS) --push \
 	  $(LABEL_ARGS) $(call hub_tags,studio) service/aiServeWeaveStudio
 
+# release-claude-code pushes the Claude Code Agent image only when its build
+# context changed since the previous release tag (CLAUDE_CODE=auto). Agent
+# hosts update Claude Code inside it daily, so an unchanged image need not be
+# rebuilt. With no previous tag it pushes.
+# release-claude-code 只在 Claude Code Agent 镜像的构建上下文自上一个发布 tag 以来有改动时
+# 推送（CLAUDE_CODE=auto）。Agent 主机每天自动更新其中的 Claude Code，没改动就不必重建。
+# 找不到上一个 tag 时推送。
+release-claude-code:
+	@case "$(CLAUDE_CODE)" in \
+	  1) push=1; why="CLAUDE_CODE=1" ;; \
+	  0) push=0; why="CLAUDE_CODE=0" ;; \
+	  auto) prev="$$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$(VERSION)^" 2>/dev/null)" || prev=; \
+	    if [[ -z "$${prev}" ]]; then push=1; why="找不到上一个发布 tag"; \
+	    elif git diff --quiet "$${prev}" "$(VERSION)" -- deploy/agent/claude-code; then push=0; why="deploy/agent/claude-code 自 $${prev} 以来没有改动"; \
+	    else push=1; why="deploy/agent/claude-code 自 $${prev} 以来有改动"; fi ;; \
+	  *) echo "CLAUDE_CODE 只能是 auto、1 或 0（当前: $(CLAUDE_CODE)）" >&2; exit 1 ;; \
+	esac; \
+	if [[ "$${push}" == 1 ]]; then echo "==> Claude Code Agent 镜像：$${why}，构建并推送"; \
+	  $(MAKE) --no-print-directory publish-claude-code PUBLISH_TAGS="$(VERSION) latest"; \
+	else echo "==> Claude Code Agent 镜像：$${why}，跳过（需要时 make publish-claude-code 或 CLAUDE_CODE=1）"; fi
+
 # publish-claude-code pushes the Claude Code Agent image. It installs the
 # Claude Code release current at build time; Agent hosts update it daily.
 # publish-claude-code 推送 Claude Code Agent 镜像，内含构建时的 Claude Code 最新版，
 # Agent 主机之后每天自动更新。
-publish-claude-code: builder ## 构建并推送 Claude Code Agent 镜像到 Docker Hub（make release 自动执行）
+publish-claude-code: builder ## 构建并推送 Claude Code Agent 镜像到 Docker Hub（make release 在其目录有改动时执行）
 	@echo "==> 构建并推送 Claude Code Agent 镜像（$(PUBLISH_PLATFORMS)）"
 	docker buildx build --builder $(BUILDER) --platform $(PUBLISH_PLATFORMS) --push \
 	  $(if $(APT_MIRROR),--build-arg APT_MIRROR=$(APT_MIRROR)) \
