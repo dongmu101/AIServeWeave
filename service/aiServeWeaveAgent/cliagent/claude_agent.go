@@ -6,6 +6,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -125,12 +126,24 @@ func (r *Runtime) agentExchange(c *call, model string, input agentInput, in io.W
 	relay := *c
 	relay.ctx = ctx
 	var pending chan error
+	// rejected remembers an upstream refusal the CLI could not recover from
+	// by compacting, so the task fails as a rejected request.
+	// rejected 记录 CLI 未能靠压缩恢复的上游拒绝，使任务按请求被拒失败。
+	var rejected error
 	join := func() error {
 		if pending == nil {
 			return nil
 		}
 		err := <-pending
 		pending = nil
+		var rejection *upstreamRejection
+		if errors.As(err, &rejection) {
+			rejected = ErrRequest
+			return nil
+		}
+		if err == nil {
+			rejected = nil
+		}
 		return err
 	}
 	defer func() {
@@ -186,7 +199,8 @@ func (r *Runtime) agentExchange(c *call, model string, input agentInput, in io.W
 			pending = make(chan error, 1)
 			go func(done chan error) {
 				err := r.relayMessages(&relay, model, frame.Request, enc, &usage)
-				if err != nil {
+				var rejection *upstreamRejection
+				if err != nil && !errors.As(err, &rejection) {
 					abort()
 				}
 				done <- err
@@ -198,6 +212,9 @@ func (r *Runtime) agentExchange(c *call, model string, input agentInput, in io.W
 			return ErrProtocol
 		}
 		if str(result, "subtype") != "success" || string(result["is_error"]) == "true" {
+			if rejected != nil {
+				return rejected
+			}
 			return ErrTurn
 		}
 		text := str(result, "result")
@@ -223,11 +240,31 @@ func (r *Runtime) agentExchange(c *call, model string, input agentInput, in io.W
 	if err := join(); err != nil {
 		return err
 	}
+	if rejected != nil {
+		return rejected
+	}
 	return ErrTurn
 }
 
 func (r *Runtime) relayMessages(c *call, model string, body map[string]json.RawMessage, enc *json.Encoder, total *runtime.Usage) error {
 	resp, err := r.postAgentMessages(c.ctx, model, body)
+	var rejection *upstreamRejection
+	if errors.As(err, &rejection) {
+		// The CLI may compact its conversation and retry. Nothing is metered.
+		// CLI 可以压缩对话后重试。本次调用不计量。
+		if enc.Encode(map[string]any{"status": rejection.status, "sse": false}) != nil {
+			return ErrProcess
+		}
+		if len(rejection.body) > 0 {
+			if _, err := (&agentResponse{enc: enc, touch: c.touch}).Write(rejection.body); err != nil {
+				return err
+			}
+		}
+		if enc.Encode(map[string]bool{"end": true}) != nil {
+			return ErrProcess
+		}
+		return rejection
+	}
 	if err != nil {
 		return err
 	}
@@ -370,16 +407,12 @@ func (r *Runtime) postMessages(ctx context.Context, model string, body map[strin
 		return nil, ErrTurn
 	}
 	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		switch resp.StatusCode {
-		case http.StatusUnauthorized, http.StatusForbidden:
+		defer resp.Body.Close()
+		switch {
+		case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden:
 			return nil, ErrAuthentication
-		case http.StatusBadRequest, http.StatusUnprocessableEntity:
-			// Native Messages carries caller-supplied history. A rejected
-			// request must not look like a transient backend failure.
-			if protocol.Native {
-				return nil, ErrRequest
-			}
+		case rejectedStatus(resp.StatusCode):
+			return nil, readRejection(resp, protocol.Native)
 		}
 		return nil, ErrTurn
 	}

@@ -28,8 +28,8 @@ runtimes:
 
 ### Docker 模式（默认）
 
-1. 在部署 Agent 的主机上准备可运行 Linux 容器的 Docker，确保 **Agent 服务账户**能访问本机 Docker 引擎。Docker 管理权限很高，建议用专用节点或独立的 rootless 引擎。运行时不自动安装 Docker 或拉取镜像。
-2. 在仓库根目录构建[示例镜像](../../../deploy/agent/claude-code/Dockerfile)。镜像基于 Node.js 24，固定 Claude Code 2.1.346。
+1. 在部署 Agent 的主机上准备可运行 Linux 容器的 Docker，确保 **Agent 服务账户**能访问本机 Docker 引擎。Docker 管理权限很高，建议用专用节点或独立的 rootless 引擎。运行时不自动安装 Docker，也不自动构建首个镜像。
+2. 在仓库根目录构建[示例镜像](../../../deploy/agent/claude-code/Dockerfile)。镜像基于 Node.js 24，安装构建时的 Claude Code 最新版，之后由 Agent [每天更新](#claude-code-自动更新)。
 
 ```sh
 docker build -t aisw-claude-code:local deploy/agent/claude-code
@@ -53,6 +53,18 @@ runtimes:
 配置与备份文件包含明文 Key，请将权限设为 `0600`。
 
 `base_url` 和 `agent_image` 使用默认值。示例把 `agent_max_turns` 从默认的 12 调到 64。它限制单次 CLI 任务的 Claude Code 回合数，可设为 1–64，直连请求不受此项影响。文档转换限制见[附件可选配置](#附件可选配置)。
+
+### Claude Code 自动更新
+
+`agent_image` 为默认的 `aisw-claude-code:local` 时，Agent 在运行时启动时检查一次，之后每 24 小时检查一次：向 npm 查询 `@anthropic-ai/claude-code` 的 `latest` 版本，镜像里不是这个版本时在后台更新。检查或构建失败时，一小时后重试，原镜像继续使用。
+
+- 首次更新时，把手动构建的镜像标记为 `aisw-claude-code:base`。每次更新都在 `:base` 上叠加一层 `npm install`，层数不随版本累积，镜像中 profile、project 的内容保持不变。
+- 新镜像带标签 `ai.aiserveweave.claude-code.version`，通过隔离容器中的 `claude --version` 检查后才移动 `:local` 标签。之后的新请求使用新版，运行中的容器不受影响。旧镜像仍被容器占用时会保留，可用 `docker image prune` 清理。
+- 重新手动构建 `:local`（例如修改了 profile）后，下次检查会把它作为新的 `:base`。
+- 构建时 Agent 主机需要能访问 npm registry。Agent 环境中设置了 `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` 时，会以 Docker 预定义构建参数传入，不写入镜像历史。
+- 新版本不经回归测试就会生效。需要固定版本时，用其他镜像名构建并设置 `agent_image`，Agent 不更新自定义镜像。宿主机模式不受影响。
+
+日志中的 `updating Claude Code image`、`Claude Code image updated` 和 `Claude Code image build failed` 分别记录开始、完成和失败。失败时附带构建输出的末尾部分。
 
 运行时只接受本地声明。自定义上游需支持 HTTPS、Bearer 认证、Anthropic Messages 的工具调用和用量字段。Agent 在根地址后追加 `/v1/messages`，不跟随重定向。Docker 模式探测只验证本机镜像、CLI 与配置，不验证 Key 余额或模型可用性。
 
@@ -109,6 +121,16 @@ Docker 工作区任务和声明了可用工具的直连请求默认加入固定�
 容器使用 Claude Code 的 `stream-json` 和 `--include-partial-messages`。文本增量按 CLI 到达的粒度转发，一条 SSE 可以包含多个 token。工具参数、执行记录、思考和 Hooks 输出不作为容器文本增量转发。任务成功后汇总用量，不重复发送最终文本。CLI 未产生增量时，回退为最终结果文本。runner 拒绝非 JSON 输出行和超过 32 MiB 的单行。
 
 调用方工具与本地工作区互斥。即使外部函数取名 `Bash`，Agent 也不会把参数交给容器。下一轮需带上原调用和匹配的结果。Chat 使用 `role: "tool"` 和 `tool_call_id`，Responses 使用 `function_call_output` 和 `call_id`，Messages 使用用户消息中的 `tool_result` 和 `tool_use_id`。原生 Messages 每轮传入完整历史，无需 Redis 会话。上游必须支持 Messages SSE。API 版未声明 `count_tokens`。
+
+### 上下文超长与压缩
+
+Agent 不截断历史，也不调用摘要模型。压缩由 Claude Code 执行：
+
+- **Docker 与宿主机 CLI 任务**：上游返回 400、413 或 422 时，Agent 把状态码和原始错误文档交给本轮 CLI，不再立即中止任务。CLI 可以在任务内主动压缩，也可以在上游报告超长后压缩并重试。压缩请求同样经过 Agent、计入用量，也计入单次任务 `agent_max_turns + 4` 次的上游调用上限。CLI 最终仍失败时，调用方收到 400 `invalid_config`，不再是 502，Gateway 不会换节点重试。只有一条消息的请求无法压缩，宿主机模式的每个请求都属于这种情况，此时应由调用方缩短历史或附件。
+- **原生 `/v1/messages`**：上游报告输入超出上下文窗口时，Agent 返回固定的 Anthropic 错误 `prompt is too long`（能识别到时附带 `N tokens > M maximum`），状态码与上游一致，经 Gateway 原样返回。Claude Code 客户端据此压缩对话后重试。不透传上游原文和响应头。其他 400、422 仍返回通用的 `invalid_request_error`。
+- 带调用方工具的 Chat 和 Responses 行为不变。
+
+2026-12-18 用 Claude Code 2.1.351 对回环模拟上游实测：Anthropic 的 `prompt is too long` 和 OpenAI 风格的 `maximum context length` 都能触发 CLI 压缩。本机 node 运行容器 runner 时，任务在一次工具调用后遇到超长，压缩后重试成功。同日在本机 Docker 中，用自动更新后的 2.1.352 镜像复验了这一流程。没有用真实 DeepSeek 超长请求验证。
 
 **服务端安全检查**默认关闭。先升级 Gateway，再升级 Agent。确认目标上游和该运行时的所有模型均接受 `dangerous_tool_use` 并返回 `safeguard_results` 后，在 `agent.yaml` 对应的 `kind: claude_code_agent` 条目中加入 `supports_safeguards: true`，与 `models` 同级。重新加载运行时后，在模型详情确认 `anthropic_messages_safeguards` 已上报。更换上游需重新确认支持情况。不同模型支持情况不同时，请拆分运行时。
 

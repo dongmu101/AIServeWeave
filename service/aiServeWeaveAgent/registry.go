@@ -198,7 +198,7 @@ func newReloadableRegistry(local *localDeclarations) (runtime.Registry, error) {
 		runtime.KindGeminiCLI:  localOnly(geminicli.New),
 	}
 	for _, kind := range cliagent.Kinds() {
-		factories[kind] = localOnly(cliagent.NewFactoryWithAttachments("", local.attachments))
+		factories[kind] = localOnly(cliagent.NewAgentFactory("", local.attachments))
 	}
 	for _, kind := range hosted.Kinds() {
 		factories[kind] = hostedLocal(hosted.New)

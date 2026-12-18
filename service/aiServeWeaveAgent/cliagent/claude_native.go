@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -57,6 +58,9 @@ type nativeRelay struct {
 	calls        int
 	usage        runtime.Usage
 	err          error
+	// rejected reports that the latest upstream answer was a refusal.
+	// rejected 表示最近一次上游应答是拒绝。
+	rejected bool
 }
 
 func (h *nativeRelay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
@@ -100,9 +104,20 @@ func (h *nativeRelay) forward(w *nativeResponse, req *http.Request) error {
 		return ErrUnexpectedTool
 	}
 	resp, err := h.r.postAgentMessages(req.Context(), h.model, body)
+	var rejection *upstreamRejection
+	if errors.As(err, &rejection) {
+		// Let the CLI see the upstream refusal, as a direct API call would.
+		// 让 CLI 像直接调用 API 那样看到上游的拒绝。
+		h.rejected = true
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(rejection.status)
+		_, _ = w.Write(rejection.body)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
+	h.rejected = false
 	defer resp.Body.Close()
 	streaming := strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream")
 	w.Header().Set("Content-Type", "application/json")
@@ -181,6 +196,9 @@ func (r *Runtime) runNativeAgent(c *call, model string, input agentInput, emit f
 	defer relay.mu.Unlock()
 	if relay.err != nil {
 		return relay.err
+	}
+	if relay.rejected && (errors.Is(err, ErrTurn) || errors.Is(err, errExit)) {
+		return ErrRequest
 	}
 	if err != nil {
 		return err

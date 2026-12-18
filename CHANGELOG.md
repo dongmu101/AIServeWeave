@@ -111,6 +111,10 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Changed
 
+- Docker 模式 Claude Code Agent 的镜像改为跟随 Claude Code 最新版。`agent_image` 为默认的 `aisw-claude-code:local` 时，Agent 启动时和之后每天向 npm 查询最新版，有新版就在后台构建并切换镜像，原镜像作为 `aisw-claude-code:base` 保留。示例 Dockerfile 默认安装 `latest`。**行为变化**：新版本不经回归测试就会生效，需要固定版本时请使用自定义 `agent_image`。构建时需要能访问 npm。只需升级 Agent。见 [Claude Code 自动更新](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#claude-code-自动更新)。
+
+- Claude Code Agent 的上下文超长可以自动压缩。Docker 与宿主机 CLI 任务遇到上游 400、413、422 时，Agent 把错误交给 CLI，CLI 压缩后重试，不再立即中止。原生 `/v1/messages` 遇到上游超长时，返回固定的 `prompt is too long` 错误，Claude Code 客户端据此压缩。**行为变化**：CLI 任务最终因上游拒绝而失败时，返回 400 而不是 502，Gateway 不会换节点重试。只需升级 Agent。见[上下文超长与压缩](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#上下文超长与压缩)。
+
 - Agent 默认指标地址从 `127.0.0.1:9091` 改为 `127.0.0.1:9092`，避免与同机 Registry 冲突。使用默认地址的节点升级后需同步调整 Prometheus 抓取目标。显式配置的地址和关闭设置保持不变。
 
 - 计费单位的中文名称由「点数」改为「美元」（计费本来就按美元计，数值与接口字段不变，英文 credits 不变）。Console 文案、文档与注释同步更新；新增迁移 `billing/0018_usd_comments.sql` 与 `usage_records/0008_usd_comments.sql`（MySQL 与 PostgreSQL），把数据库表和字段注释中的「点数」「微点」「扣点」改为「美元」「微美元」「扣费」，只改注释、不改列定义，`sql/init.sql` 已重新生成。

@@ -95,6 +95,19 @@ func NewFactory(executable string) runtime.Factory {
 
 // NewFactoryWithAttachments shares the node's bounded document converter.
 func NewFactoryWithAttachments(executable string, processor *attachments.Processor) runtime.Factory {
+	return newFactory(executable, processor, false)
+}
+
+// NewAgentFactory is NewFactoryWithAttachments for the Agent process: a Docker
+// Claude Code Agent on the default image also keeps that image's Claude Code
+// at the latest release, see keepImageCurrent.
+// NewAgentFactory 是供 Agent 进程使用的 NewFactoryWithAttachments：使用默认镜像的
+// Docker Claude Code Agent 还会让该镜像里的 Claude Code 保持最新版，见 keepImageCurrent。
+func NewAgentFactory(executable string, processor *attachments.Processor) runtime.Factory {
+	return newFactory(executable, processor, true)
+}
+
+func newFactory(executable string, processor *attachments.Processor, updateImage bool) runtime.Factory {
 	if processor == nil {
 		processor, _ = attachments.New(attachments.Config{})
 	}
@@ -133,8 +146,15 @@ func NewFactoryWithAttachments(executable string, processor *attachments.Process
 			cfg.MaxConcurrent = cliprocess.AccountConcurrency(cfg.MaxConcurrent)
 		}
 		root, cancel := context.WithCancel(context.Background())
-		return &Runtime{provider: providerFor(cfg), spec: spec, attachments: processor, cfg: cfg, upstreams: upstreams, deps: deps, executable: executable, env: os.Environ(), root: root, cancel: cancel,
-			limiter: runtime.NewLimiter(cfg.MaxConcurrent)}, nil
+		r := &Runtime{provider: providerFor(cfg), spec: spec, attachments: processor, cfg: cfg, upstreams: upstreams, deps: deps, executable: executable, env: os.Environ(), root: root, cancel: cancel,
+			limiter: runtime.NewLimiter(cfg.MaxConcurrent)}
+		// A custom image is the operator's to pin and update.
+		// 自定义镜像由运维自行固定版本和更新。
+		if updateImage && cfg.Kind == runtime.KindClaudeCodeAgent && cfg.AgentMode == runtime.AgentModeDocker && cfg.AgentImage == runtime.DefaultAgentImage {
+			r.wg.Add(1)
+			go r.keepImageCurrent()
+		}
+		return r, nil
 	}
 }
 
@@ -290,7 +310,14 @@ func (r *Runtime) wrap(operation string, err error) error {
 			message = "Docker Claude Code probe failed; check Docker access and the local image, or set agent_mode: native for a host CLI"
 		}
 	}
-	return &runtime.RuntimeError{Code: code, StatusCode: status, RuntimeID: r.cfg.ID, Kind: r.spec.Kind, Operation: operation, Message: message, Cause: err}
+	failure := &runtime.RuntimeError{Code: code, StatusCode: status, RuntimeID: r.cfg.ID, Kind: r.spec.Kind, Operation: operation, Message: message, Cause: err}
+	// Gateway passes this fixed document through, so a Claude client compacts.
+	// Gateway 原样透传这份固定文档，Claude 客户端据此压缩。
+	var rejection *upstreamRejection
+	if errors.As(err, &rejection) && rejection.public != nil {
+		failure.Upstream = rejection.public
+	}
+	return failure
 }
 
 // inspect reads the model catalogue without running inference and remembers

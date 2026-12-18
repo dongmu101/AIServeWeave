@@ -71,7 +71,7 @@ func (c Config) Normalize() Config {
 			n.AgentMode = AgentModeDocker
 		}
 		if n.AgentMode == AgentModeDocker && n.AgentImage == "" {
-			n.AgentImage = "aisw-claude-code:local"
+			n.AgentImage = DefaultAgentImage
 		}
 		if n.AgentMaxTurns == 0 {
 			n.AgentMaxTurns = 12

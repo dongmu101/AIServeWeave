@@ -1,5 +1,13 @@
 # 7x-agent
 
+## Claude Code Agent 镜像自动更新（2026-12-18）
+
+使用默认镜像的 Docker `claude_code_agent` 在启动时和之后每天检查 npm 上的 Claude Code 最新版。版本不同时在 `:base` 上叠加安装，检查通过后切换 `:local` 标签。示例 Dockerfile 改为安装最新版。见 [Claude Code 自动更新](cliagent/CLAUDE_AGENT.md#claude-code-自动更新)。只需升级 Agent，已有镜像无需手动重建。单元测试覆盖手动构建、已托管、基础镜像丢失、已是最新、构建与检查失败、版本注入、代理参数、并发和调度。本机 Docker 29.10.1 实测把手动构建的 2.1.346 镜像更新为 2.1.352，保留了 profile、project 内容，第二次检查跳过构建；更新后的镜像通过了容器工具任务和超长压缩测试。生产节点未部署。
+
+## Claude Code Agent 上下文超长后压缩（2026-12-18）
+
+Docker 与宿主机 CLI 任务遇到上游 400、413、422 时，Agent 把原始错误交给 CLI，CLI 可压缩后重试，不再立即中止。仍失败时报 400，不再报 502。原生 `/v1/messages` 识别到上游超长时返回固定的 `prompt is too long`，经 Gateway 透传，客户端据此压缩。见[上下文超长与压缩](cliagent/CLAUDE_AGENT.md#上下文超长与压缩)。只需升级 Agent。Agent 全包测试和竞态测试通过。本机用 Claude Code 2.1.351、node 运行的容器 runner 和模拟上游，验证了超长后压缩并重试成功，之后又在本机 Docker 中用 2.1.352 镜像复验。未用真实 DeepSeek 验证，尚未部署。
+
 ## Claude Code Agent 长任务自主执行（2026-12-18）
 
 [长任务专项验收](../../docs/acceptance/claude-code-agent-long-task-2026-12-18/README.md)中，生产原生 Messages 在 38 轮内自主调用工具 37 次，完成 15 份合成配置迁移，保留并发更改且未重复写入。本机 Docker 配合模拟上游验证默认 12 回合限制和 64 回合完成。未验证生产 Docker 自主长任务或跨进程续跑。

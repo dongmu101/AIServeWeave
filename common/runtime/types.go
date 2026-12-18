@@ -13,6 +13,9 @@ type Kind string
 const (
 	AgentModeDocker = "docker"
 	AgentModeNative = "native"
+	// DefaultAgentImage is the Docker image whose Claude Code the Agent keeps current.
+	// DefaultAgentImage 是 Agent 负责保持 Claude Code 为最新版的 Docker 镜像。
+	DefaultAgentImage = "aisw-claude-code:local"
 )
 
 const (
