@@ -2,12 +2,24 @@ ARG GO_VERSION=1.27
 FROM golang:${GO_VERSION}-bookworm AS go
 
 FROM node:26-bookworm-slim
+ARG TARGETARCH
+# APT_MIRROR replaces deb.debian.org with a closer mirror host, e.g. mirrors.aliyun.com.
+# APT_MIRROR 把 deb.debian.org 换成更近的镜像站，如 mirrors.aliyun.com。
+ARG APT_MIRROR=
 # Toolchains for building and testing code in the network-disabled workspace.
-# 工作区没有网络，常用编译器和工具在构建时预装。
-RUN apt-get update \
+# The cache mounts keep apt's package lists and downloads in the builder, not
+# in the image, so a rebuild fetches only what changed. docker-clean would
+# delete the cached downloads, so it is set aside while installing.
+# 工作区没有网络，常用编译器和工具在构建时预装。缓存挂载把 apt 的索引与下载的包留在
+# builder 里、不进镜像，重新构建只下载有变化的部分。docker-clean 会删掉缓存的包，安装期间移开。
+RUN --mount=type=cache,id=aisw-apt-lists-${TARGETARCH},target=/var/lib/apt/lists,sharing=locked \
+    --mount=type=cache,id=aisw-apt-archives-${TARGETARCH},target=/var/cache/apt,sharing=locked \
+    if [ -n "${APT_MIRROR}" ]; then sed -i "s|deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sources; fi \
+    && mv /etc/apt/apt.conf.d/docker-clean /tmp/docker-clean \
+    && apt-get update \
     && apt-get install --yes --no-install-recommends \
        build-essential file git jq less patch procps python-is-python3 python3 ripgrep sqlite3 tree unzip zip \
-    && rm -rf /var/lib/apt/lists/* \
+    && mv /tmp/docker-clean /etc/apt/apt.conf.d/docker-clean \
     && git config --system user.name agent \
     && git config --system user.email agent@localhost \
     && git config --system init.defaultBranch main

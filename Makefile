@@ -73,6 +73,9 @@ BUILDER           ?= aisw-multiarch
 # Claude Code Agent 的 Docker 模式镜像（deploy/agent/claude-code），make release 一并推送。
 # Agent 主机拉取后标为 aisw-claude-code:local。
 CLAUDE_CODE_IMAGE ?= $(HUB_REPO)/aisw-claude-code
+# Debian mirror host for that image's apt, e.g. mirrors.aliyun.com; empty uses deb.debian.org.
+# 该镜像 apt 使用的 Debian 镜像站，如 mirrors.aliyun.com；留空用 deb.debian.org。
+APT_MIRROR        ?=
 SOURCE_URL        ?= https://github.com/dongmu101/AIServeWeave
 
 ARCH            := $(lastword $(subst /, ,$(PLATFORM)))
@@ -120,6 +123,7 @@ help: ## 列出可用目标与变量
 	@echo "    PUBLISH_TAGS=\"...\"     publish 的 tag，如 \"v0.2.0 latest\"（默认当前版本与 latest）"
 	@echo "    PUBLISH_PLATFORMS=...  publish 的平台（$(PUBLISH_PLATFORMS)）"
 	@echo "    CLAUDE_CODE_IMAGE=...  publish-claude-code 推送到的镜像（$(CLAUDE_CODE_IMAGE)）"
+	@echo "    APT_MIRROR=HOST        publish-claude-code 的 Debian 镜像站，如 mirrors.aliyun.com（默认 deb.debian.org）"
 	@echo "    当前版本: $(VERSION)"
 
 images: $(addprefix image-,$(SERVICES)) ## 为 PLATFORM 构建镜像并载入本机 Docker
@@ -382,6 +386,7 @@ publish-studio: builder web-studio
 publish-claude-code: builder ## 构建并推送 Claude Code Agent 镜像到 Docker Hub（make release 自动执行）
 	@echo "==> 构建并推送 Claude Code Agent 镜像（$(PUBLISH_PLATFORMS)）"
 	docker buildx build --builder $(BUILDER) --platform $(PUBLISH_PLATFORMS) --push \
+	  $(if $(APT_MIRROR),--build-arg APT_MIRROR=$(APT_MIRROR)) \
 	  $(LABEL_ARGS) $(foreach t,$(PUBLISH_TAGS),-t $(CLAUDE_CODE_IMAGE):$(t)) deploy/agent/claude-code
 	@echo "    Agent 主机上: docker pull $(CLAUDE_CODE_IMAGE):latest && docker tag $(CLAUDE_CODE_IMAGE):latest aisw-claude-code:local"
 
