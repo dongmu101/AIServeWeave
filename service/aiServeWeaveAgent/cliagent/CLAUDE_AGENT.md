@@ -63,6 +63,13 @@ runtimes:
 
 ```sh
 docker build -t aisw-claude-code:local deploy/agent/claude-code
+
+docker tag aisw-claude-code:local dongmu101/aisw-claude-code:latest
+docker push dongmu101/aisw-claude-code:latest
+
+docker buildx build --platform linux/amd64 \
+  -t dongmu101/aisw-claude-code:latest --push \
+  deploy/agent/claude-code
 ```
 
 3. 在本地设置页选择 **DeepSeek + Claude Code Agent**，运行模式选 **Docker**，输入模型名和 Key。也可在 Agent 的 YAML 中合并如下声明，将 `api_key` 替换为真实 Key。
@@ -76,7 +83,7 @@ runtimes:
       deepseek-flash: 7x-ops-Flash
     api_key: sk-xxxxxxxxxxxx
     base_url: https://api.deepseek.com/anthropic
-    agent_image: aisw-claude-code:local
+    agent_image: aisw-claude-code:latest
     agent_max_turns: 64
 ```
 

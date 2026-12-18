@@ -68,6 +68,11 @@ PUBLISH_PLATFORMS ?= linux/amd64,linux/arm64
 # latest 让服务器可以用 deploy/upgrade.sh --image-tag latest 拉取。
 PUBLISH_TAGS      ?= $(VERSION) latest
 BUILDER           ?= aisw-multiarch
+# The Claude Code Agent's Docker-mode image (deploy/agent/claude-code), which
+# make release also pushes. Agent hosts pull it and tag it aisw-claude-code:local.
+# Claude Code Agent 的 Docker 模式镜像（deploy/agent/claude-code），make release 一并推送。
+# Agent 主机拉取后标为 aisw-claude-code:local。
+CLAUDE_CODE_IMAGE ?= $(HUB_REPO)/aisw-claude-code
 SOURCE_URL        ?= https://github.com/dongmu101/AIServeWeave
 
 ARCH            := $(lastword $(subst /, ,$(PLATFORM)))
@@ -96,7 +101,7 @@ SERVICE_registry     := aiServeWeaveRegistry
 SERVICE_controlplane := aiServeWeaveControlPlane
 SERVICE_gateway      := aiServeWeaveGateway
 
-.PHONY: help images local push save deploy publish tag-latest release release-check release-tag release-github release-github-create release-github-finish release-github-fetch release-server builder builder-reset check-server check-git clean
+.PHONY: help images local push save deploy publish publish-claude-code tag-latest release release-check release-tag release-github release-github-create release-github-finish release-github-fetch release-server builder builder-reset check-server check-git clean
 
 help: ## 列出可用目标与变量
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -114,6 +119,7 @@ help: ## 列出可用目标与变量
 	@echo "    HUB_REPO=...           publish 推送到的仓库（$(HUB_REPO)）"
 	@echo "    PUBLISH_TAGS=\"...\"     publish 的 tag，如 \"v0.2.0 latest\"（默认当前版本与 latest）"
 	@echo "    PUBLISH_PLATFORMS=...  publish 的平台（$(PUBLISH_PLATFORMS)）"
+	@echo "    CLAUDE_CODE_IMAGE=...  publish-claude-code 推送到的镜像（$(CLAUDE_CODE_IMAGE)）"
 	@echo "    当前版本: $(VERSION)"
 
 images: $(addprefix image-,$(SERVICES)) ## 为 PLATFORM 构建镜像并载入本机 Docker
@@ -260,6 +266,7 @@ release: release-check ## 同一正式版本发 GitHub Release + Docker Hub 镜�
 	@$(MAKE) --no-print-directory release-tag
 	@$(MAKE) --no-print-directory release-github
 	@$(MAKE) --no-print-directory publish PUBLISH_TAGS="$(VERSION) latest" PREBUILT=dist
+	@$(MAKE) --no-print-directory publish-claude-code PUBLISH_TAGS="$(VERSION) latest"
 	@if [[ -n "$(SERVER)" ]]; then $(MAKE) --no-print-directory release-server; else \
 	  echo; echo "  服务器上部署: deploy/upgrade.sh（或 make release-server SERVER=user@host）"; fi
 	@echo
@@ -367,6 +374,16 @@ publish-studio: builder web-studio
 	@echo "==> 构建并推送 studio（$(PUBLISH_PLATFORMS)）"
 	docker buildx build --builder $(BUILDER) --platform $(PUBLISH_PLATFORMS) --push \
 	  $(LABEL_ARGS) $(call hub_tags,studio) service/aiServeWeaveStudio
+
+# publish-claude-code pushes the Claude Code Agent image. It installs the
+# Claude Code release current at build time; Agent hosts update it daily.
+# publish-claude-code 推送 Claude Code Agent 镜像，内含构建时的 Claude Code 最新版，
+# Agent 主机之后每天自动更新。
+publish-claude-code: builder ## 构建并推送 Claude Code Agent 镜像到 Docker Hub（make release 自动执行）
+	@echo "==> 构建并推送 Claude Code Agent 镜像（$(PUBLISH_PLATFORMS)）"
+	docker buildx build --builder $(BUILDER) --platform $(PUBLISH_PLATFORMS) --push \
+	  $(LABEL_ARGS) $(foreach t,$(PUBLISH_TAGS),-t $(CLAUDE_CODE_IMAGE):$(t)) deploy/agent/claude-code
+	@echo "    Agent 主机上: docker pull $(CLAUDE_CODE_IMAGE):latest && docker tag $(CLAUDE_CODE_IMAGE):latest aisw-claude-code:local"
 
 publish-%: builder
 	@test -n "$(SERVICE_$*)" || { echo "未知服务: $*（可选: registry controlplane gateway console studio）" >&2; exit 1; }
