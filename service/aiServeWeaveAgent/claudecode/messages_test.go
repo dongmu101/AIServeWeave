@@ -231,11 +231,24 @@ func TestMessagesContinuationGuards(t *testing.T) {
 			var invalid messagesRequest
 			_ = json.Unmarshal(data, &invalid)
 			tc.mutate(&invalid)
-			resumes := tc.name == "unknown ID" // no session holds it / 没有会话持有该 ID
+			// No session holds an unknown ID; a changed history replaces the
+			// holding session with one built from the caller's transcript.
+			// 没有会话持有未知 ID；历史变化时以调用方文本记录新建会话替换原会话。
+			replaced := tc.name == "changed history"
+			resumes := tc.name == "unknown ID" || replaced
 			if w := sendMessages(b, invalid, tc.key); resumes && w.Code != 200 {
 				t.Fatalf("orphan status = %d, want 200", w.Code)
 			} else if !resumes && w.Code != 400 && w.Code != 409 {
 				t.Fatalf("invalid status = %d, want 400 or 409", w.Code)
+			}
+			if replaced {
+				// The original request resumes too; the fixture CLI does not read
+				// transcripts, so only admission is checked.
+				// 原请求同样恢复；测试 CLI 不读取文本记录，只校验准入。
+				if w := sendMessages(b, req, "first"); w.Code != 200 {
+					t.Fatalf("valid status after replacement = %d, want 200", w.Code)
+				}
+				return
 			}
 			if w := sendMessages(b, req, "first"); w.Code != 200 || !strings.Contains(w.Body.String(), "expected") {
 				t.Fatalf("valid status/result = %d/%t, want 200/true", w.Code, strings.Contains(w.Body.String(), "expected"))

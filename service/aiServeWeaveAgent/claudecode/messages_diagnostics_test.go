@@ -16,14 +16,18 @@ import (
 // TestMessagesAdmissionDiagnostics 覆盖进入生成回合之前的拒绝，不泄露请求内容。
 func TestMessagesAdmissionDiagnostics(t *testing.T) {
 	for _, tc := range []struct {
-		name, reason, changed string
-		mutate                func(*messagesRequest)
-		otherOwner            bool
-		version, beta         string
-		consumed              bool
+		name, reason, changed, diff string
+		mutate                      func(*messagesRequest)
+		otherOwner                  bool
+		version, beta               string
+		consumed                    bool
 	}{
-		{name: "history", reason: "continuation_history_mismatch", mutate: func(r *messagesRequest) {
+		// A changed history alone resumes in a new CLI; with another blocker its
+		// diff is logged beside the reason.
+		// 仅历史变化时在新 CLI 中恢复；另有阻止原因时随该原因记录历史差异。
+		{name: "history and system", reason: "continuation_config_mismatch", changed: "system", diff: "earlier:text", mutate: func(r *messagesRequest) {
 			r.Messages[0].Content = json.RawMessage(`"private-marker changed history"`)
+			r.System = json.RawMessage(`"private-marker system"`)
 		}},
 		{name: "tools", reason: "continuation_config_mismatch", changed: "tools", mutate: func(r *messagesRequest) {
 			r.Tools[0].Description = "private-marker changed tool"
@@ -45,9 +49,6 @@ func TestMessagesAdmissionDiagnostics(t *testing.T) {
 		}},
 		{name: "identity", reason: "continuation_owner_mismatch", otherOwner: true},
 		{name: "version", reason: "continuation_config_mismatch", changed: "api_version", version: "2023-06-01"},
-		{name: "beta and altered history", reason: "continuation_config_mismatch", changed: "beta_features", beta: "future-feature", mutate: func(r *messagesRequest) {
-			r.Messages[0].Content = json.RawMessage(`"private-marker changed history"`)
-		}},
 		{name: "consumed", reason: "continuation_consumed", consumed: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -92,12 +93,16 @@ func TestMessagesAdmissionDiagnostics(t *testing.T) {
 				Runtime string   `json:"runtime_id"`
 				Reason  string   `json:"reason"`
 				Changes []string `json:"config_changes"`
+				History []string `json:"history_diff"`
 			}
 			if json.Unmarshal(logs.Bytes(), &record) != nil || record.Message != "Claude Messages request rejected" || record.Runtime != "local" || record.Reason != tc.reason {
 				t.Fatalf("diagnostic = %s, want runtime local, reason %s", &logs, tc.reason)
 			}
 			if tc.changed != "" && (len(record.Changes) != 1 || record.Changes[0] != tc.changed) {
 				t.Fatalf("config_changes = %v, want [%s]", record.Changes, tc.changed)
+			}
+			if got := strings.Join(record.History, ","); got != tc.diff {
+				t.Fatalf("history_diff = %q, want %q", got, tc.diff)
 			}
 			if failure.RuntimeID != "local" || strings.Contains(logs.String()+failure.Error(), "private-marker") {
 				t.Fatalf("rejection lost runtime identity or leaked request data")

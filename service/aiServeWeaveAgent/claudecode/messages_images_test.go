@@ -38,8 +38,10 @@ func TestMessagesImageValidation(t *testing.T) {
 	}
 }
 
-// TestMessagesImageContinuation rejects altered images before delivering tools.
-// TestMessagesImageContinuation 在投递工具结果前拒绝被改动的历史图片。
+// TestMessagesImageContinuation never delivers results for an altered image
+// into the CLI that saw the original; the round resumes in a new CLI.
+// TestMessagesImageContinuation 历史图片被改动时绝不把结果投递给见过原图的 CLI，
+// 而是在新 CLI 中恢复回合。
 func TestMessagesImageContinuation(t *testing.T) {
 	b := newMessagesBridge("unused", "sonnet", map[string]principal{"key": {"tenant", "key"}}, runtime.NewSystemClock())
 	b.start = fixtureStart
@@ -47,12 +49,25 @@ func TestMessagesImageContinuation(t *testing.T) {
 	req := testMessagesRequest()
 	req.Messages[0].Content = json.RawMessage(`[{"type":"text","text":"use caller tool"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"b25l"}}]`)
 	req = continuation(t, req, sendMessages(b, req, "key"), "caller-result")
+	var original *messagesSession
+	b.mu.Lock()
+	for s := range b.sessions {
+		original = s
+	}
+	b.mu.Unlock()
 	changed := req
 	changed.Messages = append([]bridgeMessage(nil), req.Messages...)
 	changed.Messages[0].Content = json.RawMessage(`[{"type":"text","text":"use caller tool"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"dHdv"}}]`)
-	if w := sendMessages(b, changed, "key"); w.Code != 409 {
-		t.Fatalf("changed image status=%d, want 409", w.Code)
+	if w := sendMessages(b, changed, "key"); w.Code != 200 || original.ctx.Err() == nil {
+		t.Fatalf("changed image status=%d, original canceled=%t, want 200/true", w.Code, original.ctx.Err() != nil)
 	}
+	original.mu.Lock()
+	for _, call := range original.roundTools {
+		if call.delivered {
+			t.Fatal("altered history reached the original CLI")
+		}
+	}
+	original.mu.Unlock()
 	if w := sendMessages(b, req, "key"); w.Code != 200 {
 		t.Fatalf("original history status=%d, want 200", w.Code)
 	}

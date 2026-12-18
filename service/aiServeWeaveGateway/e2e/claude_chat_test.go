@@ -162,9 +162,11 @@ func runClaudeChatTools(t *testing.T, urls []string, model string, stream, negat
 	if negativeChecks {
 		postClaudeChat(t, urls[1], "claude-live-second", model, messages, tools, false, 409)
 		postClaudeChat(t, urls[1], "claude-live-first", "wrong-model", messages, tools, false, 409)
-		changed := append([]claudeChatMessage(nil), messages...)
-		changed[0].Content = "tampered history"
-		postClaudeChat(t, urls[1], "claude-live-first", model, changed, tools, false, 400)
+		// A changed history alone resumes in a new CLI (Agent unit tests);
+		// a changed tool definition is still rejected.
+		// 仅历史变化时在新 CLI 中恢复（见 Agent 单元测试）；工具定义变化仍被拒绝。
+		changedTools := []any{map[string]any{"type": "function", "function": map[string]any{"name": "read_file", "description": "changed", "strict": false, "parameters": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]string{"type": "string"}}, "required": []string{"path"}}}}}
+		postClaudeChat(t, urls[1], "claude-live-first", model, messages, changedTools, false, 400)
 	}
 	final, finish := postClaudeChat(t, urls[1], "claude-live-first", model, messages, tools, stream, 200)
 	if !strings.Contains(final.Content, "unique-caller-result") || finish != "stop" {

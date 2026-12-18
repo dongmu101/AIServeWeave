@@ -83,10 +83,9 @@ func TestBridgeMixedAdmissionPreservesOriginalSession(t *testing.T) {
 	changed.Tools = []bridgeTool{req.Tools[0], req.Tools[1]}
 	changed.Tools[1].Description = "changed definition"
 	reject(owner, changed)
-	changed = mixed
-	changed.Messages = append([]bridgeMessage(nil), mixed.Messages...)
-	changed.Messages[0].Content = mustMarshal("changed history")
-	reject(owner, changed)
+	// A changed history alone rebuilds from the caller's transcript, so it is
+	// not an unsafe case here.
+	// 仅历史变化时按调用方文本记录重建，不属于此处的不安全情形。
 	for _, digest := range []string{"", "switched", "original"} {
 		b.account.mu.Lock()
 		b.account.login.digest = digest

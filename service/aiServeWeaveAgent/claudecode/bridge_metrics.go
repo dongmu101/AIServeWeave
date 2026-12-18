@@ -81,6 +81,12 @@ type bridgeRound struct {
 	hidden          int
 	hiddenKind      string
 	hiddenInHistory bool
+	// restoreReason says why a round resumed in a new CLI (a fixed category),
+	// and history names what changed when the reason is history_mismatch.
+	// restoreReason 说明回合为何在新 CLI 中恢复（固定分类）；原因为 history_mismatch 时
+	// history 说明历史改了哪部分。
+	restoreReason string
+	history       *historyDiff
 }
 
 // noteHiddenTool records an undeclared tool call kept from the client.
@@ -127,6 +133,13 @@ func (s *messagesSession) reportBridge(sink runtime.Metrics, runtimeID string, a
 		attrs = append(attrs, "bridge_hidden_tool_calls", round.hidden, "bridge_hidden_tool_kind", round.hiddenKind, "bridge_hidden_tool_in_history", round.hiddenInHistory)
 		if sink != nil {
 			sink.Counter(cliphase.MetricClaudeBridgeEvents, map[string]string{"runtime_id": runtimeID, "event": "hidden_tool_call"}).Add(float64(round.hidden))
+		}
+	}
+	if round.restoreReason != "" {
+		attrs = append(attrs, "bridge_restore_reason", round.restoreReason)
+		attrs = append(attrs, round.history.attrs("bridge_")...)
+		if sink != nil {
+			sink.Counter(cliphase.MetricClaudeBridgeEvents, map[string]string{"runtime_id": runtimeID, "event": "restore_" + round.restoreReason}).Add(1)
 		}
 	}
 	for phase, d := range round.phases {

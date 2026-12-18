@@ -70,6 +70,9 @@ type admissionError struct {
 	cause   error
 	reason  string
 	changes []string
+	// history names what changed for continuation_history_mismatch.
+	// history 说明 continuation_history_mismatch 时历史改了哪部分。
+	history *historyDiff
 }
 
 func (e *admissionError) Error() string { return e.cause.Error() }
@@ -84,6 +87,22 @@ func rejectAdmission(cause error, reason string) error {
 func continuationMismatch(s *messagesSession, owner principal, req messagesRequest, results map[string]toolResult, last []messageBlock) error {
 	reason := "continuation_tool_ids_mismatch"
 	var changes []string
+	var history *historyDiff
+	delivered, unknown := false, false
+	for id := range results {
+		call := s.roundTools[id]
+		delivered = delivered || (call != nil && call.delivered)
+		unknown = unknown || call == nil
+	}
+	// A changed history alone resumes the round (see acquireContext), so it
+	// is reported only after the reasons that actually blocked it, and its
+	// diff accompanies whichever reason applies.
+	// 仅历史变化时回合会恢复（见 acquireContext），因此排在真正阻止续接的原因之后；
+	// 历史差异随实际原因一并记录。
+	historyChanged := s.owner == owner && s.historyHash(req.Messages[:len(req.Messages)-1]) != s.history
+	if historyChanged {
+		history = s.diffHistory(req.Messages[:len(req.Messages)-1])
+	}
 	switch {
 	case s.owner != owner:
 		reason = "continuation_owner_mismatch"
@@ -96,21 +115,18 @@ func continuationMismatch(s *messagesSession, owner principal, req messagesReque
 	case sessionConfig(s.request) != sessionConfig(req):
 		reason = "continuation_config_mismatch"
 		changes = sessionConfigChanges(s.request, req)
-	case s.historyHash(req.Messages[:len(req.Messages)-1]) != s.history:
+	case len(results) != len(s.roundTools):
+		reason = "continuation_tool_count_mismatch"
+	case delivered:
+		reason = "continuation_already_delivered"
+	case unknown:
+		reason = "continuation_tool_ids_mismatch"
+	case historyChanged:
 		reason = "continuation_history_mismatch"
 	case len(last) != len(results):
 		reason = "continuation_extra_content"
-	case len(results) != len(s.roundTools):
-		reason = "continuation_tool_count_mismatch"
-	default:
-		for id := range results {
-			if call := s.roundTools[id]; call != nil && call.delivered {
-				reason = "continuation_already_delivered"
-				break
-			}
-		}
 	}
-	return &admissionError{cause: errCallRejected, reason: reason, changes: changes}
+	return &admissionError{cause: errCallRejected, reason: reason, changes: changes, history: history}
 }
 
 // sessionConfigChanges names changed settings without logging their values or hashes.
@@ -152,6 +168,9 @@ func (r *Runtime) rejectMessages(ctx context.Context, code runtime.ErrorCode, re
 	}
 	if rejected != nil && len(rejected.changes) > 0 {
 		attrs = append(attrs, "config_changes", rejected.changes)
+	}
+	if rejected != nil {
+		attrs = append(attrs, rejected.history.attrs("")...)
 	}
 	r.logger.Warn("Claude Messages request rejected", attrs...)
 	failure := claudeError(code).(*runtime.RuntimeError)

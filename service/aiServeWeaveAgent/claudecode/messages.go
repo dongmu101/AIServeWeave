@@ -343,15 +343,19 @@ type messagesSession struct {
 	request     messagesRequest
 	messages    []bridgeMessage
 	history     [32]byte
-	ctx         context.Context
-	cancel      context.CancelFunc
-	cancelCause context.CancelCauseFunc
-	done        chan struct{}
-	events      chan bridgeEvent
-	mu          sync.Mutex
-	busy        bool
-	waiting     bool
-	pending     map[string]*pendingTool
+	// historyTurns holds per-field digests of the same history, only to
+	// name which part a mismatched continuation changed (see diffHistory).
+	// historyTurns 保存同一段历史的逐字段摘要，仅用于说明不匹配的续接改了哪部分。
+	historyTurns []historyTurn
+	ctx          context.Context
+	cancel       context.CancelFunc
+	cancelCause  context.CancelCauseFunc
+	done         chan struct{}
+	events       chan bridgeEvent
+	mu           sync.Mutex
+	busy         bool
+	waiting      bool
+	pending      map[string]*pendingTool
 	// roundTools is the complete tool set exposed by the last tool_use response.
 	// pending may also retain older delivered results for late MCP callbacks.
 	// roundTools 是最近一轮 tool_use 响应公开的完整工具集合；pending 还可能保留
@@ -676,20 +680,10 @@ func historyHash(messages []bridgeMessage, toolSets ...[]bridgeTool) [32]byte {
 	// 按顺序累积定长回合摘要，避免同时保留整段历史及其解码副本。
 	h := sha256.New()
 	for _, m := range messages {
-		// Thinking is the CLI's own history: a client may echo it back or
-		// not, and either must match the retained session.
-		// 思考是 CLI 自己的历史：客户端回传与否都必须能匹配保留的会话。
-		list, _ := blocks(m.Content)
-		list = withoutThinking(list)
-		for j := range list {
-			if list[j].Type == "tool_use" {
-				list[j].Input = normalizedToolInput(list[j].Name, list[j].Input, tools)
-			}
-		}
 		digest := canonical(struct {
 			Role    string
 			Content []messageBlock
-		}{m.Role, list})
+		}{m.Role, historyBlocks(m, tools)})
 		h.Write(digest[:])
 	}
 	var result [32]byte
@@ -697,9 +691,31 @@ func historyHash(messages []bridgeMessage, toolSets ...[]bridgeTool) [32]byte {
 	return result
 }
 
+// historyBlocks returns a turn's content as history matching compares it.
+// Thinking is the CLI's own history: a client may echo it back or not, and
+// either must match the retained session.
+// historyBlocks 返回历史匹配所比较的回合内容。思考是 CLI 自己的历史：客户端回传与否都必须
+// 能匹配保留的会话。
+func historyBlocks(m bridgeMessage, tools []bridgeTool) []messageBlock {
+	list, _ := blocks(m.Content)
+	list = withoutThinking(list)
+	for j := range list {
+		if list[j].Type == "tool_use" {
+			list[j].Input = normalizedToolInput(list[j].Name, list[j].Input, tools)
+		}
+	}
+	return list
+}
+
 // historyHash matches Chat's separate text/tool fields without weakening native block ordering.
 // historyHash 按 Chat 分离的文本和工具字段匹配历史，原生协议仍保留块顺序校验。
 func (s *messagesSession) historyHash(messages []bridgeMessage) [32]byte {
+	return historyHash(s.historyView(messages), s.request.Tools)
+}
+
+// historyView applies the protocol's history equivalence before matching.
+// historyView 在匹配前应用协议的历史等价规则。
+func (s *messagesSession) historyView(messages []bridgeMessage) []bridgeMessage {
 	var metadata struct {
 		Chat bool `json:"aisw_chat_completions"`
 	}
@@ -726,7 +742,7 @@ func (s *messagesSession) historyHash(messages []bridgeMessage) [32]byte {
 			messages[i].Content, _ = json.Marshal(calls)
 		}
 	}
-	return historyHash(messages, s.request.Tools)
+	return messages
 }
 
 // acquire atomically validates all tool results before advancing a session.
@@ -876,8 +892,9 @@ func (b *messagesBridge) acquireContext(ctx context.Context, owner principal, re
 			}
 			s.mu.Unlock()
 		}
-		// A session that still holds an ID saw a mismatched request, and an ID
-		// already delivered to a live CLI is a replay. Otherwise the CLI that
+		// A session that still holds an ID and was not replaced above saw a
+		// mismatched request (another owner, changed settings, a busy round),
+		// and an ID already delivered to a live CLI is a replay. Otherwise the CLI that
 		// asked is gone (expired, Agent restarted, or the Gateway lease
 		// lapsed), so the round resumes in a new session that reads the
 		// results from the transcript; the tools already ran on the caller's
@@ -886,7 +903,8 @@ func (b *messagesBridge) acquireContext(ctx context.Context, owner principal, re
 		// may be sent again — a retry after a failed round, or a client's
 		// concurrent side request — and each starts its own session.
 		//
-		// 仍有会话持有某个 ID，说明请求与会话不匹配；ID 已投递给存活的 CLI 则是重放。
+		// 仍有会话持有某个 ID 且上面未替换它，说明请求与会话不匹配（调用方不同、设置变化、
+		// 回合忙）；ID 已投递给存活的 CLI 则是重放。
 		// 否则说明发起调用的 CLI 已不存在（过期、Agent 重启或 Gateway 租约失效），此时
 		// 在新会话中从文本记录读取这些结果继续该回合；工具已在调用方执行，不会重复执行。
 		// 恢复不触及任何存活的 CLI，因此不记录任何状态：与无状态的 Messages API 一样，
@@ -961,11 +979,15 @@ func (b *messagesBridge) acquireContext(ctx context.Context, owner principal, re
 		if len(results) > 0 {
 			mode = "restored"
 			s.toolDelivery = runtime.ToolApplied
+			if restoreReason == "" {
+				restoreReason = "session_gone"
+			}
 		}
 		if s.rebuild {
 			mode = "rebuilt"
 		}
 		s.startBridge(mode)
+		s.round.restoreReason, s.round.history = restoreReason, historyChanges
 		if s.rebuild {
 			s.round.phases["tool_wait"] = wait
 		}
@@ -1261,6 +1283,7 @@ func (b *messagesBridge) respond(ctx context.Context, w http.ResponseWriter, s *
 					body, _ := json.Marshal(content)
 					history := append(append([]bridgeMessage(nil), s.messages...), bridgeMessage{Role: "assistant", Content: body})
 					s.history = s.historyHash(history)
+					s.historyTurns = s.historyDigests(history)
 				}
 				s.mu.Unlock()
 				if waiting {
