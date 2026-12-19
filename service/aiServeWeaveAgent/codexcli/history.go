@@ -183,6 +183,40 @@ func (in chatInput) clientName(wire string) string {
 	return wire
 }
 
+// Codex sends its approval review with strict=false and only outcome required.
+// app-server always sends turn/start.outputSchema in strict mode. Ask for the
+// full review without altering its choices or deciding anything for the client.
+// Codex 客户端审核仅要求 outcome，但 app-server 强制严格模式，需列全审核字段。
+// 保留原有选项，审批仍由调用方处理。
+func codexOutputSchema(format *runtime.JSONSchemaFormat) json.RawMessage {
+	if format.Strict || format.Name != "codex_output_schema" {
+		return format.Schema
+	}
+	var schema map[string]json.RawMessage
+	var required []string
+	if json.Unmarshal(format.Schema, &schema) != nil || string(schema["type"]) != `"object"` ||
+		string(schema["additionalProperties"]) != "false" ||
+		json.Unmarshal(schema["required"], &required) != nil || len(required) != 1 || required[0] != "outcome" {
+		return format.Schema
+	}
+	fields := []string{"risk_level", "user_authorization", "outcome", "rationale"}
+	var properties map[string]json.RawMessage
+	if json.Unmarshal(schema["properties"], &properties) != nil || len(properties) != len(fields) {
+		return format.Schema
+	}
+	for _, field := range fields {
+		if properties[field] == nil {
+			return format.Schema
+		}
+	}
+	schema["required"], _ = json.Marshal(fields)
+	out, err := json.Marshal(schema)
+	if err != nil {
+		return format.Schema
+	}
+	return out
+}
+
 // prepareChat preserves ordered message and tool history without prompt flattening.
 // Positive output limits are advisory: app-server cannot enforce them. Tools
 // are registered under wireToolName with a normalizeToolSchema schema, so a
@@ -237,7 +271,7 @@ func prepareChat(req runtime.ChatRequest) (chatInput, error) {
 			if req.ResponseFormat.JSONSchema == nil || !json.Valid(req.ResponseFormat.JSONSchema.Schema) {
 				return out, ErrConfig
 			}
-			out.schema = req.ResponseFormat.JSONSchema.Schema
+			out.schema = codexOutputSchema(req.ResponseFormat.JSONSchema)
 		default:
 			return out, errUnsupported
 		}

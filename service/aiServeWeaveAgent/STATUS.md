@@ -1,5 +1,9 @@
 # 7x-agent
 
+## Codex 客户端自动审核（2026-12-19）
+
+Agent 适配 [Codex 自动审核的四字段输出格式](codexcli/README.md#codex-客户端自动审核)，补充聊天失败分类。仅需更新 Agent，无配置变更。使用本机 VS Code 插件附带的 Codex、Gateway 请求转换和隧道编解码复现严格输出缺少必填声明。在 Mac mini 的独立 Codex 0.177.3 进程与模拟上游验证了修复前拒绝、修复后完成、审核拒绝仍生效及模拟 MCP 工具回调。Codex 包、Gateway 端到端默认测试及 Codex 定向竞态测试通过。生产日志未保存原始请求，尚不能确认所有失败的根因，未验证真实上游。
+
 ## Claude Code Agent 镜像缺失时自动拉取（2026-12-18）
 
 Docker 模式的 `claude_code_agent` 在运行时启动后于后台检查 `agent_image`，本地没有时自动拉取：默认 `aisw-claude-code:local` 拉取 `docker.io/dongmu101/aisw-claude-code:latest` 并在本地打标签，之后照常每日更新 Claude Code；自定义镜像按原名拉取，不更新。拉取失败 5 分钟后重试，单次拉取期限 1 小时，本地已有的镜像不会被覆盖。容器启动仍为 `--pull=never`。见 [Docker 模式](cliagent/CLAUDE_AGENT.md#docker-模式默认)。只需升级 Agent。单元测试用假 Docker 覆盖默认与自定义镜像的已存在、缺失、拉取失败、打标签失败、拉取后仍缺失、取消、并发只拉一次和自定义镜像不查询 npm。未在真实 Docker 和 Docker Hub 上实测，生产节点未部署。

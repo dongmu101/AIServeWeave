@@ -387,6 +387,9 @@ const rateLimitReadID = 6
 // 上游的错误文本从不读取。
 func turnFailure(p *protocol, raw json.RawMessage) error {
 	code := failureCode(raw)
+	if p != nil {
+		p.report.FailureCode = code
+	}
 	switch code {
 	case "httpConnectionFailed", "responseStreamConnectionFailed", "responseStreamDisconnected", "responseTooManyFailedAttempts":
 		var info struct {

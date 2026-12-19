@@ -22,6 +22,12 @@ runtimes:
 
 支持文本 Chat、ChatStream、Responses SSE、客户端工具、JSON Schema 输出，以及经 `/v1/images/generations` 的单张图像生成（见下文「图像生成」）。工具声明和历史由 Gateway 统一转换，包含 namespace/custom 工具；additional_tools 的定义合并后在当前生成中立即可用，其历史位置和延迟加载不保留。每次响应最多一个工具调用，不声明并行工具能力。图片/音频/文件输入、嵌入、重排、采样参数、强制工具选择，以及 Chat 回合里的原生托管工具（包括生图工具）均明确拒绝。最大输出 token 参数的兼容行为见下节。沿用 Gateway 的 store/previous_response_id 边界：需配置控制面，否则客户端必须携带完整历史。
 
+## Codex 客户端自动审核
+
+客户端需要审批命令时，可能向同一模型发起额外的结构化审核请求。Codex CLI 0.177.3 的 `turn/start.outputSchema` 会启用严格模式。客户端的 `codex_output_schema` 若为非严格的封闭对象，仅含 `risk_level`、`user_authorization`、`outcome`、`rationale` 且只要求 `outcome`，Agent 会要求模型返回全部四个字段。字段定义和审批选项保持原样。Agent 不代填审批结果，不执行客户端命令。其他输出格式不做这项转换。
+
+排查客户端报告的权限等待或工具超时，先按请求 ID 核对 Agent 的 `Codex round finished` 日志。聊天协议处理失败时，`output_schema` 表示是否使用了结构化输出，`cli_failure` 记录已知的 `codexErrorInfo` 分类，或 `unexpected_tool`、`stream_closed`、`protocol`、`isolation`、`rpc_error`、`other`。这两个字段不含提示词、工具参数或上游错误原文。仅凭工具数量无法判定请求用途。
+
 ## Harness 与输出上限兼容
 
 DeepSeek Harness 可以直接使用 `http://127.0.0.1:8080/v1`、OpenAI Chat Completions 和 Agent 上报的真实模型 ID，无需切换 Responses 或关闭客户端自动添加的输出上限。Codex app-server 不提供最大输出 token 控制，AIServeWeave 因此将正数输出上限作为兼容参数接收，**不执行该上限，也不保证输出或计费 token 数不超过请求值**；零或负数仍返回 400。

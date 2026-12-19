@@ -1,5 +1,9 @@
 # 项目状态
 
+## Codex 客户端自动审核（2026-12-19）
+
+Agent 已适配 Codex 自动审核的严格输出格式，并增加脱敏失败分类。仅需更新 Agent。Mac mini 独立 CLI 与模拟上游验证通过，尚未完成真实上游验收。见 [Agent 说明](service/aiServeWeaveAgent/codexcli/README.md#codex-客户端自动审核)。
+
 ## Responses 工具结果兼容（2026-12-19）
 
 Gateway 已将无关联函数结果的兼容范围从首轮扩展到含助手消息或完整工具历史的请求，仍只在同组能唯一配对时补齐 `call_id`。只需更新 Gateway。模拟节点测试和定向竞态测试通过，本次扩展尚未部署到报障环境。见 [Gateway 说明](service/aiServeWeaveGateway/README.md#codex-与-responses-请求地址)。

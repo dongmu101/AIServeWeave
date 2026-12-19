@@ -681,11 +681,16 @@ func (r *Runtime) ChatStream(parent context.Context, req runtime.ChatRequest) (r
 		defer finish()
 		defer close(s.items)
 		started := r.deps.Clock.Now()
+		logger := r.deps.Logger
 		err := withServer(ctx, r.executable, r.env, round.Timeline, func(p *protocol, dir string) error {
 			p.round = round
-			defer func() { round.Retries = p.retries }()
 			p.activity = touch
-			return runChat(p, dir, req, input, accountInstructions(r.env), s.send)
+			err := runChat(p, dir, req, input, accountInstructions(r.env), s.send)
+			round.Retries = p.retries
+			if err != nil && logger != nil {
+				logger = logger.With("cli_failure", chatFailureReason(err, p.report.FailureCode), "output_schema", len(input.schema) != 0)
+			}
+			return err
 		})
 		if cause := context.Cause(ctx); cause != nil {
 			err = cause
@@ -695,7 +700,7 @@ func (r *Runtime) ChatStream(parent context.Context, req runtime.ChatRequest) (r
 		}
 		err = r.wrap("chat_stream", err)
 		round.Observe(r.deps.Metrics, r.cfg.ID, runtime.KindCodex)
-		round.Log(ctx, r.deps.Logger, "Codex round finished", r.cfg.ID, runtime.KindCodex, req.Model, "account", err)
+		round.Log(ctx, logger, "Codex round finished", r.cfg.ID, runtime.KindCodex, req.Model, "account", err)
 		if err != nil {
 			select {
 			case s.items <- streamResult{err: err}:
@@ -704,6 +709,27 @@ func (r *Runtime) ChatStream(parent context.Context, req runtime.ChatRequest) (r
 		}
 	}()
 	return s, nil
+}
+
+// Log only fixed categories and the allowlisted code from failureCode.
+// 仅记录固定分类和 failureCode 白名单中的错误码。
+func chatFailureReason(err error, code string) string {
+	switch {
+	case errors.Is(err, ErrUnexpectedTool):
+		return "unexpected_tool"
+	case errors.Is(err, errStreamClosed):
+		return "stream_closed"
+	case errors.Is(err, ErrProtocol):
+		return "protocol"
+	case errors.Is(err, ErrIsolation):
+		return "isolation"
+	case code != "":
+		return code
+	case errors.Is(err, ErrRPC):
+		return "rpc_error"
+	default:
+		return "other"
+	}
 }
 
 // Chat collects a bounded non-streaming response using the same protocol
