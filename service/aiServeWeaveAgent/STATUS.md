@@ -1,5 +1,9 @@
 # 7x-agent
 
+## Codex CLI 0.179.0 启动兼容（2026-12-19）
+
+移除会导致 app-server 启动退出的 `tools.view_image=false`，聊天和生图均保留 `features.view_image=false`。只需更新 Agent。Codex 包、Gateway 模拟隧道测试通过。Mac mini 常驻 Agent 已更新，模型发现恢复，Gateway 隧道已连接。本机临时 Gateway 的真实流式推理测试通过，另一台电脑的 VS Code 到公网 Gateway 链路尚未复验。
+
 ## Codex 宿主 MCP 隔离修复（2026-12-19）
 
 原来的 `-c mcp_servers={}` 不能隔离宿主 MCP：空表与本机 `config.toml` 合并后什么也删不掉，每次 Chat、生图请求与健康检查都会启动宿主配置的 MCP 服务，带 `required` 且不应答的服务会让 `thread/start` 在 30 秒后失败。现改为 `thread/start` 前经 `config/read` 读出生效的 MCP 服务，在线程配置里逐个设为 `enabled=false`，读取失败时请求失败。见 [协议与隔离边界](codexcli/README.md#协议与隔离边界)。只需升级 Agent，无配置变更。本机 VS Code 插件附带的 codex-cli 0.179.0-alpha.5.1 实测：修复后宿主 MCP 启动 0 次、`thread/start` 约 1.4 秒返回；修复前同配置启动 4 次并卡到 60 秒期限。Codex 包默认与竞态测试、Gateway Codex 端到端测试通过。未在 Mac mini 的 0.177.3 与真实推理上复验，生产节点未部署。

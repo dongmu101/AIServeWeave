@@ -29,7 +29,12 @@ func TestServerArgsSetFeaturesThroughConfig(t *testing.T) {
 		if slices.Contains(args, "--disable") || slices.Contains(args, "--enable") {
 			t.Fatalf("args=%q, want features set only through -c", args)
 		}
-		for _, want := range []string{"features.unbounded_connection_retries=false", "features.shell_tool=false", "features.skip_host_skill_discovery=true", "features.sleep_tool=false", "features.computer_use=false"} {
+		for _, arg := range args {
+			if strings.HasPrefix(arg, "tools.view_image=") {
+				t.Fatalf("image=%t: codex-cli 0.179.0 rejects %q at startup", image, arg)
+			}
+		}
+		for _, want := range []string{"features.unbounded_connection_retries=false", "features.shell_tool=false", "features.skip_host_skill_discovery=true", "features.sleep_tool=false", "features.computer_use=false", "features.view_image=false"} {
 			if !slices.Contains(args, want) {
 				t.Fatalf("image=%t args=%q, want %s", image, args, want)
 			}

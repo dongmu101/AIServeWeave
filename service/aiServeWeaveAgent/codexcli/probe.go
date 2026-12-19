@@ -205,11 +205,8 @@ func appServerArgs(dir string) []string { return serverArgs(dir, false) }
 // the hosted image_generation tool enabled; every other host tool stays off.
 //
 // Features are set with -c features.<name>=..., never --disable/--enable:
-// --disable exits at start-up on a name the CLI no longer knows ("Unknown
-// feature flag"), so a release that drops a feature (multi_agent is already
-// deprecated) would fail every request and health check, while an unknown
-// -c key is ignored. The two forms are otherwise equivalent (config/read on
-// codex-cli 0.169.0 reports the same features).
+// --disable exits on unknown features. Use only features.view_image for the
+// image viewer. CLI 0.179.0 rejects tools.view_image even with -c.
 //
 // unbounded_connection_retries is off so a lost connection ends in the
 // CLI's bounded retries and a failed turn the Gateway can move elsewhere;
@@ -219,10 +216,8 @@ func appServerArgs(dir string) []string { return serverArgs(dir, false) }
 // serverArgs 构造隔离的 app-server 命令行。image 只额外保留托管的
 // image_generation 工具，其余宿主工具一律关闭。
 //
-// 功能开关一律用 -c features.<名称>=... 设置，不用 --disable/--enable：遇到 CLI 已不认识的
-// 名称时 --disable 会在启动时退出（"Unknown feature flag"），某个版本删掉一个功能
-// （multi_agent 已标为 deprecated）就会让所有请求与健康检查失败，而未知的 -c 键会被忽略。
-// 两种写法在其他方面等价（codex-cli 0.169.0 上 config/read 报告的功能相同）。
+// 功能开关用 -c features.<名称>=... 设置，避免 --disable 遇到未知功能时退出。
+// 只用 features.view_image 关闭看图工具。CLI 0.179.0 即使用 -c 也会拒绝 tools.view_image。
 //
 // 关闭 unbounded_connection_retries，使断网以 CLI 的有限重试和一个失败回合结束，Gateway
 // 可以换节点；开启时 app-server 无限重连，请求只能等到期限才结束。
@@ -244,7 +239,7 @@ func serverArgs(dir string, image bool) []string {
 	// Host MCP servers are turned off per thread (see disableHostMCP): an
 	// empty mcp_servers table here would be merged away and remove nothing.
 	// 宿主 MCP 服务按线程关闭（见 disableHostMCP）：这里给空的 mcp_servers 表会被合并掉，什么也删不掉。
-	for _, value := range []string{`hooks={}`, `plugins={}`, `web_search="disabled"`, `tools.view_image=false`, `project_doc_max_bytes=0`,
+	for _, value := range []string{`hooks={}`, `plugins={}`, `web_search="disabled"`, `project_doc_max_bytes=0`,
 		`history.persistence="none"`, `analytics.enabled=false`, `forced_login_method="chatgpt"`, "sqlite_home=" + strconv.Quote(dir), "log_dir=" + strconv.Quote(dir)} {
 		args = append(args, "-c", value)
 	}
