@@ -1,5 +1,9 @@
 # 项目状态
 
+## Codex CLI 思考摘要（2026-12-19）
+
+[Gateway](service/aiServeWeaveGateway/STATUS.md#codex-cli-思考摘要2026-12-19) 已修复 Responses 流式及普通响应中的摘要格式。本地模拟节点与 VS Code 扩展附带的 Codex 客户端验证通过。修复只需升级 Gateway。未部署，真实上游与 VS Code 界面待验收。
+
 ## Codex CLI 进程和会话复用（2026-12-19）
 
 Agent 可在工具结果回传时继续原进程和回合。普通对话复用还需要 Gateway 传递已验证的会话摘要。真实 Codex 客户端经本机临时 Gateway 读文件，记录到一次冷启动和一次工具续接。普通两轮真实模型对话、模拟连续十次工具调用、跨租户与密钥隔离测试通过。代码尚未部署，未在公网链路验收。见 [复用条件](service/aiServeWeaveAgent/codexcli/README.md#进程和会话复用)。

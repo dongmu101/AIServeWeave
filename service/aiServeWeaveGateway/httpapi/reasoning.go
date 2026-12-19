@@ -35,12 +35,10 @@ func reasoningFromEffort(effort, field string) (*runtime.ReasoningConfig, error)
 	return nil, fmt.Errorf("%s must be one of none, minimal, low, medium, high, xhigh, max, ultra", field)
 }
 
-// responsesReasoning is the Responses API's "reasoning" object. Summary is
-// accepted and not acted on: a chat backend hands up its chain of thought
-// verbatim, and it is rendered as reasoning_text, not summarised.
+// responsesReasoning accepts summary for compatibility. The selected backend
+// determines whether its reasoning is a summary or reasoning text.
 //
-// responsesReasoning 是 Responses API 的 "reasoning" 对象。Summary 被接受但不起作用：
-// 聊天后端递上来的是逐字的思考链，它被渲染为 reasoning_text，而不是摘要。
+// responsesReasoning 接受 summary 以兼容客户端。实际选用的后端决定返回摘要还是思考文本。
 type responsesReasoning struct {
 	Effort  *string         `json:"effort"`
 	Summary json.RawMessage `json:"summary,omitempty"`

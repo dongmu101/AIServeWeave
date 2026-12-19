@@ -133,15 +133,8 @@ type responseOutputRaw struct {
 	Role    string                `json:"role,omitempty"`
 	Content []responseContentPart `json:"content,omitempty"`
 
-	// Summary is set only on a reasoning item, where Responses requires the
-	// field. It is a pointer so the empty array a reasoning item carries
-	// still serialises; the reasoning itself is raw text in Content
-	// (reasoning_text parts), not a summary, since a chat backend hands up
-	// its chain of thought verbatim.
-	//
-	// Summary 只在 reasoning 项上设置，Responses 要求该项带这个字段。用指针是为了让
-	// reasoning 项携带的空数组依旧被序列化；思考本身以原文放在 Content 里
-	// （reasoning_text 部件），而不是摘要，因为聊天后端递上来的就是逐字的思考链。
+	// Responses requires summary even when the backend only supplied reasoning_text.
+	// Responses 要求 reasoning 项带 summary。后端仅提供 reasoning_text 时也要输出空数组。
 	Summary *[]responseContentPart `json:"summary,omitempty"`
 
 	// Arguments, Input and Action are pointers or maps so a present-but-empty

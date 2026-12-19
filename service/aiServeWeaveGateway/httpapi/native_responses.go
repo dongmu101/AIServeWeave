@@ -208,7 +208,7 @@ func (o *nativeResponsesOutput) begin() error {
 	o.w.WriteHeader(http.StatusOK)
 	o.started = true
 	o.em = &responsesEmitter{w: o.w, flusher: flusher}
-	o.items = newResponseItems(o.em, o.toolset)
+	o.items = newResponseItems(o.em, o.toolset, reasoningTextFormat)
 	obj := o.obj
 	obj.Status = "in_progress"
 	o.em.event("response.created", map[string]any{"response": obj})
@@ -299,7 +299,7 @@ func (o *nativeResponsesOutput) finish(response map[string]any, content []anthro
 			message.ToolCalls = append(message.ToolCalls, runtime.ToolCall{ID: block.ID, Type: "function", Function: runtime.FunctionCall{Name: block.Name, Arguments: string(block.Input)}})
 		}
 	}
-	obj.Output = outputItemsFor(message, o.toolset)
+	obj.Output = outputItemsFor(message, o.toolset, reasoningTextFormat)
 	if o.persist != nil {
 		o.persist(message)
 	}

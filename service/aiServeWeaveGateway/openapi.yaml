@@ -132,10 +132,14 @@ paths:
         "200":
           description: |
             非流式：完整的 Response 对象。流式（stream=true）：`text/event-stream`。
+            Codex CLI 返回的摘要位于 reasoning 项的 summary 数组中，类型为 summary_text。
+            流式摘要通过 response.reasoning_summary_text.delta 传递，按 item_id 和 summary_index 关联。
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ResponseObject"
+            text/event-stream:
+              schema: { type: string }
         "400":
           $ref: "#/components/responses/OpenAIError"
         "403":
@@ -2110,6 +2114,15 @@ components:
         input:
           description: 字符串或输入项数组。缺少 `call_id` 的 `function_call_output` 仅在同组内能唯一配对时补齐。有非空用户消息、无 `previous_response_id` 且历史调用与结果均已配对时，忽略无关联的结果，并通过 `X-Gateway-Ignored-Input-Items` 响应头标明。
         instructions: { type: string }
+        reasoning:
+          type: object
+          properties:
+            effort:
+              type: string
+              description: 推理强度提示。省略时沿用后端默认档位。
+              enum: [none, minimal, low, medium, high, xhigh, max, ultra]
+            summary:
+              description: 为兼容客户端接受此字段。能否返回摘要取决于实际后端。
         max_output_tokens: { type: integer }
         temperature: { type: number }
         top_p: { type: number }

@@ -16,6 +16,12 @@ Codex Agent 支持[进程和会话复用](../aiServeWeaveAgent/codexcli/README.m
 - 输入含非空用户消息、未使用 `previous_response_id`，且其余调用和结果在每轮内都已一一配对时，Gateway 忽略多出的无 ID 结果，返回响应头 `X-Gateway-Ignored-Input-Items: function_call_output`。助手消息与已配对的工具历史会保留。被忽略的内容不会发给模型或存入会话。
 - 其余无法配对的情况仍返回 400。请保留原始 `call_id`，不要用结果项自身的 `id` 代替。运维可在请求日志的 `error_detail` 查看无关联结果数 `unlinked`、检查中发现的待配对调用数 `pending` 和拒绝原因 `reason`。使用 `previous_response_id` 时，在加载历史前即拒绝无关联结果。
 
+### Codex CLI 思考摘要
+
+当请求实际由 Codex CLI 处理且上游返回摘要时，两个 Responses 入口都会把摘要放在 `reasoning` 输出项的 `summary` 数组中，元素类型为 `summary_text`。流式客户端按 `item_id` 和 `summary_index` 接收 `response.reasoning_summary_part.added`、`response.reasoning_summary_text.delta`、`response.reasoning_summary_text.done` 和 `response.reasoning_summary_part.done`。完成项保留同一份摘要，客户端拼接增量后无需再次追加完成项。
+
+`reasoning.effort` 向模型提示推理强度。能否看到摘要还取决于上游是否返回摘要以及客户端是否展示。Gateway 不根据 token 用量生成摘要。其他后端继续使用 `reasoning_text`，Chat Completions 仍使用 `reasoning_content`。修复摘要显示只需更新 Gateway。
+
 ## 公开模型 ID 与响应头
 
 路由改写模型名后，Chat 的普通响应和流式分块使用请求的公开模型 ID。对 `claude_code_agent`，Gateway 还通过隧道向 Agent 传递客户端选中的公开 ID，供自我介绍和原生 Messages 使用。先升级 Gateway，再升级 Agent，无需修改 YAML。旧版 Agent 会忽略新增字段。

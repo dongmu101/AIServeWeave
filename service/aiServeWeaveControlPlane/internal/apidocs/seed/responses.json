@@ -7,7 +7,7 @@
   "method": "POST",
   "path": "/v1/responses",
   "summary": "兼容 OpenAI Responses API 的对话接口，支持流式事件、工具调用与基于 previous_response_id 的多轮续接。",
-  "revision": 4,
+  "revision": 5,
   "content": {
     "highlights": [
       "兼容 OpenAI Responses API，可直接使用 OpenAI 官方 SDK 的 responses 接口",
@@ -199,7 +199,7 @@
         "name": "reasoning",
         "type": "object",
         "required": false,
-        "description": "思考设置。effort 取值同 Chat Completions 的 reasoning_effort（none 关闭思考，minimal、low、medium、high、xhigh 开启并指定档位），取值非法返回 400；不带 effort 视为开启并沿用后端默认档位；summary 被接受但不起作用。作为提示转发给后端，模型不支持思考时被忽略。"
+        "description": "effort 可设为 none、minimal、low、medium、high、xhigh、max 或 ultra。省略档位时沿用后端默认值，非法值返回 400。Gateway 接受 summary，由后端决定是否提供摘要。"
       },
       {
         "name": "temperature",
@@ -424,13 +424,13 @@
             "name": "content",
             "type": "array",
             "required": false,
-            "description": "message 项的内容，元素为 {type: \"output_text\", text, annotations}；reasoning 项的内容，元素为 {type: \"reasoning_text\", text}。"
+            "description": "message 项用 output_text 返回正文。后端提供的思考原文使用 reasoning_text。"
           },
           {
             "name": "summary",
             "type": "array",
             "required": false,
-            "description": "reasoning 项固定为空数组，思考原文在 content 中。"
+            "description": "Codex CLI 返回的思考摘要存放在 reasoning 项的 summary 数组中，元素为 {type: \"summary_text\", text}。仅有思考原文时数组为空。"
           },
           {
             "name": "call_id",
@@ -669,7 +669,7 @@
     "sections": [
       {
         "title": "流式事件说明",
-        "body": "stream=true 时响应为 text/event-stream，每帧形如 event: <事件名> + data: <JSON>，JSON 中带 type 与递增的 sequence_number。没有 [DONE] 标记，以终止事件结束。\n\n事件顺序：response.created → response.in_progress → 每个输出项的 response.output_item.added → 文本的 response.content_part.added / response.output_text.delta / response.output_text.done / response.content_part.done，或函数调用的 response.function_call_arguments.delta / response.function_call_arguments.done → response.output_item.done → 终止事件。custom 与 local_shell 调用没有 arguments 事件，完整内容在 response.output_item.done 中给出。模型返回思考内容时，会先出现 reasoning 输出项，其文本事件为 response.reasoning_text.delta / response.reasoning_text.done。\n\n终止事件：正常结束为 response.completed；因 max_output_tokens 截断为 response.incomplete；生成中途失败为 response.failed（response.error 带 code 与 message，非 Claude 系列模型的 code 为 server_error）。\n\n响应头发出后 HTTP 状态码已固定为 200，中途失败只能通过 response.failed 判断；尚未开始输出时的错误（如鉴权、配额、参数问题）仍以对应状态码返回。Claude 系列模型的流在空闲时可能穿插以冒号开头的注释行（: keep-alive），按 SSE 规范忽略即可。"
+        "body": "stream=true 时响应为 text/event-stream，每帧形如 event: <事件名> + data: <JSON>，JSON 中带 type 与递增的 sequence_number。没有 [DONE] 标记，以终止事件结束。\n\n事件顺序：response.created → response.in_progress → 每个输出项的 response.output_item.added → 文本的 response.content_part.added / response.output_text.delta / response.output_text.done / response.content_part.done，或函数调用的 response.function_call_arguments.delta / response.function_call_arguments.done → response.output_item.done → 终止事件。custom 与 local_shell 调用没有 arguments 事件，完整内容在 response.output_item.done 中给出。Codex CLI 的思考摘要使用 response.reasoning_summary_text.delta / response.reasoning_summary_text.done。其他后端的思考原文使用 response.reasoning_text.delta / response.reasoning_text.done。\n\n终止事件：正常结束为 response.completed；因 max_output_tokens 截断为 response.incomplete；生成中途失败为 response.failed（response.error 带 code 与 message，非 Claude 系列模型的 code 为 server_error）。\n\n响应头发出后 HTTP 状态码已固定为 200，中途失败只能通过 response.failed 判断；尚未开始输出时的错误（如鉴权、配额、参数问题）仍以对应状态码返回。Claude 系列模型的流在空闲时可能穿插以冒号开头的注释行（: keep-alive），按 SSE 规范忽略即可。"
       },
       {
         "title": "使用示例：多轮续接",

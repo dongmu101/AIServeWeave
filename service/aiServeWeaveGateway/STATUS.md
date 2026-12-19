@@ -1,5 +1,11 @@
 # aiserveweave-gateway
 
+## Codex CLI 思考摘要（2026-12-19）
+
+Gateway 根据实际调度的后端输出[思考摘要](README.md#codex-cli-思考摘要)。此前 Codex CLI 的摘要被放进 `reasoning_text`，客户端只收到 `item/reasoning/textDelta`，完成项摘要为空。
+
+本地使用 VS Code 扩展附带的 Codex 0.179.0-alpha.5.1、Gateway 和模拟节点复现。修复后 `item/reasoning/summaryTextDelta` 和完成项均收到预期摘要。已覆盖普通响应、SSE、工具切换、空摘要、其他后端、流中断与并发。只需升级 Gateway，尚未部署或验证真实上游与 VS Code 界面。
+
 ## Codex 会话摘要（2026-12-19）
 
 已验证的租户、密钥标识与显式会话头共同生成摘要，仅随 Codex Chat 和 ChatStream 的隧道请求传递。没有显式会话头时仅绑定调用方身份，不能复用已完成的普通对话。见 [接入说明](README.md#codex-与-responses-请求地址)。
@@ -709,7 +715,7 @@ aiserveweave-gateway \
 
 **`POST /v1/chat/completions`（`chat.go`）额外支持 `input_audio` 部件**（STATUS.md 的 P2 多模态输入）：内联的 `input_audio.data`（base64）与 `input_audio.format` 映射进 `runtime.ContentPart` 的 `"input_audio"` 部件（`runtime.ContentAudio`），与该端点已有的 `image_url` 支持同一形状；Chat Completions 本身未定义文件/文档块，因此这个前门不接受 `input_file`（见 Responses 与 Anthropic Messages 两节）。
 
-**思考内容**（`runtime.ChatMessage.ReasoningContent`，由 `common/runtime/openai` 从后端的 `reasoning_content` 或 `reasoning` 字段解析，Anthropic 后端从 `thinking` 块解析）：Chat Completions 在 `message.reasoning_content`/`delta.reasoning_content` 输出，沿用 DeepSeek 首创、vLLM 与 SGLang 跟随的字段名；Responses 输出 `reasoning` 项，思考原文放在 `content` 的 `reasoning_text` 部件里、`summary` 为空数组，流式事件是 `response.reasoning_text.delta`/`.done`，同一时间 reasoning 项与 message 项至多打开一个。后端报告了思考 token 时，Chat 的 `usage.completion_tokens_details.reasoning_tokens` 与 Responses 的 `usage.output_tokens_details.reasoning_tokens` 才会出现。客户端回传的思考（Chat 消息上的 `reasoning_content`、Responses 的 `reasoning` 输入项）一律不转发给后端，`store: true` 持久化的轮次也不保存思考。
+**思考内容**（`runtime.ChatMessage.ReasoningContent`，由 `common/runtime/openai` 从后端的 `reasoning_content` 或 `reasoning` 字段解析，Anthropic 后端从 `thinking` 块解析）：Chat Completions 在 `message.reasoning_content`/`delta.reasoning_content` 输出，沿用 DeepSeek 首创、vLLM 与 SGLang 跟随的字段名；Responses 输出 `reasoning` 项。Codex CLI 的摘要放在 `summary` 的 `summary_text` 部件里，流式事件是 `response.reasoning_summary_text.delta`/`.done`。其他后端的思考原文放在 `content` 的 `reasoning_text` 部件里、`summary` 为空数组，流式事件是 `response.reasoning_text.delta`/`.done`，同一时间 reasoning 项与 message 项至多打开一个。后端报告了思考 token 时，Chat 的 `usage.completion_tokens_details.reasoning_tokens` 与 Responses 的 `usage.output_tokens_details.reasoning_tokens` 才会出现。客户端回传的思考（Chat 消息上的 `reasoning_content`、Responses 的 `reasoning` 输入项）一律不转发给后端，`store: true` 持久化的轮次也不保存思考。
 
 **请求侧开启思考**：四个前门各自的开关统一转成 `runtime.ChatRequest.Reasoning`（`reasoning.go`）——Chat 的 `reasoning_effort`（`none` 关闭，`minimal`/`low`/`medium`/`high`/`xhigh`/`max`/`ultra` 开启；`max`、`ultra` 自 2026-11-19 起接受，此前返回 400）、Responses 的 `reasoning.effort`（不带 `effort` 的 `reasoning` 对象视为开启、档位由后端默认；`summary` 被接受但不起作用）、Anthropic 的 `thinking`（`enabled` 必须带正的 `budget_tokens`，`adaptive` 开启，档位取 `output_config.effort`——`low`/`medium`/`high`/`xhigh` 同名，`max` 仍取 `xhigh`（不随 runtime 新增的 `max` 改变，避免不认识 `max` 的后端开始拒绝），缺失或无法识别时由后端默认；`disabled` 关闭）、Ollama 的 `think`（布尔值或 `low`/`medium`/`high`）。格式错误的值返回 400 并点名参数；合法值是**提示**而非要求：发现结果明确报告模型不支持思考时适配器去掉它，未知时照发，从不因为后端可能不兑现而拒绝请求。各后端的映射见 [runtime README「思考开关与兜底解析器」](../../common/runtime/README.md#思考开关与兜底解析器)。
 

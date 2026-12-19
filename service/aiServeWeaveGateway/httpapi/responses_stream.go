@@ -59,10 +59,11 @@ type responseItems struct {
 	msgText  strings.Builder
 	allText  strings.Builder
 
-	rsOpen  bool
-	rsID    string
-	rsIndex int
-	rsText  strings.Builder
+	rsFormat reasoningFormat
+	rsOpen   bool
+	rsID     string
+	rsIndex  int
+	rsText   strings.Builder
 
 	calls map[int]*streamedCall
 	order []*streamedCall
@@ -80,8 +81,8 @@ type streamedCall struct {
 	opened      bool
 }
 
-func newResponseItems(em *responsesEmitter, toolset responsesToolset) *responseItems {
-	return &responseItems{em: em, toolset: toolset, calls: map[int]*streamedCall{}}
+func newResponseItems(em *responsesEmitter, toolset responsesToolset, format reasoningFormat) *responseItems {
+	return &responseItems{em: em, toolset: toolset, rsFormat: format, calls: map[int]*streamedCall{}}
 }
 
 // text appends a text delta, opening a message item if none is open.
@@ -152,12 +153,29 @@ func (r *responseItems) closeMessage() {
 	r.output[r.msgIndex] = item
 }
 
-// reasoning appends a reasoning delta, opening a reasoning item if none is
-// open. The chain of thought streams as reasoning_text, not as a summary: a
-// chat backend hands it up verbatim.
+// The Codex adapter emits summaries. Use the selected backend, since a public
+// model name can route to different adapters and a request cannot turn raw text into a summary.
 //
-// reasoning 追加一段思考 delta；没有打开的 reasoning 项时先打开一个。思考链以
-// reasoning_text 而不是摘要的形式流出：聊天后端递上来的就是原文。
+// Codex 适配器只返回摘要。公开模型名可能路由到不同后端，按实际选中的适配器决定格式。
+type reasoningFormat struct {
+	partType, indexKey, partEvent, textEvent string
+}
+
+var reasoningTextFormat = reasoningFormat{
+	partType: "reasoning_text", indexKey: "content_index",
+	partEvent: "response.content_part", textEvent: "response.reasoning_text",
+}
+
+func reasoningFormatFor(kind runtime.Kind) reasoningFormat {
+	if kind == runtime.KindCodex {
+		return reasoningFormat{
+			partType: "summary_text", indexKey: "summary_index",
+			partEvent: "response.reasoning_summary_part", textEvent: "response.reasoning_summary_text",
+		}
+	}
+	return reasoningTextFormat
+}
+
 func (r *responseItems) reasoning(delta string) {
 	if delta == "" {
 		return
@@ -179,14 +197,14 @@ func (r *responseItems) reasoning(delta string) {
 				"summary": []any{}, "content": []any{},
 			},
 		})
-		r.em.event("response.content_part.added", map[string]any{
-			"item_id": r.rsID, "output_index": r.rsIndex, "content_index": 0,
-			"part": responseContentPart{Type: "reasoning_text", Text: ""},
+		r.em.event(r.rsFormat.partEvent+".added", map[string]any{
+			"item_id": r.rsID, "output_index": r.rsIndex, r.rsFormat.indexKey: 0,
+			"part": responseContentPart{Type: r.rsFormat.partType, Text: ""},
 		})
 	}
 	r.rsText.WriteString(delta)
-	if r.em.event("response.reasoning_text.delta", map[string]any{
-		"item_id": r.rsID, "output_index": r.rsIndex, "content_index": 0, "delta": delta,
+	if r.em.event(r.rsFormat.textEvent+".delta", map[string]any{
+		"item_id": r.rsID, "output_index": r.rsIndex, r.rsFormat.indexKey: 0, "delta": delta,
 	}) {
 		observedStream(r.em.w).content()
 	}
@@ -202,28 +220,28 @@ func (r *responseItems) closeReasoning() {
 	r.rsOpen = false
 	text := r.rsText.String()
 	r.rsText.Reset()
-	r.em.event("response.reasoning_text.done", map[string]any{
-		"item_id": r.rsID, "output_index": r.rsIndex, "content_index": 0, "text": text,
+	r.em.event(r.rsFormat.textEvent+".done", map[string]any{
+		"item_id": r.rsID, "output_index": r.rsIndex, r.rsFormat.indexKey: 0, "text": text,
 	})
-	r.em.event("response.content_part.done", map[string]any{
-		"item_id": r.rsID, "output_index": r.rsIndex, "content_index": 0,
-		"part": responseContentPart{Type: "reasoning_text", Text: text},
+	r.em.event(r.rsFormat.partEvent+".done", map[string]any{
+		"item_id": r.rsID, "output_index": r.rsIndex, r.rsFormat.indexKey: 0,
+		"part": responseContentPart{Type: r.rsFormat.partType, Text: text},
 	})
-	item := reasoningItem(r.rsID, text, "completed")
+	item := r.rsFormat.item(r.rsID, text)
 	r.em.event("response.output_item.done", map[string]any{"output_index": r.rsIndex, "item": item})
 	r.output[r.rsIndex] = item
 }
 
-// reasoningItem is a reasoning output item carrying text as one
-// reasoning_text part and an empty summary.
-//
-// reasoningItem 是一个 reasoning 输出项：text 作为单个 reasoning_text 部件，摘要为空。
-func reasoningItem(id, text, status string) responseOutputRaw {
-	return responseOutputRaw{
-		Type: "reasoning", ID: id, Status: status,
-		Summary: &[]responseContentPart{},
-		Content: []responseContentPart{{Type: "reasoning_text", Text: text}},
+func (f reasoningFormat) item(id, text string) responseOutputRaw {
+	item := responseOutputRaw{Type: "reasoning", ID: id, Status: "completed"}
+	parts := []responseContentPart{{Type: f.partType, Text: text}}
+	if f.partType == "summary_text" {
+		item.Summary = &parts
+	} else {
+		item.Summary = &[]responseContentPart{}
+		item.Content = parts
 	}
+	return item
 }
 
 // toolCall applies one tool-call delta.

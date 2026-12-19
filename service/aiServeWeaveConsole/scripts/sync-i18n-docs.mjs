@@ -19,7 +19,9 @@ function paths(doc) {
   const fields = [];
   function add(path, text) {
     if (!text || ["cURL", "Python", "JavaScript", "Embeddings", "Rerank", "Responses", "JSON Schema。", "assistant。", "function。"].includes(text)) return;
-    const key = byText.get(text);
+    // Some seed documents still use 租户 where the Console displays 用户.
+    // 部分种子文档仍写作“租户”，控制台展示为“用户”。优先精确匹配，保留种子原文。
+    const key = byText.get(text) ?? byText.get(text.replaceAll("租户", "用户"));
     if (!key) { missing.push({ slug: doc.slug, path, text }); return; }
     fields.push({ path, key });
   }

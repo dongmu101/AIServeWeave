@@ -169,7 +169,7 @@ func (h *handlers) responsesOnce(w http.ResponseWriter, r *http.Request, req res
 
 	body := req.render(responseID, resp.Model, h.clock.Now())
 	body.Status, body.IncompleteDetails = statusFor(resp.FinishReason)
-	body.Output = outputItemsFor(resp.Message, toolset)
+	body.Output = outputItemsFor(resp.Message, toolset, reasoningFormatFor(candidate.Kind))
 	body.Usage = usageFor(resp.Usage)
 
 	if req.Store != nil && *req.Store {
@@ -282,7 +282,7 @@ func usageFor(usage runtime.Usage) *responsesUsage {
 }
 
 // outputItemsFor renders an assistant message as Responses output items: a
-// reasoning item for its chain of thought when it has one, a message item for
+// reasoning item for its reasoning text or summary, a message item for
 // its text when it has any, then one item per tool call in the type its tool
 // was declared as. A reply that is only tool calls has no message item: the
 // model chose to call rather than to answer.
@@ -290,10 +290,10 @@ func usageFor(usage runtime.Usage) *responsesUsage {
 // outputItemsFor 把一条 assistant 消息渲染成 Responses 的输出项：有思考时先是一个
 // reasoning 项，有文本时是一个承载文本的 message 项，随后每个工具调用一项，类型为其
 // 工具当初声明的类型。只有工具调用的回复没有 message 项：模型选择的是调用而不是作答。
-func outputItemsFor(msg runtime.ChatMessage, toolset responsesToolset) []responseOutputRaw {
+func outputItemsFor(msg runtime.ChatMessage, toolset responsesToolset, format reasoningFormat) []responseOutputRaw {
 	var items []responseOutputRaw
 	if msg.ReasoningContent != "" {
-		items = append(items, reasoningItem(newItemID("rs"), msg.ReasoningContent, "completed"))
+		items = append(items, format.item(newItemID("rs"), msg.ReasoningContent))
 	}
 	if msg.Content != "" || len(msg.ToolCalls) == 0 {
 		items = append(items, responseOutputRaw{
@@ -355,7 +355,7 @@ func (h *handlers) responsesStream(w http.ResponseWriter, r *http.Request, req r
 	em.event("response.created", map[string]any{"response": obj})
 	em.event("response.in_progress", map[string]any{"response": obj})
 
-	items := newResponseItems(em, toolset)
+	items := newResponseItems(em, toolset, reasoningFormatFor(candidate.Kind))
 	var usage runtime.Usage
 	var finishReason string
 	loggedTTFT := false
