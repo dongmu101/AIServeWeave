@@ -1,5 +1,9 @@
 # 项目状态
 
+## Codex CLI 进程和会话复用（2026-12-19）
+
+Agent 可在工具结果回传时继续原进程和回合。普通对话复用还需要 Gateway 传递已验证的会话摘要。真实 Codex 客户端经本机临时 Gateway 读文件，记录到一次冷启动和一次工具续接。普通两轮真实模型对话、模拟连续十次工具调用、跨租户与密钥隔离测试通过。代码尚未部署，未在公网链路验收。见 [复用条件](service/aiServeWeaveAgent/codexcli/README.md#进程和会话复用)。
+
 ## Codex 工作区工具选择（2026-12-19）
 
 Codex Agent 已修复客户端指令在历史注入时丢失的问题，并为客户端终端增加直接调用入口。Mac mini 已更新，真实模型选用终端和本机临时 Gateway 读文件测试通过。另一台电脑的 VS Code 到公网 Gateway 尚未复验。见 [工作区工具选择](service/aiServeWeaveAgent/codexcli/README.md#工作区工具选择)。

@@ -31,8 +31,8 @@ var (
 	errTurnOverloaded = fmt.Errorf("%w: upstream overloaded", ErrTurn)
 )
 
-// Runtime serves remote inference using an isolated local Codex process per call.
-// Runtime 为每次远程推理创建独立本地 Codex 进程。
+// Runtime serves remote inference using an isolated local Codex process per conversation.
+// Runtime 仅在匹配的对话内复用本地 Codex 进程。
 type Runtime struct {
 	cfg        runtime.Config
 	deps       runtime.Dependencies
@@ -42,6 +42,7 @@ type Runtime struct {
 	cancel     context.CancelFunc
 	mu         sync.Mutex
 	closed     bool
+	sessions   map[sessionKey]*chatSession
 	wg         sync.WaitGroup
 	limiter    *runtime.Limiter
 	// efforts holds each chat model's supportedReasoningEfforts from the last
@@ -110,6 +111,7 @@ func (r *Runtime) Close() error {
 	r.limiter.Close()
 	r.cancel()
 	r.mu.Unlock()
+	r.drainSessions()
 	r.wg.Wait()
 	return nil
 }
@@ -682,16 +684,13 @@ func (r *Runtime) ChatStream(parent context.Context, req runtime.ChatRequest) (r
 		defer close(s.items)
 		started := r.deps.Clock.Now()
 		logger := r.deps.Logger
-		err := withServer(ctx, r.executable, r.env, round.Timeline, func(p *protocol, dir string) error {
-			p.round = round
-			p.activity = touch
-			err := runChat(p, dir, req, input, accountInstructions(r.env), s.send)
-			round.Retries = p.retries
-			if err != nil && logger != nil {
-				logger = logger.With("cli_failure", chatFailureReason(err, p.report.FailureCode), "output_schema", len(input.schema) != 0)
+		mode, code, err := r.runChatRound(ctx, req, input, round, touch, s.send)
+		if logger != nil {
+			logger = logger.With("codex_reuse", mode)
+			if err != nil {
+				logger = logger.With("cli_failure", chatFailureReason(err, code), "output_schema", len(input.schema) != 0)
 			}
-			return err
-		})
+		}
 		if cause := context.Cause(ctx); cause != nil {
 			err = cause
 		}

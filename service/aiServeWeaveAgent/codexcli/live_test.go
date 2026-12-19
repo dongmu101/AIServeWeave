@@ -3,12 +3,15 @@
 package codexcli
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"AIServeWeave/common/runtime"
 )
@@ -39,7 +42,8 @@ func TestLiveCallerToolRoundTrip(t *testing.T) {
 	if os.Getenv("AISW_CODEX_LIVE") != "1" {
 		t.Skip("set AISW_CODEX_LIVE=1 to use local account quota")
 	}
-	rt, err := New(runtime.Config{ID: "codex-live", Kind: runtime.KindCodex}, runtime.Dependencies{Clock: runtime.NewSystemClock()})
+	var logs bytes.Buffer
+	rt, err := New(runtime.Config{ID: "codex-live", Kind: runtime.KindCodex}, runtime.Dependencies{Clock: runtime.NewSystemClock(), Logger: slog.New(slog.NewJSONHandler(&logs, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,6 +60,7 @@ func TestLiveCallerToolRoundTrip(t *testing.T) {
 		t.Fatal("first response did not contain the expected caller tool")
 	}
 	req.Messages = append(req.Messages, first.Message, runtime.ChatMessage{Role: "tool", ToolCallID: first.Message.ToolCalls[0].ID, Content: token})
+	started := time.Now()
 	second, err := rt.(runtime.InferenceRuntime).Chat(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +68,39 @@ func TestLiveCallerToolRoundTrip(t *testing.T) {
 	if second.FinishReason != "stop" || !strings.Contains(second.Message.Content, token) {
 		t.Fatal("continuation did not consume the caller's random result")
 	}
-	t.Logf("caller tool round trip passed; model=%s", second.Model)
+	if !strings.Contains(logs.String(), `"codex_reuse":"tool"`) {
+		t.Fatal("expected the original CLI tool callback to resume")
+	}
+	t.Logf("caller tool round trip passed; model=%s, resumed in %s", second.Model, time.Since(started))
+}
+
+func TestLiveThreadReuse(t *testing.T) {
+	if os.Getenv("AISW_CODEX_LIVE") != "1" {
+		t.Skip("set AISW_CODEX_LIVE=1 to use local account quota")
+	}
+	var logs bytes.Buffer
+	rt, err := New(runtime.Config{ID: "codex-live", Kind: runtime.KindCodex}, runtime.Dependencies{Clock: runtime.NewSystemClock(), Logger: slog.New(slog.NewJSONHandler(&logs, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	ctx := runtime.WithChatScope(t.Context(), runtime.ChatScope{Digest: [32]byte{1}, Conversation: true})
+	var nonce [12]byte
+	rand.Read(nonce[:])
+	token := hex.EncodeToString(nonce[:])
+	req := runtime.ChatRequest{Messages: []runtime.ChatMessage{{Role: "user", Content: "Remember this label: " + token + ". Reply OK only."}}}
+	first, err := rt.(runtime.InferenceRuntime).Chat(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Messages = append(req.Messages, first.Message, runtime.ChatMessage{Role: "user", Content: "Return the label in my previous message, nothing else."})
+	second, err := rt.(runtime.InferenceRuntime).Chat(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(second.Message.Content, token) || !strings.Contains(logs.String(), `"codex_reuse":"thread"`) {
+		t.Fatal("expected second turn to reuse the first thread and recall the label")
+	}
 }
 
 // TestLiveWorkspaceToolSelection checks the first tool choice only. Neither

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -95,7 +96,25 @@ func prepareRequest(r *http.Request, raw json.RawMessage, dialect suffixDialect)
 
 func (probe requestProbe) attach(r *http.Request) *http.Request {
 	noteRequestModel(r.Context(), probe.Model)
-	return r.WithContext(scheduler.WithSessionKey(r.Context(), sessionKey(r, probe)))
+	ctx := scheduler.WithSessionKey(r.Context(), sessionKey(r, probe))
+	// Affinity alone is not an isolation boundary. Never use metadata.user_id
+	// or a shared prompt cache prefix as the identity of a live CLI thread.
+	if id, ok := IdentityFrom(ctx); ok && id.TenantID != "" && id.KeyID != "" {
+		var session string
+		for _, header := range []string{"X-Session-Id", "Session_id", "Conversation_id"} {
+			session = strings.TrimSpace(r.Header.Get(header))
+			if session == "" {
+				continue
+			}
+			if len(session) > maxSessionKeyBytes {
+				session = ""
+			}
+			break
+		}
+		raw, _ := json.Marshal([3]string{id.TenantID, id.KeyID, session})
+		ctx = runtime.WithChatScope(ctx, runtime.ChatScope{Digest: sha256.Sum256(raw), Conversation: session != ""})
+	}
+	return r.WithContext(ctx)
 }
 
 // A nil replacement keeps the original bytes and the already decoded request.

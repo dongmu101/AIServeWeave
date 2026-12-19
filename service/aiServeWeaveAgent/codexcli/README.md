@@ -18,9 +18,18 @@ runtimes:
 
 不配置 `base_url`、API Key、Headers 或 TLS。Agent 与 `codex login` 必须使用同一系统账户及原有 CODEX_HOME；声明了 `account_dir` 时改用该目录作为 CODEX_HOME，可在同一台机器上挂多个账户（见 [Agent 多账户说明](../README.md#同一-cli-的多个账户)）。模型目录由 app-server 的 `model/list` 提供；Probe/Health/Discover 不调用模型推理，每次都冷启动一个 app-server，受 `probe_timeout`（默认 60 秒）限制。Health 每隔约 10 秒运行一次，只做 `initialize` 与 `account/read` 确认登录，不读取模型目录（2026-11-18 起；此前每次都完整读取目录）；目录由 Probe 和每 5 分钟一次的 Discover 读取。Probe 后紧接着的 Discover 在 5 秒内复用上一次成功的结果一次，不再启动第二个进程。app-server 在空的 `sqlite_home` 中启动时，会把 CODEX_HOME 下的整个 `sessions` 目录建一遍索引；会话积累到 GB 级时，这一步要耗数秒 CPU。因此每个 app-server 进程（探测、额度查询、对话与生图）仍使用新建的私有 `sqlite_home`，但启动前先从该账户的「种子」复制一份状态库（`state_*.sqlite` 及其 `-wal`），只需为此后新增的会话建索引。种子只取自成功结束的非推理进程（模型目录探测与额度查询），最多每 5 分钟更新一次；推理进程的状态库含有该请求的会话，用完即删，从不成为种子。memories、goals、queue 与 logs 不复制，始终从空开始，因此不会有内容跨请求。种子位于用户缓存目录的 `AIServeWeave/codex-state/<账户目录摘要>/`（macOS 为 `~/Library/Caches`，Linux 为 `$XDG_CACHE_HOME` 或 `~/.cache`），权限 0700，每个账户目录一份；只在进程退出后复制，先写暂存目录再原子改名发布，被取代的种子保留 1 分钟后删除。首次运行、种子复制失败或缓存目录不可用时，退回从头建索引。超时错误会写明卡在哪一步（如 `no reply to initialize after 60s`）。启动仍然很慢时，可以把旧会话移出 CODEX_HOME，或在运行时声明里调大 `probe_timeout`（见 [Agent README](../README.md#探测期限)）。
 
-每个请求启动独立临时进程和 ephemeral thread，经 `thread/inject_items` 按顺序注入历史，保留 function_call 的 call_id 和 function_call_output 的结果。Gateway 会将 Responses 的 instructions 和 developer 消息转换成 system。Codex CLI 0.177.3 和 0.179.0 在向上游发送请求时会忽略注入的 system 消息，因此 Codex Agent 将这类消息以 developer 角色注入。其他角色保持不变。首次动态工具回调转换成 runtime.ToolCall，返回调用方后终止整个进程组。下一轮重新注入完整历史继续，Agent 不保存跨请求线程映射。
+新对话在独立进程中创建临时线程，经 `thread/inject_items` 按顺序注入历史。Gateway 会将 Responses 的 instructions 和 developer 消息转换成 system。Codex CLI 0.177.3 和 0.179.0 在向上游发送请求时会忽略注入的 system 消息，因此 Codex Agent 将这类消息以 developer 角色注入。其他角色保持不变。
 
 支持文本 Chat、ChatStream、Responses SSE、客户端工具、JSON Schema 输出，以及经 `/v1/images/generations` 的单张图像生成（见下文「图像生成」）。工具声明和历史由 Gateway 统一转换，包含 namespace/custom 工具；additional_tools 的定义合并后在当前生成中立即可用，其历史位置和延迟加载不保留。每次响应最多一个工具调用，不声明并行工具能力。图片/音频/文件输入、嵌入、重排、采样参数、强制工具选择，以及 Chat 回合里的原生托管工具（包括生图工具）均明确拒绝。最大输出 token 参数的兼容行为见下节。沿用 Gateway 的 store/previous_response_id 边界：需配置控制面，否则客户端必须携带完整历史。
+
+## 进程和会话复用
+
+Agent 仅在同一个 Codex 运行时内保留进程。客户端仍按原协议提交历史和工具定义。每次都检查模型、工具、输出格式、推理设置和完整的规范化历史前缀。命中时只提交增量，未命中、过期、重启、切换节点或分支修改时重新建进程并注入完整历史。调用限制和鉴权仍逐请求生效。
+
+- 工具续接使用一次性随机 `call_id`。客户端应原样回传。下一次请求仅追加对应工具结果时，Agent 直接应答原进程的 `item/tool/call`，继续同一个回合，无需再次登录检查、建线程或注入历史。旧 Gateway 也支持这条路径。新版 Gateway 在取得已验证身份时还绑定租户及密钥标识。
+- 普通对话仅在 Gateway 传入已鉴权会话摘要、前一条回复已完成且仅新增一条用户消息时复用线程。Agent 只注入新消息再开始下一回合。没有可信会话标识的独立对话不会按相同提示词合并。
+- 每个运行时最多保留 4 个空闲进程，配置的并发上限更小时取较小值。空闲 90 秒、累计处理 64 次请求、运行时关闭或发生错误时回收。容量满时优先回收最早空闲的进程。一个进程一次只属于一个请求。空闲进程不占推理名额。复用时仅在确认写入 0 字节才允许冷启动重试，部分写入或提交后不自动重放。
+- `Codex round finished` 中的 `codex_reuse` 取值为 `cold`（新建）、`tool`（原回合工具续接）、`thread`（同线程新回合）或 `restart`（失效进程回退）。`history_bytes` 仍统计完整请求历史。未执行的初始化阶段没有耗时，进程资源在请求内回收时统计，包含该进程此前各轮开销。
 
 ## 工作区工具选择
 
@@ -71,7 +80,7 @@ app-server 发来的单帧最多 1 MiB，一个回合的生成文本（回复加
 
 ## 回合日志与计时
 
-每个对话回合结束时记录 INFO 级 `Codex round finished`，带 `runtime_id`、`outcome`（`completed` / `failed` / `canceled`）、注入历史的字节数 `history_bytes`，以及各阶段耗时、进程 CPU 与内存（2026-11-18 起），不记录任何内容。字段、指标与离线基准见 [Agent README「本机 CLI 回合分段计时」](../README.md#本机-cli-回合分段计时)。
+每个对话回合结束时记录 INFO 级 `Codex round finished`，带 `runtime_id`、`outcome`（`completed` / `failed` / `canceled`）、请求历史的字节数 `history_bytes`，以及各阶段耗时、进程 CPU 与内存（2026-11-18 起），不记录任何内容。字段、指标与离线基准见 [Agent README「本机 CLI 回合分段计时」](../README.md#本机-cli-回合分段计时)。
 
 ## 失败分类
 
@@ -127,7 +136,7 @@ app-server 失败时，Agent 只保留其标准错误的最后 8 KiB，并归入
 - 只有生图进程的 `imageGeneration` 完成帧可以放宽到 48 MiB（一张 1024² PNG 的 base64 就约 2.2 MB），其余帧仍受 1 MiB 限制。
 - Codex 会另存一份到 `CODEX_HOME/generated_images/<thread_id>/`。进程回收后，Agent 删除这个目录。目录由校验过的线程 ID（只允许 `[A-Za-z0-9_-]`）拼出来，不使用 app-server 报回的 `savedPath`，因此不可能删到别处。
 - 生图期间 app-server 可能静默二三十秒，所以只受 `RequestTimeout`（默认 5 分钟）和 Gateway 下发的期限约束，不使用流空闲期限。与 Chat 共用并发限额。
-- 每个请求冷启动一个独立的 app-server 进程。Go 适配器的 `runtime.Config.MaxConcurrent` 默认 8，可设为 1～7 调低。同一 Agent 进程内，同一 Codex 登录目录的聊天、生图、探测、版本和额度查询合计最多占用 8 个名额，详见[单账号并发](../README.md#单账号并发)。
+- 每个生图请求冷启动一个独立的 app-server 进程。Go 适配器的 `runtime.Config.MaxConcurrent` 默认 8，可设为 1～7 调低。同一 Agent 进程内，同一 Codex 登录目录的聊天、生图、探测、版本和额度查询合计最多占用 8 个名额，详见[单账号并发](../README.md#单账号并发)。
 - 账户生图额度耗尽（`usageLimitExceeded`）映射为仅暂停 `codex-image` 的 `rate_limited`，对话回合的额度耗尽同样如此，并附带额度恢复时长（见 [额度耗尽与限流](../README.md#额度耗尽与限流)）；回合结束仍没有图映射为 `upstream_error`；超限输入返回 413，损坏的返回帧或关联错误返回 502。错误文本不含提示词。
 
 Codex 内置生图工具不允许调用方选择上游图像模型。`codex-cli 0.162.1` 的 `thread/start`、`turn/start` 都没有相关字段，`image_generation.model`、`tools.image_generation.model` 等候选配置键也都被 CLI 判为无法识别。所以这里只发布一个不标版本的 ID，不发布 `gpt-image-2.5-flare` / `gpt-image-2.5-sunburst` 这类 API 模型 ID，也不要在 Gateway 路由里把它们设成指向 `codex-image` 的别名。质量、背景、输出格式等参数同理，没有协议字段，由 Gateway 按名字拒绝；尺寸是例外，只作为提示词提示（见上）。
@@ -140,7 +149,7 @@ go test -race ./service/aiServeWeaveAgent/codexcli ./service/aiServeWeaveGateway
 # 仅查询模型目录，不执行推理
 AISW_CODEX_LIVE=1 go test ./service/aiServeWeaveAgent/codexcli -run '^TestLiveModelDiscovery$' -v -count=1
 # 其余显式真实测试会使用本机账户额度
-AISW_CODEX_LIVE=1 go test ./service/aiServeWeaveAgent/codexcli -run TestLiveCallerToolRoundTrip -v
+AISW_CODEX_LIVE=1 go test ./service/aiServeWeaveAgent/codexcli -run '^TestLive(CallerToolRoundTrip|ThreadReuse)$' -v -count=1
 AISW_CODEX_LIVE=1 go test ./service/aiServeWeaveGateway/e2e -run TestLiveCodexClientThroughTunnel -v
 # Harness 原始 Chat 参数与真实 Codex 推理，验证输出上限兼容提示
 AISW_CODEX_LIVE=1 go test ./service/aiServeWeaveGateway/e2e -run '^TestLiveCodexOutputLimitCompatibility$' -v -count=1
@@ -174,16 +183,16 @@ report, err := codexcli.Probe(ctx, codexcli.Config{
 
 - 使用 `initialize` → `initialized` → `account/read` → `config/read` → `thread/start` → `turn/start`；开启 `experimentalApi` 后接收 `item/tool/call` 并按请求 ID 返回结果。
 - 只接受 ChatGPT 登录，不读取、复制或转发 `auth.json`/token；保留原有认证目录环境变量，过滤 API Key 与网关地址覆盖。
-- 每次独立进程、0700 临时工作目录、ephemeral thread、只读 sandbox；关闭 shell、MCP/插件/Hook 自动加载等非实验能力。收到未允许的 item 或审批请求即失败，不自动批准。
+- 每个会话使用独立进程、0700 临时工作目录、ephemeral thread、只读 sandbox；关闭 shell、MCP/插件/Hook 自动加载等非实验能力。收到未允许的 item 或审批请求即失败，不自动批准。
 - 宿主 MCP 服务按线程关闭：`thread/start` 前用 `config/read`（带本次临时工作目录）读出合并后的系统、用户、profile 与项目各层 `mcp_servers`，在 `thread/start` 的 `config` 中逐个设为 `enabled=false`；Chat、生图与健康检查都如此。空表（`-c mcp_servers={}` 或线程配置 `{"mcp_servers":{}}`）会与宿主 `config.toml` 合并，什么也删不掉：codex-cli 0.179.0 实测宿主服务仍在每次请求和健康检查时启动，一个不应答的 `required` 服务会让 `thread/start` 在 30 秒后失败。`config/read` 失败时请求失败，不退回启动宿主服务。
 - 功能开关统一用 `-c features.<名称>=false/true` 设置。`--disable` 遇到未知功能会让 CLI 在启动时退出，`-c` 也可能拒绝未知配置。聊天和生图均使用 `-c features.view_image=false` 关闭宿主看图工具。旧参数 `-c tools.view_image=false` 在 codex-cli 0.177.3 中被忽略，0.179.0 会因此在初始化前退出，导致健康检查失败、模型数为 0。遇到此问题时升级 Agent 即可，无需调整 Gateway 或客户端配置。
 - 另外关闭 0.169.0 默认开启的宿主工具 `browser_use`、`browser_use_external`、`computer_use`、`in_app_browser`、`sleep_tool`。模型一旦调用它们，回合会因条目未获放行而失败。这一项尚未用真实账户跑工具往返（`TestLiveCallerToolRoundTrip`）复验，需要确认它们不会像 `code_mode_host` 那样连带隐藏客户端动态工具。条目白名单另外放行 `functionCallOutput`：它只记录工具结果，不在本机执行任何操作。
-- 请求被取消（客户端断开、超时、运行时关闭）时，先向进程组发送 SIGTERM，2 秒后再发 SIGKILL，让正在刷新登录的进程有机会保存新令牌。0.169.0 收到 SIGTERM 后约 0.08 秒退出。正常结束与隔离失败仍立即终止。
+- 请求被取消（客户端断开、超时、运行时关闭）时，先向进程组发送 SIGTERM，2 秒后再发 SIGKILL，让正在刷新登录的进程有机会保存新令牌。0.169.0 收到 SIGTERM 后约 0.08 秒退出。隔离失败或会话回收时立即终止。
 - 关闭 `unbounded_connection_retries`（0.169.0 默认开启）。开启时，断网后 app-server 每隔 5 秒到 60 秒重连一次、永不停止，请求只能等到总期限才结束。关闭后改用 CLI 的有限重试，Agent 在 `cli_retry_notices` 中记录内部重试通知次数。已经投递的失败回合不会由 Gateway 再派发。
 - 保留本机 Codex 账户目录中原生的 `AGENTS.md` / `AGENTS.override.md`，并报告来源数量；项目和其他来源的指令一律拒绝。账户通用指令会参与实验推理，这不等于空白账户环境。
 - 每帧最多 1 MiB，帧数不设上限（由实验期限约束），每会话仅允许两个指定工具调用。错误仅暴露固定类别；报告不含模型正文、指令内容、文件路径或凭据。
 - 核对线程、turn、工具名、参数与调用 ID；重复或跨会话调用失败。CLI 终态、两个实际回调以及调用方随机结果均满足时才报告通过。
-- 取消和任何退出路径都清理 app-server 进程组。默认测试使用假子进程，不访问模型服务。
+- 取消和会话退出时清理 app-server 进程组。默认测试使用假子进程，不访问模型服务。
 
 **工具名与 schema**：`wireToolName` 把客户端工具名映射成 app-server 接受的名字（`^[A-Za-z_][A-Za-z0-9_-]{0,63}$`，且不在保留命名空间里），对话历史中的工具调用按同一规则改写；app-server 回调别名时换回客户端原名再输出。
 - app-server 把 `mcp` 与 `mcp__` 前缀（区分大小写）留给自己的 MCP 工具，`dynamicTools` 里出现这类名字时整个回合失败，Gateway 只能看到 `upstream_error`。Claude Code 的 MCP 工具一律命名为 `mcp__<服务>__<工具>`。放得下时别名为 `c_` + 原名。2026-11-03 在 open7x 上实测：`mcp__x__t`、`mcp__t`、`mcp` 失败，`x__t`、`mcp_x_t`、`MCP__x__t`、`xmcp__t` 正常。

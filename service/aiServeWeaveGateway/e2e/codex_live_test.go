@@ -31,7 +31,8 @@ func TestLiveCodexClientThroughTunnel(t *testing.T) {
 	if os.Getenv("AISW_CODEX_LIVE") != "1" {
 		t.Skip("set AISW_CODEX_LIVE=1 to use local account quota")
 	}
-	f := newFleetWithBackend(t, 1, runtime.KindCodex, codexcli.New)
+	var rounds codexRounds
+	f := newFleetWithBackend(t, 1, runtime.KindCodex, rounds.observe(codexcli.New))
 	f.awaitReady(f.replicas...)
 	api := httpapi.New(scheduler.New(f.replicas[0].server, scheduler.Config{}), httpapi.Config{APIKeys: []string{"live-fixture-key"}})
 	defer api.Close()
@@ -105,7 +106,10 @@ func TestLiveCodexClientThroughTunnel(t *testing.T) {
 	if !strings.Contains(final, token) {
 		t.Fatal("original client final answer did not consume its local command result")
 	}
-	t.Logf("original Codex client tool loop passed through HTTP and mTLS; model=%s", models[0].ID)
+	t.Logf("original Codex client tool loop through HTTP and mTLS; model=%s cold=%d tool=%d", models[0].ID, rounds.cold.Load(), rounds.tool.Load())
+	if rounds.tool.Load() == 0 {
+		t.Fatal("client completed without resuming a CLI tool callback")
+	}
 }
 
 // liveClientOutput bounds subprocess JSON output without printing its contents.

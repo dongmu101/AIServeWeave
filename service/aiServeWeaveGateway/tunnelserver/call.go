@@ -2,6 +2,7 @@ package tunnelserver
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"io"
 	"log/slog"
@@ -36,7 +37,7 @@ type Request struct {
 	// submission uses it. The send function must not be called after Body
 	// returns.
 	Body func(send func([]byte) error) error
-	// Trace carries a fixed key set (request_id, tenant_id) for correlation.
+	// Trace carries correlation fields and an optional Codex scope digest.
 	// It never reaches a log on the Agent side and must not carry request
 	// content.
 	Trace map[string]string
@@ -232,6 +233,24 @@ func (s *Server) Dispatch(ctx context.Context, req Request) (*Response, error) {
 	// 槽所属的 Agent 能解码时，大 payload 压缩后发送；跨地域时这能省下 Agent 开始处理
 	// 之前的整轮往返。
 	payload, encoding := tunnelwire.EncodePayload(req.Payload, sl.encodings)
+	scope := runtime.ChatScopeFrom(ctx)
+	if scope.Digest != [32]byte{} && (req.Operation == tunnelv1.Operation_OPERATION_CHAT || req.Operation == tunnelv1.Operation_OPERATION_CHAT_STREAM) {
+		n.mu.Lock()
+		codex := n.snapshots[req.RuntimeID].Descriptor.Kind == runtime.KindCodex
+		n.mu.Unlock()
+		if codex {
+			trace := make(map[string]string, len(req.Trace)+1)
+			for k, v := range req.Trace {
+				trace[k] = v
+			}
+			field := "chat_owner"
+			if scope.Conversation {
+				field = "chat_session"
+			}
+			trace[field] = hex.EncodeToString(scope.Digest[:])
+			req.Trace = trace
+		}
+	}
 	headers := &tunnelv1.GatewayFrame{
 		RequestId: requestID,
 		Body: &tunnelv1.GatewayFrame_Headers{Headers: &tunnelv1.RequestHeaders{

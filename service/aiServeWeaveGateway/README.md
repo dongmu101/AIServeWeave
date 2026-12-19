@@ -8,6 +8,8 @@ Codex 和 CC Switch 推荐将 API 请求地址填为 `https://<网关域名>/v1`
 
 如果客户端只填了网关根地址，Gateway 也接受 `POST /responses`。两个入口共用鉴权、限流、计费和请求日志，均支持普通响应与 SSE 流式响应，无需重定向。此别名仅适用于 Responses，获取模型列表仍使用 `GET /v1/models`。
 
+Codex Agent 支持[进程和会话复用](../aiServeWeaveAgent/codexcli/README.md#进程和会话复用)。Gateway 对有租户和密钥标识的已验证请求，将两者与显式会话头一起计算摘要，通过隧道传给 Codex 运行时。会话头按 `X-Session-Id`、`Session_id`、`Conversation_id` 的顺序读取，最长 512 字节。建议每个对话使用唯一且稳定的值。没有会话头时仅传身份摘要，用于工具续接隔离。`prompt_cache_key` 仍可用于路由亲和，不能单独用于复用已完成的线程。静态密钥或匿名模式仅支持一次性工具续接。升级无需修改客户端工具格式或数据库。
+
 回传工具结果时，`function_call_output.call_id` 应与对应的 `function_call.call_id` 一致。客户端漏传、传空白字符串或 `null` 时，两个入口按以下规则处理。
 
 - 同一组相邻的函数调用和结果中，若只有一个调用和一个结果尚未配对，Gateway 补用该调用的 ID。并行调用按已有 ID 配对，不按结果顺序猜测。

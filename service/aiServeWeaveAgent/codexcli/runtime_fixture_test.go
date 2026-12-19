@@ -86,9 +86,19 @@ func runtimeFixture() {
 					result = item.Output
 				}
 			}
-			if model == "tool-model" && result == "Hello world" {
+			for model == "tool-model" && (result == "Hello world" || result == "request next tool") {
 				send(map[string]any{"id": "request1", "method": "item/tool/call", "params": map[string]any{"threadId": "thread1", "turnId": "turn1", "callId": "call1", "tool": "echo", "arguments": map[string]any{}}})
-				continue
+				var reply struct {
+					ID     string
+					Result struct {
+						Success      bool
+						ContentItems []struct{ Text string }
+					}
+				}
+				if dec.Decode(&reply) != nil || reply.ID != "request1" || !reply.Result.Success || len(reply.Result.ContentItems) != 1 {
+					return
+				}
+				result = reply.Result.ContentItems[0].Text
 			}
 			for _, text := range []string{result[:len(result)/2], result[len(result)/2:]} {
 				send(map[string]any{"method": "item/agentMessage/delta", "params": map[string]any{"threadId": "thread1", "turnId": "turn1", "itemId": "message1", "delta": text}})

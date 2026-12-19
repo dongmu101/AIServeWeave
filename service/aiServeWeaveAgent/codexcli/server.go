@@ -51,19 +51,52 @@ func withServerMode(ctx context.Context, executable string, env []string, image 
 // 并预置该账户的状态索引（见 restoreSeed），使 app-server 不必再为整个 sessions 目录
 // 建索引。promote 表示 run 成功且进程退出后，把索引交给 promoteSeed。
 func startServer(ctx context.Context, executable string, env []string, image, promote bool, phases *cliphase.Timeline, run func(*protocol, string) error) error {
+	server, err := launchServer(ctx, executable, env, image, phases)
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(server.dir)
+	defer server.close(nil)
+	err = server.close(run(server.p, server.dir))
+	if err == nil && promote && server.seeds != "" {
+		promoteSeed(server.seeds, server.dir, time.Now())
+	}
+	return err
+}
+
+type serverProcess struct {
+	p          *protocol
+	dir, seeds string
+	stop       func(error) error
+}
+
+func (s *serverProcess) close(err error) error {
+	if s.stop == nil {
+		return err
+	}
+	err = s.stop(err)
+	s.stop = nil
+	return err
+}
+
+func launchServer(ctx context.Context, executable string, env []string, image bool, phases *cliphase.Timeline) (_ *serverProcess, err error) {
 	path, err := exec.LookPath(executable)
 	if err != nil {
-		return ErrProcess
+		return nil, ErrProcess
 	}
 	path, err = filepath.Abs(path)
 	if err != nil {
-		return ErrProcess
+		return nil, ErrProcess
 	}
 	dir, err := os.MkdirTemp("", "aisw-codex-runtime-")
 	if err != nil {
-		return ErrProcess
+		return nil, ErrProcess
 	}
-	defer os.RemoveAll(dir)
+	defer func() {
+		if err != nil {
+			_ = os.RemoveAll(dir)
+		}
+	}()
 	seeds := seedRoot(env)
 	if seeds != "" {
 		restoreSeed(seeds, dir)
@@ -74,65 +107,53 @@ func startServer(ctx context.Context, executable string, env []string, image, pr
 	cmd.WaitDelay = processStopGrace
 	kill, err := cliprocess.ConfigureGraceful(cmd, processStopGrace)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	in, err := cmd.StdinPipe()
 	if err != nil {
-		return ErrProcess
+		return nil, ErrProcess
 	}
-	defer in.Close()
+	defer func() {
+		if err != nil {
+			_ = in.Close()
+		}
+	}()
 	out, err := cmd.StdoutPipe()
 	if err != nil {
-		return ErrProcess
+		return nil, ErrProcess
 	}
-	defer out.Close()
+	defer func() {
+		if err != nil {
+			_ = out.Close()
+		}
+	}()
 	if err := cliprocess.Start(cmd); err != nil {
-		return ErrProcess
+		return nil, ErrProcess
 	}
 	phases.Mark(cliphase.ProcessStarted)
-	stopped := false
-	stop := func() {
-		if !stopped {
-			stopped = true
-			// A canceled request stops through ctx, which lets app-server
-			// handle SIGTERM first (see processStopGrace); every other stop
-			// is immediate. The second kill reaps what outlived the leader.
-			// 被取消的请求经 ctx 停止，让 app-server 先处理 SIGTERM（见 processStopGrace）；
-			// 其他停止一律立即执行。第二次 kill 回收比组长进程活得更久的进程。
-			if ctx.Err() == nil {
-				_ = kill()
-			}
-			_ = in.Close()
-			_ = out.Close()
-			_ = cmd.Wait()
-			phases.Exited(cmd.ProcessState)
-			_ = kill()
-		}
-	}
-	defer stop()
 	p := &protocol{scanner: bufio.NewScanner(out), output: in, image: image, phases: phases}
 	limit := maxFrameBytes
 	if image {
 		limit = maxImageFrameBytes
 	}
 	p.scanner.Buffer(make([]byte, 4096), limit+1)
-	err = run(p, dir)
-	if err == nil && promote && seeds != "" {
-		// Only a process that has exited leaves its database files at rest.
-		// 只有已退出的进程才会让数据库文件处于静止状态。
-		stop()
-		promoteSeed(seeds, dir, time.Now())
-	}
-	if err != nil && ctx.Err() == nil {
-		// Wait has drained standard error once stop returns.
-		// stop 返回时 Wait 已读完标准错误。
-		stop()
-		if err == errStreamClosed && cmd.ProcessState != nil {
-			p.exitCode = cmd.ProcessState.ExitCode()
+	return &serverProcess{p: p, dir: dir, seeds: seeds, stop: func(cause error) error {
+		if ctx.Err() == nil {
+			_ = kill()
 		}
-		err = withStderr(err, stderr)
-	}
-	return err
+		_ = in.Close()
+		_ = out.Close()
+		_ = cmd.Wait()
+		p.phases.Exited(cmd.ProcessState)
+		_ = kill()
+		if cause != nil && ctx.Err() == nil {
+			if cause == errStreamClosed && cmd.ProcessState != nil {
+				p.exitCode = cmd.ProcessState.ExitCode()
+			}
+			return withStderr(cause, stderr)
+		}
+		return cause
+	}}, nil
 }
 
 // processStopGrace is how long a canceled app-server has to handle SIGTERM

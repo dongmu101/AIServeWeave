@@ -110,6 +110,9 @@ func TestRuntimeLifecycle(t *testing.T) {
 	if err != nil || second.Message.Content != "unique caller result" {
 		t.Fatalf("response=%+v error=%v, want caller result", second, err)
 	}
+	if second.ID == "" || second.ID == first.ID {
+		t.Fatal("tool continuation needs a distinct response ID")
+	}
 	if err := r.Close(); err != nil {
 		t.Fatal(err)
 	}

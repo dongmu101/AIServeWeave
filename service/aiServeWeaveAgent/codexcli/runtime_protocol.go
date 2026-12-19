@@ -65,7 +65,15 @@ func (items replyItems) next(id, text string, complete bool) (string, error) {
 // item/reasoning/textDelta 只在开启 show_raw_agent_reasoning 时发送，本隔离服务从不
 // 开启；万一到达也会被忽略，避免两者交错。回复与摘要共用一个 maxFrameBytes 上限。
 func runChat(p *protocol, dir string, req runtime.ChatRequest, input chatInput, instructions []string, emit func(runtime.ChatEvent) error) error {
-	emit = timedEmit(p.phases, emit)
+	return new(chatThread).run(p, dir, req, input, instructions, emit)
+}
+
+type chatThread struct {
+	id, model, turnID string
+	callback          json.RawMessage
+}
+
+func (t *chatThread) start(p *protocol, dir string, req runtime.ChatRequest, input chatInput, instructions []string) error {
 	if err := initializeServer(p); err != nil {
 		return err
 	}
@@ -111,60 +119,85 @@ func runChat(p *protocol, dir string, req runtime.ChatRequest, input chatInput, 
 			return ErrIsolation
 		}
 	}
-	if err := p.request(4, "thread/inject_items", map[string]any{"threadId": thread.Thread.ID, "items": input.items}, new(map[string]any)); err != nil {
-		return err
-	}
-	turnParams := map[string]any{"threadId": thread.Thread.ID, "input": []any{}}
-	if len(input.schema) > 0 {
-		turnParams["outputSchema"] = input.schema
-	}
-	if input.effort != "" {
-		turnParams["effort"] = input.effort
-	}
-	if input.summary != "" {
-		turnParams["summary"] = input.summary
-	}
-	if err := p.write(map[string]any{"id": 5, "method": "turn/start", "params": turnParams}); err != nil {
-		return err
-	}
-	var turnID string
+	t.id, t.model = thread.Thread.ID, thread.Model
+	return nil
+}
+
+func (t *chatThread) run(p *protocol, dir string, req runtime.ChatRequest, input chatInput, instructions []string, emit func(runtime.ChatEvent) error) error {
+	emit = timedEmit(p.phases, emit)
 	var early []frame
-	earlyBytes := 0
-	for turnID == "" {
-		msg, err := p.read()
-		if err != nil {
+	if len(t.callback) > 0 {
+		// Continue the same turn. The caller supplied exactly one matched result.
+		item := input.items[len(input.items)-1].(map[string]any)
+		result := map[string]any{"contentItems": []any{map[string]any{"type": "inputText", "text": item["output"]}}, "success": true}
+		if err := p.write(map[string]any{"id": t.callback, "result": result}); err != nil {
 			return err
 		}
-		if msg.Method != "" {
-			if len(msg.ID) > 0 {
-				return ErrUnexpectedTool
+		t.callback = nil
+	} else {
+		items := input.items
+		if t.id == "" {
+			if err := t.start(p, dir, req, input, instructions); err != nil {
+				return err
 			}
-			earlyBytes += len(msg.Params)
-			if earlyBytes > maxFrameBytes || len(early) >= 64 {
+		} else {
+			// All preceding items already belong to this completed thread.
+			items = items[len(items)-1:]
+		}
+		if err := p.request(4, "thread/inject_items", map[string]any{"threadId": t.id, "items": items}, new(map[string]any)); err != nil {
+			return err
+		}
+		turnParams := map[string]any{"threadId": t.id, "input": []any{}}
+		if len(input.schema) > 0 {
+			turnParams["outputSchema"] = input.schema
+		}
+		if input.effort != "" {
+			turnParams["effort"] = input.effort
+		}
+		if input.summary != "" {
+			turnParams["summary"] = input.summary
+		}
+		if err := p.write(map[string]any{"id": 5, "method": "turn/start", "params": turnParams}); err != nil {
+			return err
+		}
+		t.turnID = ""
+		earlyBytes := 0
+		for t.turnID == "" {
+			msg, err := p.read()
+			if err != nil {
+				return err
+			}
+			if msg.Method != "" {
+				if len(msg.ID) > 0 {
+					return ErrUnexpectedTool
+				}
+				earlyBytes += len(msg.Params)
+				if earlyBytes > maxFrameBytes || len(early) >= 64 {
+					return ErrProtocol
+				}
+				early = append(early, msg)
+				continue
+			}
+			var id int
+			if json.Unmarshal(msg.ID, &id) != nil || id != 5 {
 				return ErrProtocol
 			}
-			early = append(early, msg)
-			continue
+			if len(msg.Error) > 0 && string(msg.Error) != "null" {
+				return rpcFailure(p, msg.Error)
+			}
+			var result struct {
+				Turn struct {
+					ID string `json:"id"`
+				} `json:"turn"`
+			}
+			if json.Unmarshal(msg.Result, &result) != nil || result.Turn.ID == "" {
+				return ErrProtocol
+			}
+			t.turnID = result.Turn.ID
 		}
-		var id int
-		if json.Unmarshal(msg.ID, &id) != nil || id != 5 {
-			return ErrProtocol
-		}
-		if len(msg.Error) > 0 && string(msg.Error) != "null" {
-			return rpcFailure(p, msg.Error)
-		}
-		var result struct {
-			Turn struct {
-				ID string `json:"id"`
-			} `json:"turn"`
-		}
-		if json.Unmarshal(msg.Result, &result) != nil || result.Turn.ID == "" {
-			return ErrProtocol
-		}
-		turnID = result.Turn.ID
+		p.phases.Mark(cliphase.TurnStarted)
 	}
-	p.phases.Mark(cliphase.TurnStarted)
-	event := runtime.ChatEvent{ID: turnID, Model: thread.Model}
+	event := runtime.ChatEvent{ID: t.turnID, Model: t.model}
 	var usage *runtime.Usage
 	replies := make(replyItems)
 	textBytes := 0    // reply and reasoning summary together / 回复与思考摘要合计
@@ -218,17 +251,17 @@ func runChat(p *protocol, dir string, req runtime.ChatRequest, input chatInput, 
 		if json.Unmarshal(msg.Params, &n) != nil {
 			return ErrProtocol
 		}
-		if n.ThreadID != "" && n.ThreadID != thread.Thread.ID {
+		if n.ThreadID != "" && n.ThreadID != t.id {
 			return ErrProtocol
 		}
-		if n.TurnID != "" && n.TurnID != turnID {
+		if n.TurnID != "" && n.TurnID != t.turnID {
 			return ErrProtocol
 		}
 		if len(msg.ID) > 0 {
 			if msg.Method != "item/tool/call" {
 				return ErrUnexpectedTool
 			}
-			if !validRequestID(msg.ID) || n.ThreadID != thread.Thread.ID || n.TurnID != turnID || n.Namespace != nil || !input.allowed[n.Tool] || n.CallID == "" || len(n.CallID) > 256 || !json.Valid(n.Arguments) {
+			if !validRequestID(msg.ID) || n.ThreadID != t.id || n.TurnID != t.turnID || n.Namespace != nil || !input.allowed[n.Tool] || n.CallID == "" || len(n.CallID) > 256 || !json.Valid(n.Arguments) {
 				return ErrProtocol
 			}
 			var args map[string]any
@@ -237,6 +270,7 @@ func runChat(p *protocol, dir string, req runtime.ChatRequest, input chatInput, 
 			}
 			// The client sees its own tool name, not app-server's alias.
 			// 客户端看到的是它自己的工具名，而不是 app-server 中的别名。
+			t.callback = msg.ID
 			event.Delta = runtime.ChatMessageDelta{Role: "assistant", ToolCalls: []runtime.ToolCallDelta{{Index: 0, ID: n.CallID, Type: "function", Function: input.clientCall(n.Tool, n.Arguments)}}}
 			if err := emit(event); err != nil {
 				return err
@@ -250,7 +284,7 @@ func runChat(p *protocol, dir string, req runtime.ChatRequest, input chatInput, 
 		}
 		switch msg.Method {
 		case "item/agentMessage/delta", "item/completed":
-			if n.ThreadID != thread.Thread.ID || n.TurnID != turnID {
+			if n.ThreadID != t.id || n.TurnID != t.turnID {
 				return ErrProtocol
 			}
 			complete := msg.Method == "item/completed"
@@ -279,7 +313,7 @@ func runChat(p *protocol, dir string, req runtime.ChatRequest, input chatInput, 
 				return err
 			}
 		case "item/reasoning/summaryTextDelta":
-			if n.ThreadID != thread.Thread.ID || n.TurnID != turnID || n.ItemID == "" || n.SummaryIndex < 0 {
+			if n.ThreadID != t.id || n.TurnID != t.turnID || n.ItemID == "" || n.SummaryIndex < 0 {
 				return ErrProtocol
 			}
 			delta := n.Delta
@@ -312,7 +346,7 @@ func runChat(p *protocol, dir string, req runtime.ChatRequest, input chatInput, 
 				}
 			}
 			last := n.TokenUsage.Last
-			if n.ThreadID != thread.Thread.ID || n.TurnID != turnID || last.Input < 0 || last.Cached < 0 || last.Output < 0 || last.Reasoning < 0 || last.Total < 0 {
+			if n.ThreadID != t.id || n.TurnID != t.turnID || last.Input < 0 || last.Cached < 0 || last.Output < 0 || last.Reasoning < 0 || last.Total < 0 {
 				return ErrProtocol
 			}
 			// reasoningOutputTokens is the reasoning share of outputTokens, and
@@ -322,7 +356,7 @@ func runChat(p *protocol, dir string, req runtime.ChatRequest, input chatInput, 
 			usage = &runtime.Usage{PromptTokens: last.Input, CompletionTokens: last.Output, TotalTokens: last.Total, ReasoningTokens: last.Reasoning}
 			usage.AddDetail(pricing.MeterCacheRead, int64(min(last.Cached, last.Input)))
 		case "turn/completed":
-			if n.ThreadID != thread.Thread.ID || n.Turn.ID != turnID {
+			if n.ThreadID != t.id || n.Turn.ID != t.turnID {
 				return ErrProtocol
 			}
 			if n.Turn.Status != "completed" || (len(n.Turn.Error) > 0 && string(n.Turn.Error) != "null") {
@@ -333,7 +367,7 @@ func runChat(p *protocol, dir string, req runtime.ChatRequest, input chatInput, 
 			event.Usage = usage
 			return emit(event)
 		case "item/started":
-			if n.ThreadID != thread.Thread.ID || n.TurnID != turnID {
+			if n.ThreadID != t.id || n.TurnID != t.turnID {
 				return ErrProtocol
 			}
 		case "error":

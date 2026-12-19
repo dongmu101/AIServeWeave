@@ -2,6 +2,7 @@ package tunnel
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"io"
 	"log/slog"
@@ -245,6 +246,17 @@ func (d *Dispatcher) run(ctx context.Context, rt runtime.Runtime, spec tunnelwir
 		return err
 	}
 
+	trace := req.Headers.GetTrace()
+	token, conversation := trace["chat_session"]
+	if !conversation {
+		token = trace["chat_owner"]
+	}
+	if len(token) == 64 {
+		scope := runtime.ChatScope{Conversation: conversation}
+		if _, err := hex.Decode(scope.Digest[:], []byte(token)); err == nil {
+			ctx = runtime.WithChatScope(ctx, scope)
+		}
+	}
 	switch spec.Operation {
 	case tunnelv1.Operation_OPERATION_LIST_MODELS:
 		ir, err := inferenceRuntime(rt, id)

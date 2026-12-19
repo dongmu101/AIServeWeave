@@ -82,6 +82,7 @@ var replyPhase = map[string]string{
 var (
 	errStreamClosed = fmt.Errorf("%w: output closed", ErrProtocol)
 	errWriteFailed  = fmt.Errorf("%w: write failed", ErrProtocol)
+	errNotSent      = fmt.Errorf("%w: zero bytes written", errWriteFailed)
 )
 
 func (p *protocol) write(v any) error {
@@ -94,6 +95,9 @@ func (p *protocol) write(v any) error {
 	}
 	data = append(data, '\n')
 	n, err := p.output.Write(data)
+	if n == 0 {
+		return errNotSent
+	}
 	if err != nil || n != len(data) {
 		return errWriteFailed
 	}

@@ -4,15 +4,18 @@ package e2e
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	goruntime "runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,6 +24,31 @@ import (
 	"AIServeWeave/service/aiServeWeaveGateway/httpapi"
 	"AIServeWeave/service/aiServeWeaveGateway/scheduler"
 )
+
+type codexRounds struct{ cold, tool, thread atomic.Int32 }
+
+func (c *codexRounds) Write(data []byte) (int, error) {
+	var rec struct {
+		Mode string `json:"codex_reuse"`
+	}
+	_ = json.Unmarshal(data, &rec)
+	switch rec.Mode {
+	case "cold":
+		c.cold.Add(1)
+	case "tool":
+		c.tool.Add(1)
+	case "thread":
+		c.thread.Add(1)
+	}
+	return len(data), nil
+}
+
+func (c *codexRounds) observe(factory runtime.Factory) runtime.Factory {
+	return func(cfg runtime.Config, deps runtime.Dependencies) (runtime.Runtime, error) {
+		deps.Logger = slog.New(slog.NewJSONHandler(c, nil))
+		return factory(cfg, deps)
+	}
+}
 
 // TestMain supplies offline CLI subprocesses and verifies package goroutine cleanup.
 // TestMain 提供离线 CLI 子进程，并统一验证包的协程回收。
@@ -105,7 +133,17 @@ func codexServerFixture() {
 			send(map[string]any{"id": msg.ID, "result": map[string]any{"turn": map[string]string{"id": "turn1"}}})
 			if output == "" && hasTools {
 				send(map[string]any{"id": "request1", "method": "item/tool/call", "params": map[string]any{"threadId": "thread1", "turnId": "turn1", "callId": "call1", "tool": "echo", "arguments": map[string]any{}}})
-				continue
+				var reply struct {
+					ID     string
+					Result struct {
+						Success      bool
+						ContentItems []struct{ Text string }
+					}
+				}
+				if dec.Decode(&reply) != nil || reply.ID != "request1" || !reply.Result.Success || len(reply.Result.ContentItems) != 1 {
+					return
+				}
+				output = reply.Result.ContentItems[0].Text
 			}
 			if output == "" {
 				output = "Hello world"
@@ -125,7 +163,8 @@ func codexServerFixture() {
 // TestCodexResponsesThroughTunnel verifies authenticated caller tool loops over real mTLS.
 // TestCodexResponsesThroughTunnel 验证已鉴权调用方经真实 mTLS 隧道完成工具循环。
 func TestCodexResponsesThroughTunnel(t *testing.T) {
-	f := newFleetWithBackend(t, 1, runtime.KindCodex, codexcli.NewFactory(os.Args[0]))
+	var rounds codexRounds
+	f := newFleetWithBackend(t, 1, runtime.KindCodex, rounds.observe(codexcli.NewFactory(os.Args[0])))
 	f.awaitReady(f.replicas...)
 	api := httpapi.New(scheduler.New(f.replicas[0].server, scheduler.Config{}), httpapi.Config{APIKeys: []string{"test-key"}})
 	defer api.Close()
@@ -167,7 +206,7 @@ func TestCodexResponsesThroughTunnel(t *testing.T) {
 				Type   string `json:"type"`
 			}
 			_ = json.Unmarshal(obj.Output[0], &call)
-			if call.Type != "function_call" || call.CallID != "call1" {
+			if call.Type != "function_call" || !strings.HasPrefix(call.CallID, "call_") {
 				t.Errorf("call=%+v, want correlated function call", call)
 				return
 			}
@@ -183,6 +222,9 @@ func TestCodexResponsesThroughTunnel(t *testing.T) {
 		})
 	}
 	wg.Wait()
+	if rounds.tool.Load() != 2 || rounds.cold.Load() != 2 {
+		t.Fatalf("tool=%d cold=%d, want two independent continuations", rounds.tool.Load(), rounds.cold.Load())
+	}
 	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+"/v1/responses", strings.NewReader(`{"model":"codex-fixture","input":"SECRET"}`))
 	resp, err := server.Client().Do(req)
 	if err != nil {
@@ -191,5 +233,54 @@ func TestCodexResponsesThroughTunnel(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != 401 {
 		t.Fatalf("unauthorized status=%d, want 401", resp.StatusCode)
+	}
+}
+
+type codexVerifier struct{}
+
+func (codexVerifier) Verify(_ context.Context, key string) (httpapi.Identity, error) {
+	switch key {
+	case "tenant-b":
+		return httpapi.Identity{TenantID: "tenant-b", KeyID: "one"}, nil
+	case "one", "two":
+		return httpapi.Identity{TenantID: "tenant-a", KeyID: key}, nil
+	}
+	return httpapi.Identity{}, httpapi.ErrKeyRejected
+}
+
+func TestCodexThreadIsolationThroughTunnel(t *testing.T) {
+	var rounds codexRounds
+	f := newFleetWithBackend(t, 1, runtime.KindCodex, rounds.observe(codexcli.NewFactory(os.Args[0])))
+	f.awaitReady(f.replicas...)
+	api := httpapi.New(scheduler.New(f.replicas[0].server, scheduler.Config{}), httpapi.Config{Verifier: codexVerifier{}})
+	defer api.Close()
+	server := httptest.NewServer(api)
+	defer server.Close()
+	ask := func(key, session, input string) {
+		t.Helper()
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+"/v1/responses", strings.NewReader(`{"model":"codex-fixture","input":`+input+`}`))
+		req.Header.Set("Authorization", "Bearer "+key)
+		req.Header.Set("Session_id", session)
+		resp, err := server.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != 200 || !strings.Contains(string(body), "Hello world") {
+			t.Fatalf("status=%d body=%s", resp.StatusCode, body)
+		}
+	}
+	ask("one", "a", `"hello"`)
+	const next = `[{"role":"user","content":"hello"},{"role":"assistant","content":"Hello world"},{"role":"user","content":"next"}]`
+	ask("two", "a", next)
+	ask("tenant-b", "a", next)
+	ask("one", "b", next)
+	if rounds.thread.Load() != 0 {
+		t.Fatal("reused across tenants, keys or conversations")
+	}
+	ask("one", "a", next)
+	if rounds.thread.Load() != 1 {
+		t.Fatalf("expected authenticated thread reuse, cold=%d", rounds.cold.Load())
 	}
 }
