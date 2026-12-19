@@ -62,6 +62,10 @@ func reservedToolName(name string) bool {
 // 保留工具自己的名字、优先截短服务名，让长服务名下的各个工具对模型仍可区分。它只取决于
 // name，因此工具定义与历史中回放的工具调用总能对上；哈希让不同的名字互不相撞。
 func wireToolName(name string) string {
+	// app-server hides a dynamic exec_command even when its own shell is disabled.
+	if name == "exec_command" {
+		return clientExec
+	}
 	if toolName.MatchString(name) && !reservedToolName(name) {
 		return name
 	}
@@ -245,7 +249,8 @@ func prepareChat(req runtime.ChatRequest) (chatInput, error) {
 	if req.ToolChoice != "" && req.ToolChoice != "auto" && req.ToolChoice != "none" {
 		return out, errUnsupported
 	}
-	for _, tool := range req.Tools {
+	var codeMode *runtime.FunctionDefinition
+	for i, tool := range req.Tools {
 		f := tool.Function
 		wire := wireToolName(f.Name)
 		schema, ok := normalizeToolSchema(f.Parameters)
@@ -258,6 +263,9 @@ func prepareChat(req runtime.ChatRequest) (chatInput, error) {
 		out.original[wire] = f.Name
 		if req.ToolChoice != "none" {
 			out.tools = append(out.tools, map[string]any{"name": wire, "description": f.Description, "inputSchema": schema})
+			if f.Name == codeModeExec {
+				codeMode = &req.Tools[i].Function
+			}
 		}
 	}
 	if req.ToolChoice == "none" {
@@ -311,8 +319,13 @@ func prepareChat(req runtime.ChatRequest) (chatInput, error) {
 		if m.ToolCallID != "" || len(pending) > 0 {
 			return out, ErrConfig
 		}
-		switch m.Role {
-		case "system", "developer", "user", "assistant":
+		role := m.Role
+		switch role {
+		case "system":
+			// Responses instructions and developer messages arrive as system.
+			// app-server silently drops system items from injected history.
+			role = "developer"
+		case "developer", "user", "assistant":
 		default:
 			return out, ErrConfig
 		}
@@ -327,7 +340,7 @@ func prepareChat(req runtime.ChatRequest) (chatInput, error) {
 			if m.Role == "assistant" {
 				contentType = "output_text"
 			}
-			out.items = append(out.items, map[string]any{"type": "message", "role": m.Role, "content": []any{map[string]string{"type": contentType, "text": text}}})
+			out.items = append(out.items, map[string]any{"type": "message", "role": role, "content": []any{map[string]string{"type": contentType, "text": text}}})
 		}
 		for _, call := range m.ToolCalls {
 			if call.ID == "" || len(call.ID) > 256 || seen[call.ID] || call.Type != "function" || !clientToolName.MatchString(call.Function.Name) || !strings.HasPrefix(strings.TrimSpace(call.Function.Arguments), "{") || !json.Valid([]byte(call.Function.Arguments)) {
@@ -340,7 +353,7 @@ func prepareChat(req runtime.ChatRequest) (chatInput, error) {
 			aliases[wire] = call.Function.Name
 			seen[call.ID] = true
 			pending[call.ID] = call.Function.Name
-			out.items = append(out.items, map[string]any{"type": "function_call", "call_id": call.ID, "name": wireToolName(call.Function.Name), "arguments": call.Function.Arguments})
+			out.items = append(out.items, map[string]any{"type": "function_call", "call_id": call.ID, "name": wire, "arguments": call.Function.Arguments})
 		}
 	}
 	if len(pending) > 0 || len(out.items) == 0 {
@@ -354,6 +367,9 @@ func prepareChat(req runtime.ChatRequest) (chatInput, error) {
 		return out, ErrConfig
 	}
 	out.historyBytes = len(data)
+	if codeMode != nil {
+		out.addClientTerminal(*codeMode, aliases)
+	}
 	schemas, err := json.Marshal(out.tools)
 	if err != nil {
 		return out, ErrConfig

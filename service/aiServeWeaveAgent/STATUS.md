@@ -1,5 +1,11 @@
 # 7x-agent
 
+## Codex 工作区工具选择（2026-12-19）
+
+Codex 对话将 system 历史按 developer 注入，识别客户端代码模式中声明的终端方法，提示模型读代码时优先选文件或终端工具。客户端保留 Computer Use、命令执行和审批。只需更新 Agent。见 [工作区工具选择](codexcli/README.md#工作区工具选择)。
+
+Codex 包默认和竞态测试、go vet、Gateway 工具转换与隧道测试通过。Mac mini 已部署。真实 gpt-6.3-astra 在模拟界面工具和终端同时可用时选择了终端快捷入口，参数包含仅在客户端指令中提供的随机文件名。原版 Codex 客户端通过临时 Gateway 读文件并回传结果成功。另一台电脑的 VS Code 公网链路尚未复验，聊天仍不支持截图输入。
+
 ## Codex CLI 0.179.0 启动兼容（2026-12-19）
 
 移除会导致 app-server 启动退出的 `tools.view_image=false`，聊天和生图均保留 `features.view_image=false`。只需更新 Agent。Codex 包、Gateway 模拟隧道测试通过。Mac mini 常驻 Agent 已更新，模型发现恢复，Gateway 隧道已连接。本机临时 Gateway 的真实流式推理测试通过，另一台电脑的 VS Code 到公网 Gateway 链路尚未复验。

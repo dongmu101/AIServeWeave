@@ -77,7 +77,8 @@ func runChat(p *protocol, dir string, req runtime.ChatRequest, input chatInput, 
 	params := map[string]any{
 		"cwd": dir, "ephemeral": true, "sandbox": "read-only", "approvalPolicy": "never", "environments": []any{},
 		"baseInstructions":      "You are an assistant serving a remote client. Follow the supplied conversation. Use only the supplied dynamic tools; the caller executes them on its own machine. Never access the server's files or execute server shell, MCP or plugin tools.",
-		"developerInstructions": "Request client actions using these registered dynamic tool names: " + strings.Join(names, ", ") + ". Client tools may read files or execute commands on the caller's machine. Disabled server shell tools do not disable the client's tools. Return their calls to the caller; never execute client code locally.", "dynamicTools": input.tools,
+		"developerInstructions": "Request client actions using these registered dynamic tool names: " + strings.Join(names, ", ") + ". Client tools may read files or execute commands on the caller's machine. Disabled server shell tools do not disable the client's tools. Return their calls to the caller; never execute client code locally." + input.workspaceGuidance(),
+		"dynamicTools":          input.tools,
 	}
 	if req.Model != "" {
 		params["model"] = req.Model
@@ -236,7 +237,7 @@ func runChat(p *protocol, dir string, req runtime.ChatRequest, input chatInput, 
 			}
 			// The client sees its own tool name, not app-server's alias.
 			// 客户端看到的是它自己的工具名，而不是 app-server 中的别名。
-			event.Delta = runtime.ChatMessageDelta{Role: "assistant", ToolCalls: []runtime.ToolCallDelta{{Index: 0, ID: n.CallID, Type: "function", Function: runtime.FunctionCallDelta{Name: input.clientName(n.Tool), Arguments: string(n.Arguments)}}}}
+			event.Delta = runtime.ChatMessageDelta{Role: "assistant", ToolCalls: []runtime.ToolCallDelta{{Index: 0, ID: n.CallID, Type: "function", Function: input.clientCall(n.Tool, n.Arguments)}}}
 			if err := emit(event); err != nil {
 				return err
 			}

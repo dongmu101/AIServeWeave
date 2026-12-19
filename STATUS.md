@@ -1,5 +1,9 @@
 # 项目状态
 
+## Codex 工作区工具选择（2026-12-19）
+
+Codex Agent 已修复客户端指令在历史注入时丢失的问题，并为客户端终端增加直接调用入口。Mac mini 已更新，真实模型选用终端和本机临时 Gateway 读文件测试通过。另一台电脑的 VS Code 到公网 Gateway 尚未复验。见 [工作区工具选择](service/aiServeWeaveAgent/codexcli/README.md#工作区工具选择)。
+
 ## Codex 客户端自动审核（2026-12-19）
 
 Agent 已适配 Codex 自动审核的严格输出格式，并增加脱敏失败分类。仅需更新 Agent。Mac mini 独立 CLI 与模拟上游验证通过，尚未完成真实上游验收。见 [Agent 说明](service/aiServeWeaveAgent/codexcli/README.md#codex-客户端自动审核)。

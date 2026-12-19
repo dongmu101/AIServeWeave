@@ -18,9 +18,17 @@ runtimes:
 
 不配置 `base_url`、API Key、Headers 或 TLS。Agent 与 `codex login` 必须使用同一系统账户及原有 CODEX_HOME；声明了 `account_dir` 时改用该目录作为 CODEX_HOME，可在同一台机器上挂多个账户（见 [Agent 多账户说明](../README.md#同一-cli-的多个账户)）。模型目录由 app-server 的 `model/list` 提供；Probe/Health/Discover 不调用模型推理，每次都冷启动一个 app-server，受 `probe_timeout`（默认 60 秒）限制。Health 每隔约 10 秒运行一次，只做 `initialize` 与 `account/read` 确认登录，不读取模型目录（2026-11-18 起；此前每次都完整读取目录）；目录由 Probe 和每 5 分钟一次的 Discover 读取。Probe 后紧接着的 Discover 在 5 秒内复用上一次成功的结果一次，不再启动第二个进程。app-server 在空的 `sqlite_home` 中启动时，会把 CODEX_HOME 下的整个 `sessions` 目录建一遍索引；会话积累到 GB 级时，这一步要耗数秒 CPU。因此每个 app-server 进程（探测、额度查询、对话与生图）仍使用新建的私有 `sqlite_home`，但启动前先从该账户的「种子」复制一份状态库（`state_*.sqlite` 及其 `-wal`），只需为此后新增的会话建索引。种子只取自成功结束的非推理进程（模型目录探测与额度查询），最多每 5 分钟更新一次；推理进程的状态库含有该请求的会话，用完即删，从不成为种子。memories、goals、queue 与 logs 不复制，始终从空开始，因此不会有内容跨请求。种子位于用户缓存目录的 `AIServeWeave/codex-state/<账户目录摘要>/`（macOS 为 `~/Library/Caches`，Linux 为 `$XDG_CACHE_HOME` 或 `~/.cache`），权限 0700，每个账户目录一份；只在进程退出后复制，先写暂存目录再原子改名发布，被取代的种子保留 1 分钟后删除。首次运行、种子复制失败或缓存目录不可用时，退回从头建索引。超时错误会写明卡在哪一步（如 `no reply to initialize after 60s`）。启动仍然很慢时，可以把旧会话移出 CODEX_HOME，或在运行时声明里调大 `probe_timeout`（见 [Agent README](../README.md#探测期限)）。
 
-每个请求启动独立临时进程和 ephemeral thread，经公开 `thread/inject_items` 保留消息角色、function_call 的 call_id 和 function_call_output 的结果，不把工具结果伪装成用户提示词。历史完整注入后以空 input 启动回合；首次动态工具回调转换成 runtime.ToolCall，返回调用方后终止整个进程组。下一轮重新注入完整历史继续，Agent 不保存跨请求线程映射。
+每个请求启动独立临时进程和 ephemeral thread，经 `thread/inject_items` 按顺序注入历史，保留 function_call 的 call_id 和 function_call_output 的结果。Gateway 会将 Responses 的 instructions 和 developer 消息转换成 system。Codex CLI 0.177.3 和 0.179.0 在向上游发送请求时会忽略注入的 system 消息，因此 Codex Agent 将这类消息以 developer 角色注入。其他角色保持不变。首次动态工具回调转换成 runtime.ToolCall，返回调用方后终止整个进程组。下一轮重新注入完整历史继续，Agent 不保存跨请求线程映射。
 
 支持文本 Chat、ChatStream、Responses SSE、客户端工具、JSON Schema 输出，以及经 `/v1/images/generations` 的单张图像生成（见下文「图像生成」）。工具声明和历史由 Gateway 统一转换，包含 namespace/custom 工具；additional_tools 的定义合并后在当前生成中立即可用，其历史位置和延迟加载不保留。每次响应最多一个工具调用，不声明并行工具能力。图片/音频/文件输入、嵌入、重排、采样参数、强制工具选择，以及 Chat 回合里的原生托管工具（包括生图工具）均明确拒绝。最大输出 token 参数的兼容行为见下节。沿用 Gateway 的 store/previous_response_id 边界：需配置控制面，否则客户端必须携带完整历史。
+
+## 工作区工具选择
+
+读取、搜索代码时，Agent 提示模型优先使用客户端文件和终端工具，默认沿用客户端工作目录。需要界面交互或用户明确要求时仍可选择客户端 Computer Use。该偏好不强制工具选择，也不增加聊天的图片输入能力。
+
+- 客户端直接声明的 `exec_command` 在 app-server 中使用 `client_exec_command` 别名，避免同名工具被 CLI 隐藏。回调仍使用客户端原名。
+- 当 `functions__exec` 仅接收必填字符串 `input`，且工具说明明确声明了嵌套终端方法时，Agent 按声明提供 `client_exec_command` 或 `client_write_stdin`。已有工具和历史调用占用的名称不会被快捷入口覆盖。仅有用法示例或 `tool_choice=none` 时不提供快捷入口。
+- 快捷入口回调会转换为原来的 `functions__exec` 调用，参数作为 JSON 数据传入。命令执行、权限审批和工具结果都由客户端负责，Agent 不执行这些命令。其他代码模式工具仍可使用原入口。
 
 ## Codex 客户端自动审核
 
