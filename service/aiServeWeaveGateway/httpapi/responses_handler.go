@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"AIServeWeave/common/pricing"
 	"AIServeWeave/common/runtime"
 )
 
@@ -272,6 +273,11 @@ func usageFor(usage runtime.Usage) *responsesUsage {
 		InputTokens:  usage.PromptTokens,
 		OutputTokens: usage.CompletionTokens,
 		TotalTokens:  usage.TotalTokens,
+	}
+	// Cache reads are already included in the input total. Omit inconsistent counts.
+	// 缓存读取量已包含在输入总量内。上报的明细超出范围时省略。
+	if cached := usage.Details[pricing.MeterCacheRead]; cached > 0 && cached <= int64(usage.PromptTokens) {
+		out.InputTokensDetails = &responsesInputTokensDetails{CachedTokens: cached}
 	}
 	// Same rule as chatUsageJSON: a zero reasoning count is not rendered.
 	// 与 chatUsageJSON 同一规则：思考 token 为 0 时不输出。

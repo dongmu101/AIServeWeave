@@ -1,4 +1,5 @@
 const docs = {
+  "docs.responsesInputTokensDetails": "cached_tokens zählt die aus dem Cache gelesenen Eingabetokens. Sie sind in input_tokens enthalten. Das Feld erscheint nur, wenn das Backend einen gültigen positiven Wert meldet.",
   "docs.messagesTenantCacheHighlight": "Native Claude-Anfragen ohne safeguards verwenden die auf der Kontingentseite eingestellte Prompt-Cache-Dauer des Mandanten. Der Standardwert beträgt 5 Minuten. Bei 1 Stunde wird für Anfragen ohne Cache-Punkte automatisches Caching aktiviert. Tatsächliche Schreibvorgänge mit einer Stunde kosten das Doppelte des normalen Eingabetarifs. Das Limit von 32 MiB gilt auch nach Anwendung der Einstellung.",
   "docs.messagesTenantCacheControl": "Steuert den automatischen Cache auf oberster Ebene für native Claude-Messages-Anfragen. Ein ephemeral-Cache-Punkt kann 5m oder 1h verwenden. Native Weiterleitungen ohne safeguards verwenden die Mandanteneinstellung. Anfragen mit safeguards behalten die Clienteinstellung.",
   "docs.d0000": "Workflows und Jobs",

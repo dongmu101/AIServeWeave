@@ -1,5 +1,9 @@
 # aiserveweave-gateway
 
+## Responses 缓存用量（2026-12-19）
+
+[Responses 缓存用量](README.md#responses-缓存用量) 已补齐普通响应和流式终态的 `input_tokens_details.cached_tokens`。模拟节点上报缓存读取后，本机 VS Code 扩展随附的 Codex 客户端从读到 0 恢复为上报值。只需升级 Gateway，未更改缓存策略和计费。尚未部署到报障环境。
+
 ## Codex CLI 思考摘要（2026-12-19）
 
 Gateway 根据实际调度的后端输出[思考摘要](README.md#codex-cli-思考摘要)。此前 Codex CLI 的摘要被放进 `reasoning_text`，客户端只收到 `item/reasoning/textDelta`，完成项摘要为空。

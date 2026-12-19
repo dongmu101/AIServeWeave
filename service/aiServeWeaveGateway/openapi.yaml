@@ -2177,6 +2177,14 @@ components:
           type: object
           properties:
             input_tokens: { type: integer }
+            input_tokens_details:
+              type: object
+              properties:
+                cached_tokens:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  description: 已计入 input_tokens 的缓存读取量。仅在后端上报有效正数时返回。
             output_tokens: { type: integer }
             total_tokens: { type: integer }
         error:

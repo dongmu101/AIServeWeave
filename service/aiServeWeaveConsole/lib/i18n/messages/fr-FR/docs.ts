@@ -1,4 +1,5 @@
 const docs = {
+  "docs.responsesInputTokensDetails": "cached_tokens indique le nombre de tokens lus dans le cache, déjà inclus dans input_tokens. Ce champ apparaît uniquement si le backend fournit une valeur valide et positive.",
   "docs.messagesTenantCacheHighlight": "Les requêtes Claude natives sans safeguards utilisent la durée du cache de prompts définie sur la page Quotas du locataire. La durée par défaut est de 5 minutes. Choisir 1 heure active le cache automatique pour les requêtes sans point de cache. Les écritures effectives d’une heure coûtent deux fois le tarif d’entrée standard. La limite de 32 MiB s’applique aussi après application du réglage.",
   "docs.messagesTenantCacheControl": "Contrôle du cache automatique au niveau supérieur des requêtes Claude Messages natives. Un point de cache ephemeral peut utiliser 5m ou 1h. Les requêtes relayées en mode natif sans safeguards utilisent le réglage du locataire. Les requêtes avec safeguards conservent le réglage du client.",
   "docs.d0000": "Workflows et tâches",

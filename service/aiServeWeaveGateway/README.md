@@ -16,6 +16,12 @@ Codex Agent 支持[进程和会话复用](../aiServeWeaveAgent/codexcli/README.m
 - 输入含非空用户消息、未使用 `previous_response_id`，且其余调用和结果在每轮内都已一一配对时，Gateway 忽略多出的无 ID 结果，返回响应头 `X-Gateway-Ignored-Input-Items: function_call_output`。助手消息与已配对的工具历史会保留。被忽略的内容不会发给模型或存入会话。
 - 其余无法配对的情况仍返回 400。请保留原始 `call_id`，不要用结果项自身的 `id` 代替。运维可在请求日志的 `error_detail` 查看无关联结果数 `unlinked`、检查中发现的待配对调用数 `pending` 和拒绝原因 `reason`。使用 `previous_response_id` 时，在加载历史前即拒绝无关联结果。
 
+### Responses 缓存用量
+
+两个 Responses 入口的普通响应、`response.completed` 和 `response.incomplete` 都在响应对象的 `usage.input_tokens_details.cached_tokens` 返回后端报告的缓存读取量。它已计入 `usage.input_tokens`。仅当读取量大于零且不超过输入总量时输出该明细。字段缺失时，可能没有命中，也可能是后端没有上报有效值。
+
+按输入 token 统计命中率时，用同一范围内的缓存读取总量除以输入总量。Agent 日志中的 `codex_reuse` 记录进程和线程复用情况，与上游缓存读取量分开统计。
+
 ### Codex CLI 思考摘要
 
 当请求实际由 Codex CLI 处理且上游返回摘要时，两个 Responses 入口都会把摘要放在 `reasoning` 输出项的 `summary` 数组中，元素类型为 `summary_text`。流式客户端按 `item_id` 和 `summary_index` 接收 `response.reasoning_summary_part.added`、`response.reasoning_summary_text.delta`、`response.reasoning_summary_text.done` 和 `response.reasoning_summary_part.done`。完成项保留同一份摘要，客户端拼接增量后无需再次追加完成项。

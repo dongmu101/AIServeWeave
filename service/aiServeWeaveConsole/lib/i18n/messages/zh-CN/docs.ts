@@ -1,4 +1,5 @@
 const docs = {
+  "docs.responsesInputTokensDetails": "cached_tokens 是从缓存读取的输入 token 数，已计入 input_tokens。仅在后端上报有效的正数时返回。",
   "docs.messagesTenantCacheHighlight": "不带 safeguards 的 Claude 原生直通请求使用租户配额页的提示词缓存时长，默认为 5 分钟。选择 1 小时后，无断点的请求会启用自动缓存，实际 1 小时写入按普通输入单价的 2 倍计费。应用设置后的请求仍限 32 MiB",
   "docs.messagesTenantCacheControl": "Claude 原生 Messages 的顶层自动缓存标记。ephemeral 标记的有效时长可以是 5m 或 1h。不带 safeguards 的原生直通请求使用租户配置，带 safeguards 的请求保留客户端设置。",
   "docs.d0000": "工作流与任务",

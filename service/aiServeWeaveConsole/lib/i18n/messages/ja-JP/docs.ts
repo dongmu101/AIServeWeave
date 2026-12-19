@@ -1,4 +1,5 @@
 const docs = {
+  "docs.responsesInputTokensDetails": "cached_tokens はキャッシュから読み取った入力トークン数で、input_tokens に含まれます。バックエンドが有効な正の値を返した場合のみ表示されます。",
   "docs.messagesTenantCacheHighlight": "safeguards を含まない Claude のネイティブパススルーでは、クォータページで設定したテナントのプロンプトキャッシュ期間が適用されます。既定値は 5 分です。1 時間を選ぶと、ブレークポイントがないリクエストで自動キャッシュが有効になります。実際の 1 時間キャッシュ書き込みは通常の入力単価の 2 倍で、設定適用後も上限は 32 MiB です。",
   "docs.messagesTenantCacheControl": "Claude のネイティブ Messages リクエスト用のトップレベル自動キャッシュ設定です。ephemeral ブレークポイントは 5m または 1h を指定できます。safeguards がないネイティブパススルーにはテナント設定が適用され、ある場合はクライアントの設定が保持されます。",
   "docs.d0000": "ワークフローとタスク",

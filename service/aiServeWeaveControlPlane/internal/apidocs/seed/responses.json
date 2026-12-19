@@ -7,7 +7,7 @@
   "method": "POST",
   "path": "/v1/responses",
   "summary": "兼容 OpenAI Responses API 的对话接口，支持流式事件、工具调用与基于 previous_response_id 的多轮续接。",
-  "revision": 5,
+  "revision": 6,
   "content": {
     "highlights": [
       "兼容 OpenAI Responses API，可直接使用 OpenAI 官方 SDK 的 responses 接口",
@@ -493,6 +493,12 @@
             "type": "integer",
             "required": true,
             "description": "总 token 数。"
+          },
+          {
+            "name": "input_tokens_details",
+            "type": "object",
+            "required": false,
+            "description": "cached_tokens 是从缓存读取的输入 token 数，已计入 input_tokens。仅在后端上报有效的正数时返回。"
           },
           {
             "name": "output_tokens_details",

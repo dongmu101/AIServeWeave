@@ -13271,6 +13271,12 @@ export const DOC_SOURCES: readonly DocSource[] = [
                 "description": "总 token 数。"
               },
               {
+                "name": "input_tokens_details",
+                "type": "object",
+                "required": false,
+                "description": "cached_tokens 是从缓存读取的输入 token 数，已计入 input_tokens。仅在后端上报有效的正数时返回。"
+              },
+              {
                 "name": "output_tokens_details",
                 "type": "object",
                 "required": false,
@@ -13474,7 +13480,7 @@ export const DOC_SOURCES: readonly DocSource[] = [
         ]
       }
     },
-    "fingerprint": "d492c22ed35122b57ce2adfbcb6abaf1aa9f273b7e801240606a03b1a497408f",
+    "fingerprint": "a259e083c956b118e530fa1300ad5a6405c9f9b3a710f8d78ad60fb2b11d35fd",
     "fields": [
       {
         "path": [
@@ -14260,6 +14266,17 @@ export const DOC_SOURCES: readonly DocSource[] = [
           6,
           "children",
           3,
+          "description"
+        ],
+        "key": "docs.responsesInputTokensDetails"
+      },
+      {
+        "path": [
+          "content",
+          "response_fields",
+          6,
+          "children",
+          4,
           "description"
         ],
         "key": "docs.d0678"

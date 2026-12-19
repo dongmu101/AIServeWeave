@@ -1,5 +1,9 @@
 # 项目状态
 
+## Responses 缓存用量（2026-12-19）
+
+Gateway 已向 Responses 客户端返回[缓存读取明细](service/aiServeWeaveGateway/README.md#responses-缓存用量)。本地模拟节点和扩展随附的 Codex 客户端验证通过，仅需更新 Gateway，实际部署待验收。
+
 ## Codex CLI 思考摘要（2026-12-19）
 
 [Gateway](service/aiServeWeaveGateway/STATUS.md#codex-cli-思考摘要2026-12-19) 已修复 Responses 流式及普通响应中的摘要格式。本地模拟节点与 VS Code 扩展附带的 Codex 客户端验证通过。修复只需升级 Gateway。未部署，真实上游与 VS Code 界面待验收。
