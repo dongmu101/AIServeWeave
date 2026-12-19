@@ -558,30 +558,73 @@ func appendResponsesItem(out []runtime.ChatMessage, item responsesInputItem) ([]
 	return nil, fmt.Errorf("input item type %q is not supported", item.Type)
 }
 
-// A new prompt may contain unlinked client output. Never turn it into user text
-// or discard a result from a conversation with assistant or tool history.
-// 首轮可忽略无关联的附加结果，不将其转成用户指令，也不丢弃对话历史中的工具结果。
-func initialUserPrompt(messages []runtime.ChatMessage) bool {
+type missingOutputIDError struct {
+	detail string
+}
+
+func (*missingOutputIDError) Error() string {
+	return `an input item of type "function_call_output" requires "call_id"`
+}
+
+// An extra result cannot belong to a call if every turn is already complete.
+// 只有每轮调用都有对应结果时，才可以忽略额外的无关联结果。
+func checkUnlinkedOutputs(messages []runtime.ChatMessage, previous bool, unlinked int) error {
 	hasUser := false
+	pending := make(map[string]bool)
+	reject := func(reason string) error {
+		// Never log client-supplied IDs, arguments or output.
+		// 不记录客户端提供的 ID、参数或结果。
+		return &missingOutputIDError{detail: fmt.Sprintf("responses: unlinked=%d pending=%d reason=%s", unlinked, len(pending), reason)}
+	}
+	if previous {
+		return reject("previous_response_id")
+	}
 	for _, m := range messages {
+		if len(pending) != 0 && m.Role != "tool" {
+			return reject("incomplete_turn")
+		}
 		switch m.Role {
 		case "user":
 			hasUser = hasUser || strings.TrimSpace(m.Content) != "" || len(m.ContentParts) > 0
 		case "system":
+		case "assistant":
+			for _, call := range m.ToolCalls {
+				if pending[call.ID] {
+					return reject("duplicate_call")
+				}
+				pending[call.ID] = true
+			}
+		case "tool":
+			if !pending[m.ToolCallID] {
+				return reject("unmatched_result")
+			}
+			delete(pending, m.ToolCallID)
 		default:
-			return false
+			return reject("unexpected_role")
 		}
 	}
-	return hasUser
+	if len(pending) != 0 {
+		return reject("incomplete_turn")
+	}
+	if !hasUser {
+		return reject("no_user_prompt")
+	}
+	return nil
 }
 
 // Only infer a unique match in one adjacent group of calls and outputs.
 // Explicit results may arrive in any order. Item IDs are not call IDs.
 // 仅在相邻的一组调用和结果中唯一匹配。显式结果可以乱序，不能用项 ID 代替调用 ID。
-func missingFunctionCallID(items []responsesInputItem, index int) string {
+// Return the end of this group too, so multiple missing IDs are checked once.
+// 同时返回本组结束下标，同组多个缺失 ID 只检查一次。
+func missingFunctionCallID(items []responsesInputItem, index int) (string, int) {
 	start := index
 	for start > 0 && (items[start-1].Type == "function_call_output" || items[start-1].Type == "reasoning") {
 		start--
+	}
+	end := index + 1
+	for end < len(items) && (items[end].Type == "function_call_output" || items[end].Type == "reasoning") {
+		end++
 	}
 	pending := make(map[string]bool)
 	for i := start - 1; i >= 0; i-- {
@@ -592,30 +635,27 @@ func missingFunctionCallID(items []responsesInputItem, index int) string {
 		if item.Type != "function_call" {
 			break
 		}
-		if item.CallID == "" || pending[item.CallID] {
-			return ""
+		if strings.TrimSpace(item.CallID) == "" || pending[item.CallID] {
+			return "", end
 		}
 		pending[item.CallID] = true
 	}
-	for i := start; i < len(items); i++ {
+	for i := start; i < end; i++ {
 		if i == index || items[i].Type == "reasoning" {
 			continue
 		}
-		if items[i].Type != "function_call_output" {
-			break
-		}
 		id := items[i].CallID
 		if !pending[id] {
-			return ""
+			return "", end
 		}
 		delete(pending, id)
 	}
 	if len(pending) == 1 {
 		for id := range pending {
-			return id
+			return id, end
 		}
 	}
-	return ""
+	return "", end
 }
 
 // appendAssistantToolCall adds a tool call to out. Consecutive calls, and a

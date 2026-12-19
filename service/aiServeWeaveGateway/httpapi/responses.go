@@ -260,14 +260,15 @@ func (req responsesRequest) messages() ([]runtime.ChatMessage, bool, error) {
 	if len(items) == 0 {
 		return nil, false, fmt.Errorf("input must not be empty")
 	}
-	var orphan bool
+	var unlinked, checkedUntil int
 	for i, item := range items {
-		if item.Type == "function_call_output" && item.CallID == "" {
-			if !orphan {
-				item.CallID = missingFunctionCallID(items, i)
+		if item.Type == "function_call_output" && strings.TrimSpace(item.CallID) == "" {
+			item.CallID = ""
+			if i >= checkedUntil {
+				item.CallID, checkedUntil = missingFunctionCallID(items, i)
 			}
 			if item.CallID == "" {
-				orphan = true
+				unlinked++
 				continue
 			}
 		}
@@ -276,10 +277,12 @@ func (req responsesRequest) messages() ([]runtime.ChatMessage, bool, error) {
 			return nil, false, err
 		}
 	}
-	if orphan && (req.PreviousResponseID != "" || !initialUserPrompt(out)) {
-		return nil, false, fmt.Errorf(`an input item of type "function_call_output" requires "call_id"`)
+	if unlinked > 0 {
+		if err := checkUnlinkedOutputs(out, req.PreviousResponseID != "", unlinked); err != nil {
+			return nil, false, err
+		}
 	}
-	return out, orphan, nil
+	return out, unlinked > 0, nil
 }
 
 // responsesContentPartJSON is one element of an input item's typed-part

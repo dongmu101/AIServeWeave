@@ -8,11 +8,11 @@ Codex 和 CC Switch 推荐将 API 请求地址填为 `https://<网关域名>/v1`
 
 如果客户端只填了网关根地址，Gateway 也接受 `POST /responses`。两个入口共用鉴权、限流、计费和请求日志，均支持普通响应与 SSE 流式响应，无需重定向。此别名仅适用于 Responses，获取模型列表仍使用 `GET /v1/models`。
 
-回传工具结果时，`function_call_output.call_id` 应与对应的 `function_call.call_id` 一致。客户端漏传、传空字符串或 `null` 时，两个入口按以下规则处理。
+回传工具结果时，`function_call_output.call_id` 应与对应的 `function_call.call_id` 一致。客户端漏传、传空白字符串或 `null` 时，两个入口按以下规则处理。
 
 - 同一组相邻的函数调用和结果中，若只有一个调用和一个结果尚未配对，Gateway 补用该调用的 ID。并行调用按已有 ID 配对，不按结果顺序猜测。
-- 首轮输入含非空用户消息，且没有助手消息、工具调用、已关联的工具结果或 `previous_response_id` 时，Gateway 忽略无 ID 的附加结果，在响应头返回 `X-Gateway-Ignored-Input-Items: function_call_output`。被忽略的内容不会发给模型。
-- 其余无法配对的情况仍返回 400。请保留原始 `call_id`，不要用结果项自身的 `id` 代替。
+- 输入含非空用户消息、未使用 `previous_response_id`，且其余调用和结果在每轮内都已一一配对时，Gateway 忽略多出的无 ID 结果，返回响应头 `X-Gateway-Ignored-Input-Items: function_call_output`。助手消息与已配对的工具历史会保留。被忽略的内容不会发给模型或存入会话。
+- 其余无法配对的情况仍返回 400。请保留原始 `call_id`，不要用结果项自身的 `id` 代替。运维可在请求日志的 `error_detail` 查看无关联结果数 `unlinked`、检查中发现的待配对调用数 `pending` 和拒绝原因 `reason`。使用 `previous_response_id` 时，在加载历史前即拒绝无关联结果。
 
 ## 公开模型 ID 与响应头
 

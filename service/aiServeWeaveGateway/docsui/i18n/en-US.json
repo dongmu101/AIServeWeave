@@ -60,7 +60,7 @@
   "oas/components/schemas/ChatCompletionRequest/properties/stop/description": "A string or an array of strings",
   "oas/components/schemas/ChatCompletionRequest/properties/tool_choice/description": "A string (auto/none/required) or an object naming one tool",
   "oas/components/schemas/EmbeddingsRequest/properties/input/description": "A string or an array of strings",
-  "oas/components/schemas/ResponsesRequest/properties/input/description": "A string or an array of input items. A missing `call_id` on `function_call_output` is inferred only for a unique match in the same batch. On an initial user prompt with no call history, unlinked results are ignored and flagged in the `X-Gateway-Ignored-Input-Items` response header.",
+  "oas/components/schemas/ResponsesRequest/properties/input/description": "A string or an array of input items. A missing `call_id` on `function_call_output` is inferred only for a unique match in the same batch. If a nonempty user message is present, `previous_response_id` is absent and all other calls and results are paired, unlinked results are ignored and flagged in the `X-Gateway-Ignored-Input-Items` response header.",
   "oas/components/schemas/ResponsesRequest/properties/tool_choice/description": "A string or an object naming one tool",
   "oas/components/schemas/ResponsesRequest/properties/previous_response_id/description": "Continues a stored session; 400 without a control plane or a real tenant, and 400 for an id that is unknown or belongs to another tenant",
   "oas/components/schemas/ResponsesRequest/properties/store/description": "When true, stores this turn so a later previous_response_id can continue it; 400 without a control plane or a real tenant",

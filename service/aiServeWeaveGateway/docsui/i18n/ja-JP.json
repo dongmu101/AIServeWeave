@@ -60,7 +60,7 @@
   "oas/components/schemas/ChatCompletionRequest/properties/stop/description": "単一文字列または文字列配列",
   "oas/components/schemas/ChatCompletionRequest/properties/tool_choice/description": "文字列（auto/none/required）または単一ツールを指定するオブジェクト",
   "oas/components/schemas/EmbeddingsRequest/properties/input/description": "単一文字列または文字列配列",
-  "oas/components/schemas/ResponsesRequest/properties/input/description": "文字列または入力項目の配列。`function_call_output` に `call_id` がない場合、同じグループで対応する呼び出しを一意に特定できる場合のみ補います。呼び出し履歴のない最初のユーザーメッセージでは、未対応の結果を無視し、応答ヘッダー `X-Gateway-Ignored-Input-Items` で通知します。",
+  "oas/components/schemas/ResponsesRequest/properties/input/description": "文字列または入力項目の配列。`function_call_output` に `call_id` がない場合、同じグループで対応する呼び出しを一意に特定できる場合のみ補います。空でないユーザーメッセージがあり、`previous_response_id` がなく、履歴内の呼び出しと結果がすべて対応している場合、未対応の結果を無視し、応答ヘッダー `X-Gateway-Ignored-Input-Items` で通知します。",
   "oas/components/schemas/ResponsesRequest/properties/tool_choice/description": "文字列または単一ツールを指定するオブジェクト",
   "oas/components/schemas/ResponsesRequest/properties/previous_response_id/description": "保存済みのセッションを継続します。コントロールプレーン未設定または実在テナントでない場合は 400、未知または別テナントの id も 400",
   "oas/components/schemas/ResponsesRequest/properties/store/description": "true の場合、後続の previous_response_id で継続できるようこのターンを保存します。コントロールプレーン未設定または実在テナントでない場合は 400",

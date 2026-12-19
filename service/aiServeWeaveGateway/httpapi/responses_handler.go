@@ -85,6 +85,9 @@ func (h *handlers) responses(w http.ResponseWriter, r *http.Request) {
 	}
 	canonical, toolset, err := req.toRuntime()
 	if err != nil {
+		if missing, ok := err.(*missingOutputIDError); ok {
+			noteRequestErrorDetail(r.Context(), missing.detail)
+		}
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request", err.Error())
 		return
 	}

@@ -2,7 +2,7 @@
 
 ## Responses 工具结果兼容（2026-12-19）
 
-Gateway 可处理首轮用户消息附带的无关联函数结果，并在同组调用可唯一配对时补齐缺失的 `call_id`。只需更新 Gateway。模拟节点测试和定向竞态测试通过，尚未部署到报障环境。见 [Gateway 说明](service/aiServeWeaveGateway/README.md#codex-与-responses-请求地址)。
+Gateway 已将无关联函数结果的兼容范围从首轮扩展到含助手消息或完整工具历史的请求，仍只在同组能唯一配对时补齐 `call_id`。只需更新 Gateway。模拟节点测试和定向竞态测试通过，本次扩展尚未部署到报障环境。见 [Gateway 说明](service/aiServeWeaveGateway/README.md#codex-与-responses-请求地址)。
 
 ## Codex 根地址兼容（2026-12-19）
 

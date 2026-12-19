@@ -2108,7 +2108,7 @@ components:
       properties:
         model: { type: string }
         input:
-          description: 字符串或输入项数组。缺少 `call_id` 的 `function_call_output` 仅在同组内能唯一配对时补齐。首轮有用户消息但无调用历史时，忽略无关联的结果，并通过 `X-Gateway-Ignored-Input-Items` 响应头标明。
+          description: 字符串或输入项数组。缺少 `call_id` 的 `function_call_output` 仅在同组内能唯一配对时补齐。有非空用户消息、无 `previous_response_id` 且历史调用与结果均已配对时，忽略无关联的结果，并通过 `X-Gateway-Ignored-Input-Items` 响应头标明。
         instructions: { type: string }
         max_output_tokens: { type: integer }
         temperature: { type: number }
