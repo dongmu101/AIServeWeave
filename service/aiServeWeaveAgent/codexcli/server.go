@@ -3,6 +3,7 @@ package codexcli
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -181,5 +182,50 @@ func initializeServer(p *protocol) error {
 	if result.Account == nil || result.Account.Type != "chatgpt" {
 		return ErrAuthentication
 	}
+	return nil
+}
+
+// configReadID is the JSON-RPC id of the config/read request sent before
+// every thread/start; no other request in those processes uses it.
+// configReadID 是每次 thread/start 前发送的 config/read 请求的 JSON-RPC id，
+// 这些进程中的其他请求不使用它。
+const configReadID = 7
+
+// disableHostMCP turns off every MCP server app-server would start for a
+// thread in dir, by setting enabled=false on each in the thread's config.
+// An empty table (-c mcp_servers={} or a thread config {"mcp_servers":{}})
+// is merged into the host's config.toml and removes nothing: on codex-cli
+// 0.179.0 the host's servers were still spawned for every request and health
+// check, and a required one that never answered failed thread/start after
+// 30 s. config/read reports the merged system, user, profile and project
+// layers for dir, so servers from any of them are covered. A failed read
+// fails the request rather than starting host servers.
+//
+// disableHostMCP 关闭 app-server 会为 dir 中线程启动的全部 MCP 服务：在线程配置里把每个
+// 服务设为 enabled=false。空表（-c mcp_servers={} 或线程配置 {"mcp_servers":{}}）会与宿主
+// config.toml 合并，什么也删不掉：codex-cli 0.179.0 上宿主服务仍会在每次请求和健康检查时
+// 启动，一个不应答的 required 服务会让 thread/start 在 30 秒后失败。config/read 报告 dir
+// 合并后的系统、用户、profile 与项目各层，因此任一层的服务都被覆盖。读取失败时请求失败，
+// 而不是启动宿主服务。
+func disableHostMCP(p *protocol, dir string, params map[string]any) error {
+	var result struct {
+		Config *struct {
+			MCPServers map[string]json.RawMessage `json:"mcp_servers"`
+		} `json:"config"`
+	}
+	if err := p.request(configReadID, "config/read", map[string]any{"cwd": dir, "includeLayers": false}, &result); err != nil {
+		return err
+	}
+	if result.Config == nil {
+		return ErrProtocol
+	}
+	if len(result.Config.MCPServers) == 0 {
+		return nil
+	}
+	off := make(map[string]any, len(result.Config.MCPServers))
+	for name := range result.Config.MCPServers {
+		off[name] = map[string]bool{"enabled": false}
+	}
+	params["config"] = map[string]any{"mcp_servers": off}
 	return nil
 }

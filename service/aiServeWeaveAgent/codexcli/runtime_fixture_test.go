@@ -60,6 +60,8 @@ func runtimeFixture() {
 				continue
 			}
 			send(map[string]any{"id": msg.ID, "result": map[string]any{"data": []any{map[string]string{"model": "fixture-model"}}, "nextCursor": nil}})
+		case "config/read":
+			send(map[string]any{"id": msg.ID, "result": map[string]any{"config": map[string]any{}}})
 		case "thread/start":
 			var params struct {
 				Model string `json:"model"`

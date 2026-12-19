@@ -50,6 +50,7 @@ func TestRuntimeLongStreamIsNotCut(t *testing.T) {
 	send := func(v any) { _ = enc.Encode(v) }
 	send(map[string]any{"id": 1, "result": map[string]any{}})
 	send(map[string]any{"id": 2, "result": map[string]any{"account": map[string]string{"type": "chatgpt"}}})
+	send(map[string]any{"id": configReadID, "result": map[string]any{"config": map[string]any{}}})
 	send(map[string]any{"id": 3, "result": map[string]any{"thread": map[string]string{"id": "thread1"}, "model": "fixture-model", "instructionSources": []string{}}})
 	send(map[string]any{"id": 4, "result": map[string]any{}})
 	send(map[string]any{"id": 5, "result": map[string]any{"turn": map[string]string{"id": "turn1"}}})

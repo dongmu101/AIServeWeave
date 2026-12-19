@@ -82,6 +82,9 @@ func runChat(p *protocol, dir string, req runtime.ChatRequest, input chatInput, 
 	if req.Model != "" {
 		params["model"] = req.Model
 	}
+	if err := disableHostMCP(p, dir, params); err != nil {
+		return err
+	}
 	var thread struct {
 		Thread struct {
 			ID string `json:"id"`

@@ -164,9 +164,10 @@ report, err := codexcli.Probe(ctx, codexcli.Config{
 
 ## 协议与隔离边界
 
-- 使用 `initialize` → `initialized` → `account/read` → `thread/start` → `turn/start`；开启 `experimentalApi` 后接收 `item/tool/call` 并按请求 ID 返回结果。
+- 使用 `initialize` → `initialized` → `account/read` → `config/read` → `thread/start` → `turn/start`；开启 `experimentalApi` 后接收 `item/tool/call` 并按请求 ID 返回结果。
 - 只接受 ChatGPT 登录，不读取、复制或转发 `auth.json`/token；保留原有认证目录环境变量，过滤 API Key 与网关地址覆盖。
 - 每次独立进程、0700 临时工作目录、ephemeral thread、只读 sandbox；关闭 shell、MCP/插件/Hook 自动加载等非实验能力。收到未允许的 item 或审批请求即失败，不自动批准。
+- 宿主 MCP 服务按线程关闭：`thread/start` 前用 `config/read`（带本次临时工作目录）读出合并后的系统、用户、profile 与项目各层 `mcp_servers`，在 `thread/start` 的 `config` 中逐个设为 `enabled=false`；Chat、生图与健康检查都如此。空表（`-c mcp_servers={}` 或线程配置 `{"mcp_servers":{}}`）会与宿主 `config.toml` 合并，什么也删不掉：codex-cli 0.179.0 实测宿主服务仍在每次请求和健康检查时启动，一个不应答的 `required` 服务会让 `thread/start` 在 30 秒后失败。`config/read` 失败时请求失败，不退回启动宿主服务。
 - 功能开关一律用 `-c features.<名称>=false/true` 设置，不用 `--disable`/`--enable`。codex-cli 0.169.0 实测：`--disable` 遇到 CLI 不认识的名称会在启动时退出（`Unknown feature flag`），而未知的 `-c` 键会被忽略。新版本删掉某个功能时（`multi_agent` 已标为 deprecated），用 `--disable` 会让所有请求与健康检查失败。两种写法的效果相同，`config/read` 报告的功能一致。
 - 另外关闭 0.169.0 默认开启的宿主工具 `browser_use`、`browser_use_external`、`computer_use`、`in_app_browser`、`sleep_tool`。模型一旦调用它们，回合会因条目未获放行而失败。这一项尚未用真实账户跑工具往返（`TestLiveCallerToolRoundTrip`）复验，需要确认它们不会像 `code_mode_host` 那样连带隐藏客户端动态工具。条目白名单另外放行 `functionCallOutput`：它只记录工具结果，不在本机执行任何操作。
 - 请求被取消（客户端断开、超时、运行时关闭）时，先向进程组发送 SIGTERM，2 秒后再发 SIGKILL，让正在刷新登录的进程有机会保存新令牌。0.169.0 收到 SIGTERM 后约 0.08 秒退出。正常结束与隔离失败仍立即终止。

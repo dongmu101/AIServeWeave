@@ -76,6 +76,8 @@ func codexServerFixture() {
 			send(map[string]any{"id": msg.ID, "result": map[string]any{"account": map[string]string{"type": "chatgpt"}}})
 		case "model/list":
 			send(map[string]any{"id": msg.ID, "result": map[string]any{"data": []any{map[string]string{"model": "codex-fixture"}}, "nextCursor": nil}})
+		case "config/read":
+			send(map[string]any{"id": msg.ID, "result": map[string]any{"config": map[string]any{}}})
 		case "thread/start":
 			var params struct {
 				DynamicTools []json.RawMessage `json:"dynamicTools"`

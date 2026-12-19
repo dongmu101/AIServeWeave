@@ -181,6 +181,7 @@ func protocolFixture(mode string) []byte {
 		account = "apiKey"
 	}
 	send(map[string]any{"id": 2, "result": map[string]any{"account": map[string]string{"type": account}}})
+	send(map[string]any{"id": configReadID, "result": map[string]any{"config": map[string]any{}}})
 	sources := []string{}
 	if mode == "instructions" {
 		sources = []string{"/SECRET/AGENTS.md"}

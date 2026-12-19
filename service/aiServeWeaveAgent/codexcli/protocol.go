@@ -258,6 +258,10 @@ func (p *protocol) run(dir, model string, allowedInstructions []string) error {
 	if model != "" {
 		params["model"] = model
 	}
+	p.report.Stage = "config/read"
+	if err := disableHostMCP(p, dir, params); err != nil {
+		return err
+	}
 	var started struct {
 		Thread struct {
 			ID string `json:"id"`

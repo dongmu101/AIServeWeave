@@ -293,6 +293,9 @@ func runImage(p *protocol, dir, text string, references []referenceImage, instru
 		"cwd": dir, "ephemeral": true, "sandbox": "read-only", "approvalPolicy": "never", "environments": []any{},
 		"baseInstructions": imageBaseInstructions, "developerInstructions": imageDeveloperInstructions, "dynamicTools": []any{},
 	}
+	if err := disableHostMCP(p, dir, params); err != nil {
+		return out, err
+	}
 	var thread struct {
 		Thread struct {
 			ID string `json:"id"`

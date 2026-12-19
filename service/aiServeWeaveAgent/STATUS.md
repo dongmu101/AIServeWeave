@@ -1,5 +1,9 @@
 # 7x-agent
 
+## Codex 宿主 MCP 隔离修复（2026-12-19）
+
+原来的 `-c mcp_servers={}` 不能隔离宿主 MCP：空表与本机 `config.toml` 合并后什么也删不掉，每次 Chat、生图请求与健康检查都会启动宿主配置的 MCP 服务，带 `required` 且不应答的服务会让 `thread/start` 在 30 秒后失败。现改为 `thread/start` 前经 `config/read` 读出生效的 MCP 服务，在线程配置里逐个设为 `enabled=false`，读取失败时请求失败。见 [协议与隔离边界](codexcli/README.md#协议与隔离边界)。只需升级 Agent，无配置变更。本机 VS Code 插件附带的 codex-cli 0.179.0-alpha.5.1 实测：修复后宿主 MCP 启动 0 次、`thread/start` 约 1.4 秒返回；修复前同配置启动 4 次并卡到 60 秒期限。Codex 包默认与竞态测试、Gateway Codex 端到端测试通过。未在 Mac mini 的 0.177.3 与真实推理上复验，生产节点未部署。
+
 ## Codex 客户端自动审核（2026-12-19）
 
 Agent 适配 [Codex 自动审核的四字段输出格式](codexcli/README.md#codex-客户端自动审核)，补充聊天失败分类。仅需更新 Agent，无配置变更。使用本机 VS Code 插件附带的 Codex、Gateway 请求转换和隧道编解码复现严格输出缺少必填声明。在 Mac mini 的独立 Codex 0.177.3 进程与模拟上游验证了修复前拒绝、修复后完成、审核拒绝仍生效及模拟 MCP 工具回调。Codex 包、Gateway 端到端默认测试及 Codex 定向竞态测试通过。生产日志未保存原始请求，尚不能确认所有失败的根因，未验证真实上游。

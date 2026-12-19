@@ -241,7 +241,10 @@ func serverArgs(dir string, image bool) []string {
 		args = append(args, "-c", "features."+feature+"=false")
 	}
 	args = append(args, "-c", "features.skip_host_skill_discovery=true")
-	for _, value := range []string{`mcp_servers={}`, `hooks={}`, `plugins={}`, `web_search="disabled"`, `tools.view_image=false`, `project_doc_max_bytes=0`,
+	// Host MCP servers are turned off per thread (see disableHostMCP): an
+	// empty mcp_servers table here would be merged away and remove nothing.
+	// 宿主 MCP 服务按线程关闭（见 disableHostMCP）：这里给空的 mcp_servers 表会被合并掉，什么也删不掉。
+	for _, value := range []string{`hooks={}`, `plugins={}`, `web_search="disabled"`, `tools.view_image=false`, `project_doc_max_bytes=0`,
 		`history.persistence="none"`, `analytics.enabled=false`, `forced_login_method="chatgpt"`, "sqlite_home=" + strconv.Quote(dir), "log_dir=" + strconv.Quote(dir)} {
 		args = append(args, "-c", value)
 	}

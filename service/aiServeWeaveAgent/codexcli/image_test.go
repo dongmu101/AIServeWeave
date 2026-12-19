@@ -75,6 +75,8 @@ func imageFixture(mode string) {
 			send(map[string]any{"id": msg.ID, "result": map[string]any{"account": map[string]string{"type": "chatgpt"}}})
 		case "modelProvider/capabilities/read":
 			send(map[string]any{"id": msg.ID, "result": map[string]any{"imageGeneration": true}})
+		case "config/read":
+			send(map[string]any{"id": msg.ID, "result": map[string]any{"config": map[string]any{}}})
 		case "thread/start":
 			record.Thread = msg.Params
 			send(map[string]any{"id": msg.ID, "result": map[string]any{"thread": map[string]string{"id": "thread-image"}, "instructionSources": []string{}}})
