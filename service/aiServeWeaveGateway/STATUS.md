@@ -1,5 +1,9 @@
 # aiserveweave-gateway
 
+## Responses 工具结果缺少 call_id（2026-12-19）
+
+两个 Responses 入口均支持[首轮无关联结果与唯一配对](README.md#codex-与-responses-请求地址)。无法唯一配对的历史结果仍返回 400。仅更新 Gateway，无配置变更。Gateway 全包测试、httpapi 的 Responses 定向竞态测试和文档本地化测试通过。临时用例以合成输入复现 400，覆盖 JSON、SSE、并行乱序、歧义、空输入及存储续接边界。本机 Codex CLI 在空目录发送首条消息时未产生无 ID 的工具结果，尚未取得线上请求结构，也未在报障客户端验收。
+
 ## Responses 根路径别名（2026-12-19）
 
 Gateway 在观测和鉴权前将 `/responses` 统一为 `/v1/responses`，由现有 POST 路由处理。只需更新 Gateway，无需调整配置。Gateway 全包测试、httpapi 定向竞态测试及文档本地化测试通过。临时用例通过模拟节点验证两个入口的 JSON 与 SSE 回复、日志、指标和共享限流额度，并覆盖鉴权失败、余额不足和上下文取消。尚未部署或在生产环境用 CC Switch 验收。

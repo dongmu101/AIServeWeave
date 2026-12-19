@@ -60,7 +60,7 @@
   "oas/components/schemas/ChatCompletionRequest/properties/stop/description": "Zeichenfolge oder Array von Zeichenfolgen",
   "oas/components/schemas/ChatCompletionRequest/properties/tool_choice/description": "Zeichenfolge (auto/none/required) oder Objekt für ein bestimmtes Tool",
   "oas/components/schemas/EmbeddingsRequest/properties/input/description": "Zeichenfolge oder Array von Zeichenfolgen",
-  "oas/components/schemas/ResponsesRequest/properties/input/description": "Zeichenfolge oder Eingabearray, jeweils mit role und content",
+  "oas/components/schemas/ResponsesRequest/properties/input/description": "Zeichenfolge oder Array von Eingabeelementen. Eine fehlende `call_id` in `function_call_output` wird nur bei eindeutiger Zuordnung in derselben Gruppe ergänzt. Bei einer ersten Nutzernachricht ohne Aufrufverlauf werden nicht zugeordnete Ergebnisse ignoriert und im Antwortheader `X-Gateway-Ignored-Input-Items` vermerkt.",
   "oas/components/schemas/ResponsesRequest/properties/tool_choice/description": "Zeichenfolge oder Objekt für ein bestimmtes Tool",
   "oas/components/schemas/ResponsesRequest/properties/previous_response_id/description": "Setzt eine gespeicherte Sitzung fort; 400 ohne Control Plane oder echten Mandanten sowie bei unbekannter oder mandantenfremder id",
   "oas/components/schemas/ResponsesRequest/properties/store/description": "Bei true wird diese Runde gespeichert, damit previous_response_id sie fortsetzen kann; 400 ohne Control Plane oder echten Mandanten",

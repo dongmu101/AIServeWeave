@@ -227,10 +227,10 @@ type responsesInputItem struct {
 }
 
 // messages converts the request's input into the canonical message list,
-// prefixed by instructions when there are any.
+// prefixed by instructions when there are any. It reports skipped tool outputs.
 //
-// messages 把请求的 input 转换成 canonical 消息列表；有 instructions 时置于最前。
-func (req responsesRequest) messages() ([]runtime.ChatMessage, error) {
+// messages 把请求的 input 转换成消息列表，将 instructions 置前，并报告是否跳过工具结果。
+func (req responsesRequest) messages() ([]runtime.ChatMessage, bool, error) {
 	var out []runtime.ChatMessage
 	if req.Instructions != "" {
 		// Responses calls it "instructions" and puts it outside the input;
@@ -243,30 +243,43 @@ func (req responsesRequest) messages() ([]runtime.ChatMessage, error) {
 	}
 
 	if len(req.Input) == 0 {
-		return nil, fmt.Errorf("input is required")
+		return nil, false, fmt.Errorf("input is required")
 	}
 	var single string
 	if err := json.Unmarshal(req.Input, &single); err == nil {
 		if strings.TrimSpace(single) == "" {
-			return nil, fmt.Errorf("input must not be empty")
+			return nil, false, fmt.Errorf("input must not be empty")
 		}
-		return append(out, runtime.ChatMessage{Role: "user", Content: single}), nil
+		return append(out, runtime.ChatMessage{Role: "user", Content: single}), false, nil
 	}
 
 	var items []responsesInputItem
 	if err := json.Unmarshal(req.Input, &items); err != nil {
-		return nil, fmt.Errorf("input must be a string or an array of input items")
+		return nil, false, fmt.Errorf("input must be a string or an array of input items")
 	}
 	if len(items) == 0 {
-		return nil, fmt.Errorf("input must not be empty")
+		return nil, false, fmt.Errorf("input must not be empty")
 	}
-	for _, item := range items {
+	var orphan bool
+	for i, item := range items {
+		if item.Type == "function_call_output" && item.CallID == "" {
+			if !orphan {
+				item.CallID = missingFunctionCallID(items, i)
+			}
+			if item.CallID == "" {
+				orphan = true
+				continue
+			}
+		}
 		var err error
 		if out, err = appendResponsesItem(out, item); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
-	return out, nil
+	if orphan && (req.PreviousResponseID != "" || !initialUserPrompt(out)) {
+		return nil, false, fmt.Errorf(`an input item of type "function_call_output" requires "call_id"`)
+	}
+	return out, orphan, nil
 }
 
 // responsesContentPartJSON is one element of an input item's typed-part
@@ -384,7 +397,7 @@ func inputItemContent(raw json.RawMessage) (text string, parts []runtime.Content
 // 返回的 responsesToolset 还携带只有响应一侧才用得到的东西：哪些工具被声明成普通
 // function 之外的类型，以及哪些托管工具被略去。
 func (req responsesRequest) toRuntime() (runtime.ChatRequest, responsesToolset, error) {
-	messages, err := req.messages()
+	messages, ignoredOutput, err := req.messages()
 	if err != nil {
 		return runtime.ChatRequest{}, responsesToolset{}, err
 	}
@@ -413,6 +426,7 @@ func (req responsesRequest) toRuntime() (runtime.ChatRequest, responsesToolset, 
 	if err != nil {
 		return runtime.ChatRequest{}, responsesToolset{}, err
 	}
+	toolset.ignoredFunctionOutput = ignoredOutput
 	out.Tools = toolset.tools
 	choice, ok, err := responsesToolChoice(req.ToolChoice)
 	if err != nil {

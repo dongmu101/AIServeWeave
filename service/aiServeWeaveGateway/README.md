@@ -8,6 +8,12 @@ Codex 和 CC Switch 推荐将 API 请求地址填为 `https://<网关域名>/v1`
 
 如果客户端只填了网关根地址，Gateway 也接受 `POST /responses`。两个入口共用鉴权、限流、计费和请求日志，均支持普通响应与 SSE 流式响应，无需重定向。此别名仅适用于 Responses，获取模型列表仍使用 `GET /v1/models`。
 
+回传工具结果时，`function_call_output.call_id` 应与对应的 `function_call.call_id` 一致。客户端漏传、传空字符串或 `null` 时，两个入口按以下规则处理。
+
+- 同一组相邻的函数调用和结果中，若只有一个调用和一个结果尚未配对，Gateway 补用该调用的 ID。并行调用按已有 ID 配对，不按结果顺序猜测。
+- 首轮输入含非空用户消息，且没有助手消息、工具调用、已关联的工具结果或 `previous_response_id` 时，Gateway 忽略无 ID 的附加结果，在响应头返回 `X-Gateway-Ignored-Input-Items: function_call_output`。被忽略的内容不会发给模型。
+- 其余无法配对的情况仍返回 400。请保留原始 `call_id`，不要用结果项自身的 `id` 代替。
+
 ## 公开模型 ID 与响应头
 
 路由改写模型名后，Chat 的普通响应和流式分块使用请求的公开模型 ID。对 `claude_code_agent`，Gateway 还通过隧道向 Agent 传递客户端选中的公开 ID，供自我介绍和原生 Messages 使用。先升级 Gateway，再升级 Agent，无需修改 YAML。旧版 Agent 会忽略新增字段。

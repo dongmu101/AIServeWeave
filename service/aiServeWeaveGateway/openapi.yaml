@@ -2108,7 +2108,7 @@ components:
       properties:
         model: { type: string }
         input:
-          description: 单个字符串或输入项数组（每项含 role 与 content）
+          description: 字符串或输入项数组。缺少 `call_id` 的 `function_call_output` 仅在同组内能唯一配对时补齐。首轮有用户消息但无调用历史时，忽略无关联的结果，并通过 `X-Gateway-Ignored-Input-Items` 响应头标明。
         instructions: { type: string }
         max_output_tokens: { type: integer }
         temperature: { type: number }

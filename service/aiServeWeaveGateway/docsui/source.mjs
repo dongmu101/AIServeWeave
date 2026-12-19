@@ -369,7 +369,7 @@ export const SOURCES = [
   },
   {
     "id": "oas/components/schemas/ResponsesRequest/properties/input/description",
-    "source": "单个字符串或输入项数组（每项含 role 与 content）",
+    "source": "字符串或输入项数组。缺少 `call_id` 的 `function_call_output` 仅在同组内能唯一配对时补齐。首轮有用户消息但无调用历史时，忽略无关联的结果，并通过 `X-Gateway-Ignored-Input-Items` 响应头标明。",
     "kind": "oas",
     "pointer": "/components/schemas/ResponsesRequest/properties/input/description"
   },
@@ -1454,5 +1454,5 @@ export const SOURCES = [
   }
 ];
 
-export const SPEC_SHA256 = "bfdc7afa5a0258a23c1118c5190ad9a3a11dcdc9ed150d05fd6cd9ef08b3203a";
+export const SPEC_SHA256 = "aeeed629bb8e823184890dda2f9301baa0479e9b31443d66b32d496db1093d70";
 export const BUNDLE_SHA256 = "92b9842ad2dc4d85fd74bbd3d4ca85147777bba34751d0e6a45d52493c8d6219";

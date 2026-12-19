@@ -60,7 +60,7 @@
   "oas/components/schemas/ChatCompletionRequest/properties/stop/description": "单个字符串或字符串数组",
   "oas/components/schemas/ChatCompletionRequest/properties/tool_choice/description": "字符串（auto/none/required）或指名单个工具的对象",
   "oas/components/schemas/EmbeddingsRequest/properties/input/description": "单个字符串或字符串数组",
-  "oas/components/schemas/ResponsesRequest/properties/input/description": "单个字符串或输入项数组（每项含 role 与 content）",
+  "oas/components/schemas/ResponsesRequest/properties/input/description": "字符串或输入项数组。缺少 `call_id` 的 `function_call_output` 仅在同组内能唯一配对时补齐。首轮有用户消息但无调用历史时，忽略无关联的结果，并通过 `X-Gateway-Ignored-Input-Items` 响应头标明。",
   "oas/components/schemas/ResponsesRequest/properties/tool_choice/description": "字符串或指名单个工具的对象",
   "oas/components/schemas/ResponsesRequest/properties/previous_response_id/description": "续接已存储的会话；未配置控制面或无真实租户时 400，未知或不属于该租户的 id 为 400",
   "oas/components/schemas/ResponsesRequest/properties/store/description": "true 时存储本轮供后续 previous_response_id 续接；未配置控制面或无真实租户时 400",

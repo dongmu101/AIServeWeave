@@ -92,6 +92,9 @@ func (h *handlers) responses(w http.ResponseWriter, r *http.Request) {
 		writeOpenAIError(w, http.StatusForbidden, "permission_error", "content_policy_violation", moderationMessage)
 		return
 	}
+	if toolset.ignoredFunctionOutput {
+		w.Header().Set("X-Gateway-Ignored-Input-Items", "function_call_output")
+	}
 	if native {
 		h.nativeResponses(w, r, req, canonical, toolset, start, tenantID)
 		return

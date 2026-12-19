@@ -1,5 +1,9 @@
 # 项目状态
 
+## Responses 工具结果兼容（2026-12-19）
+
+Gateway 可处理首轮用户消息附带的无关联函数结果，并在同组调用可唯一配对时补齐缺失的 `call_id`。只需更新 Gateway。模拟节点测试和定向竞态测试通过，尚未部署到报障环境。见 [Gateway 说明](service/aiServeWeaveGateway/README.md#codex-与-responses-请求地址)。
+
 ## Codex 根地址兼容（2026-12-19）
 
 Gateway 支持 `POST /responses`，已将 API 请求地址填为域名根地址的 Codex 客户端可沿用原配置发消息。只需更新 Gateway。默认测试与定向竞态测试通过，尚未部署。见 [Gateway 接入说明](service/aiServeWeaveGateway/README.md#codex-与-responses-请求地址)。

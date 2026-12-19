@@ -116,7 +116,8 @@ type responsesToolset struct {
 	// isOptionalHostedTool.
 	//
 	// ignored 列出被接受但未转发的托管工具；见 isOptionalHostedTool。
-	ignored []string
+	ignored               []string
+	ignoredFunctionOutput bool
 }
 
 // chatToolName is the name a namespaced tool is exposed to the backend under.
@@ -555,6 +556,66 @@ func appendResponsesItem(out []runtime.ChatMessage, item responsesInputItem) ([]
 	// 其余任何类型（web_search_call 这类托管工具调用、compaction 项……）属于本 API 中
 	// 本端点并未实现的部分。指名拒绝，好过把其中一半翻译成一条意思已经变了的消息。
 	return nil, fmt.Errorf("input item type %q is not supported", item.Type)
+}
+
+// A new prompt may contain unlinked client output. Never turn it into user text
+// or discard a result from a conversation with assistant or tool history.
+// 首轮可忽略无关联的附加结果，不将其转成用户指令，也不丢弃对话历史中的工具结果。
+func initialUserPrompt(messages []runtime.ChatMessage) bool {
+	hasUser := false
+	for _, m := range messages {
+		switch m.Role {
+		case "user":
+			hasUser = hasUser || strings.TrimSpace(m.Content) != "" || len(m.ContentParts) > 0
+		case "system":
+		default:
+			return false
+		}
+	}
+	return hasUser
+}
+
+// Only infer a unique match in one adjacent group of calls and outputs.
+// Explicit results may arrive in any order. Item IDs are not call IDs.
+// 仅在相邻的一组调用和结果中唯一匹配。显式结果可以乱序，不能用项 ID 代替调用 ID。
+func missingFunctionCallID(items []responsesInputItem, index int) string {
+	start := index
+	for start > 0 && (items[start-1].Type == "function_call_output" || items[start-1].Type == "reasoning") {
+		start--
+	}
+	pending := make(map[string]bool)
+	for i := start - 1; i >= 0; i-- {
+		item := items[i]
+		if item.Type == "reasoning" {
+			continue
+		}
+		if item.Type != "function_call" {
+			break
+		}
+		if item.CallID == "" || pending[item.CallID] {
+			return ""
+		}
+		pending[item.CallID] = true
+	}
+	for i := start; i < len(items); i++ {
+		if i == index || items[i].Type == "reasoning" {
+			continue
+		}
+		if items[i].Type != "function_call_output" {
+			break
+		}
+		id := items[i].CallID
+		if !pending[id] {
+			return ""
+		}
+		delete(pending, id)
+	}
+	if len(pending) == 1 {
+		for id := range pending {
+			return id
+		}
+	}
+	return ""
 }
 
 // appendAssistantToolCall adds a tool call to out. Consecutive calls, and a

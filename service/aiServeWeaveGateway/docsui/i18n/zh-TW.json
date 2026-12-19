@@ -60,7 +60,7 @@
   "oas/components/schemas/ChatCompletionRequest/properties/stop/description": "單一字串或字串陣列",
   "oas/components/schemas/ChatCompletionRequest/properties/tool_choice/description": "字串（auto/none/required）或指定單一工具的物件",
   "oas/components/schemas/EmbeddingsRequest/properties/input/description": "單一字串或字串陣列",
-  "oas/components/schemas/ResponsesRequest/properties/input/description": "單一字串或輸入項目陣列（每項含 role 與 content）",
+  "oas/components/schemas/ResponsesRequest/properties/input/description": "字串或輸入項目陣列。`function_call_output` 缺少 `call_id` 時，僅在同組內能唯一配對時補上。首輪有使用者訊息但無呼叫歷史時，會忽略無關聯的結果，並以 `X-Gateway-Ignored-Input-Items` 回應標頭標示。",
   "oas/components/schemas/ResponsesRequest/properties/tool_choice/description": "字串或指定單一工具的物件",
   "oas/components/schemas/ResponsesRequest/properties/previous_response_id/description": "續接已儲存的工作階段；未設定控制面或無真實租戶時 400，未知或不屬於該租戶的 id 為 400",
   "oas/components/schemas/ResponsesRequest/properties/store/description": "true 時儲存本輪供後續 previous_response_id 續接；未設定控制面或無真實租戶時 400",
