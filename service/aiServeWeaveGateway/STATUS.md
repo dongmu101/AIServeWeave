@@ -1,5 +1,9 @@
 # aiserveweave-gateway
 
+## Responses 根路径别名（2026-12-19）
+
+Gateway 在观测和鉴权前将 `/responses` 统一为 `/v1/responses`，由现有 POST 路由处理。只需更新 Gateway，无需调整配置。Gateway 全包测试、httpapi 定向竞态测试及文档本地化测试通过。临时用例通过模拟节点验证两个入口的 JSON 与 SSE 回复、日志、指标和共享限流额度，并覆盖鉴权失败、余额不足和上下文取消。尚未部署或在生产环境用 CC Switch 验收。
+
 ## Claude Code Agent 用量（2026-12-17）
 
 Messages 会话亲和按会话稳定选择同优先级加权目标。原生请求可用首轮用户输入摘要回退，显式会话 ID 优先。Claude Code Agent 用量可带前缀诊断，升级前先更新控制面。见[配置和升级说明](../../docs/claude-agent-usage.md)。

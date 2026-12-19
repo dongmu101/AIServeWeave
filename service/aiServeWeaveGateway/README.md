@@ -2,6 +2,12 @@
 
 Messages 会话亲和按会话稳定选择同优先级加权目标。原生请求可用首轮用户输入摘要回退，显式会话 ID 优先。Claude Code Agent 用量可带前缀诊断，升级前先更新控制面。见[配置和升级说明](../../docs/claude-agent-usage.md)。
 
+## Codex 与 Responses 请求地址
+
+Codex 和 CC Switch 推荐将 API 请求地址填为 `https://<网关域名>/v1`。在 CC Switch 中选择「Responses（原生）」并关闭「完整 URL」，客户端会请求 `POST /v1/responses`。
+
+如果客户端只填了网关根地址，Gateway 也接受 `POST /responses`。两个入口共用鉴权、限流、计费和请求日志，均支持普通响应与 SSE 流式响应，无需重定向。此别名仅适用于 Responses，获取模型列表仍使用 `GET /v1/models`。
+
 ## 公开模型 ID 与响应头
 
 路由改写模型名后，Chat 的普通响应和流式分块使用请求的公开模型 ID。对 `claude_code_agent`，Gateway 还通过隧道向 Agent 传递客户端选中的公开 ID，供自我介绍和原生 Messages 使用。先升级 Gateway，再升级 Agent，无需修改 YAML。旧版 Agent 会忽略新增字段。

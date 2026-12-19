@@ -1,5 +1,9 @@
 # 项目状态
 
+## Codex 根地址兼容（2026-12-19）
+
+Gateway 支持 `POST /responses`，已将 API 请求地址填为域名根地址的 Codex 客户端可沿用原配置发消息。只需更新 Gateway。默认测试与定向竞态测试通过，尚未部署。见 [Gateway 接入说明](service/aiServeWeaveGateway/README.md#codex-与-responses-请求地址)。
+
 ## Claude Code Agent 长任务自主执行（2026-12-18）
 
 [长任务专项验收](docs/acceptance/claude-code-agent-long-task-2026-12-18/README.md)中，生产原生 Messages 在 38 轮内自主调用工具 37 次，完成 15 份合成配置迁移，保留并发更改且未重复写入。本机 Docker 配合模拟上游验证默认 12 回合限制和 64 回合完成。未验证生产 Docker 自主长任务或跨进程续跑。

@@ -116,6 +116,8 @@ paths:
       tags: [responses]
       summary: OpenAI 兼容的 Responses（边界处转换为 canonical chat 请求）
       description: |
+        基础地址不含 `/v1` 的客户端也可直接调用 `POST /responses`，支持普通响应和 SSE 流式响应。
+
         `store=true` 与 `previous_response_id` 仅在配置了控制面、且调用方认证到
         真实租户时生效（Claude CLI 模型同样适用），否则被拒绝（400）；
         `background=true` 始终被拒绝（400），本 Gateway 不做后台任务。内置工具（web_search 等）与非 function 类型的工具同样被拒绝。

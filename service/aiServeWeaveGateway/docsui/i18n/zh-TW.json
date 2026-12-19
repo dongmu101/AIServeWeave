@@ -17,7 +17,7 @@
   "oas/paths/~1v1~1embeddings/post/summary": "相容 OpenAI 的 Embeddings",
   "oas/paths/~1v1~1embeddings/post/responses/200/description": "向量清單",
   "oas/paths/~1v1~1responses/post/summary": "相容 OpenAI 的 Responses（在邊界轉換為 canonical chat 要求）",
-  "oas/paths/~1v1~1responses/post/description": "`store=true` 與 `previous_response_id` 僅在設定了控制面、且呼叫端驗證為真實租戶時生效（Claude CLI 模型同樣適用），否則遭拒絕（400）；`background=true` 一律遭拒絕（400），此 Gateway 不執行背景工作。內建工具（web_search 等）與非 function 類型工具亦遭拒絕。\n",
+  "oas/paths/~1v1~1responses/post/description": "基底網址不含 `/v1` 的用戶端也可直接呼叫 `POST /responses`，支援一般回應與 SSE 串流回應。\n\n`store=true` 與 `previous_response_id` 僅在設定了控制面、且呼叫端驗證為真實租戶時生效（Claude CLI 模型同樣適用），否則遭拒絕（400）；`background=true` 一律遭拒絕（400），此 Gateway 不執行背景工作。內建工具（web_search 等）與非 function 類型工具亦遭拒絕。\n",
   "oas/paths/~1v1~1responses/post/responses/200/description": "非串流：完整的 Response 物件。串流（stream=true）：`text/event-stream`。\n",
   "oas/paths/~1v1~1workflows~1{workflow_id}~1runs/post/summary": "提交一次工作流程執行",
   "oas/paths/~1v1~1workflows~1{workflow_id}~1runs/post/description": "要求本文僅攜帶模板已宣告的輸入值；圖本身來自伺服器註冊的模板，呼叫端無法傳入任意圖。\n\n模板未宣告檔案輸入（`type: file`）時使用 `application/json`，本文上限 1 MiB。宣告檔案輸入時（STATUS.md 的 P04）改用 `multipart/form-data`：`inputs` 表單欄位包含與 JSON 形式相同的要求本文，其餘欄位名稱對應已宣告的檔案輸入，值為檔案位元組；整體上限 200 MiB。位元組先由 Gateway 選中的節點接收，再寫入該節點本機 ComfyUI 的輸入目錄。因此含檔案的提交固定於單一候選節點，不跨節點重試：該節點分發失敗即整體失敗，不會切換節點重新上傳。\n\n部署開啟工作流程持久佇列（`-workflow-queue-max-wait`）時，JSON 提交會進入由所有 Gateway 副本共用的 Redis 佇列並立即傳回 202：`status=queued`、`durability=shared_queue`、`queue_position` 為全叢集名次。任一副本的 worker 都會在節點空閒時分派它，等待超過期限即以 `error_code=queue_timeout` 失敗。multipart 提交不進入佇列。\n",

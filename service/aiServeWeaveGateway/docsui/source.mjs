@@ -111,7 +111,7 @@ export const SOURCES = [
   },
   {
     "id": "oas/paths/~1v1~1responses/post/description",
-    "source": "`store=true` 与 `previous_response_id` 仅在配置了控制面、且调用方认证到\n真实租户时生效（Claude CLI 模型同样适用），否则被拒绝（400）；\n`background=true` 始终被拒绝（400），本 Gateway 不做后台任务。内置工具（web_search 等）与非 function 类型的工具同样被拒绝。\n",
+    "source": "基础地址不含 `/v1` 的客户端也可直接调用 `POST /responses`，支持普通响应和 SSE 流式响应。\n\n`store=true` 与 `previous_response_id` 仅在配置了控制面、且调用方认证到\n真实租户时生效（Claude CLI 模型同样适用），否则被拒绝（400）；\n`background=true` 始终被拒绝（400），本 Gateway 不做后台任务。内置工具（web_search 等）与非 function 类型的工具同样被拒绝。\n",
     "kind": "oas",
     "pointer": "/paths/~1v1~1responses/post/description"
   },
@@ -1454,5 +1454,5 @@ export const SOURCES = [
   }
 ];
 
-export const SPEC_SHA256 = "5bb1c0a05b3ebae6631b0f3df1fc134b2b3b1ecc51c7c3cb3f4260534f8312fd";
+export const SPEC_SHA256 = "bfdc7afa5a0258a23c1118c5190ad9a3a11dcdc9ed150d05fd6cd9ef08b3203a";
 export const BUNDLE_SHA256 = "92b9842ad2dc4d85fd74bbd3d4ca85147777bba34751d0e6a45d52493c8d6219";
