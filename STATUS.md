@@ -1,5 +1,9 @@
 # 项目状态
 
+## Codex 客户端源码读取（2026-12-20）
+
+[Agent](service/aiServeWeaveAgent/STATUS.md#codex-客户端源码读取2026-12-20) 已调整动态工具注册和终端调用提示。真实 CLI 客户端和 app-server 配合本机模拟上游验证了客户端读文件和结果回传。仅需更新 Agent，未部署到报障环境。
+
 ## Responses 缓存用量（2026-12-19）
 
 Gateway 已向 Responses 客户端返回[缓存读取明细](service/aiServeWeaveGateway/README.md#responses-缓存用量)。本地模拟节点和扩展随附的 Codex 客户端验证通过，仅需更新 Gateway，实际部署待验收。

@@ -33,11 +33,21 @@ Agent 仅在同一个 Codex 运行时内保留进程。客户端仍按原协议�
 
 ## 工作区工具选择
 
-读取、搜索代码时，Agent 提示模型优先使用客户端文件和终端工具，默认沿用客户端工作目录。需要界面交互或用户明确要求时仍可选择客户端 Computer Use。该偏好不强制工具选择，也不增加聊天的图片输入能力。
+读取、搜索代码时，Agent 提示模型优先使用客户端文件和终端工具，默认沿用客户端工作目录。Agent 在 `thread/start.dynamicTools` 中按函数注册工具，显式设置 `deferLoading: false`。当后端 Codex 将工具放在 `functions.exec` 内时，提示会说明如何通过 `tools.client_exec_command` 调用。需要界面交互或用户明确要求时仍可选择客户端 Computer Use。该偏好不强制工具选择，也不增加聊天的图片输入能力。
 
 - 客户端直接声明的 `exec_command` 在 app-server 中使用 `client_exec_command` 别名，避免同名工具被 CLI 隐藏。回调仍使用客户端原名。
-- 当 `functions__exec` 仅接收必填字符串 `input`，且工具说明明确声明了嵌套终端方法时，Agent 按声明提供 `client_exec_command` 或 `client_write_stdin`。已有工具和历史调用占用的名称不会被快捷入口覆盖。仅有用法示例或 `tool_choice=none` 时不提供快捷入口。
+- 当 `functions__exec` 仅接收必填字符串 `input`，且工具说明明确声明了嵌套终端方法时，Agent 按声明提供 `client_exec_command` 或 `client_write_stdin`。类型声明允许空格、换行和紧凑写法。已有工具和历史调用占用的名称不会被快捷入口覆盖。仅有用法示例或 `tool_choice=none` 时不提供快捷入口。
 - 快捷入口回调会转换为原来的 `functions__exec` 调用，参数作为 JSON 数据传入。命令执行、权限审批和工具结果都由客户端负责，Agent 不执行这些命令。其他代码模式工具仍可使用原入口。
+
+如果模型提示没有源码读取工具，按请求 ID 查看 Agent 的 `Codex round finished`。其中 `client_terminal` 只表示本次请求注册的终端入口，不能证明模型已调用工具，也不反映其他文件工具的可用性。
+
+| 值 | 含义 |
+|---|---|
+| `direct` | 客户端直接声明了 `exec_command`。 |
+| `code_mode` | 从客户端的 `functions.exec` 声明识别出终端并注册了快捷入口。 |
+| `none` | 没有注册上述入口。检查请求的 `tools`、`input` 中的 `additional_tools`、`tool_choice` 和客户端的 `features.shell_tool`。 |
+
+已有入口时，检查客户端是否收到工具调用、获准执行并回传结果。不要为此启用 Agent 宿主机的终端。
 
 ## Codex 客户端自动审核
 

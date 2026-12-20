@@ -262,7 +262,7 @@ func prepareChat(req runtime.ChatRequest) (chatInput, error) {
 		out.allowed[wire] = true
 		out.original[wire] = f.Name
 		if req.ToolChoice != "none" {
-			out.tools = append(out.tools, map[string]any{"name": wire, "description": f.Description, "inputSchema": schema})
+			out.tools = append(out.tools, dynamicFunction(wire, f.Description, schema))
 			if f.Name == codeModeExec {
 				codeMode = &req.Tools[i].Function
 			}

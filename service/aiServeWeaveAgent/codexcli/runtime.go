@@ -686,7 +686,7 @@ func (r *Runtime) ChatStream(parent context.Context, req runtime.ChatRequest) (r
 		logger := r.deps.Logger
 		mode, code, err := r.runChatRound(ctx, req, input, round, touch, s.send)
 		if logger != nil {
-			logger = logger.With("codex_reuse", mode)
+			logger = logger.With("codex_reuse", mode, "client_terminal", input.clientTerminal())
 			if err != nil {
 				logger = logger.With("cli_failure", chatFailureReason(err, code), "output_schema", len(input.schema) != 0)
 			}
