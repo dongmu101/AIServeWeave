@@ -39,6 +39,7 @@ import (
 	"strings"
 	"time"
 
+	"AIServeWeave/common/clienttools"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveGateway/internal/textparts"
 	"AIServeWeave/service/aiServeWeaveGateway/scheduler"
@@ -99,14 +100,7 @@ func toRuntimeTools(tools []anthropicToolJSON) []runtime.Tool {
 	}
 	out := make([]runtime.Tool, len(tools))
 	for i, t := range tools {
-		out[i] = runtime.Tool{
-			Type: "function",
-			Function: runtime.FunctionDefinition{
-				Name:        t.Name,
-				Description: t.Description,
-				Parameters:  t.InputSchema,
-			},
-		}
+		out[i] = clienttools.Function(t.Name, t.Description, t.InputSchema)
 	}
 	return out
 }

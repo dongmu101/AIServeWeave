@@ -3,8 +3,10 @@ package cliagent
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 
+	"AIServeWeave/common/clienttools"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
@@ -18,6 +20,7 @@ type antigravityOutput struct {
 	schema    json.RawMessage
 	tools     map[string]bool
 	allowText bool
+	workspace clienttools.Workspace
 }
 
 func prepareAntigravityOutput(req runtime.ChatRequest) (antigravityOutput, error) {
@@ -31,6 +34,19 @@ func prepareAntigravityOutput(req runtime.ChatRequest) (antigravityOutput, error
 	if choice != "" && choice != "none" {
 		if req.ResponseFormat != nil && req.ResponseFormat.Type != "text" {
 			return antigravityOutput{}, errUnsupported
+		}
+		// Shortcuts are optional. Never displace a client tool or make a
+		// previously valid request exceed the CLI's tool or byte limits.
+		// 快捷入口不得挤占调用方工具名额或导致原本合法的请求超过大小限制。
+		if choice == "auto" && len(req.Tools) < maxAntigravityTools {
+			workspace := clienttools.Analyze(req)
+			if n := len(workspace.Shortcuts); n > 0 && len(req.Tools)+n <= maxAntigravityTools {
+				out, err := antigravityToolOutput(choice, slices.Concat(req.Tools, workspace.Shortcuts))
+				if err != cliprocess.ErrRequestTooLarge {
+					out.workspace = workspace
+					return out, err
+				}
+			}
 		}
 		return antigravityToolOutput(choice, req.Tools)
 	}
@@ -60,16 +76,11 @@ func antigravityToolOutput(choice string, tools []runtime.Tool) (antigravityOutp
 	}
 	var forced string
 	if choice != "auto" && choice != "required" {
-		var named struct {
-			Type     string `json:"type"`
-			Function struct {
-				Name string `json:"name"`
-			} `json:"function"`
-		}
-		if json.Unmarshal([]byte(choice), &named) != nil || named.Type != "function" || named.Function.Name == "" {
+		var ok bool
+		forced, ok = clienttools.ParseNamedChoice(choice)
+		if !ok {
 			return antigravityOutput{}, ErrRequest
 		}
-		forced = named.Function.Name
 	}
 	out := antigravityOutput{tools: make(map[string]bool), allowText: choice == "auto"}
 	branches := make([]map[string]any, 0, len(tools)+1)
@@ -228,7 +239,7 @@ func (out antigravityOutput) reply(raw json.RawMessage) (runtime.ChatEvent, erro
 		Delta: runtime.ChatMessageDelta{ToolCalls: []runtime.ToolCallDelta{{
 			ID:       "call_" + randomHex(),
 			Type:     "function",
-			Function: runtime.FunctionCallDelta{Name: call.Name, Arguments: string(call.Arguments)},
+			Function: out.workspace.Restore(call.Name, call.Arguments),
 		}}},
 		FinishReason: "tool_calls",
 	}, nil

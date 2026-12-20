@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"AIServeWeave/common/clienttools"
 	"AIServeWeave/common/runtime"
 )
 
@@ -72,13 +73,6 @@ const (
 // localShellToolName 是 "local_shell" 工具暴露给后端时使用的 Chat 函数名。
 const localShellToolName = "local_shell"
 
-// customToolParameters is the JSON Schema a custom tool's freeform text input
-// is wrapped in, since a Chat function can only take a JSON object.
-//
-// customToolParameters 是自由文本输入被包进去的 JSON Schema，因为 Chat 的 function
-// 只能接收 JSON 对象。
-var customToolParameters = json.RawMessage(`{"type":"object","properties":{"input":{"type":"string","description":"The raw text input for this tool."}},"required":["input"],"additionalProperties":false}`)
-
 // localShellParameters is the JSON Schema of the local_shell function.
 //
 // localShellParameters 是 local_shell 函数的 JSON Schema。
@@ -105,12 +99,9 @@ type toolRef struct {
 // 调用渲染回正确项类型所需的 refs，以及被略去的托管工具。
 type responsesToolset struct {
 	tools []runtime.Tool
-	// refs holds an entry only for a tool that is not a plain top-level
-	// function, keyed by the name the backend sees. A name absent from refs is
-	// a plain function.
-	//
-	// refs 只为不是「普通顶层 function」的工具设条目，键是后端看到的名字。refs 里没有
-	// 的名字就是普通 function。
+	// Record plain functions too: a top-level name can collide with a
+	// flattened namespace or custom tool. Never let order select the callback.
+	// 普通函数也可能与展平后的名称冲突，不允许声明顺序决定回调类型。
 	refs map[string]toolRef
 	// ignored lists hosted tools that were accepted but not forwarded; see
 	// isOptionalHostedTool.
@@ -118,21 +109,6 @@ type responsesToolset struct {
 	// ignored 列出被接受但未转发的托管工具；见 isOptionalHostedTool。
 	ignored               []string
 	ignoredFunctionOutput bool
-}
-
-// chatToolName is the name a namespaced tool is exposed to the backend under.
-// Two namespaces may define tools with the same name, so the namespace is part
-// of the identity; trailing underscores are trimmed so a namespace that already
-// ends in "__" (as MCP tool namespaces do) is not doubled.
-//
-// chatToolName 是 namespace 内的工具暴露给后端时使用的名字。两个 namespace 可以定义
-// 同名工具，因此 namespace 属于标识的一部分；末尾的下划线会被裁掉，使本来就以 "__"
-// 结尾的 namespace（MCP 工具的 namespace 就是如此）不会被重复拼接。
-func chatToolName(namespace, name string) string {
-	if namespace == "" {
-		return name
-	}
-	return strings.TrimRight(namespace, "_") + "__" + name
 }
 
 // isOptionalHostedTool reports whether a hosted tool type is one an agent
@@ -176,51 +152,32 @@ func responsesTools(in []responsesTool) (responsesToolset, error) {
 //
 // add 转换声明在 namespace 之下的工具（顶层为 ""），并递归进入 namespace 工具。
 func (set *responsesToolset) add(namespace string, in []responsesTool) error {
-	remember := func(chatName string, ref toolRef) {
-		if set.refs == nil {
-			set.refs = map[string]toolRef{}
-		}
-		set.refs[chatName] = ref
-	}
 	for _, t := range in {
 		switch t.Type {
-		case "function":
-			chatName := chatToolName(namespace, t.Name)
-			if namespace != "" {
-				remember(chatName, toolRef{kind: toolKindFunction, namespace: namespace, name: t.Name})
+		case "function", "custom", "local_shell":
+			ref := toolRef{namespace: namespace, name: t.Name}
+			description, params := t.Description, t.Parameters
+			switch t.Type {
+			case "custom":
+				ref.kind = toolKindCustom
+				params = json.RawMessage(clienttools.CustomParameters)
+			case "local_shell":
+				ref = toolRef{kind: toolKindLocalShell, name: localShellToolName}
+				description = "Run a shell command on the user's machine and return its output."
+				params = localShellParameters
 			}
-			set.tools = append(set.tools, runtime.Tool{
-				Type: "function",
-				Function: runtime.FunctionDefinition{
-					Name:        chatName,
-					Description: t.Description,
-					Parameters:  t.Parameters,
-				},
-			})
-		case "custom":
-			if t.Name == "" {
-				return fmt.Errorf(`a "custom" tool requires "name"`)
+			if ref.name == "" {
+				return fmt.Errorf(`a %q tool requires "name"`, t.Type)
 			}
-			chatName := chatToolName(namespace, t.Name)
-			remember(chatName, toolRef{kind: toolKindCustom, namespace: namespace, name: t.Name})
-			set.tools = append(set.tools, runtime.Tool{
-				Type: "function",
-				Function: runtime.FunctionDefinition{
-					Name:        chatName,
-					Description: t.Description,
-					Parameters:  customToolParameters,
-				},
-			})
-		case "local_shell":
-			remember(localShellToolName, toolRef{kind: toolKindLocalShell, name: localShellToolName})
-			set.tools = append(set.tools, runtime.Tool{
-				Type: "function",
-				Function: runtime.FunctionDefinition{
-					Name:        localShellToolName,
-					Description: "Run a shell command on the user's machine and return its output.",
-					Parameters:  localShellParameters,
-				},
-			})
+			name := clienttools.QualifiedName(ref.namespace, ref.name)
+			if set.refs == nil {
+				set.refs = make(map[string]toolRef)
+			}
+			if prior, exists := set.refs[name]; exists && prior != ref {
+				return fmt.Errorf("tool declarations have conflicting types or namespaces for the same function name")
+			}
+			set.refs[name] = ref
+			set.tools = append(set.tools, clienttools.Function(name, description, params))
 		case "namespace":
 			if namespace != "" {
 				return fmt.Errorf("a namespace tool cannot be nested inside another namespace")
@@ -270,8 +227,9 @@ func responsesToolChoice(raw json.RawMessage) (string, bool, error) {
 		return s, true, nil
 	}
 	var obj struct {
-		Type string `json:"type"`
-		Name string `json:"name"`
+		Type      string `json:"type"`
+		Name      string `json:"name"`
+		Namespace string `json:"namespace"`
 	}
 	if err := json.Unmarshal(raw, &obj); err != nil {
 		return "", false, fmt.Errorf("tool_choice must be a string or an object")
@@ -281,20 +239,14 @@ func responsesToolChoice(raw json.RawMessage) (string, bool, error) {
 	case "function", "custom":
 	case "local_shell":
 		name = localShellToolName
+		obj.Namespace = ""
 	default:
 		return "", false, fmt.Errorf("tool_choice type %q is not supported by this gateway", obj.Type)
 	}
 	if name == "" {
 		return "", false, fmt.Errorf("tool_choice of type %q requires a name", obj.Type)
 	}
-	encoded, err := json.Marshal(map[string]any{
-		"type":     "function",
-		"function": map[string]string{"name": name},
-	})
-	if err != nil {
-		return "", false, err
-	}
-	return string(encoded), true, nil
+	return clienttools.NamedChoice(clienttools.QualifiedName(obj.Namespace, name)), true, nil
 }
 
 // -----------------------------------------------------------------------
@@ -329,7 +281,7 @@ func (set responsesToolset) callItem(itemID, callID, chatName, arguments, status
 	}
 	switch ref.kind {
 	case toolKindCustom:
-		input := customToolInput(arguments)
+		input := clienttools.UnwrapInput(arguments)
 		return responseOutputRaw{
 			Type: "custom_tool_call", ID: itemID, Status: status,
 			CallID: callID, Name: name, Namespace: ref.namespace, Input: &input,
@@ -380,24 +332,6 @@ func (set responsesToolset) itemPrefix(chatName string) string {
 // local_shell 的项携带的是由它们派生出的值，只有在它们完整之后才知道。
 func (set responsesToolset) wantsArgumentDeltas(chatName string) bool {
 	return set.refs[chatName].kind == toolKindFunction
-}
-
-// customToolInput extracts the freeform text a model put in a custom tool's
-// "input" argument. A model that ignored the schema and emitted something else
-// gets its raw arguments passed through, so the client's own parser reports
-// the malformed input back to it rather than this layer inventing a value.
-//
-// customToolInput 取出模型放进 custom 工具 "input" 参数里的自由文本。无视 schema、输出
-// 了别的东西的模型，其原始参数会被原样透传，由客户端自己的解析器把格式错误反馈给它，而
-// 不是由本层编造一个值。
-func customToolInput(arguments string) string {
-	var v struct {
-		Input *string `json:"input"`
-	}
-	if err := json.Unmarshal([]byte(arguments), &v); err == nil && v.Input != nil {
-		return *v.Input
-	}
-	return arguments
 }
 
 // localShellArgs is the argument object of the local_shell function.
@@ -497,17 +431,13 @@ func appendResponsesItem(out []runtime.ChatMessage, item responsesInputItem) ([]
 		if item.CallID == "" || item.Name == "" {
 			return nil, fmt.Errorf(`an input item of type "function_call" requires "call_id" and "name"`)
 		}
-		return appendAssistantToolCall(out, item.CallID, chatToolName(item.Namespace, item.Name), item.Arguments), nil
+		return appendAssistantToolCall(out, item.CallID, clienttools.QualifiedName(item.Namespace, item.Name), item.Arguments), nil
 
 	case "custom_tool_call":
 		if item.CallID == "" || item.Name == "" {
 			return nil, fmt.Errorf(`an input item of type "custom_tool_call" requires "call_id" and "name"`)
 		}
-		encoded, err := json.Marshal(map[string]string{"input": item.Input})
-		if err != nil {
-			return nil, err
-		}
-		return appendAssistantToolCall(out, item.CallID, chatToolName(item.Namespace, item.Name), string(encoded)), nil
+		return appendAssistantToolCall(out, item.CallID, clienttools.QualifiedName(item.Namespace, item.Name), clienttools.WrapInput(item.Input)), nil
 
 	case "local_shell_call":
 		callID := item.CallID

@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 
+	"AIServeWeave/common/clienttools"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/common/runtime/anthropic"
 	"AIServeWeave/common/runtime/openai"
@@ -39,11 +40,8 @@ func validateCallerTools(req runtime.ChatRequest) error {
 			return ErrRequest
 		}
 	default:
-		var choice struct {
-			Type     string
-			Function struct{ Name string }
-		}
-		if json.Unmarshal([]byte(req.ToolChoice), &choice) != nil || choice.Type != "function" || !names[choice.Function.Name] {
+		name, ok := clienttools.ParseNamedChoice(req.ToolChoice)
+		if !ok || !names[name] {
 			return ErrRequest
 		}
 	}

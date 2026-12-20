@@ -1,5 +1,9 @@
 # aiserveweave-gateway
 
+## 客户端工具兼容层（2026-12-20）
+
+[Responses](README.md#codex-与-responses-请求地址) 的工具声明、指定工具和历史调用共用命名空间规则，回调身份冲突时返回 400。默认测试通过。本机双 Gateway 与模拟 Antigravity 验证了 JSON、SSE 和跨实例结果续接。真实 Codex 客户端经本机隧道读取临时文件通过。本次改动尚未部署。
+
 ## Responses 缓存用量（2026-12-19）
 
 [Responses 缓存用量](README.md#responses-缓存用量) 已补齐普通响应和流式终态的 `input_tokens_details.cached_tokens`。模拟节点上报缓存读取后，本机 VS Code 扩展随附的 Codex 客户端从读到 0 恢复为上报值。只需升级 Gateway，未更改缓存策略和计费。尚未部署到报障环境。

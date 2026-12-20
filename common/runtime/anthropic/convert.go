@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"AIServeWeave/common/clienttools"
 	"AIServeWeave/common/pricing"
 	"AIServeWeave/common/runtime"
 )
@@ -303,16 +304,11 @@ func thinkingFor(req runtime.ChatRequest, maxTokens int) (*thinkingConfig, int) 
 // namedTool 从指名工具的选择中读取工具名；Gateway 各前门以 OpenAI 对象
 // {"type":"function","function":{"name":...}} 的形式传递它。
 func namedTool(choice string) (string, error) {
-	var obj struct {
-		Type     string `json:"type"`
-		Function struct {
-			Name string `json:"name"`
-		} `json:"function"`
-	}
-	if json.Unmarshal([]byte(choice), &obj) != nil || obj.Type != "function" || obj.Function.Name == "" {
+	name, ok := clienttools.ParseNamedChoice(choice)
+	if !ok {
 		return "", errRequest("tool_choice must be auto, none, required or a named function")
 	}
-	return obj.Function.Name, nil
+	return name, nil
 }
 
 // contentBlocks turns a message's text and content parts into blocks.

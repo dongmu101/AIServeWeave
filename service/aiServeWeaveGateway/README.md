@@ -10,6 +10,10 @@ Codex 和 CC Switch 推荐将 API 请求地址填为 `https://<网关域名>/v1`
 
 Codex Agent 支持[进程和会话复用](../aiServeWeaveAgent/codexcli/README.md#进程和会话复用)。Gateway 对有租户和密钥标识的已验证请求，将两者与显式会话头一起计算摘要，通过隧道传给 Codex 运行时。会话头按 `X-Session-Id`、`Session_id`、`Conversation_id` 的顺序读取，最长 512 字节。建议每个对话使用唯一且稳定的值。没有会话头时仅传身份摘要，用于工具续接隔离。`prompt_cache_key` 仍可用于路由亲和，不能单独用于复用已完成的线程。静态密钥或匿名模式仅支持一次性工具续接。升级无需修改客户端工具格式或数据库。
 
+Responses 合并 `tools` 和 `input` 中的 `additional_tools`，按[客户端工具兼容层](../../common/clienttools/README.md)的规则转换声明、指定工具和历史。使用 `tool_choice` 指定命名空间内的工具时，应同时传入 `namespace` 和 `name`。普通响应和流式响应都会按声明还原工具类型和原名。
+
+函数或自定义工具缺少名称、不同类型或命名空间的工具转换后重名时，Gateway 返回 HTTP 400。例如顶层 `functions__exec` 和 `functions` 命名空间下的 `exec` 会映射到同一个后端名称，客户端应只声明其中一个或改名。
+
 回传工具结果时，`function_call_output.call_id` 应与对应的 `function_call.call_id` 一致。客户端漏传、传空白字符串或 `null` 时，两个入口按以下规则处理。
 
 - 同一组相邻的函数调用和结果中，若只有一个调用和一个结果尚未配对，Gateway 补用该调用的 ID。并行调用按已有 ID 配对，不按结果顺序猜测。

@@ -40,6 +40,7 @@ import (
 	"strings"
 	"time"
 
+	"AIServeWeave/common/clienttools"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveGateway/scheduler"
 )
@@ -552,9 +553,7 @@ func geminiTools(tools []map[string]json.RawMessage) ([]runtime.Tool, error) {
 				if len(params) == 0 {
 					params = json.RawMessage(`{"type":"object","properties":{}}`)
 				}
-				out = append(out, runtime.Tool{Type: "function", Function: runtime.FunctionDefinition{
-					Name: d.Name, Description: d.Description, Parameters: params,
-				}})
+				out = append(out, clienttools.Function(d.Name, d.Description, params))
 			}
 		}
 	}
@@ -637,11 +636,7 @@ func (c *geminiToolConfig) applyTo(chat *runtime.ChatRequest) error {
 	case "ANY":
 		allowed := cfg.AllowedFunctionNames
 		if len(allowed) == 1 {
-			encoded, err := json.Marshal(map[string]any{"type": "function", "function": map[string]string{"name": allowed[0]}})
-			if err != nil {
-				return err
-			}
-			chat.ToolChoice = string(encoded)
+			chat.ToolChoice = clienttools.NamedChoice(allowed[0])
 			return nil
 		}
 		chat.ToolChoice = "required"

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"AIServeWeave/common/clienttools"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
@@ -64,7 +65,7 @@ func reservedToolName(name string) bool {
 func wireToolName(name string) string {
 	// app-server hides a dynamic exec_command even when its own shell is disabled.
 	if name == "exec_command" {
-		return clientExec
+		return clienttools.Terminal
 	}
 	if toolName.MatchString(name) && !reservedToolName(name) {
 		return name
@@ -133,23 +134,11 @@ func normalizeToolSchema(raw json.RawMessage) (json.RawMessage, bool) {
 	if t, ok := schema["type"]; ok && json.Unmarshal(t, &typ) != nil {
 		return nil, false
 	}
-	switch v := typ.(type) {
-	case nil:
-	case string:
-		if v != "object" {
-			return nil, false
-		}
-		return raw, true
-	case []any:
-		object := false
-		for _, item := range v {
-			object = object || item == "object"
-		}
-		if !object {
-			return nil, false
-		}
-	default:
+	if !clienttools.AllowsObject(typ) {
 		return nil, false
+	}
+	if typ == "object" {
+		return raw, true
 	}
 	schema["type"] = json.RawMessage(`"object"`)
 	out, err := json.Marshal(schema)
@@ -165,9 +154,9 @@ type chatInput struct {
 	allowed map[string]bool // registered (wire) names / 注册名（别名）
 	// original maps a wire name back to the client's tool name.
 	// original 把注册名映射回客户端的工具名。
-	original       map[string]string
-	codeModeFormat string // Fixed diagnostic category, never client text. / 固定诊断分类，不含客户端文本。
-	schema         json.RawMessage
+	original  map[string]string
+	workspace clienttools.Workspace
+	schema    json.RawMessage
 	// effort and summary are turn/start's reasoning overrides, empty to keep
 	// the CLI's defaults; Runtime.reasoningFor derives them.
 	// effort 与 summary 是 turn/start 的思考覆盖项，为空表示沿用 CLI 默认值；由
@@ -250,8 +239,7 @@ func prepareChat(req runtime.ChatRequest) (chatInput, error) {
 	if req.ToolChoice != "" && req.ToolChoice != "auto" && req.ToolChoice != "none" {
 		return out, errUnsupported
 	}
-	var codeMode *runtime.FunctionDefinition
-	for i, tool := range req.Tools {
+	for _, tool := range req.Tools {
 		f := tool.Function
 		wire := wireToolName(f.Name)
 		schema, ok := normalizeToolSchema(f.Parameters)
@@ -264,9 +252,6 @@ func prepareChat(req runtime.ChatRequest) (chatInput, error) {
 		out.original[wire] = f.Name
 		if req.ToolChoice != "none" {
 			out.tools = append(out.tools, dynamicFunction(wire, f.Description, schema))
-			if rank := codeModeRank(f.Name); rank > 0 && (codeMode == nil || rank > codeModeRank(codeMode.Name)) {
-				codeMode = &req.Tools[i].Function
-			}
 		}
 	}
 	if req.ToolChoice == "none" {
@@ -368,8 +353,12 @@ func prepareChat(req runtime.ChatRequest) (chatInput, error) {
 		return out, ErrConfig
 	}
 	out.historyBytes = len(data)
-	if codeMode != nil {
-		out.addClientTerminal(*codeMode, aliases)
+	out.workspace = clienttools.Analyze(req)
+	for _, shortcut := range out.workspace.Shortcuts {
+		f := shortcut.Function
+		out.tools = append(out.tools, dynamicFunction(f.Name, f.Description, f.Parameters))
+		out.allowed[f.Name] = true
+		out.original[f.Name] = out.workspace.Executor
 	}
 	schemas, err := json.Marshal(out.tools)
 	if err != nil {

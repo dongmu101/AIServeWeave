@@ -1,5 +1,9 @@
 # 项目状态
 
+## 客户端工具兼容层（2026-12-20）
+
+Gateway 和 Agent 共用[客户端工具兼容层](common/clienttools/README.md)。Codex 和 Antigravity 按客户端声明识别工作区工具，回调时保留原名。默认测试和本机真实 Codex 读文件验证通过。Antigravity 使用模拟 CLI 验证。完整功能需更新 Gateway 和 Agent，无需修改配置。本次改动尚未部署。
+
 ## Codex 客户端源码读取（2026-12-20）
 
 [Agent](service/aiServeWeaveAgent/STATUS.md#codex-客户端源码读取2026-12-20) 已兼容三种代码模式入口名。真实 Codex 客户端经本机 Gateway、Agent 和真实模型读取随机文件并回传成功。报障节点更新后，用户已确认 VS Code 扩展可读取项目文件和项目外的 macOS 系统版本文件。

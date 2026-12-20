@@ -253,6 +253,7 @@ OpenCode 与 Pi 透传所有 `*_API_KEY`。托管运行时的密钥写在 `agent
 
 - `response_format: json_object` 和 `json_schema` 使用 `agy --json-schema`。Schema 写入每回合隔离目录中权限为 `0600` 的文件。SSE 在 CLI 成功结束后一次性返回终态 `structured_output`，避免把中间文本当成 JSON。独立输出 Schema 可使用文档内引用。
 - 最多接收 64 个函数，每回合最多返回一个工具调用。支持 `auto`、`none`、`required` 和指定函数。Agent 用 JSON Schema 约束函数名和参数形状，检查终态打包结果后返回 `tool_calls`。调用方执行函数，并带完整历史和匹配的 `tool_call_id` 提交结果。下一回合仍使用新的 CLI 进程。
+- 省略工具选择或使用 `auto` 时，[客户端工具兼容层](../../../common/clienttools/README.md)按当前声明提供终端、标准输入或工具目录快捷入口。回调还原为客户端原名和参数格式。若加入快捷入口后超过 64 个函数或 1 MiB 的输出 Schema 限制，Agent 只使用原始声明。原始请求仍须满足上述限制。
 - 函数参数 Schema 嵌套在输出 Schema 中，暂不接受 `$ref` 和 `$dynamicRef`。当前回合可调用工具时，不支持同时指定独立的结构化输出。签名思考块以及图片、音频、文件输入仍会明确拒绝。
 - 隔离 CLI 自身的工具与以往一样。任何内建或 MCP 工具步骤都会中止回合。此方式使用调用方的工具权限，并通过 Gateway 的 Chat 兼容路径工作。
 

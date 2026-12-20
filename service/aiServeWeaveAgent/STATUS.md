@@ -1,5 +1,9 @@
 # 7x-agent
 
+## 客户端工具兼容层（2026-12-20）
+
+[Codex](codexcli/README.md#工作区工具选择) 和 [Antigravity](cliagent/README.md#antigravity-结构化输出与工具调用) 共享工作区工具识别、快捷入口和回调还原。默认测试和共享包竞态检查通过。本机原版 Codex 客户端经 Gateway、mTLS 和 Agent 调用真实模型，成功读回客户端随机文件。Antigravity 已验证模拟 CLI 的工具回传和超限回退，尚未使用真实 CLI 验收。本次改动尚未部署。
+
 ## Codex 客户端源码读取（2026-12-20）
 
 报障节点的诊断日志显示，部分请求使用了先前未识别的代码模式入口。Agent 现兼容 `functions__exec`、`functions.exec`、`exec`，回调保留原名。客户端提供 `ALL_TOOLS` 但没有明确声明终端时，可先查询客户端目录。见[终端入口和日志](codexcli/README.md#工作区工具选择)。仅需更新 Agent。

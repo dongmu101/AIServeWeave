@@ -36,17 +36,17 @@ Agent 仅在同一个 Codex 运行时内保留进程。客户端仍按原协议�
 读取、搜索代码时，Agent 提示模型优先使用客户端文件和终端工具，默认沿用客户端工作目录。Agent 在 `thread/start.dynamicTools` 中按函数注册工具，显式设置 `deferLoading: false`。当后端 Codex 将工具放在 `functions.exec` 内时，提示会说明如何通过 `tools.client_exec_command` 调用。需要界面交互或用户明确要求时仍可选择客户端 Computer Use。该偏好不强制工具选择，也不增加聊天的图片输入能力。
 
 - 客户端直接声明的 `exec_command` 在 app-server 中使用 `client_exec_command` 别名，避免同名工具被 CLI 隐藏。回调仍使用客户端原名。
-- Agent 依次识别 `functions__exec`、`functions.exec` 和 `exec`，多个入口同时存在时优先使用前者。入口必须仅接收必填字符串 `input`，单独的 `exec` 还需要 JavaScript 说明或终端方法的类型声明。
+- [客户端工具兼容层](../../../common/clienttools/README.md)优先选择明确声明命令执行的入口，其次是能查询 `ALL_TOOLS` 的入口，最后是仅声明标准输入的入口。能力相同时按 `functions__exec`、`functions.exec`、`exec` 排序。入口必须仅接收必填字符串 `input`，单独的 `exec` 还需要 JavaScript 说明或终端方法的类型声明。
 - 当工具说明明确声明了嵌套终端方法时，Agent 按声明提供 `client_exec_command` 或 `client_write_stdin`。类型声明允许空格、换行和紧凑写法。已有工具和历史调用占用的名称不会被快捷入口覆盖。仅有用法示例或 `tool_choice=none` 时不提供终端快捷入口。
 - 快捷入口回调会转换为客户端声明的原始入口名，参数作为 JSON 数据传入。命令执行、权限审批和工具结果都由客户端负责，Agent 不执行这些命令。其他代码模式工具仍可使用原入口。
-- 如果客户端的 `functions.exec` 说明列出了 `ALL_TOOLS`，但没有明确声明终端，Agent 可提供只读的 `client_workspace_tools`。模型通过它查询客户端目录中与文件读取、搜索、终端和 CodeGraph 相关的工具名。查询使用固定脚本，不插入模型参数，不执行命令。已有同名工具、历史名称冲突或禁用工具时保留原有边界。查询本身不授予权限。
+- 如果客户端的代码模式入口说明列出了 `ALL_TOOLS`，但没有明确声明终端，Agent 可提供只读的 `client_workspace_tools`。模型通过它查询客户端目录中与文件读取、搜索、终端和 CodeGraph 相关的工具名。查询使用固定脚本，不插入模型参数，不执行命令。已有同名工具、历史名称冲突或禁用工具时保留原有边界。查询本身不授予权限。
 
 如果模型提示没有源码读取工具，按请求 ID 查看 Agent 的 `Codex round finished`。其中 `client_terminal` 只表示本次请求注册的终端入口，不能证明模型已调用工具，也不反映其他文件工具的可用性。
 
 | 值 | 含义 |
 |---|---|
-| `direct` | 客户端直接声明了 `exec_command`。 |
-| `code_mode` | 从客户端的 `functions.exec` 声明识别出终端并注册了快捷入口。 |
+| `direct` | 客户端直接声明了 `exec_command`、`functions__exec_command` 或 `functions.exec_command`。 |
+| `code_mode` | 从客户端的代码模式入口识别出终端并注册了快捷入口。 |
 | `none` | 没有注册上述入口。检查请求的 `tools`、`input` 中的 `additional_tools`、`tool_choice` 和客户端的 `features.shell_tool`。 |
 
 `client_exec_form` 按入口优先级记录 `namespaced`（`functions__exec`）、`dotted`（`functions.exec`）、`bare`（`exec`）或 `absent`。同一条日志的 `client_code_mode` 记录以下注册情况，不能说明目录查询已经执行。
@@ -59,7 +59,7 @@ Agent 仅在同一个 Codex 运行时内保留进程。客户端仍按原协议�
 | `schema_mismatch` | 入口参数不符合单一必填字符串 `input` 的约定。 |
 | `unknown_exec` / `absent` | 无法确认单独的 `exec` 支持 JavaScript，或未识别到代码模式入口。 |
 
-`client_read_file`、`client_shell`、`client_codegraph` 分别标记直接声明的 `read_file`、`shell_command` 或 `local_shell`、以及 CodeGraph MCP 工具。这些字段不检查嵌套工具的实际执行结果。已有入口时，检查客户端是否收到工具调用、获准执行并回传结果。不要为此启用 Agent 宿主机的终端。
+`client_read_file` 标记直接声明的 `read_file` 或 `Read`。`client_shell` 标记 `shell_command`、`local_shell`、`Bash` 或 `PowerShell`。`client_codegraph` 标记 CodeGraph MCP 的 `codegraph_explore` 工具。这些字段不检查嵌套工具的实际执行结果。已有入口时，检查客户端是否收到工具调用、获准执行并回传结果。不要为此启用 Agent 宿主机的终端。
 
 ## Codex 客户端自动审核
 

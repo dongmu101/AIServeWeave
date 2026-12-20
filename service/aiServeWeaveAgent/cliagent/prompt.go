@@ -169,12 +169,14 @@ func buildPrompt(spec *cliSpec, req runtime.ChatRequest, turn antigravityOutput)
 			prompt += agentToolInstructions + " "
 		}
 		prompt += "Use the available workspace tools and skills when helpful. Include findings and any changes in your final answer. "
+	} else if turn.tools != nil {
+		prompt += "Do not use host tools, files, browsers or commands. Only the caller executes tools. "
 	} else {
 		prompt += "Do not use tools, read or write files, browse, or run commands. "
 	}
 	prompt += "The conversation so far is the JSON array below, in order, each element holding a role and its text. "
 	if turn.tools != nil {
-		prompt += "Only the caller executes tools. To request one of the declared functions, return a tool_call in the supplied output schema. " +
+		prompt += "To request one of the declared functions, return a tool_call in the supplied output schema. " +
 			"Use tool messages as results of earlier tool_calls, matched by tool_call_id. "
 	}
 	if agy {
