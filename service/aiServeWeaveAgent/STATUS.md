@@ -2,7 +2,9 @@
 
 ## Codex 客户端源码读取（2026-12-20）
 
-按 app-server 的函数格式显式注册动态工具，兼容客户端终端声明的空白变化，补充后端 Code Mode 调用提示和 [终端入口日志](codexcli/README.md#工作区工具选择)。仅需更新 Agent。使用 Codex 0.179.0-alpha.5.1 客户端和 app-server，经本机 Gateway、mTLS 和 Agent 完成随机文件读取及工具续接。账户、模型目录和推理响应使用本地模拟服务。未部署，真实模型自主选工具和公网 VS Code 会话待验收。
+报障节点的诊断日志显示，部分请求使用了先前未识别的代码模式入口。Agent 现兼容 `functions__exec`、`functions.exec`、`exec`，回调保留原名。客户端提供 `ALL_TOOLS` 但没有明确声明终端时，可先查询客户端目录。见[终端入口和日志](codexcli/README.md#工作区工具选择)。仅需更新 Agent。
+
+本机 Codex 客户端经 Gateway、mTLS 和 Agent 调用真实模型，读取客户端随机文件并续接成功。模拟先前回答无法读文件的历史时，真实模型在两种新增入口下均请求读取 README。单独的 `exec` 通过真实模型和本机隧道回传模拟文件结果。Codex 包竞态测试、Gateway 的 Codex 端到端测试和静态检查通过。报障节点已切换至修复版，隧道连接恢复，原 VS Code 扩展会话待验收。
 
 ## Codex CLI 进程和会话复用（2026-12-19）
 

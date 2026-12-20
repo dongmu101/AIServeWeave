@@ -165,8 +165,9 @@ type chatInput struct {
 	allowed map[string]bool // registered (wire) names / 注册名（别名）
 	// original maps a wire name back to the client's tool name.
 	// original 把注册名映射回客户端的工具名。
-	original map[string]string
-	schema   json.RawMessage
+	original       map[string]string
+	codeModeFormat string // Fixed diagnostic category, never client text. / 固定诊断分类，不含客户端文本。
+	schema         json.RawMessage
 	// effort and summary are turn/start's reasoning overrides, empty to keep
 	// the CLI's defaults; Runtime.reasoningFor derives them.
 	// effort 与 summary 是 turn/start 的思考覆盖项，为空表示沿用 CLI 默认值；由
@@ -263,7 +264,7 @@ func prepareChat(req runtime.ChatRequest) (chatInput, error) {
 		out.original[wire] = f.Name
 		if req.ToolChoice != "none" {
 			out.tools = append(out.tools, dynamicFunction(wire, f.Description, schema))
-			if f.Name == codeModeExec {
+			if rank := codeModeRank(f.Name); rank > 0 && (codeMode == nil || rank > codeModeRank(codeMode.Name)) {
 				codeMode = &req.Tools[i].Function
 			}
 		}

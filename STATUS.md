@@ -2,7 +2,7 @@
 
 ## Codex 客户端源码读取（2026-12-20）
 
-[Agent](service/aiServeWeaveAgent/STATUS.md#codex-客户端源码读取2026-12-20) 已调整动态工具注册和终端调用提示。真实 CLI 客户端和 app-server 配合本机模拟上游验证了客户端读文件和结果回传。仅需更新 Agent，未部署到报障环境。
+[Agent](service/aiServeWeaveAgent/STATUS.md#codex-客户端源码读取2026-12-20) 已兼容三种代码模式入口名。真实 Codex 客户端经本机 Gateway、Agent 和真实模型读取随机文件并回传成功。报障节点已更新，VS Code 原会话待验收。
 
 ## Responses 缓存用量（2026-12-19）
 
