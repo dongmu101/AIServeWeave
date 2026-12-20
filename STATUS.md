@@ -2,7 +2,7 @@
 
 ## Codex 客户端源码读取（2026-12-20）
 
-[Agent](service/aiServeWeaveAgent/STATUS.md#codex-客户端源码读取2026-12-20) 已兼容三种代码模式入口名。真实 Codex 客户端经本机 Gateway、Agent 和真实模型读取随机文件并回传成功。报障节点已更新，VS Code 原会话待验收。
+[Agent](service/aiServeWeaveAgent/STATUS.md#codex-客户端源码读取2026-12-20) 已兼容三种代码模式入口名。真实 Codex 客户端经本机 Gateway、Agent 和真实模型读取随机文件并回传成功。报障节点更新后，用户已确认 VS Code 扩展可读取项目文件和项目外的 macOS 系统版本文件。
 
 ## Responses 缓存用量（2026-12-19）
 

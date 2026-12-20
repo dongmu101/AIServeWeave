@@ -4,7 +4,9 @@
 
 报障节点的诊断日志显示，部分请求使用了先前未识别的代码模式入口。Agent 现兼容 `functions__exec`、`functions.exec`、`exec`，回调保留原名。客户端提供 `ALL_TOOLS` 但没有明确声明终端时，可先查询客户端目录。见[终端入口和日志](codexcli/README.md#工作区工具选择)。仅需更新 Agent。
 
-本机 Codex 客户端经 Gateway、mTLS 和 Agent 调用真实模型，读取客户端随机文件并续接成功。模拟先前回答无法读文件的历史时，真实模型在两种新增入口下均请求读取 README。单独的 `exec` 通过真实模型和本机隧道回传模拟文件结果。Codex 包竞态测试、Gateway 的 Codex 端到端测试和静态检查通过。报障节点已切换至修复版，隧道连接恢复，原 VS Code 扩展会话待验收。
+本机 Codex 客户端经 Gateway、mTLS 和 Agent 调用真实模型，读取客户端随机文件并续接成功。模拟先前回答无法读文件的历史时，真实模型在两种新增入口下均请求读取 README。单独的 `exec` 通过真实模型和本机隧道回传模拟文件结果。Codex 包竞态测试、Gateway 的 Codex 端到端测试和静态检查通过。
+
+报障节点切换至修复版后，用户已确认 VS Code 扩展可读取项目文件和项目外的 macOS 系统版本文件。复验期间 6 条回合日志均记录 `client_exec_form=bare`、`client_terminal=code_mode` 和 `client_code_mode=terminal`，其中 4 条为工具续接。此次验证覆盖以 `exec` 到达 Agent 的客户端读取请求，未验证写入权限。
 
 ## Codex CLI 进程和会话复用（2026-12-19）
 
