@@ -11,25 +11,27 @@ import (
 	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
 
-const maxAntigravityTools = 64
-
 // antigravityOutput describes the schema passed to agy and the set of
 // caller-executed functions it may ask for in its reply. The CLI's own tool
 // permissions are the same as for a text turn.
 type antigravityOutput struct {
 	schema    json.RawMessage
-	tools     map[string]bool
+	tools     *clienttools.Registry
 	allowText bool
 	workspace clienttools.Workspace
 }
 
 func prepareAntigravityOutput(req runtime.ChatRequest) (antigravityOutput, error) {
+	caps := clienttools.ForBackend(runtime.KindAntigravity)
 	choice := req.ToolChoice
 	if choice == "auto" && len(req.Tools) == 0 {
 		choice = "none"
 	}
 	if choice == "" && len(req.Tools) > 0 {
 		choice = "auto"
+	}
+	if !caps.SupportsChoice(choice) {
+		return antigravityOutput{}, ErrRequest
 	}
 	if choice != "" && choice != "none" {
 		if req.ResponseFormat != nil && req.ResponseFormat.Type != "text" {
@@ -38,9 +40,9 @@ func prepareAntigravityOutput(req runtime.ChatRequest) (antigravityOutput, error
 		// Shortcuts are optional. Never displace a client tool or make a
 		// previously valid request exceed the CLI's tool or byte limits.
 		// 快捷入口不得挤占调用方工具名额或导致原本合法的请求超过大小限制。
-		if choice == "auto" && len(req.Tools) < maxAntigravityTools {
-			workspace := clienttools.Analyze(req)
-			if n := len(workspace.Shortcuts); n > 0 && len(req.Tools)+n <= maxAntigravityTools {
+		if choice == "auto" && len(req.Tools) < caps.MaxFunctions {
+			workspace := caps.Workspace(req)
+			if len(workspace.Shortcuts) > 0 {
 				out, err := antigravityToolOutput(choice, slices.Concat(req.Tools, workspace.Shortcuts))
 				if err != cliprocess.ErrRequestTooLarge {
 					out.workspace = workspace
@@ -71,7 +73,7 @@ func prepareAntigravityOutput(req runtime.ChatRequest) (antigravityOutput, error
 }
 
 func antigravityToolOutput(choice string, tools []runtime.Tool) (antigravityOutput, error) {
-	if len(tools) == 0 || len(tools) > maxAntigravityTools {
+	if len(tools) == 0 || len(tools) > clienttools.ForBackend(runtime.KindAntigravity).MaxFunctions {
 		return antigravityOutput{}, ErrRequest
 	}
 	var forced string
@@ -82,7 +84,7 @@ func antigravityToolOutput(choice string, tools []runtime.Tool) (antigravityOutp
 			return antigravityOutput{}, ErrRequest
 		}
 	}
-	out := antigravityOutput{tools: make(map[string]bool), allowText: choice == "auto"}
+	out := antigravityOutput{tools: &clienttools.Registry{}, allowText: choice == "auto"}
 	branches := make([]map[string]any, 0, len(tools)+1)
 	if out.allowText {
 		branches = append(branches, antigravityObjectSchema(map[string]any{
@@ -113,7 +115,9 @@ func antigravityToolOutput(choice string, tools []runtime.Tool) (antigravityOutp
 		if err := validateAntigravitySchema(schema, false); err != nil {
 			return antigravityOutput{}, err
 		}
-		out.tools[f.Name] = true
+		if err := out.tools.Register(clienttools.Identity{Kind: tool.Type, Name: f.Name}, tool); err != nil {
+			return antigravityOutput{}, ErrRequest
+		}
 		call := antigravityObjectSchema(map[string]any{
 			"name":      map[string]any{"type": "string", "enum": []string{f.Name}},
 			"arguments": schema,
@@ -121,7 +125,7 @@ func antigravityToolOutput(choice string, tools []runtime.Tool) (antigravityOutp
 		call["description"] = f.Description
 		branches = append(branches, antigravityObjectSchema(map[string]any{"tool_call": call}, "tool_call"))
 	}
-	if len(out.tools) == 0 {
+	if len(out.tools.Tools()) == 0 {
 		return antigravityOutput{}, ErrRequest
 	}
 	var schema map[string]any
@@ -232,7 +236,10 @@ func (out antigravityOutput) reply(raw json.RawMessage) (runtime.ChatEvent, erro
 		Name      string          `json:"name"`
 		Arguments json.RawMessage `json:"arguments"`
 	}
-	if json.Unmarshal(envelope["tool_call"], &call) != nil || !out.tools[call.Name] || !isJSONObject(call.Arguments) {
+	if json.Unmarshal(envelope["tool_call"], &call) != nil || !isJSONObject(call.Arguments) {
+		return runtime.ChatEvent{}, ErrProtocol
+	}
+	if _, ok := out.tools.Lookup(call.Name); !ok {
 		return runtime.ChatEvent{}, ErrProtocol
 	}
 	return runtime.ChatEvent{

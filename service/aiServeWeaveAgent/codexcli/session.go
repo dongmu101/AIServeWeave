@@ -211,7 +211,7 @@ func (r *Runtime) serveSession(ctx context.Context, s *chatSession, req runtime.
 		expected = append(expected, map[string]any{"type": "message", "role": "assistant", "content": []any{map[string]string{"type": "output_text", "text": text.String()}}})
 	}
 	if call != nil {
-		expected = append(expected, map[string]any{"type": "function_call", "call_id": call.ID, "name": wireToolName(call.Function.Name), "arguments": call.Function.Arguments})
+		expected = append(expected, map[string]any{"type": "function_call", "call_id": call.ID, "name": in.wireName(call.Function.Name), "arguments": call.Function.Arguments})
 	}
 	p.round, p.phases, p.activity = nil, nil, nil
 	kept = r.parkSession(s, continuationKey(scope.Digest, req, in, expected), sessionIdle)

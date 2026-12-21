@@ -18,10 +18,11 @@ import (
 // functions here map between the two so the backend below still sees only its
 // own vocabulary.
 //
-// The three tool kinds a client can define are all reduced to a Chat function
+// The client-executed tool kinds are each reduced to a Chat function
 // tool on the way in and rebuilt into their own item type on the way out:
 //
 //   - "function"    passes through unchanged.
+//   - "tool_search" lets the caller load deferred tools in a later turn.
 //   - "custom"      (a freeform-text tool, e.g. Codex's apply_patch) becomes a
 //     function with one string parameter, "input".
 //   - "local_shell" becomes a function named "local_shell" with a command
@@ -40,10 +41,11 @@ import (
 // 而 Chat Completions 用的是 assistant 的 tool_calls 加 role 为 "tool" 的消息；这里的
 // 函数在两者之间互相映射，使下面的后端依旧只看到它自己的词汇。
 //
-// 客户端可以定义的三种工具，进来时都被还原成 Chat 的 function 工具，出去时再重建成各自
+// 客户端可执行的工具，进来时都被还原成 Chat 的 function 工具，出去时再重建成各自
 // 的项类型：
 //
 //   - "function"    原样透传。
+//   - "tool_search" 客户端执行搜索，Gateway 在后续请求合并已发现的声明。
 //   - "custom"      （自由文本工具，例如 Codex 的 apply_patch）变成只有一个字符串
 //     参数 "input" 的 function。
 //   - "local_shell" 变成名为 "local_shell"、带 command 数组的 function，返回时重建成
@@ -56,17 +58,6 @@ import (
 // 执行，这里没有任何东西能执行它们。唯独 web_search 被容忍，理由见
 // isOptionalHostedTool。
 
-// toolKind is which Responses tool type a tool was declared as.
-//
-// toolKind 是一个工具当初以哪种 Responses 工具类型声明。
-type toolKind int
-
-const (
-	toolKindFunction toolKind = iota
-	toolKindCustom
-	toolKindLocalShell
-)
-
 // localShellToolName is the Chat function name a "local_shell" tool is exposed
 // to the backend under.
 //
@@ -78,31 +69,16 @@ const localShellToolName = "local_shell"
 // localShellParameters 是 local_shell 函数的 JSON Schema。
 var localShellParameters = json.RawMessage(`{"type":"object","properties":{"command":{"type":"array","items":{"type":"string"},"description":"The command to execute, as an argv array."},"timeout_ms":{"type":"integer","description":"Optional timeout in milliseconds."},"working_directory":{"type":"string","description":"Optional working directory."}},"required":["command"]}`)
 
-// toolRef records how a backend-visible function name maps back to the tool a
-// Responses request declared: its kind, and for a tool declared inside a
-// namespace, the namespace and the tool's own name within it.
-//
-// toolRef 记录一个后端可见的函数名如何映射回 Responses 请求所声明的工具：它的类型；
-// 对声明在某个 namespace 之内的工具，还有 namespace 与工具在其中的本名。
-type toolRef struct {
-	kind      toolKind
-	namespace string
-	name      string
-}
-
-// responsesToolset is the outcome of translating a request's tool list: the
-// Chat function tools to hand the backend, the refs needed to render the
-// model's calls back as the right item type, and the hosted tools that were
-// left out.
-//
-// responsesToolset 是翻译请求工具列表的结果：交给后端的 Chat function 工具、把模型的
-// 调用渲染回正确项类型所需的 refs，以及被略去的托管工具。
+// responsesToolset retains protocol metadata only at the Gateway. Only
+// active functions and ordinary calls cross the tunnel.
+// 工具协议细节留在 Gateway。隧道只传已启用的普通函数及调用。
 type responsesToolset struct {
-	tools []runtime.Tool
-	// Record plain functions too: a top-level name can collide with a
-	// flattened namespace or custom tool. Never let order select the callback.
-	// 普通函数也可能与展平后的名称冲突，不允许声明顺序决定回调类型。
-	refs map[string]toolRef
+	registry      clienttools.Registry
+	tools         []runtime.Tool
+	searchName    string
+	deferred      map[string]bool
+	searchResults map[string]string
+	strict        bool
 	// ignored lists hosted tools that were accepted but not forwarded; see
 	// isOptionalHostedTool.
 	//
@@ -136,89 +112,18 @@ func isOptionalHostedTool(toolType string) bool {
 // ignoredToolsHeader 是列出被略去托管工具的响应头名称。
 const ignoredToolsHeader = "X-Gateway-Ignored-Tools"
 
-// responsesTools converts a request's tool list into Chat function tools.
-//
-// responsesTools 把请求的工具列表转换成 Chat 的 function 工具。
-func responsesTools(in []responsesTool) (responsesToolset, error) {
-	var set responsesToolset
-	if err := set.add("", in); err != nil {
-		return responsesToolset{}, err
-	}
-	return set, nil
-}
-
-// add converts tools declared under namespace ("" for the top level), recursing
-// into namespace tools.
-//
-// add 转换声明在 namespace 之下的工具（顶层为 ""），并递归进入 namespace 工具。
-func (set *responsesToolset) add(namespace string, in []responsesTool) error {
-	for _, t := range in {
-		switch t.Type {
-		case "function", "custom", "local_shell":
-			ref := toolRef{namespace: namespace, name: t.Name}
-			description, params := t.Description, t.Parameters
-			switch t.Type {
-			case "custom":
-				ref.kind = toolKindCustom
-				params = json.RawMessage(clienttools.CustomParameters)
-			case "local_shell":
-				ref = toolRef{kind: toolKindLocalShell, name: localShellToolName}
-				description = "Run a shell command on the user's machine and return its output."
-				params = localShellParameters
-			}
-			if ref.name == "" {
-				return fmt.Errorf(`a %q tool requires "name"`, t.Type)
-			}
-			name := clienttools.QualifiedName(ref.namespace, ref.name)
-			if set.refs == nil {
-				set.refs = make(map[string]toolRef)
-			}
-			if prior, exists := set.refs[name]; exists && prior != ref {
-				return fmt.Errorf("tool declarations have conflicting types or namespaces for the same function name")
-			}
-			set.refs[name] = ref
-			set.tools = append(set.tools, clienttools.Function(name, description, params))
-		case "namespace":
-			if namespace != "" {
-				return fmt.Errorf("a namespace tool cannot be nested inside another namespace")
-			}
-			if t.Name == "" {
-				return fmt.Errorf(`a "namespace" tool requires "name"`)
-			}
-			if err := set.add(t.Name, t.Tools); err != nil {
-				return err
-			}
-		default:
-			if isOptionalHostedTool(t.Type) {
-				set.ignored = append(set.ignored, t.Type)
-				continue
-			}
-			// Built-in tools (file_search, code_interpreter, mcp) are executed
-			// by OpenAI's own service. This Gateway forwards to a model and
-			// runs nothing, so accepting one would promise a capability that
-			// does not exist here.
-			//
-			// 内置工具（file_search、code_interpreter、mcp）由 OpenAI 自己的服务执行。
-			// 本 Gateway 只把请求转给模型、不运行任何东西，因此接受它等于承诺一项这里
-			// 并不存在的能力。
-			return fmt.Errorf("tool type %q is not supported by this gateway", t.Type)
-		}
-	}
-	return nil
-}
-
-// responsesToolChoice converts Responses' tool_choice into the string
+// choice converts Responses' tool_choice into the string
 // runtime.ChatRequest.ToolChoice carries. A bare string ("auto", "none",
 // "required") passes through; an object naming one tool is rewritten from the
 // Responses shape {"type":"function","name":"x"} to Chat's nested
 // {"type":"function","function":{"name":"x"}}, which is what a chat backend
 // reads.
 //
-// responsesToolChoice 把 Responses 的 tool_choice 转换成 runtime.ChatRequest.ToolChoice
+// choice 把 Responses 的 tool_choice 转换成 runtime.ChatRequest.ToolChoice
 // 所携带的字符串。裸字符串（"auto"、"none"、"required"）原样透传；指名某个工具的对象
 // 则从 Responses 的形状 {"type":"function","name":"x"} 改写成 Chat 的嵌套形状
 // {"type":"function","function":{"name":"x"}}，那才是聊天后端读得懂的。
-func responsesToolChoice(raw json.RawMessage) (string, bool, error) {
+func (set responsesToolset) choice(raw json.RawMessage) (string, bool, error) {
 	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		return "", false, nil
 	}
@@ -237,6 +142,11 @@ func responsesToolChoice(raw json.RawMessage) (string, bool, error) {
 	name := obj.Name
 	switch obj.Type {
 	case "function", "custom":
+	case "tool_search":
+		if id, active := set.registry.Lookup(set.searchName); !active || id.Kind != "tool_search" {
+			return "", false, fmt.Errorf("tool_choice requires a client tool_search declaration")
+		}
+		return clienttools.NamedChoice(set.searchName), true, nil
 	case "local_shell":
 		name = localShellToolName
 		obj.Namespace = ""
@@ -246,26 +156,19 @@ func responsesToolChoice(raw json.RawMessage) (string, bool, error) {
 	if name == "" {
 		return "", false, fmt.Errorf("tool_choice of type %q requires a name", obj.Type)
 	}
-	return clienttools.NamedChoice(clienttools.QualifiedName(obj.Namespace, name)), true, nil
+	wire := clienttools.QualifiedName(obj.Namespace, name)
+	if set.deferred[wire] {
+		return "", false, fmt.Errorf("tool_choice names a deferred tool that has not been loaded")
+	}
+	if ref, ok := set.registry.Lookup(wire); ok && (ref.Kind != obj.Type || ref.Namespace != obj.Namespace || ref.Name != name) {
+		return "", false, fmt.Errorf("tool_choice does not match the declared tool")
+	}
+	return clienttools.NamedChoice(wire), true, nil
 }
 
 // -----------------------------------------------------------------------
 // Output: Chat tool calls → Responses items
 // -----------------------------------------------------------------------
-
-// itemPrefix is the id prefix of the item a call of this kind is rendered as.
-//
-// itemPrefix 是这种类型的调用所渲染成的项所用的 id 前缀。
-func (k toolKind) itemPrefix() string {
-	switch k {
-	case toolKindCustom:
-		return "ctc"
-	case toolKindLocalShell:
-		return "lsh"
-	default:
-		return "fc"
-	}
-}
 
 // callItem renders one backend tool call as the Responses item its tool was
 // declared as. status is "in_progress" while a streamed call is still being
@@ -274,19 +177,28 @@ func (k toolKind) itemPrefix() string {
 // callItem 把后端的一次工具调用渲染成其工具当初声明的那种 Responses 项。status 在流式
 // 调用仍在拼装时为 "in_progress"，参数完整后为 "completed"。
 func (set responsesToolset) callItem(itemID, callID, chatName, arguments, status string) responseOutputRaw {
-	ref, known := set.refs[chatName]
+	ref, known := set.registry.Lookup(chatName)
 	name := chatName
 	if known {
-		name = ref.name
+		name = ref.Name
 	}
-	switch ref.kind {
-	case toolKindCustom:
+	switch ref.Kind {
+	case "tool_search":
+		args := &arguments
+		if status == "in_progress" {
+			arguments = "{}"
+		} else if !validSearchArgs(json.RawMessage(arguments)) || strings.TrimSpace(callID) == "" {
+			status = "incomplete"
+			args = nil
+		}
+		return responseOutputRaw{Type: "tool_search_call", ID: itemID, Status: status, CallID: callID, Execution: "client", Arguments: args}
+	case "custom":
 		input := clienttools.UnwrapInput(arguments)
 		return responseOutputRaw{
 			Type: "custom_tool_call", ID: itemID, Status: status,
-			CallID: callID, Name: name, Namespace: ref.namespace, Input: &input,
+			CallID: callID, Name: name, Namespace: ref.Namespace, Input: &input,
 		}
-	case toolKindLocalShell:
+	case "local_shell":
 		return responseOutputRaw{
 			Type: "local_shell_call", ID: itemID, Status: status,
 			CallID: callID, Action: localShellActionFor(arguments),
@@ -304,7 +216,7 @@ func (set responsesToolset) callItem(itemID, callID, chatName, arguments, status
 	}
 	return responseOutputRaw{
 		Type: "function_call", ID: itemID, Status: status,
-		CallID: callID, Name: name, Namespace: ref.namespace, Arguments: &arguments,
+		CallID: callID, Name: name, Namespace: ref.Namespace, Arguments: &arguments,
 	}
 }
 
@@ -312,10 +224,13 @@ func (set responsesToolset) callItem(itemID, callID, chatName, arguments, status
 //
 // itemPrefix 是对 chatName 的调用所渲染成的项所用的 id 前缀。
 func (set responsesToolset) itemPrefix(chatName string) string {
-	switch set.refs[chatName].kind {
-	case toolKindCustom:
+	ref, _ := set.registry.Lookup(chatName)
+	switch ref.Kind {
+	case "tool_search":
+		return "tsc"
+	case "custom":
 		return "ctc"
-	case toolKindLocalShell:
+	case "local_shell":
 		return "lsh"
 	default:
 		return "fc"
@@ -331,7 +246,8 @@ func (set responsesToolset) itemPrefix(chatName string) string {
 // 输出。只有普通 function 的 arguments 就是该项自己的 arguments；custom 工具或
 // local_shell 的项携带的是由它们派生出的值，只有在它们完整之后才知道。
 func (set responsesToolset) wantsArgumentDeltas(chatName string) bool {
-	return set.refs[chatName].kind == toolKindFunction
+	id, known := set.registry.Lookup(chatName)
+	return !known || id.Kind == "function"
 }
 
 // localShellArgs is the argument object of the local_shell function.
@@ -427,11 +343,18 @@ func appendResponsesItem(out []runtime.ChatMessage, item responsesInputItem) ([]
 		// 有意义。聊天后端没有地方接收它，因此不转发。
 		return out, nil
 
+	case "tool_search_call", "tool_search_output":
+		return appendSearchItem(out, item)
+
 	case "function_call":
 		if item.CallID == "" || item.Name == "" {
 			return nil, fmt.Errorf(`an input item of type "function_call" requires "call_id" and "name"`)
 		}
-		return appendAssistantToolCall(out, item.CallID, clienttools.QualifiedName(item.Namespace, item.Name), item.Arguments), nil
+		var arguments string
+		if len(item.Arguments) > 0 && json.Unmarshal(item.Arguments, &arguments) != nil {
+			return nil, fmt.Errorf("function_call arguments must be a string")
+		}
+		return appendAssistantToolCall(out, item.CallID, clienttools.QualifiedName(item.Namespace, item.Name), arguments), nil
 
 	case "custom_tool_call":
 		if item.CallID == "" || item.Name == "" {

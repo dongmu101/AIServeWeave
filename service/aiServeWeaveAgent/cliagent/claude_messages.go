@@ -23,25 +23,30 @@ func validateCallerTools(req runtime.ChatRequest) error {
 	if len(req.Messages) == 0 || len(req.Messages) > maxMessages {
 		return ErrRequest
 	}
-	names := map[string]bool{}
+	var names clienttools.Registry
 	for _, t := range req.Tools {
-		if t.Type != "function" || t.Function.Name == "" || names[t.Function.Name] {
+		if _, exists := names.Lookup(t.Function.Name); t.Type != "function" || t.Function.Name == "" || exists {
 			return errUnsupported
 		}
 		if len(t.Function.Parameters) > 0 && !isJSONObject(t.Function.Parameters) {
 			return ErrRequest
 		}
-		names[t.Function.Name] = true
+		if err := names.Register(clienttools.Identity{Kind: t.Type, Name: t.Function.Name}, t); err != nil {
+			return errUnsupported
+		}
+	}
+	if !clienttools.ForBackend(runtime.KindClaudeCodeAgent).SupportsChoice(req.ToolChoice) {
+		return ErrRequest
 	}
 	switch req.ToolChoice {
 	case "", "auto", "none":
 	case "required":
-		if len(names) == 0 {
+		if len(names.Tools()) == 0 {
 			return ErrRequest
 		}
 	default:
-		name, ok := clienttools.ParseNamedChoice(req.ToolChoice)
-		if !ok || !names[name] {
+		name, _ := clienttools.ParseNamedChoice(req.ToolChoice)
+		if _, ok := names.Lookup(name); !ok {
 			return ErrRequest
 		}
 	}

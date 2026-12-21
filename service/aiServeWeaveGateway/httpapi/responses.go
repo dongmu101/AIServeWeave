@@ -72,11 +72,14 @@ type responsesRequest struct {
 // responsesTool 是一个工具定义。Responses 把函数的字段平铺在工具本身上，而 Chat
 // Completions 把它们嵌在 "function" 之下。
 type responsesTool struct {
-	Type        string          `json:"type"`
-	Name        string          `json:"name,omitempty"`
-	Description string          `json:"description,omitempty"`
-	Parameters  json.RawMessage `json:"parameters,omitempty"`
-	Strict      *bool           `json:"strict,omitempty"`
+	Execution    string          `json:"execution,omitempty"`
+	DeferLoading bool            `json:"defer_loading,omitempty"`
+	Format       json.RawMessage `json:"format,omitempty"`
+	Type         string          `json:"type"`
+	Name         string          `json:"name,omitempty"`
+	Description  string          `json:"description,omitempty"`
+	Parameters   json.RawMessage `json:"parameters,omitempty"`
+	Strict       *bool           `json:"strict,omitempty"`
 	// Tools is set on a "namespace" tool, whose members are function tools.
 	//
 	// Tools 用于 "namespace" 工具，其成员是 function 工具。
@@ -147,9 +150,27 @@ type responseOutputRaw struct {
 	CallID    string         `json:"call_id,omitempty"`
 	Name      string         `json:"name,omitempty"`
 	Namespace string         `json:"namespace,omitempty"`
+	Execution string         `json:"execution,omitempty"`
 	Arguments *string        `json:"arguments,omitempty"`
 	Input     *string        `json:"input,omitempty"`
 	Action    map[string]any `json:"action,omitempty"`
+}
+
+// Function arguments are JSON strings. Responses client search requires
+// the same field as a JSON object in both SSE and non-streaming responses.
+func (item responseOutputRaw) MarshalJSON() ([]byte, error) {
+	type plain responseOutputRaw
+	if item.Type != searchCallType {
+		return json.Marshal(plain(item))
+	}
+	var args json.RawMessage
+	if item.Arguments != nil {
+		args = json.RawMessage(*item.Arguments)
+	}
+	return json.Marshal(struct {
+		plain
+		Arguments json.RawMessage `json:"arguments"`
+	}{plain(item), args})
 }
 
 // responseContentPart is one content part of an output item. Annotations is
@@ -217,7 +238,9 @@ type responsesInputItem struct {
 	CallID    string          `json:"call_id,omitempty"`
 	Name      string          `json:"name,omitempty"`
 	Namespace string          `json:"namespace,omitempty"`
-	Arguments string          `json:"arguments,omitempty"`
+	Arguments json.RawMessage `json:"arguments,omitempty"`
+	Execution string          `json:"execution,omitempty"`
+	Status    string          `json:"status,omitempty"`
 	Input     string          `json:"input,omitempty"`
 	Action    json.RawMessage `json:"action,omitempty"`
 	Output    json.RawMessage `json:"output,omitempty"`
@@ -228,7 +251,7 @@ type responsesInputItem struct {
 // prefixed by instructions when there are any. It reports skipped tool outputs.
 //
 // messages 把请求的 input 转换成消息列表，将 instructions 置前，并报告是否跳过工具结果。
-func (req responsesRequest) messages() ([]runtime.ChatMessage, bool, error) {
+func (req responsesRequest) messages(tools *[]responsesTool) ([]runtime.ChatMessage, bool, error) {
 	var out []runtime.ChatMessage
 	if req.Instructions != "" {
 		// Responses calls it "instructions" and puts it outside the input;
@@ -260,6 +283,9 @@ func (req responsesRequest) messages() ([]runtime.ChatMessage, bool, error) {
 	}
 	var unlinked, checkedUntil int
 	for i, item := range items {
+		if item.Type == "additional_tools" {
+			*tools = append(*tools, item.Tools...)
+		}
 		if item.Type == "function_call_output" && strings.TrimSpace(item.CallID) == "" {
 			item.CallID = ""
 			if i >= checkedUntil {
@@ -398,7 +424,12 @@ func inputItemContent(raw json.RawMessage) (text string, parts []runtime.Content
 // 返回的 responsesToolset 还携带只有响应一侧才用得到的东西：哪些工具被声明成普通
 // function 之外的类型，以及哪些托管工具被略去。
 func (req responsesRequest) toRuntime() (runtime.ChatRequest, responsesToolset, error) {
-	messages, ignoredOutput, err := req.messages()
+	return req.toRuntimeWithPrefix(nil)
+}
+
+func (req responsesRequest) toRuntimeWithPrefix(prefix []runtime.ChatMessage) (runtime.ChatRequest, responsesToolset, error) {
+	tools := append([]responsesTool(nil), req.Tools...)
+	messages, ignoredOutput, err := req.messages(&tools)
 	if err != nil {
 		return runtime.ChatRequest{}, responsesToolset{}, err
 	}
@@ -414,22 +445,13 @@ func (req responsesRequest) toRuntime() (runtime.ChatRequest, responsesToolset, 
 		MaxTokens:   req.MaxOutputTokens,
 		Reasoning:   reasoning,
 	}
-	tools := append([]responsesTool(nil), req.Tools...)
-	var items []responsesInputItem
-	if json.Unmarshal(req.Input, &items) == nil {
-		for _, item := range items {
-			if item.Type == "additional_tools" {
-				tools = append(tools, item.Tools...)
-			}
-		}
-	}
-	toolset, err := responsesTools(tools)
+	toolset, err := responsesTools(tools, prefix, messages)
 	if err != nil {
 		return runtime.ChatRequest{}, responsesToolset{}, err
 	}
 	toolset.ignoredFunctionOutput = ignoredOutput
 	out.Tools = toolset.tools
-	choice, ok, err := responsesToolChoice(req.ToolChoice)
+	choice, ok, err := toolset.choice(req.ToolChoice)
 	if err != nil {
 		return runtime.ChatRequest{}, responsesToolset{}, err
 	}

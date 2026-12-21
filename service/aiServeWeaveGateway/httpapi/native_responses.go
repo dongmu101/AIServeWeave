@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"AIServeWeave/common/clienttools"
 	"AIServeWeave/common/runtime"
 )
 
@@ -17,7 +18,7 @@ import (
 func (h *handlers) useNativeResponses(ctx context.Context, req responsesRequest) bool {
 	var items []responsesInputItem
 	_ = json.Unmarshal(req.Input, &items)
-	for i := len(items) - 1; i >= 0 && strings.HasSuffix(items[i].Type, "_call_output"); i-- {
+	for i := len(items) - 1; i >= 0 && (strings.HasSuffix(items[i].Type, "_call_output") || items[i].Type == searchOutputType); i-- {
 		if strings.HasPrefix(items[i].CallID, "toolu_aisw_") || strings.HasPrefix(items[i].CallID, antigravityToolIDPrefix) {
 			return true
 		}
@@ -35,14 +36,25 @@ func (h *handlers) useNativeResponses(ctx context.Context, req responsesRequest)
 // previous_response_id 在转换前用已存储的轮次重建完整输入，Agent 因此校验的是与客户端
 // 重发全部历史相同的内容；store:true 持久化本轮自己的输入与回复。instructions 只属于本次
 // 请求：置于重建输入的最前且不存储，与 OpenAI 一致，上一轮响应的 instructions 不会被沿用。
-func (h *handlers) nativeResponses(w http.ResponseWriter, r *http.Request, req responsesRequest, canonical runtime.ChatRequest, toolset responsesToolset, start time.Time, tenantID string) {
+func (h *handlers) nativeResponses(w http.ResponseWriter, r *http.Request, req responsesRequest, canonical runtime.ChatRequest, toolset responsesToolset, start time.Time, tenantID string, prefix []runtime.ChatMessage) {
+	// A native CLI with fixed session tools cannot load a search result
+	// into a pending turn. Fail before the client starts that loop.
+	if toolset.searchName != "" {
+		for _, candidate := range h.sched.MessagesCandidates(r.Context(), req.Model) {
+			if clienttools.ForBackend(candidate.Kind).FixedSessionTools {
+				writeOpenAIError(w, 400, "invalid_request_error", "unsupported_parameter", "client tool_search needs a model route that supports changing tools between calls")
+				return
+			}
+		}
+	}
 	own := canonical.Messages
 	var instructions []runtime.ChatMessage
 	if req.Instructions != "" {
 		instructions, own = own[:1], own[1:]
 	}
-	canonical.Messages = own
-	if !h.prependResponsePrefix(w, r, req.PreviousResponseID, tenantID, &canonical) {
+	canonical.Messages = append(prefix, own...)
+	if toolset.strict {
+		writeOpenAIError(w, 400, "invalid_request_error", "unsupported_parameter", "Claude CLI Responses supports only strict=false tools; strict schema enforcement is unavailable")
 		return
 	}
 	canonical.Messages = append(instructions, canonical.Messages...)
@@ -63,7 +75,7 @@ func (h *handlers) nativeResponses(w http.ResponseWriter, r *http.Request, req r
 	output := &nativeResponsesOutput{w: w, obj: req.render(responseID, req.Model, h.clock.Now()), toolset: toolset}
 	if req.Store != nil && *req.Store {
 		output.persist = func(reply runtime.ChatMessage) {
-			h.persistResponseTurn(responseID, tenantID, req.PreviousResponseID, req.Model, own, reply)
+			h.persistResponseTurn(responseID, tenantID, req.PreviousResponseID, req.Model, own, reply, toolset)
 		}
 	}
 	h.nativeMessagesOutput(w, r, native, document, start, output, false, nil)
@@ -274,6 +286,10 @@ func (o *nativeResponsesOutput) finish(response map[string]any, content []anthro
 			return
 		}
 		obj.Output = o.items.finish()
+		if obj.brokenSearch() {
+			o.fail(502, "api_error", "invalid_tool_search", searchFailureMessage)
+			return
+		}
 		// A truncated answer must not read as a finished agent turn.
 		// 被截断的答案不能被当成一个完成的 agent 回合。
 		terminal := "response.completed"
@@ -300,6 +316,10 @@ func (o *nativeResponsesOutput) finish(response map[string]any, content []anthro
 		}
 	}
 	obj.Output = outputItemsFor(message, o.toolset, reasoningTextFormat)
+	if obj.brokenSearch() {
+		o.fail(502, "api_error", "invalid_tool_search", searchFailureMessage)
+		return
+	}
 	if o.persist != nil {
 		o.persist(message)
 	}

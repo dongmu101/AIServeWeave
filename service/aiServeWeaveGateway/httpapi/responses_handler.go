@@ -84,7 +84,11 @@ func (h *handlers) responses(w http.ResponseWriter, r *http.Request) {
 		writeOpenAIError(w, http.StatusRequestEntityTooLarge, "invalid_request_error", "request_too_large", "Claude CLI Responses request size limit exceeded")
 		return
 	}
-	canonical, toolset, err := req.toRuntime()
+	prefix, ok := h.responsePrefix(w, r, req.PreviousResponseID, tenantID)
+	if !ok {
+		return
+	}
+	canonical, toolset, err := req.toRuntimeWithPrefix(prefix)
 	if err != nil {
 		if missing, ok := err.(*missingOutputIDError); ok {
 			noteRequestErrorDetail(r.Context(), missing.detail)
@@ -100,7 +104,7 @@ func (h *handlers) responses(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Gateway-Ignored-Input-Items", "function_call_output")
 	}
 	if native {
-		h.nativeResponses(w, r, req, canonical, toolset, start, tenantID)
+		h.nativeResponses(w, r, req, canonical, toolset, start, tenantID, prefix)
 		return
 	}
 	if len(toolset.ignored) > 0 {
@@ -117,9 +121,7 @@ func (h *handlers) responses(w http.ResponseWriter, r *http.Request) {
 	// 累积的完整历史再存一遍。见控制面一侧 model.ResponseTurn 的文档注释。
 	ownMessages := canonical.Messages
 
-	if !h.prependResponsePrefix(w, r, req.PreviousResponseID, tenantID, &canonical) {
-		return
-	}
+	canonical.Messages = append(prefix, canonical.Messages...)
 
 	responseID := newResponseID()
 	if req.Stream {
@@ -129,17 +131,10 @@ func (h *handlers) responses(w http.ResponseWriter, r *http.Request) {
 	h.responsesOnce(w, r, req, canonical, toolset, start, responseID, tenantID, ownMessages)
 }
 
-// prependResponsePrefix prepends the stored conversation previous_response_id
-// names, if any, to canonical's messages. On failure it has already answered
-// the caller and returns false: 400 for an id unknown to this tenant, 503 when
-// the conversation could not be loaded.
-//
-// prependResponsePrefix 把 previous_response_id（如有）所指的已存储会话拼到
-// canonical 消息之前。失败时已经答复调用方并返回 false：该租户下未知的 id 答
-// 400，会话无法加载时答 503。
-func (h *handlers) prependResponsePrefix(w http.ResponseWriter, r *http.Request, previousResponseID, tenantID string, canonical *runtime.ChatRequest) bool {
+// Load tenant-scoped history before pairing client tool search results.
+func (h *handlers) responsePrefix(w http.ResponseWriter, r *http.Request, previousResponseID, tenantID string) ([]runtime.ChatMessage, bool) {
 	if previousResponseID == "" {
-		return true
+		return nil, true
 	}
 	prefix, err := h.loadResponsePrefix(r.Context(), tenantID, previousResponseID)
 	if err != nil {
@@ -149,10 +144,9 @@ func (h *handlers) prependResponsePrefix(w http.ResponseWriter, r *http.Request,
 			h.logger.Error("failed to load a response's previous turns", slog.Any("error", err))
 			writeOpenAIError(w, http.StatusServiceUnavailable, "api_error", "server_error", "could not load the referenced conversation")
 		}
-		return false
+		return nil, false
 	}
-	canonical.Messages = append(prefix, canonical.Messages...)
-	return true
+	return prefix, true
 }
 
 // responsesOnce serves a non-streaming response.
@@ -172,9 +166,14 @@ func (h *handlers) responsesOnce(w http.ResponseWriter, r *http.Request, req res
 	body.Status, body.IncompleteDetails = statusFor(resp.FinishReason)
 	body.Output = outputItemsFor(resp.Message, toolset, reasoningFormatFor(candidate.Kind))
 	body.Usage = usageFor(resp.Usage)
+	if body.brokenSearch() {
+		h.recordUsageOn(r.Context(), candidate, resp.Usage, time.Since(start), UsageEndpointResponses, resp.Model)
+		writeOpenAIError(w, 502, "api_error", "invalid_tool_search", searchFailureMessage)
+		return
+	}
 
 	if req.Store != nil && *req.Store {
-		h.persistResponseTurn(responseID, tenantID, req.PreviousResponseID, body.Model, ownMessages, resp.Message)
+		h.persistResponseTurn(responseID, tenantID, req.PreviousResponseID, body.Model, ownMessages, resp.Message, toolset)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -194,16 +193,18 @@ func (h *handlers) responsesOnce(w http.ResponseWriter, r *http.Request, req res
 // 包装，只做 responsesOnce 与 responsesStream 都需要的那一点组装：把
 // assistant 消息追加到这一轮自己的输入之后，再把整体作为不透明 JSON 交给
 // 持久化器。
-func (h *handlers) persistResponseTurn(responseID, tenantID, previousResponseID, model string, ownMessages []runtime.ChatMessage, assistant runtime.ChatMessage) {
+func (h *handlers) persistResponseTurn(responseID, tenantID, previousResponseID, model string, ownMessages []runtime.ChatMessage, assistant runtime.ChatMessage, tools responsesToolset) {
 	turn := make([]runtime.ChatMessage, 0, len(ownMessages)+1)
-	turn = append(turn, ownMessages...)
+	for _, m := range ownMessages {
+		turn = append(turn, tools.storedMessage(m))
+	}
 	// A replayed turn is sent to the backend without its reasoning anyway,
 	// so storing it would only keep a copy of the model's chain of thought
 	// that nothing reads.
 	//
 	// 回放的轮次本来就不带思考发给后端，存下它只会多留一份没人读的思考链副本。
 	assistant.ReasoningContent, assistant.ReasoningBlocks = "", nil
-	turn = append(turn, assistant)
+	turn = append(turn, tools.storedMessage(assistant))
 	encoded, err := json.Marshal(turn)
 	if err != nil {
 		h.logger.Error("failed to encode a response turn for persistence", slog.Any("error", err))
@@ -408,6 +409,14 @@ func (h *handlers) responsesStream(w http.ResponseWriter, r *http.Request, req r
 	obj.Output = items.finish()
 	obj.Status, obj.IncompleteDetails = statusFor(finishReason)
 	obj.Usage = usageFor(usage)
+	if obj.brokenSearch() {
+		observedStream(w).end(streamUpstreamError)
+		obj.Status = "failed"
+		obj.Error = &responsesError{Code: "invalid_tool_search", Message: searchFailureMessage}
+		em.event("response.failed", map[string]any{"response": obj})
+		h.recordUsageOn(r.Context(), candidate, usage, time.Since(start), UsageEndpointResponses, obj.Model)
+		return
+	}
 	// A truncated answer is announced as response.incomplete rather than
 	// response.completed: an agent client such as Codex stops on it instead of
 	// treating half a tool call as a finished turn.
@@ -428,7 +437,7 @@ func (h *handlers) responsesStream(w http.ResponseWriter, r *http.Request, req r
 	//
 	// 只有流产出了东西——文本或工具调用——时，一条 assistant 回复才值得持久化。
 	if reply, produced := items.assistantMessage(); produced && req.Store != nil && *req.Store {
-		h.persistResponseTurn(responseID, tenantID, req.PreviousResponseID, obj.Model, ownMessages, reply)
+		h.persistResponseTurn(responseID, tenantID, req.PreviousResponseID, obj.Model, ownMessages, reply, toolset)
 	}
 }
 

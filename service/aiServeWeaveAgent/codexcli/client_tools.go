@@ -32,11 +32,11 @@ func (in chatInput) workspaceGuidance() string {
 	if in.workspace.TerminalKind != "none" {
 		command := clienttools.Terminal
 		if in.workspace.DirectExec != "" {
-			command = wireToolName(in.workspace.DirectExec)
+			command = in.wireName(in.workspace.DirectExec)
 		}
 		guidance += " To read or search the caller's source files, use " + command + " with cmd. If exposed inside functions.exec, use text(await tools." + command + "({cmd: \"pwd\"})) with the desired command. Otherwise call " + command + " as a function. Omit workdir to use the caller's current project. Do not inspect editor windows to discover its path."
 	} else if in.workspace.CodeMode == "catalog" {
-		guidance += " Before concluding that the caller has no file or terminal tools, check client_workspace_tools once. In functions.exec use text(await tools.client_workspace_tools({})). This checks the caller's catalog, not the server's. Use only returned names via " + wireToolName(in.workspace.Executor) + " with JavaScript in its input string. An empty result does not grant shell access."
+		guidance += " Before concluding that the caller has no file or terminal tools, check client_workspace_tools once. In functions.exec use text(await tools.client_workspace_tools({})). This checks the caller's catalog, not the server's. Use only returned names via " + in.wireName(in.workspace.Executor) + " with JavaScript in its input string. An empty result does not grant shell access."
 	}
 	return guidance
 }

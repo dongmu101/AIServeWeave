@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"AIServeWeave/common/clienttools"
 	"AIServeWeave/common/runtime"
 )
 
@@ -123,6 +124,7 @@ func (req chatCompletionRequest) toNativeMessages() (anthropicMessagesRequest, e
 	if len(req.ToolChoice) > 0 && string(req.ToolChoice) != `"auto"` {
 		return out, errors.New("Claude CLI Chat supports only automatic tool choice")
 	}
+	var registry clienttools.Registry
 	for _, tool := range req.Tools {
 		if tool.Type != "function" {
 			return out, errors.New("Claude CLI Chat supports only function tools")
@@ -131,7 +133,13 @@ func (req chatCompletionRequest) toNativeMessages() (anthropicMessagesRequest, e
 		if len(schema) == 0 {
 			schema = json.RawMessage(`{"type":"object","properties":{}}`)
 		}
-		out.Tools = append(out.Tools, anthropicToolJSON{Name: tool.Function.Name, Description: tool.Function.Description, InputSchema: schema})
+		name := tool.Function.Name
+		if err := registry.Register(clienttools.Identity{Kind: tool.Type, Name: name}, clienttools.Function(name, tool.Function.Description, schema)); err != nil {
+			return out, err
+		}
+	}
+	for _, tool := range registry.Tools() {
+		out.Tools = append(out.Tools, anthropicToolJSON{Name: tool.Function.Name, Description: tool.Function.Description, InputSchema: tool.Function.Parameters})
 	}
 	var system []string
 	var history []chatMessageJSON

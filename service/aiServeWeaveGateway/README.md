@@ -12,7 +12,11 @@ Codex Agent 支持[进程和会话复用](../aiServeWeaveAgent/codexcli/README.m
 
 Responses 合并 `tools` 和 `input` 中的 `additional_tools`，按[客户端工具兼容层](../../common/clienttools/README.md)的规则转换声明、指定工具和历史。使用 `tool_choice` 指定命名空间内的工具时，应同时传入 `namespace` 和 `name`。普通响应和流式响应都会按声明还原工具类型和原名。
 
-函数或自定义工具缺少名称、不同类型或命名空间的工具转换后重名时，Gateway 返回 HTTP 400。例如顶层 `functions__exec` 和 `functions` 命名空间下的 `exec` 会映射到同一个后端名称，客户端应只声明其中一个或改名。
+工具声明完全相同时只注册一次。函数或自定义工具缺少名称、同名声明存在不同定义、不同类型或命名空间的工具转换后重名时，Gateway 返回 HTTP 400。例如顶层 `functions__exec` 和 `functions` 命名空间下的 `exec` 会映射到同一个后端名称，客户端应只声明其中一个或改名。
+
+支持 [Responses 客户端工具搜索](../../common/clienttools/README.md#客户端工具搜索)。声明 `type=tool_search` 和 `execution=client` 后，Gateway 隐藏未加载的 `defer_loading` 工具。客户端收到 `tool_search_call` 后，用相同 `call_id` 返回 `tool_search_output` 和工具定义。搜索调用的参数是 JSON 对象。普通响应和 SSE 的完成项形状相同。搜索结果可随完整历史或 `previous_response_id` 续接。
+
+Gateway 不提供服务端托管搜索。原生 Messages 候选中包含工具集合固定的 `kind: claude` 时，动态搜索请求返回 400。后端返回无效搜索参数时，普通请求返回 502，流式请求发送 `response.failed`，本轮不写入持久历史。
 
 回传工具结果时，`function_call_output.call_id` 应与对应的 `function_call.call_id` 一致。客户端漏传、传空白字符串或 `null` 时，两个入口按以下规则处理。
 

@@ -1,5 +1,9 @@
 # 项目状态
 
+## 客户端工具注册与动态发现（2026-12-21）
+
+[客户端工具兼容层](common/clienttools/README.md) 支持声明去重、双向别名、后端能力与终端参数适配。Responses 支持客户端执行的 Tool Search。本机真实 Codex 已完成搜索、调用新工具和结果续接，原版客户端读取随机文件通过。默认回归和共享包竞态检查通过。完整升级需更新 Gateway 和 Agent，不改隧道、配置或数据库。尚未部署。
+
 ## 客户端工具兼容层（2026-12-20）
 
 Gateway 和 Agent 共用[客户端工具兼容层](common/clienttools/README.md)。Codex 和 Antigravity 按客户端声明识别工作区工具，回调时保留原名。默认测试和本机真实 Codex 读文件验证通过。Antigravity 使用模拟 CLI 验证。完整功能需更新 Gateway 和 Agent，无需修改配置。本次改动尚未部署。

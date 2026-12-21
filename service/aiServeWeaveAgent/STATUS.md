@@ -1,5 +1,9 @@
 # 7x-agent
 
+## 客户端工具注册与动态发现（2026-12-21）
+
+Codex 先保留客户端原名，再处理别名冲突，对已知终端参数补齐整数约束。Codex、Antigravity 和 Claude Code Agent 自定义工具路径使用共享注册表。Claude CLI 订阅会话的工具配置仍固定。默认回归通过。真实 Codex 首轮搜索、第二轮重建线程并调用新工具、第三轮复用工具回调，均在本机隧道通过。尚未部署。
+
 ## 客户端工具兼容层（2026-12-20）
 
 [Codex](codexcli/README.md#工作区工具选择) 和 [Antigravity](cliagent/README.md#antigravity-结构化输出与工具调用) 共享工作区工具识别、快捷入口和回调还原。默认测试和共享包竞态检查通过。本机原版 Codex 客户端经 Gateway、mTLS 和 Agent 调用真实模型，成功读回客户端随机文件。Antigravity 已验证模拟 CLI 的工具回传和超限回退，尚未使用真实 CLI 验收。本次改动尚未部署。

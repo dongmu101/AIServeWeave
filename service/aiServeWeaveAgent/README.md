@@ -10,7 +10,7 @@ Docker 工作区和声明可用工具的直连请求默认加入[工具错误恢
 
 ## 客户端工具
 
-Codex 和 Antigravity 使用[客户端工具兼容层](../../common/clienttools/README.md)识别当前请求的工作区工具。工具调用交回客户端审批、执行和回传结果。无需在 Agent 挂载客户端项目或启用宿主终端。Claude Code Agent 的自定义工具仍走原有直连路径。
+Codex 和 Antigravity 使用[客户端工具兼容层](../../common/clienttools/README.md)识别当前请求的工作区工具。工具调用交回客户端审批、执行和回传结果。无需在 Agent 挂载客户端项目或启用宿主终端。Gateway 可将客户端工具搜索转换为普通函数，搜索结果在下一轮加入工具集。Codex 在工具集变化时重建线程。Antigravity 按加载后的实际工具数校验上限。Claude Code Agent 的自定义工具仍走原有直连路径。
 
 ## 运行时热重载
 

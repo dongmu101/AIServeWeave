@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"AIServeWeave/common/clienttools"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveGateway/internal/textparts"
 )
@@ -278,6 +279,10 @@ func (req chatCompletionRequest) toRuntime() (runtime.ChatRequest, error) {
 				},
 			}
 		}
+	}
+	out.Tools, err = clienttools.UniqueFunctions(out.Tools)
+	if err != nil {
+		return runtime.ChatRequest{}, err
 	}
 	if choice, ok := decodeToolChoice(req.ToolChoice); ok {
 		out.ToolChoice = choice

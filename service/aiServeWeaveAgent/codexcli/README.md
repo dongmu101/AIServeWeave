@@ -20,7 +20,7 @@ runtimes:
 
 新对话在独立进程中创建临时线程，经 `thread/inject_items` 按顺序注入历史。Gateway 会将 Responses 的 instructions 和 developer 消息转换成 system。Codex CLI 0.177.3 和 0.179.0 在向上游发送请求时会忽略注入的 system 消息，因此 Codex Agent 将这类消息以 developer 角色注入。其他角色保持不变。
 
-支持文本 Chat、ChatStream、Responses SSE、客户端工具、JSON Schema 输出，以及经 `/v1/images/generations` 的单张图像生成（见下文「图像生成」）。工具声明和历史由 Gateway 统一转换，包含 namespace/custom 工具；additional_tools 的定义合并后在当前生成中立即可用，其历史位置和延迟加载不保留。每次响应最多一个工具调用，不声明并行工具能力。图片/音频/文件输入、嵌入、重排、采样参数、强制工具选择，以及 Chat 回合里的原生托管工具（包括生图工具）均明确拒绝。最大输出 token 参数的兼容行为见下节。沿用 Gateway 的 store/previous_response_id 边界：需配置控制面，否则客户端必须携带完整历史。
+支持文本 Chat、ChatStream、Responses SSE、客户端工具、JSON Schema 输出，以及经 `/v1/images/generations` 的单张图像生成（见下文「图像生成」）。工具声明和历史由 Gateway 统一转换，包含 namespace/custom 工具。Gateway 合并 additional_tools，在声明[客户端工具搜索](../../../common/clienttools/README.md#客户端工具搜索)时按搜索结果加载延迟工具。工具集变化时新建线程回放历史，后续工具集稳定时可以继续复用。每次响应最多一个工具调用，不声明并行工具能力。图片/音频/文件输入、嵌入、重排、采样参数、强制工具选择，以及 Chat 回合里的原生托管工具（包括生图工具）均明确拒绝。最大输出 token 参数的兼容行为见下节。沿用 Gateway 的 store/previous_response_id 边界：需配置控制面，否则客户端必须携带完整历史。
 
 ## 进程和会话复用
 
@@ -218,8 +218,8 @@ report, err := codexcli.Probe(ctx, codexcli.Config{
 
 **工具名与 schema**：`wireToolName` 把客户端工具名映射成 app-server 接受的名字（`^[A-Za-z_][A-Za-z0-9_-]{0,63}$`，且不在保留命名空间里），对话历史中的工具调用按同一规则改写；app-server 回调别名时换回客户端原名再输出。
 - app-server 把 `mcp` 与 `mcp__` 前缀（区分大小写）留给自己的 MCP 工具，`dynamicTools` 里出现这类名字时整个回合失败，Gateway 只能看到 `upstream_error`。Claude Code 的 MCP 工具一律命名为 `mcp__<服务>__<工具>`。放得下时别名为 `c_` + 原名。2026-11-03 在 open7x 上实测：`mcp__x__t`、`mcp__t`、`mcp` 失败，`x__t`、`mcp_x_t`、`MCP__x__t`、`xmcp__t` 正常。
-- 客户端名字按 `^[A-Za-z0-9_.:-]{1,256}$` 校验。超过 64 字符、或含 app-server 拒绝的字符时，别名为 `c_` + 可读主干 + `_` + 完整名字 SHA-256 的前 8 位十六进制；`mcp__<服务>__<工具>` 的主干保留工具名、优先截短服务名，长服务名下的各个工具对模型仍可区分。不合法字符替换为 `_`。别名与另一工具的真实名字相同时按 `ErrConfig` 拒绝。
-- `normalizeToolSchema`：缺失的 schema 视为无参数；缺少或为 null 的 `type` 补成 `"object"`，包含 `"object"` 的类型列表收敛为 `"object"`；其他类型、显式 `null`、非对象 schema 按 `ErrConfig` 拒绝；已合规的 schema 逐字节保留。2026-11-03 实测 `$schema`、`$id`/`$defs`、`\p{L}` 正则、`additionalProperties`、`anyOf`、`propertyNames` 在 app-server 上均正常，因此不改写。
+- 客户端名字按 `^[A-Za-z0-9_.:-]{1,256}$` 校验。超过 64 字符、或含 app-server 拒绝的字符时，别名为 `c_` + 可读主干 + `_` + 完整名字 SHA-256 的前 8 位十六进制；`mcp__<服务>__<工具>` 的主干保留工具名、优先截短服务名，长服务名下的各个工具对模型仍可区分。不合法字符替换为 `_`。若别名与另一声明的原名冲突，保留原名，按 64 字节上限缩短别名并加数字后缀。历史中无法确定身份的别名冲突仍按 `ErrConfig` 拒绝。
+- `normalizeToolSchema`：缺失的 schema 视为无参数；缺少或为 null 的 `type` 补成 `"object"`，包含 `"object"` 的类型列表收敛为 `"object"`；其他类型、显式 `null`、非对象 schema 按 `ErrConfig` 拒绝；其余已合规的 schema 逐字节保留。注册时只对已知终端工具的指定字段把 `number` 收紧为 `integer`，例如 `exec_command.yield_time_ms` 和 `write_stdin.session_id`。不转换调用值。2026-11-03 实测 `$schema`、`$id`/`$defs`、`\p{L}` 正则、`additionalProperties`、`anyOf`、`propertyNames` 在 app-server 上均正常，因此不改写。
 
 合成 Probe 的限制与正式 Runtime 的范围分别以上文为准；不声明完整 Responses API 对等。`dynamicTools` 是实验接口，CLI 更新后必须重新验证；不能仅凭 schema 出现某字段就假定该版本已实现对应能力。
 

@@ -557,7 +557,7 @@ func geminiTools(tools []map[string]json.RawMessage) ([]runtime.Tool, error) {
 			}
 		}
 	}
-	return out, nil
+	return clienttools.UniqueFunctions(out)
 }
 
 // geminiOpenAPISchema turns Gemini's OpenAPI-subset schema into JSON Schema

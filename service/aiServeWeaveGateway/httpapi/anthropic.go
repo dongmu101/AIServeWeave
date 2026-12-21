@@ -575,6 +575,10 @@ func (req anthropicMessagesRequest) toRuntime(inspected []runtime.ChatMessage) (
 		ToolChoice:  choice,
 	}
 
+	out.Tools, err = clienttools.UniqueFunctions(out.Tools)
+	if err != nil {
+		return runtime.ChatRequest{}, err
+	}
 	// Only bare strings are already complete. Block arrays still need the
 	// converter's type validation, tool ordering and media handling.
 	// 只有裸字符串可直接复用。块数组仍需校验类型、排列工具结果并处理媒体。

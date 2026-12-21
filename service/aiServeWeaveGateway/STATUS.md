@@ -1,5 +1,9 @@
 # aiserveweave-gateway
 
+## 客户端工具注册与动态发现（2026-12-21）
+
+多来源工具声明按身份去重。[客户端工具搜索](../../common/clienttools/README.md#客户端工具搜索) 支持 JSON、SSE 和租户内的历史续接。默认回归通过。本机双 Gateway 使用模拟 Antigravity 和内存持久化客户端验证完整历史、跨副本续接和租户隔离。真实 Codex 模型通过三轮工具搜索验证。未部署，生产控制面和真实 Antigravity 待验收。
+
 ## 客户端工具兼容层（2026-12-20）
 
 [Responses](README.md#codex-与-responses-请求地址) 的工具声明、指定工具和历史调用共用命名空间规则，回调身份冲突时返回 400。默认测试通过。本机双 Gateway 与模拟 Antigravity 验证了 JSON、SSE 和跨实例结果续接。真实 Codex 客户端经本机隧道读取临时文件通过。本次改动尚未部署。
@@ -735,7 +739,7 @@ aiserveweave-gateway \
 
 ### 工具循环与 Codex CLI 接入
 
-**本机 Codex 作为推理后端：** Agent 已支持本地声明 `kind: codex`，凭据留在 Agent，客户端工具仍由调用方执行，见 [Agent Codex 接入](../aiServeWeaveAgent/STATUS.md#codex-cli-接入)。新版 Codex 的 developer-role `additional_tools` 输入项也可声明工具，前门把这些定义与顶层 tools 合并并转换为同一套客户端工具；它们在当前生成中立即可用，不保留声明的历史位置或实现 tool_search 延迟发现。内置托管工具仍按既有允许/拒绝规则处理。
+**本机 Codex 作为推理后端：** Agent 已支持本地声明 `kind: codex`，凭据留在 Agent，客户端工具仍由调用方执行，见 [Agent Codex 接入](../aiServeWeaveAgent/STATUS.md#codex-cli-接入)。新版 Codex 的 developer-role `additional_tools` 输入项也可声明工具，前门把这些定义与顶层 tools 合并并转换为同一套客户端工具。声明客户端搜索时，延迟工具在匹配的搜索结果返回后可用。其他声明在当前生成中即可使用。内置托管工具仍按既有允许/拒绝规则处理。
 
 
 Codex CLI 只走 Responses（新版已弃用 `wire_api = "chat"`），并把整个 agent 循环建立在工具调用之上，所以这个前门除了文本还要完整承载工具循环。以下行为由 `httpapi/responses_tools.go`（工具定义与输入项翻译）与 `httpapi/responses_stream.go`（流式事件状态机）实现，已用 codex-cli 0.156.1 对着真实 Gateway 联调过：模型调用 `exec_command`、Codex 本地执行、结果以 `function_call_output` 回传、模型据此收尾。
@@ -747,13 +751,14 @@ Codex CLI 只走 Responses（新版已弃用 `wire_api = "chat"`），并把整�
 | 工具定义 | `local_shell` | 名为 `local_shell`、带 `command` 数组的 function；返回 `local_shell_call` 项（`action.type = "exec"`）。单个字符串形式的 `command` 交给 `bash -lc` |
 | 工具定义 | `namespace`（内含若干 function） | 展平成 `<namespace>__<name>` 的 function（namespace 末尾下划线被裁掉，所以 MCP 的 `mcp__srv__` 仍是 `mcp__srv__tool`）；返回时还原本名并带上 `namespace` 字段。namespace 属于标识的一部分，不同 namespace 的同名工具不会冲突 |
 | 工具定义 | `web_search*` | **被略去而不是拒绝**：Codex 默认每个请求都带 `{"type":"web_search"}`，拒绝它等于拒绝 Codex。模型不会被告知这个工具存在，被略去的类型在响应头 `X-Gateway-Ignored-Tools` 里列出 |
-| `tool_choice` | `{"type":"function","name":"x"}` | 改写成 Chat 的嵌套形状 `{"type":"function","function":{"name":"x"}}`；`custom`/`local_shell` 同样指向对应的 function，其他对象类型指名拒绝 |
+| 工具定义 | `tool_search` 且 `execution=client` | 转成函数，回调恢复为带对象参数的 `tool_search_call`。按 ID 匹配的 `tool_search_output` 将发现的定义加入当前工具集 |
+| `tool_choice` | `{"type":"function","name":"x"}` | 转成 Chat 的指定函数选择。`custom`、`local_shell` 和客户端 `tool_search` 同样指向对应函数。后端仍须支持指定调用 |
 | 输入项 | `function_call` / `custom_tool_call` / `local_shell_call` | assistant 消息的 `tool_calls`；紧接的连续调用、以及紧跟在 assistant 文本之后的调用共用同一条 assistant 消息 |
 | 输入项 | `function_call_output` / `custom_tool_call_output` / `local_shell_call_output` | `role: "tool"` 消息，`tool_call_id` 取 `call_id`；`output` 可以是字符串、内容部件数组（返回图片的工具）或旧版的 `{content, success}` 对象 |
 | 输入项 | `reasoning` | **不转发**：那是模型自己此前的思考链，往往已加密，只对写下它的 OpenAI 模型有意义，聊天后端没有地方接收 |
 | 消息角色 | `developer` | `system`：极少有聊天模板认得 `developer` |
 
-流式输出里，文本消息与每个工具调用各是一个带自己 `output_index` 的输出项：打开着的 message 会在第一个工具调用被宣告之前关闭；调用在名字已知时才宣告（更早到的参数先扣住）；所有调用在流末尾一并关闭，因为后端会交错发出并行调用的片段。后端不给 `call_id` 时由 Gateway 生成一个（客户端要靠它把结果配对回来）；同一下标上出现不同 id 视为新调用（有些后端把每个调用都编号为 0）。截断的回复（`finish_reason = length`）以 `response.incomplete` 收尾而不是 `response.completed`，Codex 据此停下，而不是把半截工具调用当成一个完成的回合。
+流式输出里，文本消息与每个工具调用各是一个带自己 `output_index` 的输出项：打开着的 message 会在第一个工具调用被宣告之前关闭；调用在名字已知时才宣告（更早到的参数先扣住）；所有调用在流末尾一并关闭，因为后端会交错发出并行调用的片段。客户端搜索会等到收到 `call_id` 才宣告，缺失 ID 的搜索调用按失败处理。普通函数缺失 `call_id` 时由 Gateway 生成一个（客户端要靠它把结果配对回来）；同一下标上出现不同 id 视为新调用（有些后端把每个调用都编号为 0）。截断的回复（`finish_reason = length`）以 `response.incomplete` 收尾而不是 `response.completed`，Codex 据此停下，而不是把半截工具调用当成一个完成的回合。
 
 **接入 Codex CLI**：在 `~/.codex/config.toml` 里声明一个 provider，Key 走环境变量，`base_url` 指向 Gateway 的 `/v1`：
 

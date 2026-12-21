@@ -273,7 +273,9 @@ func (r *responseItems) toolCall(d runtime.ToolCallDelta) {
 		}
 		return
 	}
-	if c.name != "" {
+	// Search arguments are sent as a single object. Wait for the real
+	// call ID before opening this item so a late ID cannot split it in two.
+	if c.name != "" && (c.name != r.toolset.searchName || c.callID != "") {
 		r.open(c)
 	}
 }
@@ -284,7 +286,7 @@ func (r *responseItems) toolCall(d runtime.ToolCallDelta) {
 func (r *responseItems) open(c *streamedCall) {
 	r.closeReasoning()
 	r.closeMessage()
-	if c.callID == "" {
+	if c.callID == "" && (c.name == "" || c.name != r.toolset.searchName) {
 		// Some backends never name a call. The client needs an id to pair the
 		// result it sends back with this call, so one is made up.
 		//
@@ -336,7 +338,7 @@ func (r *responseItems) finish() []responseOutputRaw {
 		if r.toolset.wantsArgumentDeltas(c.name) {
 			r.em.event("response.function_call_arguments.done", map[string]any{
 				"item_id": c.itemID, "output_index": c.outputIndex,
-				"name": c.name, "arguments": *item.Arguments,
+				"name": item.Name, "arguments": *item.Arguments,
 			})
 		}
 		r.em.event("response.output_item.done", map[string]any{"output_index": c.outputIndex, "item": item})

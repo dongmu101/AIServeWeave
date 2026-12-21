@@ -53,15 +53,13 @@ func reservedToolName(name string) bool {
 // app-server refuses — becomes "c_" + a readable stem + "_" + 8 hex digits of
 // the full name's hash: for "mcp__<server>__<tool>" the stem keeps the tool's
 // own name and cuts the server first, so a long-named server's tools stay
-// distinguishable to the model. It is a pure function of name, so tool
-// definitions and the tool calls replayed from history always agree; the
-// hash keeps distinct names apart.
+// distinguishable to the model. This is the preferred spelling. BackendNames
+// resolves collisions before registering tools and replaying history.
 //
 // wireToolName 返回客户端工具在 app-server 中的注册名。app-server 接受的名字保持不变；
 // 放得下的保留名变成 "c_" + 原名。其他情况——过长，或含 app-server 拒绝的字符——变成
 // "c_" + 可读主干 + "_" + 完整名字哈希的 8 位十六进制：对 "mcp__<服务>__<工具>"，主干
-// 保留工具自己的名字、优先截短服务名，让长服务名下的各个工具对模型仍可区分。它只取决于
-// name，因此工具定义与历史中回放的工具调用总能对上；哈希让不同的名字互不相撞。
+// 保留工具自己的名字、优先截短服务名。BackendNames 统一处理候选别名冲突，回放也用同一份映射。
 func wireToolName(name string) string {
 	// app-server hides a dynamic exec_command even when its own shell is disabled.
 	if name == "exec_command" {
@@ -155,6 +153,7 @@ type chatInput struct {
 	// original maps a wire name back to the client's tool name.
 	// original 把注册名映射回客户端的工具名。
 	original  map[string]string
+	names     clienttools.Registry
 	workspace clienttools.Workspace
 	schema    json.RawMessage
 	// effort and summary are turn/start's reasoning overrides, empty to keep
@@ -168,8 +167,14 @@ type chatInput struct {
 	historyBytes, schemaBytes int
 }
 
-// clientName maps a tool name app-server called back to the client's name.
-// clientName 把 app-server 回调时使用的工具名映射回客户端的名字。
+// Resolve registered aliases first, including when replaying calls from history.
+func (in chatInput) wireName(name string) string {
+	if wire := in.names.Name(clienttools.Identity{Kind: "function", Name: name}); wire != "" {
+		return wire
+	}
+	return wireToolName(name)
+}
+
 func (in chatInput) clientName(wire string) string {
 	if name, ok := in.original[wire]; ok {
 		return name
@@ -236,22 +241,31 @@ func prepareChat(req runtime.ChatRequest) (chatInput, error) {
 	if req.Temperature != nil || req.TopP != nil || req.Seed != nil || len(req.Stop) > 0 || len(req.Extra) > 0 {
 		return out, errUnsupported
 	}
-	if req.ToolChoice != "" && req.ToolChoice != "auto" && req.ToolChoice != "none" {
+	caps := clienttools.ForBackend(runtime.KindCodex)
+	if !caps.SupportsChoice(req.ToolChoice) {
 		return out, errUnsupported
 	}
 	for _, tool := range req.Tools {
+		if tool.Type != "function" || !clientToolName.MatchString(tool.Function.Name) {
+			return out, ErrConfig
+		}
+	}
+	names, err := clienttools.BackendNames(req.Tools, wireToolName, caps.MaxNameBytes)
+	if err != nil {
+		return out, ErrConfig
+	}
+	out.names = names
+	for _, tool := range req.Tools {
 		f := tool.Function
-		wire := wireToolName(f.Name)
+		wire := out.wireName(f.Name)
 		schema, ok := normalizeToolSchema(f.Parameters)
-		// A duplicate, or an alias equal to another tool's real name, is refused.
-		// 重名、或别名恰好等于另一个工具的真实名字，都拒绝。
-		if tool.Type != "function" || !clientToolName.MatchString(f.Name) || out.allowed[wire] || !ok {
+		if out.allowed[wire] || !ok {
 			return out, ErrConfig
 		}
 		out.allowed[wire] = true
 		out.original[wire] = f.Name
 		if req.ToolChoice != "none" {
-			out.tools = append(out.tools, dynamicFunction(wire, f.Description, schema))
+			out.tools = append(out.tools, dynamicFunction(wire, f.Description, caps.Parameters(f.Name, schema)))
 		}
 	}
 	if req.ToolChoice == "none" {
@@ -332,7 +346,7 @@ func prepareChat(req runtime.ChatRequest) (chatInput, error) {
 			if call.ID == "" || len(call.ID) > 256 || seen[call.ID] || call.Type != "function" || !clientToolName.MatchString(call.Function.Name) || !strings.HasPrefix(strings.TrimSpace(call.Function.Arguments), "{") || !json.Valid([]byte(call.Function.Arguments)) {
 				return out, ErrConfig
 			}
-			wire := wireToolName(call.Function.Name)
+			wire := out.wireName(call.Function.Name)
 			if prior, ok := aliases[wire]; ok && prior != call.Function.Name {
 				return out, ErrConfig
 			}
@@ -353,7 +367,7 @@ func prepareChat(req runtime.ChatRequest) (chatInput, error) {
 		return out, ErrConfig
 	}
 	out.historyBytes = len(data)
-	out.workspace = clienttools.Analyze(req)
+	out.workspace = caps.Workspace(req)
 	for _, shortcut := range out.workspace.Shortcuts {
 		f := shortcut.Function
 		out.tools = append(out.tools, dynamicFunction(f.Name, f.Description, f.Parameters))

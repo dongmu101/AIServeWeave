@@ -120,7 +120,11 @@ paths:
 
         `store=true` 与 `previous_response_id` 仅在配置了控制面、且调用方认证到
         真实租户时生效（Claude CLI 模型同样适用），否则被拒绝（400）；
-        `background=true` 始终被拒绝（400），本 Gateway 不做后台任务。内置工具（web_search 等）与非 function 类型的工具同样被拒绝。
+        `background=true` 始终被拒绝（400）。相同工具声明合并，身份或定义冲突返回 400。
+        `tool_search` 仅支持 `execution=client`。客户端在下一轮提交带相同 `call_id` 的
+        `tool_search_output`，其中 `tools` 为搜索加载的工具数组。搜索调用的 `arguments` 是对象。
+        订阅 Claude CLI 固定会话工具集，包含这类原生候选的模型不支持动态搜索。
+        可选 `web_search*` 被忽略并标注响应头，其他不支持的托管工具返回 400。
       operationId: createResponse
       requestBody:
         required: true
@@ -2132,11 +2136,18 @@ components:
           items:
             type: object
             properties:
-              type: { type: string, enum: [function] }
+              type: { type: string, enum: [function, custom, namespace, local_shell, tool_search, web_search, web_search_preview] }
               name: { type: string }
               description: { type: string }
+              execution: { type: string, enum: [client], description: "tool_search 必须指定 client" }
+              defer_loading: { type: boolean, description: "声明客户端搜索时等待搜索结果加载" }
+              tools:
+                type: array
+                description: 命名空间内的工具定义
+                items: { type: object }
               parameters:
                 type: object
+              format: { type: object }
               strict: { type: boolean }
         tool_choice:
           description: 字符串或指名单个工具的对象
