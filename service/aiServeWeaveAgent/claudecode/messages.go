@@ -170,26 +170,6 @@ func (r messagesRequest) thinkingBudget() int {
 	return thinking.BudgetTokens
 }
 
-// validate accepts thinking {"type":"disabled"} or {"type":"enabled",
-// "budget_tokens":N} with 1024 <= N < max_tokens and no temperature, as the
-// Messages API does; adaptive thinking is refused here because the CLI runs
-// with adaptive thinking disabled and a fixed MAX_THINKING_TOKENS. Requests
-// through the Gateway never hit this: it rewrites adaptive thinking into an
-// enabled budget first (see the Gateway's nativeThinking). Thinking blocks
-// may appear only on assistant turns and are discarded later.
-//
-// validate 接受 thinking {"type":"disabled"}，或与 Messages API 一致的
-// {"type":"enabled","budget_tokens":N}（1024 <= N < max_tokens，且不带 temperature）；
-// 这里拒绝 adaptive thinking，因为 CLI 以关闭 adaptive、固定 MAX_THINKING_TOKENS 的方式
-// 运行。经 Gateway 的请求不会走到这一步：Gateway 会先把 adaptive 改写成带预算的
-// enabled（见 Gateway 的 nativeThinking）。思考块只能出现在 assistant 回合里，之后会被丢弃。
-//
-// Like the Messages API, the number of messages, tools, content blocks and
-// stop sequences is not capped; only the request size bounds them. Each stop
-// sequence must be non-empty.
-//
-// 与 Messages API 一样，消息、工具、内容块与停止序列的数量都不设上限，只受请求大小约束。
-// 每个停止序列必须非空。
 // isNative reports whether the request uses CLI settings rather than
 // through the compatibility bridge: safeguarded, or marked native.
 // isNative 判断请求是否经 CLI 设置提交而不经过兼容桥接：带 safeguards，或被标记为原生。
@@ -202,6 +182,16 @@ func (r messagesRequest) validate(model string) error {
 	}
 	if validateSafeguards(r.Safeguards) != nil {
 		return errMessages
+	}
+	adaptive := runtime.IsClaude56(model)
+	if adaptive {
+		sampling := r.Temperature != nil || r.nativeDocument["top_p"] != nil || r.nativeDocument["top_k"] != nil
+		if err := runtime.ValidateClaude56(r.Thinking, r.ToolChoice, r.nativeDocument["output_config"], sampling, r.Messages[len(r.Messages)-1].Role == "assistant"); err != nil {
+			return err
+		}
+		if !r.isNative() && r.OutputConfig != nil && runtime.ValidateClaude56Effort(r.OutputConfig.Effort) != nil {
+			return runtime.Claude56Effort
+		}
 	}
 	if r.isNative() {
 		return nil // the provider validates the structured document / 上游校验结构化文档
@@ -218,6 +208,10 @@ func (r messagesRequest) validate(model string) error {
 			return errMessages
 		}
 		switch thinking.Type {
+		case "adaptive":
+			if !adaptive {
+				return errMessages
+			}
 		case "disabled":
 			if thinking.BudgetTokens != nil {
 				return errMessages

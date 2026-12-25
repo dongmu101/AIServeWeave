@@ -86,7 +86,9 @@
 
 ### 价目表与审核
 
-价目表来自 LiteLLM 的 [`model_prices_and_context_window.json`](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json)。控制面内置一份快照（2026-11-16，3689 个条目），首次启动时导入；之后按 `RefreshInterval` 拉取远端并比对：
+价目表来自 LiteLLM 的 [`model_prices_and_context_window.json`](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json)。控制面首次启动时导入内置快照。快照已包含 `claude-opus-5-6` 和 `claude-sonnet-5-6`。[官方价格](https://platform.claude.com/docs/en/about-claude/pricing)按百万 token 计，Opus 输入 4 美元、输出 20 美元，Sonnet 输入 2 美元、输出 10 美元。使用公开别名时核对参照模型、覆盖价及价格方案。
+
+已有实例启用定时同步时，启动后立即拉取远端，之后按 `RefreshInterval` 比对。关闭定时同步时，升级并重启控制面会导入内容有变化的内置快照。切换路由前在运维价目表确认两条价格已生效。
 
 | 变动 | 处理 |
 | --- | --- |

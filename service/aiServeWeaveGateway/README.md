@@ -67,6 +67,12 @@ moderation:
 
 规则只能识别部分明确的文字模式，可能误判引用和讨论，也可能漏过改写、分散请求和未说明用途的数据收集。检查不解析附件、图片、音频、工具返回或模型回复，也不覆盖单独的 Token 计数和非对话端点。它不能判定下游实际训练用途或保证符合全部上游政策。
 
+## Claude 5.6
+
+订阅桥接按实际选中的模型转换思考参数，适用于 Chat 的 `reasoning_effort`、Responses 的 `reasoning.effort` 和 Messages 的 `output_config.effort`。5.6 支持 `low / medium / high / xhigh / max`。省略档位时由上游决定。原生 Messages 会保留签名历史，见 [Agent 思考内容](../aiServeWeaveAgent/claudecode/README.md#思考内容)。
+
+Messages 的 `claude-opus-5-6(high)` 和只指向 5.6 的别名后缀使用自适应思考，不受旧版 1024 token 预算下限影响。混合目标别名沿用旧后缀规则，建议改用请求体中的 `thinking: {"type":"adaptive"}` 和 `output_config.effort`。带安全策略时后缀仍只用于解析模型名。已有指向 5.5 的别名不会自动切换。
+
 ## Claude Code 客户端隐私
 
 Gateway 选中 `kind: claude` 后，在发送隧道请求前移除客户端元数据、IP、时区、搜索定位及扩展请求头。客户端协议头只传递经过校验的版本和 beta 选择。Gateway 和 Agent 共用过滤规则，按协议位置保留工具参数、动态工具定义和 MCP 工具的禁用配置。两端都需更新，避免旧版本提前删除这些数据。若原始 Messages 文档存在重复键、安全策略含识别出的客户端隐私字段，或出现未经审核的顶层扩展，Gateway 返回 HTTP 400。其他后端继续按各自的协议处理请求。详见 [Agent 客户端信息隔离](../aiServeWeaveAgent/claudecode/README.md#客户端信息隔离)。

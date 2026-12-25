@@ -46,9 +46,9 @@ type block struct {
 	// Thinking and Signature replay a signed thinking block; Data replays a
 	// redacted_thinking block.
 	// Thinking 与 Signature 回放签过名的 thinking 块；Data 回放 redacted_thinking 块。
-	Thinking  string `json:"thinking,omitempty"`
-	Signature string `json:"signature,omitempty"`
-	Data      string `json:"data,omitempty"`
+	Thinking  *string `json:"thinking,omitempty"`
+	Signature string  `json:"signature,omitempty"`
+	Data      string  `json:"data,omitempty"`
 }
 
 // thinkingConfig is the request's "thinking" object.
@@ -144,7 +144,7 @@ func buildRequest(req runtime.ChatRequest, stream bool) (map[string]json.RawMess
 			continue
 		case "user":
 		case "assistant":
-			blocks = append(replayBlocks(m.ReasoningBlocks), blocks...)
+			blocks = append(replayBlocks(m.ReasoningBlocks, runtime.IsClaude56(req.Model)), blocks...)
 			for _, call := range m.ToolCalls {
 				input := json.RawMessage(call.Function.Arguments)
 				if strings.TrimSpace(call.Function.Arguments) == "" {
@@ -184,6 +184,17 @@ func buildRequest(req runtime.ChatRequest, stream bool) (map[string]json.RawMess
 		return nil, errRequest("at least one user or assistant message is required")
 	}
 	out.System = strings.Join(system, "\n\n")
+	if runtime.IsClaude56(req.Model) && req.Reasoning != nil {
+		r := req.Reasoning
+		if !r.Enabled || r.BudgetTokens != 0 {
+			return nil, runtime.Claude56Thinking
+		}
+		if r.Effort != "" && req.Extra["output_config"] == nil {
+			if err := runtime.ValidateClaude56Effort(r.Effort); err != nil {
+				return nil, err
+			}
+		}
+	}
 	for _, t := range req.Tools {
 		schema := t.Function.Parameters
 		if len(schema) == 0 || string(schema) == "null" {
@@ -212,7 +223,14 @@ func buildRequest(req runtime.ChatRequest, stream bool) (map[string]json.RawMess
 		}
 		out.ToolChoice = &toolChoice{Type: "tool", Name: name}
 	}
-	return mergeExtra(out, req.Extra)
+	body, err := mergeExtra(out, req.Extra)
+	if err == nil && runtime.IsClaude56(req.Model) {
+		sampling := out.Temperature != nil || out.TopP != nil || body["top_k"] != nil
+		if err := runtime.ValidateClaude56(body["thinking"], body["tool_choice"], body["output_config"], sampling, out.Messages[len(out.Messages)-1].Role == "assistant"); err != nil {
+			return nil, err
+		}
+	}
+	return body, err
 }
 
 // replayBlocks turns an assistant message's signed reasoning blocks back into
@@ -222,12 +240,16 @@ func buildRequest(req runtime.ChatRequest, stream bool) (map[string]json.RawMess
 //
 // replayBlocks 把 assistant 消息上签过名的思考块按顺序还原成 Messages 内容块，使它们
 // 像 Anthropic 产出时那样排在回合最前。缺少签名或载荷的块不该由我们回放，跳过。
-func replayBlocks(reasoning []runtime.ReasoningBlock) []block {
+func replayBlocks(reasoning []runtime.ReasoningBlock, preserveEmpty bool) []block {
 	var out []block
 	for _, r := range reasoning {
 		switch {
 		case r.Type == runtime.ReasoningBlockThinking && r.Signature != "":
-			out = append(out, block{Type: "thinking", Thinking: r.Thinking, Signature: r.Signature})
+			signed := block{Type: "thinking", Signature: r.Signature}
+			if preserveEmpty || r.Thinking != "" {
+				signed.Thinking = &r.Thinking
+			}
+			out = append(out, signed)
 		case r.Type == runtime.ReasoningBlockRedacted && r.Data != "":
 			out = append(out, block{Type: "redacted_thinking", Data: r.Data})
 		}
@@ -266,12 +288,15 @@ func thinkingFor(req runtime.ChatRequest, maxTokens int) (*thinkingConfig, int) 
 	if r == nil {
 		return nil, maxTokens
 	}
+	if runtime.IsClaude56(req.Model) {
+		return &thinkingConfig{Type: "adaptive"}, maxTokens
+	}
 	if !r.Enabled {
 		return &thinkingConfig{Type: "disabled"}, maxTokens
 	}
 	for i := len(req.Messages) - 1; i >= 0; i-- {
 		if m := req.Messages[i]; m.Role == "assistant" {
-			if len(m.ToolCalls) > 0 && len(replayBlocks(m.ReasoningBlocks)) == 0 {
+			if len(m.ToolCalls) > 0 && len(replayBlocks(m.ReasoningBlocks, false)) == 0 {
 				return nil, maxTokens
 			}
 			break

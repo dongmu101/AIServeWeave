@@ -1,5 +1,9 @@
 # aiserveweave-gateway
 
+## Claude 5.6 兼容（2026-12-25）
+
+[Claude 5.6](README.md#claude-56) 按实际模型保留思考档位，支持纯 5.6 路由的 Messages 档位后缀。订阅桥接需要配套新版 Agent。HTTP、调度、端到端默认测试及调度竞态检查通过。已用模拟 CLI 验证别名、JSON、SSE、签名和工具历史。未部署，真实上游待验收。
+
 ## 客户端工具注册与动态发现（2026-12-21）
 
 多来源工具声明按身份去重。[客户端工具搜索](../../common/clienttools/README.md#客户端工具搜索) 支持 JSON、SSE 和租户内的历史续接。默认回归通过。本机双 Gateway 使用模拟 Antigravity 和内存持久化客户端验证完整历史、跨副本续接和租户隔离。真实 Codex 模型通过三轮工具搜索验证。未部署，生产控制面和真实 Antigravity 待验收。

@@ -277,7 +277,17 @@ Gateway 与 Agent 不设置固定的输出 token 上限，客户端指定的数�
 
 ## 思考内容
 
-本节描述兼容桥接路径（见「未带 safeguards 的原生直通」最后一段）；原生直通与带安全上下文的请求保留原始思考配置和历史，由上游校验及执行。
+### Claude 5.6
+
+[Claude Code 2.1.354](https://code.claude.com/docs/en/changelog) 起支持 `claude-opus-5-6` 和 `claude-sonnet-5-6`。升级服务账户使用的 CLI 和 Agent，再升级 Gateway。模型仍以登录账户实际发现的目录为准。
+
+原生 Messages 可省略 `thinking` 或指定 `{"type":"adaptive"}`。Agent 转发带签名的空思考块和 `redacted_thinking`。续接时保留此前的系统提示、工具定义、顺序及历史消息，追加工具结果。编辑已签名的历史可能触发上游 `thinking_signature` 拒绝。切换模型或修改历史时建议开启新对话。
+
+兼容桥接由 CLI 保存思考历史。5.6 不设置固定预算，也不关闭自适应思考。显式请求思考时要求 CLI 返回摘要，未指定档位时沿用模型默认。支持 `low / medium / high / xhigh / max`。不支持关闭思考、手动预算、采样参数、强制工具和 assistant 预填。桥接仍只支持自动选工具。
+
+### 其他模型的兼容桥接
+
+原生直通与带安全上下文的请求保留原始思考配置和历史，由上游校验及执行。
 
 请求要求思考时，Agent 以 `MAX_THINKING_TOKENS=<预算>` 启动 CLI，并加 `--thinking-display summarized`，让默认省略思考文本的新模型也给出可读文本；否则保持 `MAX_THINKING_TOKENS=0`。`--thinking-display` 需要较新的 Claude Code（本机 `2.1.311` 已有该参数），旧版本只会在请求要求思考时因参数不识别而失败。
 

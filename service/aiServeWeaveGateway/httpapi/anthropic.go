@@ -59,6 +59,7 @@ type anthropicMessagesRequest struct {
 	MaxTokens     int                    `json:"max_tokens"`
 	Temperature   *float64               `json:"temperature,omitempty"`
 	TopP          *float64               `json:"top_p,omitempty"`
+	TopK          json.RawMessage        `json:"top_k,omitempty"`
 	StopSequences []string               `json:"stop_sequences,omitempty"`
 	Stream        bool                   `json:"stream,omitempty"`
 	Tools         []anthropicToolJSON    `json:"tools,omitempty"`
@@ -72,8 +73,9 @@ type anthropicMessagesRequest struct {
 
 	// nil = not inspected, non-nil = IDs from the final turn (possibly empty).
 	// nil 表示尚未检查，非 nil 为已提取的末轮工具结果 ID，可以为空。
-	resultIDs  []string
-	sessionTag string // Local diagnostic only. Never serialized.
+	resultIDs       []string
+	sessionTag      string                   // Local diagnostic only. Never serialized.
+	bridgeReasoning *runtime.ReasoningConfig // Original Chat/Responses hint before budget conversion.
 }
 
 // anthropicToolJSON is one element of "tools": Anthropic names a tool
@@ -865,7 +867,7 @@ func (h *handlers) anthropicMessages(w http.ResponseWriter, r *http.Request) {
 		writeMessagesJSONError(w, r, err)
 		return
 	}
-	rewritten, err := probe.rewrite(raw, dialectAnthropic, len(req.Safeguards) > 0)
+	rewritten, err := probe.rewrite(raw, dialectAnthropic, len(req.Safeguards) > 0, h.sched.Claude56Route)
 	if err != nil {
 		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
@@ -921,6 +923,9 @@ func (h *handlers) anthropicMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The generic Chat conversion maps max to xhigh and drops top_k.
+	// Preserve model-specific options until the actual API target is known.
+	r = r.WithContext(scheduler.WithAnthropicOptions(r.Context(), req.Thinking, req.OutputConfig, len(req.TopK) > 0))
 	if req.Stream {
 		h.anthropicMessagesStream(w, r, canonical, start)
 		return

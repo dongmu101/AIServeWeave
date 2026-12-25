@@ -441,7 +441,11 @@ func (s *Scheduler) attemptChat(ctx context.Context, req runtime.ChatRequest, at
 			continue
 		}
 		(*attempts)++
-		resp, err := s.server.Runtime(c.NodeID, c.RuntimeID).Chat(ctx, withModel(req, c))
+		target, err := chatForTarget(ctx, req, c)
+		if err != nil {
+			return runtime.ChatResponse{}, c, err, false
+		}
+		resp, err := s.server.Runtime(c.NodeID, c.RuntimeID).Chat(ctx, target)
 		err = dispatchFailure(c, err)
 		s.record(c, err)
 		s.metrics.Dispatch(c, err)
@@ -663,7 +667,11 @@ func (s *Scheduler) attemptChatStream(ctx context.Context, req runtime.ChatReque
 			continue
 		}
 		(*attempts)++
-		stream, err := s.server.Runtime(c.NodeID, c.RuntimeID).ChatStream(ctx, withModel(req, c))
+		target, err := chatForTarget(ctx, req, c)
+		if err != nil {
+			return nil, c, err, false
+		}
+		stream, err := s.server.Runtime(c.NodeID, c.RuntimeID).ChatStream(ctx, target)
 		err = dispatchFailure(c, err)
 		if err != nil {
 			s.record(c, err)

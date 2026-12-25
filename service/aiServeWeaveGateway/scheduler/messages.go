@@ -205,6 +205,14 @@ func (s *Scheduler) Messages(ctx context.Context, c Candidate, req runtime.Messa
 	}
 	if claude {
 		var err error
+		if runtime.IsClaude56(c.Model) {
+			if hint, ok := ctx.Value(bridgeThinkingKey{}).(bridgeThinking); ok && !req.Native {
+				req.JSON, err = hint.apply(req.JSON)
+				if err != nil {
+					return nil, &runtime.RuntimeError{Code: runtime.ErrorInvalidConfig, Kind: runtime.KindClaude, Operation: "messages", Message: err.Error()}
+				}
+			}
+		}
 		req, err = req.ForClaudeCLI()
 		if err != nil {
 			return nil, err

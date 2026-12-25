@@ -86,11 +86,17 @@ func (r *Runtime) addDirectInstructions(doc map[string]json.RawMessage, model, p
 }
 
 func (r *Runtime) callerChat(ctx context.Context, model string, req runtime.ChatRequest, touch func(), emit func(runtime.ChatEvent) error) error {
+	// A 5.6 alias can point to DeepSeek, and a local alias can point to 5.6.
+	// Apply the upstream restrictions without changing the public identity.
+	localModel := req.Model
+	if runtime.IsClaude56(model) || runtime.IsClaude56(localModel) {
+		req.Model = model
+	}
 	doc, err := anthropic.BuildStreamRequest(req)
 	if err != nil {
 		return ErrRequest
 	}
-	r.addDirectInstructions(doc, req.Model, req.PublicModel)
+	r.addDirectInstructions(doc, localModel, req.PublicModel)
 	resp, err := r.postAgentMessages(ctx, model, doc)
 	if err != nil {
 		return err

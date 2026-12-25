@@ -62,6 +62,7 @@ func (h *handlers) nativeResponses(w http.ResponseWriter, r *http.Request, req r
 	var native anthropicMessagesRequest
 	if err == nil {
 		native, err = chat.toNativeMessages()
+		native.bridgeReasoning = canonical.Reasoning
 	}
 	if err != nil {
 		writeOpenAIError(w, 400, "invalid_request_error", "unsupported_parameter", err.Error())

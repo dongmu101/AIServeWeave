@@ -310,7 +310,10 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 	if !known {
 		return nil, r.rejectMessages(parent, runtime.ErrorCapability, "unknown_model", nil)
 	}
-	if parsed.validate(req.Model) != nil {
+	if err := parsed.validate(req.Model); err != nil {
+		if reason, ok := err.(runtime.Claude56Error); ok {
+			return nil, &runtime.RuntimeError{Code: runtime.ErrorInvalidConfig, Kind: runtime.KindClaude, RuntimeID: r.cfg.ID, Operation: "messages", Message: reason.Error()}
+		}
 		return nil, r.rejectMessages(parent, runtime.ErrorCapability, "unsupported_request_config", nil)
 	}
 	started := r.bridge.clock.Now()

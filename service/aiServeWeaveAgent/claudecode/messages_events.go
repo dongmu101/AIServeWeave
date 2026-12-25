@@ -113,15 +113,10 @@ type cliEventReader struct {
 	sampled                   samplingUsage
 }
 
-// bridgeEvents delimits rounds with message_stop. Thinking and
-// redacted_thinking blocks are forwarded, signature included, only when the
-// request enabled thinking; otherwise they stay CLI-internal and public
-// content indices are renumbered to stay contiguous. Either way the retained
-// CLI keeps the thinking history; what a client echoes back is discarded.
-//
-// bridgeEvents 使用 message_stop 划分回合。只有请求开启了思考时，thinking 与
-// redacted_thinking 块才连同签名一起转发；否则它们留在 CLI 内部，对外内容索引重新
-// 编号以保持连续。无论哪种情况，思考历史都由保留的 CLI 持有，客户端回传的部分被丢弃。
+// bridgeEvents delimits rounds with message_stop. Native 5.6 clients own
+// signed history. The compatibility bridge retains its own CLI history and
+// exposes thinking only on request, renumbering visible blocks.
+// 原生 5.6 回合由客户端保留签名历史。兼容桥接由 CLI 保留历史，按需公开思考块。
 //
 // With stop_sequences, text blocks pass through a stopMatcher. At the first
 // match the text before it is released, the block is closed, and nothing the
@@ -194,14 +189,17 @@ func newCLIEventReader(s *messagesSession) *cliEventReader {
 	native := s.request.isNative()
 	aliases := s.request.toolAliases()
 	r := &cliEventReader{
-		s:            s,
-		native:       native,
-		aliases:      aliases,
-		callerNames:  s.request.nativeCallerNames(aliases),
-		showThinking: s.request.thinkingBudget() > 0 || (native && nativeThinkingEnabled(s.request.Thinking)),
-		matcher:      stopMatcher{sequences: s.request.StopSequences},
-		seenIDs:      make(map[string]bool),
-		publicIDs:    make(map[string]string),
+		s:           s,
+		native:      native,
+		aliases:     aliases,
+		callerNames: s.request.nativeCallerNames(aliases),
+		// Native 5.6 responses can contain signature-only blocks even when
+		// thinking was omitted. The client needs these for the next turn.
+		showThinking: s.request.thinkingBudget() > 0 || (native && nativeThinkingEnabled(s.request.Thinking)) ||
+			(runtime.IsClaude56(s.request.Model) && (native || len(s.request.Thinking) > 0)),
+		matcher:   stopMatcher{sequences: s.request.StopSequences},
+		seenIDs:   make(map[string]bool),
+		publicIDs: make(map[string]string),
 	}
 	if native {
 		r.matcher.sequences = nil // the native provider applies stop_sequences / 原生提供方处理停止序列

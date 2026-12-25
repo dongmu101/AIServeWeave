@@ -1,5 +1,9 @@
 # 项目状态
 
+## Claude 5.6 兼容（2026-12-25）
+
+[Agent](service/aiServeWeaveAgent/claudecode/README.md#思考内容)、[Gateway](service/aiServeWeaveGateway/README.md#claude-56) 和 [Anthropic API](common/runtime/anthropic/README.md) 支持 Opus 与 Sonnet 5.6 的自适应思考。控制面内置[价目表](docs/billing-token-pricing.md#价目表与审核)包含两个新 ID。相关包默认测试、调度包竞态检查和模拟 CLI 的 mTLS 隧道验证通过。先更新服务账户的 CLI 和 Agent，再更新 Gateway。已有路由未切换，无数据库或隧道变更。尚未部署，真实 5.6 上游待验收。
+
 ## 客户端工具注册与动态发现（2026-12-21）
 
 [客户端工具兼容层](common/clienttools/README.md) 支持声明去重、双向别名、后端能力与终端参数适配。Responses 支持客户端执行的 Tool Search。本机真实 Codex 已完成搜索、调用新工具和结果续接，原版客户端读取随机文件通过。默认回归和共享包竞态检查通过。完整升级需更新 Gateway 和 Agent，不改隧道、配置或数据库。尚未部署。

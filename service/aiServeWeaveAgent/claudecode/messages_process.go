@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveAgent/internal/cliphase"
 	"AIServeWeave/service/aiServeWeaveAgent/internal/cliprocess"
 )
@@ -216,10 +217,17 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 	stderr := &cliprocess.StderrTail{}
 	cmd.Dir, cmd.Stdin, cmd.Stderr = dir, strings.NewReader(prompt), stderr
 	cmd.Env = append(env, "CLAUDE_CODE_MAX_OUTPUT_TOKENS="+strconv.Itoa(s.request.MaxTokens))
-	if !native {
-		cmd.Env = append(cmd.Env, "MAX_THINKING_TOKENS="+strconv.Itoa(budget), "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING=1", "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1")
-	}
 	extra := make(map[string]any)
+	if !native {
+		cmd.Env = append(cmd.Env, "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1")
+		if runtime.IsClaude56(model) {
+			if len(s.request.Thinking) > 0 {
+				extra["thinking"] = json.RawMessage(`{"type":"adaptive","display":"summarized"}`)
+			}
+		} else {
+			cmd.Env = append(cmd.Env, "MAX_THINKING_TOKENS="+strconv.Itoa(budget), "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING=1")
+		}
+	}
 	if s.request.Temperature != nil {
 		extra["temperature"] = *s.request.Temperature
 	}
@@ -449,7 +457,7 @@ func (b *messagesBridge) processArgs(s *messagesSession, aliases toolAliases, mo
 	if !native && s.request.OutputConfig != nil {
 		args = append(args, "--effort", s.request.OutputConfig.Effort)
 	}
-	if budget > 0 {
+	if budget > 0 || (!native && runtime.IsClaude56(model) && len(s.request.Thinking) > 0) {
 		args = append(args, "--thinking-display", "summarized")
 	}
 	if structured {

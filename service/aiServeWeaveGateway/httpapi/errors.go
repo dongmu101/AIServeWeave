@@ -193,6 +193,9 @@ func dispatchErrorDetails(logger *slog.Logger, err error) (status int, errType, 
 		attrs = append(attrs, "error", rtErr)
 	}
 	logger.Error("dispatch failed", attrs...)
+	if rtErr.Code == runtime.ErrorInvalidConfig && (rtErr.Kind == runtime.KindClaude || rtErr.Kind == runtime.KindAnthropic || rtErr.Kind == runtime.KindAnthropicCompatible) && runtime.Claude56Error(rtErr.Message).Known() {
+		return http.StatusBadRequest, "invalid_request_error", string(rtErr.Code), rtErr.Message
+	}
 	if message != "" {
 		if seconds := retryAfterSeconds(rtErr); seconds != "" {
 			message += "; retry in " + seconds + "s"

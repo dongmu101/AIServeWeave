@@ -77,7 +77,9 @@ Messages 要求角色交替，所以相邻的同角色消息会被合并。
 
 **扩展思考**
 
-`ChatRequest.Reasoning` 映射为 `thinking`：
+对 [Opus 5.6](https://platform.claude.com/docs/en/models/opus-5-6/migration-guide) 和 [Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide)，省略 `Reasoning` 时保持上游默认。开启时发送 `adaptive`，保留原 `max_tokens`，支持 `low / medium / high / xhigh / max`。显式 `Extra.output_config` 优先。带签名的空思考块保留 `thinking: ""`。关闭思考、指定预算、采样参数、强制工具和 assistant 预填会触发请求错误。
+
+其他模型的 `ChatRequest.Reasoning` 按下列规则映射为 `thinking`。
 
 - 关闭发送 `{"type":"disabled"}`。
 - 对 `claude-opus-5-5`、`claude-sonnet-5-5`、`claude-haiku-5-5`，开启思考且没有显式 token 预算时使用 `adaptive`，保留支持的 `output_config.effort`。调用方通过 Extra 显式传入的 `output_config` 优先。其他模型仍使用预算换算。详见 [Anthropic 思考模式兼容性](https://platform.claude.com/docs/en/api/errors)。

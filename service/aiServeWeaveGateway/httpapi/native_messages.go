@@ -157,20 +157,10 @@ func nativePrincipal(identity Identity) string {
 // nativeMessages 原样转发带 safeguards 的文档。passthrough 为真时，可给 Claude
 // 候选发送应用了租户缓存策略的副本。两条路径都无状态，其他请求走兼容桥接。
 //
-// On the bridge, nativeMessages preserves native block order and authenticates every
-// continuation. A client "thinking" object is read as a reasoning hint and
-// rewritten by nativeThinking into the one form the Claude CLI bridge
-// accepts, so adaptive thinking or a budget that does not fit max_tokens is
-// adjusted or dropped rather than refused; only a malformed object is a 400.
-// Adaptive thinking becomes a fixed budget chosen from output_config.effort
-// (medium when absent): the model no longer picks its depth per request,
-// which is the part of the native semantics this bridge cannot keep.
-//
-// nativeMessages 保留原生块顺序，并对每次续接重新认证。客户端的 "thinking" 对象被当作
-// 思考提示读取，并由 nativeThinking 改写为 Claude CLI 桥接唯一接受的形式，因此
-// adaptive thinking 或放不进 max_tokens 的预算会被调整或丢弃，而不是拒绝；只有格式
-// 错误的对象才返回 400。adaptive 会变成按 output_config.effort 选出的固定预算（未给时
-// 取 medium）：模型不再按每个请求自行决定思考深度，这是本桥接无法保留的那部分原生语义。
+// The bridge preserves block order and authenticates each continuation.
+// nativeThinking builds the legacy budget. For Claude 5.6 the scheduler
+// restores adaptive thinking after resolving the model.
+// 桥接保留块顺序，逐轮验证续接。旧模型使用固定预算，调度选中 5.6 时恢复自适应思考。
 //
 // The rest of the body is reshaped by nativeBridgeShape, so the requests
 // Claude Code itself sends reach the bridge's strict decoder in a form it
@@ -226,9 +216,9 @@ func (h *handlers) nativeMessages(w http.ResponseWriter, r *http.Request, req an
 			writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 			return
 		}
-		req.Thinking = nativeThinking(reasoning, req.MaxTokens, req.Temperature)
-		if req.Thinking != nil {
-			document["thinking"] = req.Thinking
+		// Keep the original hint on req until the scheduler resolves the alias.
+		if legacy := nativeThinking(reasoning, req.MaxTokens, req.Temperature); legacy != nil {
+			document["thinking"] = legacy
 		} else {
 			delete(document, "thinking")
 		}
@@ -390,6 +380,9 @@ func (h *handlers) nativeMessagesOutput(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	nativeProtocol := len(req.Safeguards) > 0 || passthrough || agyOnly
+	if !nativeProtocol {
+		ctx = scheduler.WithClaudeBridgeThinking(ctx, req.Thinking, req.bridgeReasoning)
+	}
 	if nativeProtocol {
 		ids = nil
 	}

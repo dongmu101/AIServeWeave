@@ -118,6 +118,7 @@ func (req chatCompletionRequest) toNativeMessages() (anthropicMessagesRequest, e
 		return out, err
 	}
 	out.Thinking = nativeThinking(reasoning, out.MaxTokens, req.Temperature)
+	out.bridgeReasoning = reasoning
 	if req.TopP != nil || req.Seed != nil || len(req.Stop) > 0 || req.ResponseFormat != nil {
 		return out, errors.New("Claude CLI Chat does not support top_p, seed, stop or response_format")
 	}

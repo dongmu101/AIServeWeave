@@ -87,7 +87,7 @@ func prepareRequest(r *http.Request, raw json.RawMessage, dialect suffixDialect)
 	}
 	_ = json.Unmarshal(raw, &probe)
 	r = probe.attach(r)
-	rewritten, err := probe.rewrite(raw, dialect, dialect == dialectAnthropic && len(probe.Safeguards) > 0)
+	rewritten, err := probe.rewrite(raw, dialect, dialect == dialectAnthropic && len(probe.Safeguards) > 0, runtime.IsClaude56)
 	if rewritten == nil {
 		return r, raw, err
 	}
@@ -119,7 +119,7 @@ func (probe requestProbe) attach(r *http.Request) *http.Request {
 
 // A nil replacement keeps the original bytes and the already decoded request.
 // 返回 nil 表示沿用原始字节和已解码的请求。
-func (probe requestProbe) rewrite(raw json.RawMessage, dialect suffixDialect, guarded bool) (json.RawMessage, error) {
+func (probe requestProbe) rewrite(raw json.RawMessage, dialect suffixDialect, guarded bool, claude56 func(string) bool) (json.RawMessage, error) {
 	model, windowed := stripContextWindowSuffix(probe.Model)
 	base, reasoning, ok := parseModelSuffix(model)
 	if !ok {
@@ -133,7 +133,7 @@ func (probe requestProbe) rewrite(raw json.RawMessage, dialect suffixDialect, gu
 		// 策略来源对应调用方的推理设置；这里只规范化路由模型名。
 		return setRequestModel(raw, base)
 	}
-	return applyModelSuffix(raw, base, reasoning, dialect)
+	return applyModelSuffix(raw, base, reasoning, dialect, dialect == dialectAnthropic && claude56(base))
 }
 
 // sessionKey returns the tenant-scoped session key a request carries: the
@@ -257,7 +257,7 @@ const minAnthropicBudget = 1024
 // suffix is the more specific request, and a client that can set the field
 // has no reason to write a suffix too. Every other field is kept as sent.
 //
-// For Anthropic the budget is raised to the API's 1024-token minimum and kept
+// For older Anthropic models the budget is raised to the API's 1024-token minimum and kept
 // below max_tokens as the API requires; a max_tokens too small to leave room
 // for any thinking is an error rather than a silent "thinking off".
 //
@@ -265,9 +265,9 @@ const minAnthropicBudget = 1024
 // 要求，覆盖请求体原有的设置：后缀是更具体的要求，能设置该字段的客户端也没有理由再写
 // 后缀。其他字段原样保留。
 //
-// 对 Anthropic，预算被提高到 API 的 1024 token 下限，并按 API 要求保持在 max_tokens
+// 对使用固定预算的 Anthropic 模型，预算被提高到 API 的 1024 token 下限，并按 API 要求保持在 max_tokens
 // 之下；max_tokens 小到容不下任何思考时报错，而不是悄悄关闭思考。
-func applyModelSuffix(raw json.RawMessage, base string, reasoning runtime.ReasoningConfig, dialect suffixDialect) (json.RawMessage, error) {
+func applyModelSuffix(raw json.RawMessage, base string, reasoning runtime.ReasoningConfig, dialect suffixDialect, adaptive bool) (json.RawMessage, error) {
 	var body map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &body); err != nil {
 		return nil, fmt.Errorf("the request body is not a JSON object")
@@ -290,6 +290,22 @@ func applyModelSuffix(raw json.RawMessage, base string, reasoning runtime.Reason
 		object["effort"], _ = json.Marshal(suffixEffort(reasoning))
 		set("reasoning", object)
 	case dialectAnthropic:
+		if adaptive {
+			if !reasoning.Enabled || reasoning.BudgetTokens != 0 {
+				return nil, runtime.Claude56Thinking
+			}
+			if err := runtime.ValidateClaude56Effort(reasoning.Effort); err != nil {
+				return nil, err
+			}
+			output := map[string]json.RawMessage{}
+			if value := body["output_config"]; len(value) > 0 && (json.Unmarshal(value, &output) != nil || output == nil) {
+				return nil, fmt.Errorf("output_config must be an object")
+			}
+			output["effort"], _ = json.Marshal(reasoning.Effort)
+			set("output_config", output)
+			set("thinking", map[string]string{"type": "adaptive"})
+			break
+		}
 		if !reasoning.Enabled {
 			set("thinking", map[string]string{"type": "disabled"})
 			break
