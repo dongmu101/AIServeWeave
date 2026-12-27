@@ -696,6 +696,7 @@ type studioImageModelsJSON struct {
 // studioImageModelJSON 是一个图像模型。ReferenceImages 说明它是否接受参考图（有节点以
 // image_edit 发布了它）。
 type studioImageModelJSON struct {
+	Provider        string              `json:"provider,omitempty"`
 	Studio          *studioImageProfile `json:"studio,omitempty"`
 	ID              string              `json:"id"`
 	Name            string              `json:"name"`
@@ -712,21 +713,20 @@ func (s *studioFlows) imageModels(w http.ResponseWriter, r *http.Request) {
 	h := s.h
 	out := studioImageModelsJSON{Data: []studioImageModelJSON{}}
 	for _, m := range h.sched.Models(r.Context()) {
-		if len(h.sched.ImageCandidates(r.Context(), m.ID)) == 0 {
+		candidates := h.sched.ImageCandidates(r.Context(), m.ID)
+		if len(candidates) == 0 {
 			continue
 		}
 		name := m.DisplayName
 		if name == "" {
 			name = m.ID
 		}
-		var profile *studioImageProfile
-		if len(h.sched.StudioImageCandidates(r.Context(), m.ID)) > 0 {
-			profile = &studioImageProfile{Modes: []string{"generate", "mask", "layers", "svg", "upscale"}, Ratios: runtime.StudioRatios, Resolutions: []string{"1K", "2K", "4K", "8K"}, MaxReferences: 14, MaxBytes: runtime.StudioReferenceLimit, MaxFile: runtime.StudioFileLimit}
-			if m.ID == runtime.APIMartModel {
-				name = "Gemini Nano Banana 3"
-			}
+		provider := imageProvider(candidates)
+		profile := imageProfile(h.sched.StudioImageCandidates(r.Context(), m.ID))
+		if m.ID == runtime.APIMartModel && profile != nil {
+			name = "Gemini Nano Banana 3"
 		}
-		out.Data = append(out.Data, studioImageModelJSON{Studio: profile, ID: m.ID, Name: name, ReferenceImages: len(h.sched.ImageEditCandidates(r.Context(), m.ID)) > 0})
+		out.Data = append(out.Data, studioImageModelJSON{Provider: provider, Studio: profile, ID: m.ID, Name: name, ReferenceImages: len(h.sched.ImageEditCandidates(r.Context(), m.ID)) > 0})
 	}
 	out.DefaultAvailable = h.defaultImagesAvailable()
 	writeStudioJSON(w, http.StatusOK, out)

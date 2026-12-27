@@ -839,3 +839,22 @@ func TestManagedCLIDispatchThroughTunnel(t *testing.T) {
 		})
 	}
 }
+
+func TestOpenAIImageFailureDoesNotReplay(t *testing.T) {
+	h := gatewaytest.NewHarness(t, tunnelserver.Config{})
+	var calls atomic.Int32
+	snap := chatCapableSnapshot("openai", "gpt-image-2")
+	snap.Descriptor.Kind = runtime.KindOpenAI
+	snap.Discovery.Models[0].Capabilities = runtime.CapabilitySet{runtime.CapabilityImageGeneration: {Level: runtime.SupportSupported}}
+	handle := func(_ *tunnelv1.RequestHeaders, _ [][]byte, _ func(*tunnelv1.AgentFrame) error) error {
+		calls.Add(1)
+		return &gatewaytest.WireError{Code: string(runtime.ErrorUpstream), StatusCode: 503, Retryable: true}
+	}
+	connectNode(t, h, "first", "openai", snap, handle)
+	connectNode(t, h, "second", "openai", snap, handle)
+	sched := scheduler.New(h.Srv, scheduler.Config{Clock: h.Clock})
+	_, _, _, err := sched.GenerateImage(t.Context(), runtime.ImageRequest{Model: "gpt-image-2", Prompt: "sky"})
+	if err == nil || calls.Load() != 1 {
+		t.Fatalf("result %v, dispatched %d times", err, calls.Load())
+	}
+}

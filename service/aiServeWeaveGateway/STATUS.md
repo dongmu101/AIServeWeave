@@ -1,5 +1,9 @@
 # aiserveweave-gateway
 
+## OpenAI 图片（2026-12-27）
+
+沿用图像调度和产物存储，按实际后端发布高级编辑选项和上游计费提示。OpenAI 生图派发失败不再换节点重放。本地模拟上游和定向竞态测试通过。未部署或使用真实 Key 验收。[OpenAI 图片配置与验收](../../docs/studio-openai-images.md)。
+
 ## Claude 5.6 兼容（2026-12-25）
 
 [Claude 5.6](README.md#claude-56) 按实际模型保留思考档位，支持纯 5.6 路由的 Messages 档位后缀。订阅桥接需要配套新版 Agent。HTTP、调度、端到端默认测试及调度竞态检查通过。已用模拟 CLI 验证别名、JSON、SSE、签名和工具历史。未部署，真实上游待验收。

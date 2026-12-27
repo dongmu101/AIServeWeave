@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { ContractError } from "./contract.ts";
-import { parseImageModels, parseWorkflowTemplates } from "./flow-catalog.ts";
+import { imageCharge, parseImageModels, parseWorkflowTemplates } from "./flow-catalog.ts";
 
 test("parseImageModels reads the models and whether the deployment default can run", () => {
   assert.deepEqual(parseImageModels({ data: [{ id: "flux", name: "Flux" }, { id: "sd" }], default_available: true }), {
@@ -87,4 +87,17 @@ test("parseWorkflowTemplates refuses shapes it does not know", () => {
     { data: [{ id: "a", outputs: [{ type: "image" }] }] },
   ];
   for (const value of bad) assert.throws(() => parseWorkflowTemplates(value), ContractError, JSON.stringify(value));
+});
+
+test("image provider billing follows aliases and does not confuse Codex with OpenAI", () => {
+  const result = parseImageModels({ billed: false, data: [
+    { id: "custom", provider: "openai", reference_images: true },
+    { id: "codex-image", name: "GPT Image" },
+    { id: "alt", provider: "apimart" },
+    { id: "shared", provider: "mixed" },
+  ] });
+  assert.equal(result.models[0].referenceImages, true);
+  assert.deepEqual(result.models.map(m => imageCharge(m, "不扣费")), [
+    "OpenAI API 按用量计费", "不扣费", "APIMart 按用量计费", "上游可能按用量计费",
+  ]);
 });

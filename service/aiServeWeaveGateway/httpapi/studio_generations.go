@@ -358,6 +358,21 @@ func (s *studioFlows) startGeneration(w http.ResponseWriter, r *http.Request) {
 		writeStudioIssues(w, code, "the generation cannot run with what is available now", generationIssues(def, issues), false)
 		return
 	}
+	var image studioImageParams
+	if req.Kind == studioGenerationImage {
+		_ = decodeParams(req.Params, &image) // validated by buildGeneration
+		if image.Studio != nil {
+			candidates := s.h.sched.StudioImageCandidates(r.Context(), strings.TrimSpace(image.Model))
+			if len(candidates) == 0 {
+				writeStudioError(w, 400, codeModelUnavailable, "advanced image editing unavailable")
+				return
+			}
+			if !studioOptionsAllowed(candidates, *image.Studio) {
+				writeStudioError(w, 400, "invalid_params", "unsupported editing options for this image model")
+				return
+			}
+		}
+	}
 	draft, err := json.Marshal(def)
 	if err != nil {
 		writeStudioError(w, http.StatusInternalServerError, "internal", "the generation could not be prepared")
@@ -373,15 +388,6 @@ func (s *studioFlows) startGeneration(w http.ResponseWriter, r *http.Request) {
 	staged, ok := s.stageInputFiles(w, r, owner, runID, def, studioRunRequest{Inputs: inputs}, form)
 	if !ok {
 		return
-	}
-	var image studioImageParams
-	if req.Kind == studioGenerationImage {
-		_ = decodeParams(req.Params, &image)
-		if image.Studio != nil && len(s.h.sched.StudioImageCandidates(r.Context(), strings.TrimSpace(image.Model))) == 0 {
-			s.discard(r.Context(), staged)
-			writeStudioError(w, 400, codeModelUnavailable, "advanced image editing unavailable")
-			return
-		}
 	}
 	spec := studioRunSpec{studio: image.Studio, id: runID, kind: req.Kind, def: def, draft: draft, inputs: staged.values, files: staged.files}
 	run, err := s.runner.start(r.Context(), owner, spec)

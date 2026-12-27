@@ -9,9 +9,71 @@ import (
 	"AIServeWeave/common/idgen"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveGateway/flow"
+	"AIServeWeave/service/aiServeWeaveGateway/scheduler"
 )
 
+// A public route may be an alias. Don't expose physical IDs or advertise
+// capabilities of one provider for a route shared with another.
+func imageProvider(candidates []scheduler.Candidate) string {
+	if len(candidates) == 0 {
+		return ""
+	}
+	kind := candidates[0].Kind
+	for _, c := range candidates {
+		if c.Kind != kind {
+			return "mixed"
+		}
+	}
+	switch kind {
+	case runtime.KindOpenAI, runtime.KindAPIMart:
+		return string(kind)
+	}
+	return ""
+}
+
+func imageProfile(candidates []scheduler.Candidate) *studioImageProfile {
+	p := &studioImageProfile{MaxReferences: 14, MaxBytes: runtime.StudioReferenceLimit, MaxFile: runtime.StudioFileLimit}
+	switch imageProvider(candidates) {
+	case "openai":
+		p.Modes = []string{"generate", "mask"}
+		p.Ratios = []string{"auto", "1:1", "3:2", "2:3"}
+		p.Resolutions = []string{"1K", "2K"}
+		p.MaxCount = 1
+		p.Transparent = true
+		for _, c := range candidates {
+			if c.Model == "gpt-image-2" {
+				p.Transparent = false
+			} else {
+				p.Resolutions = []string{"1K"}
+			}
+		}
+	case "apimart":
+		p.Modes = []string{"generate", "mask", "layers", "svg", "upscale"}
+		p.Ratios = runtime.StudioRatios
+		p.Resolutions = []string{"1K", "2K", "4K", "8K"}
+		p.MaxCount = 4
+		p.Transparent = true
+	default:
+		return nil
+	}
+	return p
+}
+
+func studioOptionsAllowed(candidates []scheduler.Candidate, o runtime.StudioImageOptions) bool {
+	if imageProfile(candidates) == nil {
+		return false
+	}
+	for _, c := range candidates {
+		if c.Kind == runtime.KindOpenAI && !runtime.OpenAIStudioOptions(c.Model, o) {
+			return false
+		}
+	}
+	return true
+}
+
 type studioImageProfile struct {
+	MaxCount      int      `json:"max_count"`
+	Transparent   bool     `json:"transparent"`
 	Modes         []string `json:"modes"`
 	Ratios        []string `json:"ratios"`
 	Resolutions   []string `json:"resolutions"`

@@ -1,3 +1,6 @@
+## OpenAI 图片（2026-12-27）
+
+图像生成页、编排和图片编辑支持 OpenAI 图像模型。画布按模型能力显示工具及费用提示。Studio 的 lint、类型检查、175 项测试及使用本地字体的 Webpack 构建通过。默认构建获取 Google Fonts 失败。未部署或使用真实 Key 验收。[OpenAI 图片配置与验收](../../docs/studio-openai-images.md)。
 
 ## Gemini Nano Banana 3（2026-12-12，代码已交付，未连接真实付费上游）
 

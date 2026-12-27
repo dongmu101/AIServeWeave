@@ -18,6 +18,7 @@ import {
   prepareMask,
   type Sources,
 } from "./pixels";
+import { imageCharge } from "@/lib/studio/flow-catalog";
 import { parseVector } from "./svg";
 const tools = {
   edit: ["自由改图", ""],
@@ -71,7 +72,7 @@ export default function Ai(p: Props) {
         const options = r.data.filter((m) => m.studio?.modes?.includes("mask"));
         setModels(options);
         setModel(options[0]?.id || "");
-        setCatalog("暂无已授权的高级图像模型，请联系运维配置 APIMart");
+        setCatalog("暂无已授权的高级图像模型，请联系管理员启用图片编辑模型");
       })
       .catch(() => setCatalog("模型目录暂不可用"));
     return () => {
@@ -87,12 +88,22 @@ export default function Ai(p: Props) {
       action !== "cutout" &&
       scope === "选区");
   const mode = masked ? "mask" : special ? action : "generate";
+  const canTransparent = profile?.studio.transparent !== false;
+  const maxCount = profile?.studio.max_count ?? 4;
   const tiers =
     action === "upscale"
       ? ["2K", "4K", "8K"]
       : special
         ? ["1K", "2K"]
-        : ["1K", "2K", "4K", "8K"];
+        : (profile?.studio.resolutions ?? ["1K", "2K", "4K", "8K"]);
+  const autoSize = mode === "generate" && profile?.provider === "openai" && ratio === "auto";
+  const tier = tiers.includes(resolution) ? resolution : tiers[0];
+  const quantity = tier === "8K" ? 1 : Math.min(count, maxCount);
+  const supports = (a: Action) => {
+    if (a === "cutout") return canTransparent;
+    if (["layers", "svg", "upscale"].includes(a)) return profile?.studio.modes.includes(a);
+    return true;
+  };
   function select(a: Action) {
     choose(a);
     if (scope === "选区" && ["layers", "svg", "upscale", "cutout"].includes(a))
@@ -146,7 +157,7 @@ export default function Ai(p: Props) {
       inputs.push(region.base);
       opts.format = "png";
     } else {
-      opts.resolution = resolution;
+      if (!autoSize) opts.resolution = tier;
       if (base) {
         let input = await blob(base);
         if (
@@ -165,8 +176,8 @@ export default function Ai(p: Props) {
       }
       if (mode === "generate") {
         opts.ratio = ratio;
-        opts.count = resolution === "8K" ? 1 : count;
-        if (action === "cutout" || transparent) {
+        opts.count = quantity;
+        if (canTransparent && (action === "cutout" || transparent)) {
           opts.background = "transparent";
           opts.format = "png";
         }
@@ -184,7 +195,7 @@ export default function Ai(p: Props) {
       )
     )
       return;
-    if (action === "upscale" && resolution === "8K")
+    if (action === "upscale" && tier === "8K")
       for (const input of inputs) {
         const bitmap = await createImageBitmap(input);
         const area = bitmap.width * bitmap.height;
@@ -275,7 +286,12 @@ export default function Ai(p: Props) {
         <select
           aria-label="模型"
           value={model}
-          onChange={(e) => setModel(e.target.value)}
+          onChange={(e) => {
+            setModel(e.target.value);
+            setTransparent(false);
+            setRatio("auto");
+            select("edit");
+          }}
         >
           {models.map((m) => (
             <option key={m.id} value={m.id}>
@@ -287,7 +303,7 @@ export default function Ai(p: Props) {
         <p>{catalog}</p>
       )}
       <div className="design-tools">
-        {(Object.keys(tools) as Action[]).map((a) => (
+        {(Object.keys(tools) as Action[]).filter(supports).map((a) => (
           <button key={a} aria-pressed={action === a} onClick={() => select(a)}>
             {tools[a][0]}
           </button>
@@ -331,9 +347,11 @@ export default function Ai(p: Props) {
         <div className="design-row">
           <select
             aria-label="分辨率"
-            value={resolution}
+            disabled={autoSize}
+            value={autoSize ? "自动" : tier}
             onChange={(e) => setResolution(e.target.value)}
           >
+            {autoSize && <option>自动</option>}
             {tiers.map((t) => (
               <option key={t}>{t}</option>
             ))}
@@ -353,11 +371,11 @@ export default function Ai(p: Props) {
               </select>
               <select
                 aria-label="生成数量"
-                value={resolution === "8K" ? 1 : count}
-                disabled={resolution === "8K"}
+                value={quantity}
+                disabled={tier === "8K" || maxCount === 1}
                 onChange={(e) => setCount(+e.target.value)}
               >
-                {[1, 2, 3, 4].map((n) => (
+                {[1, 2, 3, 4].slice(0, maxCount).map((n) => (
                   <option key={n} value={n}>
                     {n} 张
                   </option>
@@ -367,7 +385,8 @@ export default function Ai(p: Props) {
           )}
         </div>
       )}
-      {mode === "generate" && (
+      {autoSize && <p>选择固定比例后可指定分辨率。</p>}
+      {mode === "generate" && canTransparent && (
         <label>
           <input
             type="checkbox"
@@ -428,7 +447,7 @@ export default function Ai(p: Props) {
         </button>
       )}
       <p>
-        由 APIMart 提供，按实际用量计费。
+        {profile && imageCharge(profile, "上游可能按用量计费")}
         {action === "layers" ? "拆层按 7 张图预扣。" : ""}
       </p>
     </div>

@@ -9,6 +9,7 @@ import { TemplateField } from "@/components/studio/flows/template-field";
 import { LinkList } from "@/components/studio/media/parts";
 import { Button } from "@/components/ui/button";
 import type { StudioModel } from "@/lib/studio/contract";
+import { imageCharge } from "@/lib/studio/flow-catalog";
 import type { FlowCatalog, ImageModelCatalog, TemplateInput, TemplateInputType, VideoModelCatalog, WorkflowTemplate } from "@/lib/studio/flow-catalog";
 import { artifactOutputs } from "@/lib/studio/artifacts";
 import {
@@ -330,10 +331,11 @@ function ImageForm({
   const setRefs = (next: string[]) => set({ reference_images: next.length > 0 ? next : undefined });
   // Unknown while the catalog has not loaded; the deployment default never takes them.
   // 目录未加载时不得而知；部署默认从不接受参考图。
-  const takesRefs = catalog === null ? config.model !== "" : (catalog.models.find((m) => m.id === config.model)?.referenceImages ?? false);
+  const selected = catalog?.models.find((m) => m.id === config.model);
+  const takesRefs = catalog === null ? config.model !== "" : (selected?.referenceImages ?? false);
   return (
     <>
-      <Field label="图像模型">
+      <Field label="图像模型" hint={imageCharge(selected)}>
         <select className={fieldClass} value={config.model} aria-invalid={invalid("config.model") || gone || (config.model === "" && noDefault) || undefined}
           onChange={(event) => set({ model: event.target.value })}>
           {catalog === null ? (

@@ -2521,7 +2521,7 @@ components:
           description: 部署自己的生图工作流是否已配置并注册；为 false 时不指定 model 的 image_generation 节点无法运行
         billed:
           type: boolean
-          description: Studio 平台是否向成员扣费。当前恒为 false，APIMart 的上游费用单独结算。
+          description: Studio 平台是否向成员扣费。当前恒为 false，OpenAI 与 APIMart 的上游费用单独结算。
 
     StudioImageModel:
       type: object
@@ -2529,6 +2529,10 @@ components:
       properties:
         id: { type: string }
         name: { type: string, description: 显示名，例如 codex-image 的 GPT Image }
+        provider:
+          type: string
+          enum: [openai, apimart, mixed]
+          description: 用于提示上游计费，跨供应商混合路由为 mixed。其他单一后端省略。
         reference_images:
           type: boolean
           description: 是否接受参考图（有实例以 image_edit 能力发布该模型）
@@ -2540,6 +2544,8 @@ components:
             modes: { type: array, items: { type: string } }
             resolutions: { type: array, items: { type: string } }
             ratios: { type: array, items: { type: string } }
+            max_count: { type: integer, description: 单次高级编辑最大输出张数 }
+            transparent: { type: boolean, description: 支持透明背景 }
             max_references: { type: integer }
             max_bytes: { type: integer }
             max_file_bytes: { type: integer }
@@ -2644,7 +2650,9 @@ components:
           required: [mode]
           additionalProperties: false
           description: |
-            generate 支持比例、透明 PNG 和批量生成，8K 限 1 张。其他模式不传比例或背景。
+            按 image-models 返回的模式、尺寸、透明背景与数量上限选择参数。8K 限 1 张。
+            OpenAI 支持 generate 和 mask，每次 1 张。mask 的首图和蒙版均为同尺寸 PNG，白色表示编辑区。
+            仅 generate 可传比例或背景。
             mask 不传分辨率。layers 与 svg 仅 1K 或 2K，svg 不传格式。
             upscale 不传提示词，分辨率必填且至少 2K。
           properties:

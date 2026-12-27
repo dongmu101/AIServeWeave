@@ -15,6 +15,14 @@ import { ContractError, parseModels, type StudioModel } from "./contract.ts";
  * ImageModel 是一个图像模型，以及它是否接受参考图。 */
 export interface ImageModel extends StudioModel {
   referenceImages: boolean;
+  provider?: string;
+}
+
+export function imageCharge(model?: { id: string; provider?: string }, fallback = "") {
+  if (model?.provider === "openai") return "OpenAI API 按用量计费";
+  if (model?.provider === "mixed") return "上游可能按用量计费";
+  if (model?.provider === "apimart" || model?.id === "gemini-nano-banana-3") return "APIMart 按用量计费";
+  return fallback;
 }
 
 export interface ImageModelCatalog {
@@ -126,14 +134,20 @@ export function parseImageModels(value: unknown): ImageModelCatalog {
   }
   // Like parseModels, the first of duplicate ids wins.
   // 与 parseModels 一样，重复 id 以第一个为准。
-  const references = new Map<string, boolean>();
+  const details = new Map<string, Pick<ImageModel, "referenceImages" | "provider">>();
   for (const item of list(source.data)) {
     const entry = record(item);
     const flag = entry.reference_images;
     if (flag !== undefined && flag !== null && typeof flag !== "boolean") fail();
-    if (typeof entry.id === "string" && !references.has(entry.id)) references.set(entry.id, flag === true);
+    if (typeof entry.id === "string" && !details.has(entry.id)) {
+      const provider = entry.provider;
+      details.set(entry.id, {
+        referenceImages: flag === true,
+        ...(typeof provider === "string" ? { provider } : {}),
+      });
+    }
   }
-  const models: ImageModel[] = parseModels(source).map((m) => ({ ...m, referenceImages: references.get(m.id) === true }));
+  const models: ImageModel[] = parseModels(source).map((m) => ({ ...m, referenceImages: false, ...details.get(m.id) }));
   return { models, defaultAvailable: source.default_available === true, billed: source.billed === true };
 }
 

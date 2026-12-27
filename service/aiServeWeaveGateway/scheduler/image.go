@@ -54,14 +54,13 @@ func imageCapability(req runtime.ImageRequest) runtime.Capability {
 }
 
 // GenerateImage dispatches req and returns the image's metadata together with
-// a stream positioned at its first byte chunk. A failure before the metadata
-// arrives retries on the next candidate while it is Retryable; once the
-// metadata is read nothing is retried, because the node has already spent
-// the account's image quota.
+// a stream positioned at its first byte chunk. OpenAI, APIMart and Studio
+// edits may incur charges before metadata arrives, so never replay them.
+// Other retryable failures may switch candidates only before metadata.
 //
 // GenerateImage 派发 req，返回图像元数据，以及一个已定位到第一个字节分块的流。
-// 元数据到达前的失败在 Retryable 时换下一个候选重试；元数据一旦读到就不再重试，
-// 因为该节点已经消耗了账户的生图额度。
+// OpenAI、APIMart 和 Studio 编辑在元数据返回前就可能产生费用，派发失败后不再重试。
+// 其他可重试的失败只在收到元数据前换候选。
 func (s *Scheduler) GenerateImage(ctx context.Context, req runtime.ImageRequest) (runtime.ImageMeta, runtime.Stream[runtime.ImageEvent], Candidate, error) {
 	ctx, admitted := admitModel(ctx, req.Model)
 	if !admitted {
@@ -116,7 +115,7 @@ func (s *Scheduler) GenerateImage(ctx context.Context, req runtime.ImageRequest)
 			continue
 		}
 		lastErr = err
-		if c.Model == runtime.APIMartModel || req.Studio != nil || !allowRetry(c, err, retryable(err)) {
+		if c.Kind == runtime.KindOpenAI || c.Model == runtime.APIMartModel || req.Studio != nil || !allowRetry(c, err, retryable(err)) {
 			return runtime.ImageMeta{}, nil, c, err
 		}
 		s.metrics.Retry(capability)

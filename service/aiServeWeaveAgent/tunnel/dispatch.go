@@ -343,7 +343,7 @@ func (d *Dispatcher) run(ctx context.Context, rt runtime.Runtime, spec tunnelwir
 
 	case tunnelv1.Operation_OPERATION_IMAGE_STUDIO:
 		ir, ok := rt.(runtime.ImageRuntime)
-		if !ok || rt.Descriptor().Kind != runtime.KindAPIMart {
+		if !ok || (rt.Descriptor().Kind != runtime.KindAPIMart && rt.Descriptor().Kind != runtime.KindOpenAI) {
 			return &runtime.RuntimeError{Code: runtime.ErrorCapability, RuntimeID: id, Message: "advanced image operation unavailable"}
 		}
 		body := &chanReader{ctx: ctx, body: req.Body, limit: runtime.StudioReferenceLimit + runtime.StudioFileLimit, id: id}

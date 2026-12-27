@@ -1,5 +1,9 @@
 # 7x-agent
 
+## OpenAI 图片（2026-12-27）
+
+本机 `kind: openai` 复用已有 Key，支持图像模型发现、文生图、参考图和局部重绘。本地模拟上游和定向竞态测试通过。未部署或使用真实 Key 验收。[OpenAI 图片配置与验收](../../docs/studio-openai-images.md)。
+
 ## Claude 5.6 兼容（2026-12-25）
 
 [订阅运行时](claudecode/README.md#思考内容) 的 5.6 桥接使用自适应思考，原生回合保留默认思考签名。自定义工具直连按上游区分 5.6 与使用同名别名的 DeepSeek。默认测试、模拟 CLI 和本地 HTTP 上游验证通过。需配套 Gateway，尚未部署或使用真实 5.6 验收。

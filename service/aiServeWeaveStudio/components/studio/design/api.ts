@@ -109,7 +109,8 @@ export async function duplicate(id: string, name: string, scene: Scene) {
 export type Profile = {
   id: string;
   name: string;
-  studio: { ratios: string[]; resolutions: string[]; modes: string[] };
+  provider?: string;
+  studio: { ratios: string[]; resolutions: string[]; modes: string[]; transparent?: boolean; max_count?: number };
 };
 type Output = { artifact_id: string; filename: string; kind: string };
 type Run = {

@@ -129,3 +129,7 @@ curl -fsSL --proto '=https' https://www.open7x.com/agent/uninstall.sh | sudo bas
 从仓库根目录离线卸载可执行 `bash deploy/agent/agent.sh uninstall`，Ubuntu 在命令前加 `sudo`。macOS 自定义安装目录在线卸载时，将管道右侧改成 `bash -s -- --root "/原安装目录"`。离线卸载时追加相同的 `--root` 参数。
 
 卸载会停止服务、取消自启动并删除程序入口，保留配置、证书、日志、历史版本和 CLI 登录。平台上的节点记录也会保留。
+
+## OpenAI 图片
+
+本机 `kind: openai` 复用已有 Key，支持图像模型发现、文生图、参考图和局部重绘。[OpenAI 图片配置与验收](../../docs/studio-openai-images.md)。

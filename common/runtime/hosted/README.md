@@ -94,7 +94,7 @@ Agent 把解开的打包保存为节点密钥目录下的 `remote-providers.json
 - 保持供应商的顺序；
 - 去掉重复项；
 - 按 dbx 的规则去掉非聊天模型：
-  - OpenAI：嵌入、图像、语音、审核、实时等，另外去掉只支持 Responses 接口的 `-pro`、`codex`、`deep-research` 模型；
+  - OpenAI：嵌入、未支持的图像模型、语音、审核、实时等，另外去掉只支持 Responses 接口的 `-pro`、`codex`、`deep-research` 模型；
   - Gemini：嵌入、图像、Live、TTS 等；
   - Qwen：语音、图像、OCR、重排等。
 
@@ -104,7 +104,9 @@ Agent 把解开的打包保存为节点密钥目录下的 `remote-providers.json
 
 ## 能力
 
-发布的能力：
+`kind: openai` 识别 GPT Image 系列中的[受支持型号](../../../docs/studio-openai-images.md)。这些型号单独发布 `image_generation`、`image_edit`、`image_studio_v1`，分别按输入使用 `/images/generations` 或 `/images/edits`。对话模型不继承图片能力。`openai_compatible` 不启用此路径。
+
+对话模型发布的能力：
 
 - `chat`
 - `chat_stream`

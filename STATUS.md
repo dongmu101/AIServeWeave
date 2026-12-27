@@ -1,5 +1,9 @@
 # 项目状态
 
+## Studio 接入 OpenAI 图片（2026-12-27）
+
+[接入说明](docs/studio-openai-images.md)涵盖本地 Key、模型授权、参考图、画布蒙版和计费。进程内模拟上游验证了 Studio 接口经 Gateway、Agent 生图及产物下载。定向竞态测试通过。需配套更新三端，未部署，真实上游和浏览器待验收。
+
 ## Claude 5.6 兼容（2026-12-25）
 
 [Agent](service/aiServeWeaveAgent/claudecode/README.md#思考内容)、[Gateway](service/aiServeWeaveGateway/README.md#claude-56) 和 [Anthropic API](common/runtime/anthropic/README.md) 支持 Opus 与 Sonnet 5.6 的自适应思考。控制面内置[价目表](docs/billing-token-pricing.md#价目表与审核)包含两个新 ID。相关包默认测试、调度包竞态检查和模拟 CLI 的 mTLS 隧道验证通过。先更新服务账户的 CLI 和 Agent，再更新 Gateway。已有路由未切换，无数据库或隧道变更。尚未部署，真实 5.6 上游待验收。

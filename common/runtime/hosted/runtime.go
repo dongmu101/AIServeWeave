@@ -2,10 +2,10 @@
 // Gemini, DeepSeek, Kimi, Qwen, Zhipu, MiniMax and any OpenAI-compatible
 // endpoint) to the runtime.InferenceRuntime contract.
 //
-// By default the adapter touches two endpoints: GET {root}/models to prove
+// For chat the adapter uses two endpoints: GET {root}/models to prove
 // the key works and list models, and POST {root}/chat/completions to serve
 // requests. Embeddings, transcription and rerank reach their own endpoints
-// only after an operator declares those capabilities. {root} is the
+// only after an operator declares those capabilities. OpenAI image models use the Images API. {root} is the
 // provider's documented SDK base URL, which already carries the API version
 // segment. Redirects are refused, so the key never leaves the declared host.
 //
@@ -13,9 +13,9 @@
 // Kimi、Qwen、智谱、MiniMax 以及任意 OpenAI 兼容端点）适配为
 // runtime.InferenceRuntime 契约。
 //
-// 适配器默认只访问两个端点：GET {root}/models 用于证明密钥可用并列出模型，
+// 聊天路径使用两个端点，GET {root}/models 用于证明密钥可用并列出模型，
 // POST {root}/chat/completions 用于服务请求。嵌入、转录与重排只有在运维声明了
-// 相应能力后才会访问各自的端点。{root} 是供应商文档给出的 SDK base URL，已包含
+// 相应能力后才会访问各自的端点。OpenAI 图像模型另走 Images API。{root} 是供应商文档给出的 SDK base URL，已包含
 // API 版本段。重定向一律拒绝，密钥不会离开已声明的主机。
 package hosted
 
@@ -90,7 +90,11 @@ func New(cfg runtime.Config, deps runtime.Dependencies) (runtime.Runtime, error)
 	if err != nil {
 		return nil, err
 	}
-	return &Runtime{base: base, provider: p}, nil
+	r := &Runtime{base: base, provider: p}
+	if cfg.Kind == runtime.KindOpenAI {
+		return &imageRuntime{r}, nil
+	}
+	return r, nil
 }
 
 // Descriptor reports the instance's stable identity and scheduling summary.
@@ -119,19 +123,19 @@ func (r *Runtime) listModels(ctx context.Context) (ids []string, listed bool, er
 	if len(declared) > 0 {
 		return declared, true, nil
 	}
-	return r.chatModels(ids), true, nil
+	return r.catalogue(ids), true, nil
 }
 
-// chatModels drops non-chat entries and Gemini's "models/" prefix, keeping
+// catalogue drops unsupported entries and Gemini's "models/" prefix, keeping
 // the provider's order and the first of any duplicates.
-// chatModels 去掉非聊天条目与 Gemini 的 "models/" 前缀，保持供应商顺序，重复项
+// catalogue 去掉不支持的条目与 Gemini 的 "models/" 前缀，保持供应商顺序，重复项
 // 保留第一个。
-func (r *Runtime) chatModels(ids []string) []string {
+func (r *Runtime) catalogue(ids []string) []string {
 	seen := make(map[string]bool, len(ids))
 	out := make([]string, 0, len(ids))
 	for _, id := range ids {
 		id = strings.TrimPrefix(strings.TrimSpace(id), "models/")
-		if id == "" || seen[id] || (r.provider.nonChat != nil && r.provider.nonChat(strings.ToLower(id))) {
+		if id == "" || seen[id] || (!r.isImage(id) && r.provider.nonChat != nil && r.provider.nonChat(strings.ToLower(id))) {
 			continue
 		}
 		seen[id] = true
@@ -152,7 +156,7 @@ func (r *Runtime) Probe(ctx context.Context) (runtime.ProbeResult, error) {
 	if err != nil {
 		return runtime.ProbeResult{}, r.base.Annotate("probe", err)
 	}
-	evidence := fmt.Sprintf("GET models listed %d chat model(s)", len(ids))
+	evidence := fmt.Sprintf("GET models listed %d model(s)", len(ids))
 	if !listed {
 		evidence = fmt.Sprintf("models listing unavailable; %d declared model(s)", len(ids))
 	}
@@ -192,8 +196,8 @@ func (r *Runtime) profile() runtime.CapabilitySet {
 	return set
 }
 
-// Discover publishes the chat models and the provider's capability profile.
-// Discover 发布聊天模型及供应商的能力档案。
+// Discover publishes the supported models and the provider's capability profile.
+// Discover 发布支持的模型及供应商的能力档案。
 func (r *Runtime) Discover(ctx context.Context) (runtime.Discovery, error) {
 	if err := r.base.CheckOpen("discover"); err != nil {
 		return runtime.Discovery{}, err
@@ -210,19 +214,23 @@ func (r *Runtime) Discover(ctx context.Context) (runtime.Discovery, error) {
 		warnings = append(warnings, "models endpoint unavailable; publishing the declared catalogue")
 	}
 	if len(ids) == 0 {
-		warnings = append(warnings, "no chat models found; declare models in the runtime configuration")
+		warnings = append(warnings, "no models found; declare models in the runtime configuration")
 	}
 	models := make([]runtime.Model, 0, len(ids))
 	for _, id := range ids {
-		models = append(models, runtime.Model{ID: id, Capabilities: runtime.Intersect(caps, nil)})
+		modelCaps := runtime.Intersect(caps, nil)
+		if r.base.Config().Kind == runtime.KindOpenAI {
+			setImageCapabilities(modelCaps, r.isImage(id))
+		}
+		models = append(models, runtime.Model{ID: id, Capabilities: modelCaps})
 	}
 	discovery := runtime.Discovery{Models: models, Capabilities: caps, Warnings: warnings, DiscoveredAt: r.base.Clock().Now()}
 	r.base.PublishDiscovery(discovery)
 	return discovery, nil
 }
 
-// ListModels reports the published chat models.
-// ListModels 报告已发布的聊天模型。
+// ListModels reports the published models.
+// ListModels 报告已发布的模型。
 func (r *Runtime) ListModels(ctx context.Context) ([]runtime.Model, error) {
 	discovery, err := r.Discover(ctx)
 	if err != nil {
