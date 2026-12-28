@@ -174,28 +174,40 @@ const (
 // Gateway stops after the first 64 KiB of each payload and waits a round trip
 // for WINDOW_UPDATE; on a ~350 ms cross-region link that measured about
 // +0.45 s for every request above 64 KiB. A stream window as large as the
-// biggest tunnel frame lets any payload leave in one flight.
+// biggest tunnel frame never makes a payload wait on its own stream.
 //
 // They are credit, not buffers: memory is only used by bytes the Gateway
 // actually sends, and gRPC already holds a whole message (up to
 // MaxTunnelMessageBytes) before delivering it, so the per-message peak is
-// unchanged. The connection window covers two such payloads in flight at
-// once. Fixing them disables gRPC's BDP estimator, whose ceiling (16 MiB) is
-// below these anyway.
+// unchanged. Fixing them disables gRPC's BDP estimator.
+//
+// The connection window is small on purpose: it is what keeps a slow transfer
+// alive. The Gateway's keepalive counts only bytes it reads, and its ping
+// queues behind the payload already handed to the kernel, so on a link of tens
+// of KB/s a payload of a few MB outlasts the ping timeout. gRPC returns a
+// connection-level WINDOW_UPDATE every quarter of this window, whether or not
+// the message is complete, so 2 MiB makes the Gateway hear from the Agent every
+// 512 KiB. It limits bytes in flight, not payload size. The price is about one
+// extra round trip per further 2 MiB on a link fast enough to fill the window.
 //
 // Agent 为 Gateway 发来的数据通告的 HTTP/2 流控窗口。请求 payload 从 Gateway 流向
 // Agent，Claude Code 每一轮都重发完整上下文，0.1–4 MB 很常见。gRPC 默认起始窗口 64 KiB
 // 时，Gateway 每个 payload 发完前 64 KiB 就要停下，等一个往返的 WINDOW_UPDATE；在约
 // 350 ms 的跨地域链路上，实测每个超过 64 KiB 的请求多出约 0.45 s。流窗口与最大隧道帧
-// 一样大，任何 payload 都能一次发完。
+// 一样大，payload 就不会卡在自己的流上。
 //
 // 窗口是额度而不是缓冲：只有 Gateway 实际发来的字节才占内存，而 gRPC 本就要攒齐整条
-// 消息（最大 MaxTunnelMessageBytes）才交付，单条消息的内存峰值不变。连接窗口容纳两个
-// 同时在途的这种 payload。固定窗口会关闭 gRPC 的 BDP 估算，而它的上限（16 MiB）本就
-// 低于这里的值。
+// 消息（最大 MaxTunnelMessageBytes）才交付，单条消息的内存峰值不变。固定窗口会关闭
+// gRPC 的 BDP 估算。
+//
+// 连接窗口有意取小，慢速传输靠它保活。Gateway 的 keepalive 只认自己读到的字节，它的 ping
+// 又排在已交给内核的 payload 之后，因此在每秒几十 KB 的链路上，几 MB 的 payload 会拖过 ping
+// 超时。无论消息是否收齐，gRPC 每收满该窗口的四分之一就回一个连接级 WINDOW_UPDATE，2 MiB
+// 使 Gateway 每 512 KiB 就能读到一次 Agent 的数据。它限制的是在途字节，不是 payload 大小。
+// 代价是在足以填满窗口的快链路上，每多 2 MiB 约多一个往返。
 const (
 	tunnelStreamWindow = int32(tunnelwire.MaxTunnelMessageBytes)
-	tunnelConnWindow   = 2 * tunnelStreamWindow
+	tunnelConnWindow   = int32(2 << 20)
 )
 
 // State is one tunnel's connection state. Each replica has its own; the
@@ -1110,9 +1122,10 @@ func tunnelDialOptions(creds credentials.TransportCredentials, keepaliveInterval
 		// 原生 Messages 请求内联在一个帧里，可以达到 Messages API 允许的大小；gRPC 默认的
 		// 4 MiB 会在这里的代码运行之前就拒绝它。
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(tunnelwire.MaxTunnelMessageBytes)),
-		// See tunnelStreamWindow: a payload goes out in one flight instead
-		// of stalling on WINDOW_UPDATE round trips.
-		// 见 tunnelStreamWindow：payload 一次发完，而不是卡在等 WINDOW_UPDATE 的往返上。
+		// See tunnelStreamWindow: large enough not to stall on WINDOW_UPDATE
+		// round trips, small enough per connection to keep updates coming.
+		// 见 tunnelStreamWindow：大到不必卡在等 WINDOW_UPDATE 的往返上，连接级又小到能持续
+		// 回传更新。
 		grpc.WithStaticStreamWindowSize(tunnelStreamWindow),
 		grpc.WithStaticConnWindowSize(tunnelConnWindow),
 	}

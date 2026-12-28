@@ -169,6 +169,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Fixed
 
+- 修复慢链路上的大请求以 503 `the selected node is unavailable` 失败：请求传输时间超过 keepalive 时限时，Gateway 会把仍在接收数据的 Agent 误判为失联并断开。Agent 的 HTTP/2 连接窗口改为 2 MiB，传输途中持续回传窗口更新；请求大小不受限制。**行为变化**：高延迟、高带宽链路上，压缩后超过 2 MiB 的请求每多 2 MiB 约多一个往返。只需升级 Agent。见 [HTTP/2 流控窗口](service/aiServeWeaveAgent/tunnel/README.md#http2-流控窗口)。
+
 - Agent 重启后，Claude Code 额度查询失败时可恢复同一登录尚未重置的额度，继续自动重试并保留原查询时间。新增空响应与字段解析失败的[脱敏诊断](service/aiServeWeaveAgent/claudecode/README.md#额度查询诊断)。只需升级 Agent，无需修改安装脚本。
 
 - Agent 在 Claude Code 声明额度可用却返回空窗口时，首次重试从 5 分钟提前到 1 分钟，持续失败时重试间隔最长 10 分钟。取得有效窗口后自动恢复上报。只需升级 Agent，见 [本地 CLI 账户额度](service/aiServeWeaveAgent/README.md#本地-cli-账户额度)。

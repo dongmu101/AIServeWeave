@@ -337,10 +337,12 @@ payload 统一使用 protobuf 消息，与 `runtime` 包的 Go 类型一一对�
 
 ### HTTP/2 流控窗口
 
-Agent 拨号时为 Gateway 发来的数据通告固定的 HTTP/2 窗口（`client.go` 的 `tunnelStreamWindow` / `tunnelConnWindow`）：每个流的窗口等于 `MaxTunnelMessageBytes`，连接窗口为它的两倍，三类连接使用相同的窗口设置。gRPC 默认起始窗口只有 64 KiB，Gateway 每发完 64 KiB 就要等一个往返的 `WINDOW_UPDATE`，跨地域时大请求要多付好几个往返才能送到 Agent。
+Agent 拨号时为 Gateway 发来的数据通告固定的 HTTP/2 窗口（`client.go` 的 `tunnelStreamWindow` / `tunnelConnWindow`）：每个流的窗口等于 `MaxTunnelMessageBytes`，连接窗口为 2 MiB（2026-12-28 前为流窗口的两倍），三类连接使用相同的窗口设置。gRPC 默认起始窗口只有 64 KiB，Gateway 每发完 64 KiB 就要等一个往返的 `WINDOW_UPDATE`，跨地域时大请求要多付好几个往返才能送到 Agent。
 
 - **实测（2026-11-27）。** 日本的 Agent 节点到 Gateway 往返约 350 ms，未压缩的请求 payload 超过 64 KiB 后，从 Gateway 派发到 Agent 开始处理的 p50 从 0.36 s 升到 0.8–1.0 s，2–4 MB 时到 1.7 s，4 MB 以上到 3.2 s，与连接是否空闲无关。在每个方向加 50 ms 延迟的回环链路上，默认窗口送达 1 MiB 要 7 个往返、4 MiB 要 13 个；固定窗口下 1 KiB 到 32 MiB 都在一个往返左右完成。
-- **窗口是额度，不是缓冲。** 只有 Gateway 实际发来的字节才占内存，gRPC 本就要攒齐整条消息才交付，单条消息的内存峰值不变。固定窗口会关闭 gRPC 的 BDP 估算，它的上限（16 MiB）本就低于这里的值。
+- **连接窗口取小是为了慢链路保活（2026-12-28）。** Gateway 的 keepalive 只认自己读到的字节，它的 PING 又排在已写入内核的 payload 之后。连接窗口过大时，Agent 在整个传输期间不回传任何数据，慢链路上的大 payload 会拖过 ping 间隔加超时，连接被 Gateway 当作失联断开，客户端看到 `the selected node is unavailable`。gRPC 每收满连接窗口的四分之一就回一个 `WINDOW_UPDATE`，2 MiB 使 Gateway 每 512 KiB 就能读到一次数据；在 20s + 30s 的 keepalive 下，约 10 KB/s 以上的链路不会被误判。真正停住的链路仍按原时限断开。
+- **代价。** 超过 2 MiB（压缩后）的 payload 在快而远的链路上多付往返：200 ms 往返的模拟链路上，4 MiB 由 0.21 s 变为 0.61 s，16 MiB 由 0.23 s 变为 2.24 s；1 MiB 不变。上面「1 KiB 到 32 MiB 都在一个往返左右」是旧连接窗口的结果。
+- **窗口是额度，不是缓冲。** 只有 Gateway 实际发来的字节才占内存，gRPC 本就要攒齐整条消息才交付，单条消息的内存峰值不变。固定窗口会关闭 gRPC 的 BDP 估算。
 - **只需升级 Agent。** 窗口由接收方通告，Gateway 与协议都不变；与 payload 压缩相互独立，两者可以叠加。
 
 **流式事件严禁聚合。** `CHAT_STREAM` 每收到一个 `ChatEvent` 就 `Send` 一帧；Gateway 每收到一帧就 flush。这条规则是 TTFT 的唯一保障，任何"攒够 N 条再发"的优化都必须先证明不影响首字延迟。
