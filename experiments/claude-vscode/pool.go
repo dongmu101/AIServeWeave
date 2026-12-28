@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -31,6 +32,7 @@ type pool struct {
 	key     string
 	ready   chan *slot
 	repairs sync.WaitGroup
+	healthy atomic.Int32
 }
 
 func startSlot(ctx context.Context, id, lane string) (*slot, error) {
@@ -105,6 +107,7 @@ func (s *slot) execute(ctx context.Context, input string, partial func(string) e
 }
 
 func (p *pool) retire(s *slot) {
+	p.healthy.Add(-1)
 	p.repairs.Go(func() {
 		s.stop()
 		_ = s.close()
@@ -114,6 +117,7 @@ func (p *pool) retire(s *slot) {
 				fresh, err := startSlot(p.ctx, s.id, s.lane)
 				if err == nil {
 					log.Printf("worker %s recovered in %s", s.lane, time.Since(start).Round(time.Millisecond))
+					p.healthy.Add(1)
 					p.ready <- fresh
 					return
 				}
@@ -156,8 +160,8 @@ func runPool(mode string, ids []string) error {
 	if mode == "serve" {
 		address = "127.0.0.1:18081"
 		p.key = os.Getenv("AISW_PROBE_KEY")
-		if len(p.key) < 16 {
-			return errors.New("missing AISW_PROBE_KEY")
+		if len(p.key) < 16 || strings.IndexFunc(p.key, func(r rune) bool { return r < '!' || r > '~' }) >= 0 {
+			return errors.New("AISW_PROBE_KEY must contain at least 16 visible ASCII characters")
 		}
 	}
 	defer func() {
@@ -175,6 +179,7 @@ func runPool(mode string, ids []string) error {
 		go func() {
 			s, e := startSlot(ctx, id, string(rune('A'+i)))
 			if e == nil {
+				p.healthy.Add(1)
 				p.ready <- s
 			}
 			errs <- e

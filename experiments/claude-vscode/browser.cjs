@@ -1,26 +1,58 @@
-// Playwright is used only to exercise the ordinary OpenVSCode web UI.
-const { chromium } = require("../../service/aiServeWeaveConsole/node_modules/@playwright/test");
+// Playwright drives the ordinary OpenVSCode or code-server web UI.
+const native = process.argv[3] === "native";
+const { chromium } = require(native && process.env.AISW_PLAYWRIGHT_CORE
+  ? process.env.AISW_PLAYWRIGHT_CORE
+  : "../../service/aiServeWeaveConsole/node_modules/@playwright/test");
 const { createInterface } = require("node:readline");
 
 async function probe() {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: native ? process.env.AISW_CHROMIUM : undefined,
+  });
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   const commands = createInterface({ input: process.stdin });
   const lines = commands;
   page.setDefaultTimeout(15000);
   try {
-    const folder = "/home/ubuntu/work";
+    const folder = native ? process.env.AISW_WORKSPACE : "/home/ubuntu/work";
     const url = new URL(process.argv[2]);
     if (url.hostname !== "127.0.0.1") throw Error("Only the local probe is supported");
-    url.searchParams.set("tkn", process.env.PROBE_TOKEN);
+    if (!native) url.searchParams.set("tkn", process.env.PROBE_TOKEN);
     url.searchParams.set("folder", folder);
     await page.goto(url.href, { waitUntil: "domcontentloaded" });
+    if (native) {
+      const password = page.locator('input[type="password"]');
+      await password.fill(process.env.PROBE_TOKEN);
+      await password.press("Enter");
+    }
     await page.locator(".monaco-workbench").waitFor({ timeout: 40000 });
+    function checkWorkspace() {
+      if (native && (new URL(page.url()).searchParams.get("folder") !== folder ||
+          !/^\/private\/tmp\/aisw-vscode\.[a-zA-Z0-9]{8}\/work$/.test(folder))) {
+        throw Error("Cannot confirm isolated workspace");
+      }
+    }
+    checkWorkspace();
     const trust = page.getByRole("button", { name: /Yes, I trust/i });
     await trust.waitFor({ timeout: 5000 }).catch(() => {});
     if (await trust.isVisible()) await trust.click();
+    if (native && await page.getByText("Restricted Mode", { exact: true }).first().isVisible()) {
+      checkWorkspace();
+      await page.keyboard.press("F1");
+      const picker = page.locator(".quick-input-widget input:visible").first();
+      await picker.fill(">Workspaces: Manage Workspace Trust");
+      await page.getByText("Workspaces: Manage Workspace Trust", { exact: true }).first().waitFor();
+      await page.keyboard.press("Enter");
+      const manage = page.locator(".workspace-trust-editor, .workspace-trust-management-editor").first();
+      await manage.waitFor();
+      checkWorkspace();
+      await manage.getByRole("button", { name: "Trust", exact: true }).click();
+      await page.getByText("Restricted Mode", { exact: true }).first().waitFor({ state: "hidden" });
+    }
 
-    const command = process.argv[3] === "pool" ? "Claude Code: Open in Side Bar" : "Claude Code: Open in New Tab";
+    const command = native ? "Claude Code: Focus on Claude Code View" :
+      process.argv[3] === "pool" ? "Claude Code: Open in Side Bar" : "Claude Code: Open in New Tab";
     // Wait for the command palette to own focus before typing. Extension
     // registration can finish after the first palette has already opened.
     const palette = page.locator(".quick-input-widget input:visible").first();
@@ -40,14 +72,17 @@ async function probe() {
     }
     // This is a fresh empty directory inside the networkless container.
     const trustFolder = page.getByText("Trust folder", { exact: true });
-    await trustFolder.waitFor();
-    const visibleText = await page.locator("body").innerText();
-    if (!visibleText.split("\n").some((line) => line.trim() === folder)) {
-      throw Error("Unexpected Claude workspace");
+    if (native) await trustFolder.waitFor({ timeout: 6000 }).catch(() => {});
+    else await trustFolder.waitFor();
+    if (await trustFolder.isVisible()) {
+      const visibleText = await page.locator("body").innerText();
+      if (!visibleText.split("\n").some((line) => line.trim() === folder)) {
+        throw Error("Unexpected Claude workspace");
+      }
+      await trustFolder.click();
     }
-    await trustFolder.click();
 
-    const chatInput = '[role="textbox"][aria-label="Message input"]';
+    const chatInput = '[role="textbox"][aria-label="Message input"],[role="textbox"][aria-label="消息输入框"]';
     let chat;
     for (let i = 0; i < 100 && !chat; i++) {
       for (const frame of page.frames()) {
@@ -59,6 +94,7 @@ async function probe() {
       if (!chat) await page.waitForTimeout(150);
     }
     if (!chat) throw Error("Claude input unavailable");
+    const stopButton = () => chat.getByRole("button", { name: /^(Stop|Stop generating|停止.*)$/i });
     // Restrict snapshots to the new assistant row. The driver never receives
     // the expected answer and never searches for a known response string.
     const rows = chat.locator("[data-assistant-message][data-row-id]");
@@ -71,7 +107,7 @@ async function probe() {
         // Retry only the local clear action, never a submitted user prompt.
         const input = chat.locator(chatInput);
         for (let attempt = 0; attempt < 2; attempt++) {
-          await chat.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "hidden" });
+          await stopButton().waitFor({ state: "hidden" });
           await input.fill("/clear");
           await input.press("Enter");
           try {
@@ -90,6 +126,7 @@ async function probe() {
         await browser.close();
         return;
       } else if (op === "send") {
+        checkWorkspace();
         existing = await rows.evaluateAll((nodes) => nodes.map((n) => n.dataset.rowId));
         previous = "";
         await chat.locator(chatInput).click();
@@ -112,7 +149,8 @@ async function probe() {
         await result.dispose();
         console.log(JSON.stringify(previous));
       } else if (op === "stop") {
-        await chat.getByRole("button", { name: "Stop", exact: true }).click();
+        await stopButton().click();
+        if (native) await stopButton().waitFor({ state: "hidden" });
         console.log(JSON.stringify("stopped"));
       } else {
         throw Error("Unknown driver command");

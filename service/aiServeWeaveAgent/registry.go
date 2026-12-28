@@ -27,19 +27,19 @@ import (
 )
 
 // newRegistry returns a runtime registry with every supported inference
-// backend registered. Local CLI and hosted provider IDs must be declared
+// backend registered. CLI, VS Code pool and hosted provider IDs must be declared
 // locally before they can be created. A hosted provider additionally keeps
 // its local endpoint and credentials: a configuration pushed by a Gateway
 // may tune timeouts but never redirect a local key to another URL.
 //
-// newRegistry 注册所有支持的后端。本机 CLI 与托管供应商的 ID 必须先在本地声明
+// newRegistry 注册所有支持的后端。CLI、VS Code 实例池与托管供应商的 ID 必须先在本地声明
 // 才允许创建。托管供应商还始终保留本地声明的端点与凭据：Gateway 下发的配置
 // 可以调整超时，但绝不能把本地 Key 转发到别的 URL。
 func newRegistry(declared []runtime.Config) (runtime.Registry, error) {
 	return newReloadableRegistry(newLocalDeclarations(declared))
 }
 
-// localDeclarations is the set of locally declared CLI and hosted runtimes
+// localDeclarations is the set of local CLI, workspace and provider declarations
 // the registry's factories admit. It is shared rather than copied so a
 // runtime reload (see runtimeReloader) can declare a new CLI account or
 // provider without rebuilding the registry. Declarations from the
@@ -48,7 +48,7 @@ func newRegistry(declared []runtime.Config) (runtime.Registry, error) {
 // while its runtime is still registered; a file declaration of the same ID
 // takes precedence.
 //
-// localDeclarations 是注册表工厂所接受的、本地声明的 CLI 与托管运行时集合。它被共享
+// localDeclarations 是注册表工厂所接受的本机 CLI、工作区池与托管运行时声明。它被共享
 // 而不是复制，使运行时重新加载（见 runtimeReloader）无需重建注册表就能声明新的 CLI 账户
 // 或供应商。配置文件的声明与 Agent 自己做出的声明（见 clidiscovery）分开保存，因此替换
 // 前者的重新加载不会在后者的运行时仍注册时把它撤回；同一 ID 以配置文件的声明为准。
@@ -85,10 +85,9 @@ func (d *localDeclarations) set(declared []runtime.Config) {
 }
 
 // add declares cfg locally, for a runtime the Agent itself decided to register
-// (see clidiscovery). Only CLI and hosted kinds need a declaration.
+// (see clidiscovery).
 //
-// add 在本地声明 cfg，用于 Agent 自己决定注册的运行时（见 clidiscovery）。只有 CLI 与
-// 托管种类需要声明。
+// add 在本地声明 cfg，用于 Agent 自己决定注册的运行时（见 clidiscovery）。
 func (d *localDeclarations) add(cfg runtime.Config) {
 	if !needsLocalDeclaration(cfg.Kind) {
 		return
@@ -143,7 +142,9 @@ func (d *localDeclarations) all() []runtime.Config {
 
 // needsLocalDeclaration reports whether kind may only be built from a local declaration.
 // needsLocalDeclaration 报告 kind 是否只能依据本地声明构建。
-func needsLocalDeclaration(kind runtime.Kind) bool { return kind.IsLocalCLI() || kind.IsHosted() }
+func needsLocalDeclaration(kind runtime.Kind) bool {
+	return kind.IsLocalCLI() || kind.UsesProviderKey()
+}
 
 // newReloadableRegistry is newRegistry over a declaration set the caller keeps
 // and may later replace.
@@ -159,7 +160,7 @@ func newReloadableRegistry(local *localDeclarations) (runtime.Registry, error) {
 				return nil, &runtime.RuntimeError{Code: runtime.ErrorInvalidConfig, RuntimeID: cfg.ID, Kind: cfg.Kind,
 					Message: "runtime kind must be declared in the local Agent configuration"}
 			}
-			if cfg.Kind == runtime.KindClaudeCodeAgent {
+			if cfg.Kind == runtime.KindClaudeCodeAgent || cfg.Kind == runtime.KindClaudeVSCode {
 				// Pin the entire execution and upstream policy, including limits.
 				return build(own, deps)
 			}
@@ -186,16 +187,17 @@ func newReloadableRegistry(local *localDeclarations) (runtime.Registry, error) {
 		})
 	}
 	factories := map[runtime.Kind]runtime.Factory{
-		runtime.KindAPIMart:    hostedLocal(apimart.New),
-		runtime.KindOllama:     ollama.New,
-		runtime.KindVLLM:       vllm.New,
-		runtime.KindSGLang:     sglang.New,
-		runtime.KindTRTLLM:     trtllm.New,
-		runtime.KindTokenSpeed: tokenspeed.New,
-		runtime.KindComfyUI:    comfyui.New,
-		runtime.KindClaude:     localOnly(claudecode.NewFactoryWithAttachments("claude", local.attachments)),
-		runtime.KindCodex:      localOnly(codexcli.New),
-		runtime.KindGeminiCLI:  localOnly(geminicli.New),
+		runtime.KindAPIMart:      hostedLocal(apimart.New),
+		runtime.KindOllama:       ollama.New,
+		runtime.KindVLLM:         vllm.New,
+		runtime.KindSGLang:       sglang.New,
+		runtime.KindTRTLLM:       trtllm.New,
+		runtime.KindTokenSpeed:   tokenspeed.New,
+		runtime.KindComfyUI:      comfyui.New,
+		runtime.KindClaudeVSCode: localOnly(anthropic.New),
+		runtime.KindClaude:       localOnly(claudecode.NewFactoryWithAttachments("claude", local.attachments)),
+		runtime.KindCodex:        localOnly(codexcli.New),
+		runtime.KindGeminiCLI:    localOnly(geminicli.New),
 	}
 	for _, kind := range cliagent.Kinds() {
 		factories[kind] = localOnly(cliagent.NewAgentFactory("", local.attachments))

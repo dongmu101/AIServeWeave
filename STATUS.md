@@ -1,5 +1,9 @@
 # 项目状态
 
+## Claude Code VS Code 运行时（2026-12-28）
+
+[第四阶段](experiments/claude-vscode/README.md#第四阶段--agent-运行时与-gateway-联调) 已接入默认关闭的 `claude_vscode`。本机 Gateway、gRPC mTLS 隧道、Agent 和真实官方扩展完成 Chat Completions 与 Messages 的单轮 JSON、SSE 验证。上游为断网回显，未部署，尚未验证真实 Anthropic 推理或 Studio。
+
 ## Studio 接入 OpenAI 图片（2026-12-27）
 
 [接入说明](docs/studio-openai-images.md)涵盖本地 Key、模型授权、参考图、画布蒙版和计费。进程内模拟上游验证了 Studio 接口经 Gateway、Agent 生图及产物下载。定向竞态测试通过。需配套更新三端，未部署，真实上游和浏览器待验收。

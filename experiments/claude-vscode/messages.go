@@ -30,12 +30,12 @@ func clip(s string, n int) string {
 	runes := []rune(s)
 	return string(runes[:min(len(runes), n)])
 }
-func parseInput(r *http.Request) (request, string, error) {
+func parseInput(r *http.Request, model string) (request, string, error) {
 	var q request
 	d := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 64<<10))
 	d.DisallowUnknownFields()
-	bad := fmt.Errorf("expected one text-only user message, model %s and max_tokens 1..4096", probeModel)
-	if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF || q.Model != probeModel || q.MaxTokens < 1 || q.MaxTokens > 4096 || len(q.Messages) != 1 || q.Messages[0].Role != "user" {
+	bad := fmt.Errorf("expected one text-only user message, model %s and max_tokens 1..4096", model)
+	if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF || q.Model != model || q.MaxTokens < 1 || q.MaxTokens > 4096 || len(q.Messages) != 1 || q.Messages[0].Role != "user" {
 		return q, "", bad
 	}
 	raw := q.Messages[0].Content
@@ -80,29 +80,49 @@ func delta(w http.ResponseWriter, text string) error {
 	return event(w, "content_block_delta", object{"index": 0, "delta": object{"type": "text_delta", "text": text}})
 }
 
-// Send only an immutable prefix observed in the UI. Do not derive append-only
-// deltas from Markdown snapshots that can be rewritten during rendering.
-func (p *pool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/v1/messages" || r.Method != "POST" {
+func acceptRequest(w http.ResponseWriter, r *http.Request, key, model string, healthy bool) (request, string, bool) {
+	catalogue := r.URL.Path == "/v1/models" && r.Method == http.MethodGet
+	if !catalogue && (r.URL.Path != "/v1/messages" || r.Method != http.MethodPost) {
 		http.NotFound(w, r)
-		return
+		return request{}, "", false
 	}
 	if len(r.Header.Values(hopHeader)) > 0 {
 		reject(w, 508, "invalid_request_error", "recursive plugin request")
-		return
+		return request{}, "", false
 	}
 	keys := r.Header.Values("x-api-key")
-	if len(keys) != 1 || p.key == "" || subtle.ConstantTimeCompare([]byte(keys[0]), []byte(p.key)) != 1 {
+	if len(keys) != 1 || key == "" || subtle.ConstantTimeCompare([]byte(keys[0]), []byte(key)) != 1 {
 		reject(w, 401, "authentication_error", "invalid probe key")
-		return
+		return request{}, "", false
 	}
 	if r.Header.Get("anthropic-version") != "2023-06-01" {
 		reject(w, 400, "invalid_request_error", "expected anthropic-version 2023-06-01")
-		return
+		return request{}, "", false
 	}
-	q, input, err := parseInput(r)
+	if catalogue {
+		// A busy worker is healthy. Only withdraw the pool when all workers
+		// are recovering, without taking a slot or generating a model request.
+		if !healthy {
+			reject(w, 503, "api_error", "no healthy workspace")
+			return request{}, "", false
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		respond(w, 200, object{"aisw_runtime": "claude_vscode", "data": []object{{"id": model, "type": "model"}}, "has_more": false})
+		return request{}, "", false
+	}
+	q, input, err := parseInput(r, model)
 	if err != nil {
 		reject(w, 400, "invalid_request_error", err.Error())
+		return request{}, "", false
+	}
+	return q, input, true
+}
+
+// Send only an immutable prefix observed in the UI. Do not derive append-only
+// deltas from Markdown snapshots that can be rewritten during rendering.
+func (p *pool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	q, input, ok := acceptRequest(w, r, p.key, probeModel, p.healthy.Load() > 0)
+	if !ok {
 		return
 	}
 	var worker *slot

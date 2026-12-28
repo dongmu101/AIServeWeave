@@ -38,22 +38,18 @@ const maxModelPages = 16
 // Runtime is the Anthropic Messages adapter. It is safe for concurrent use.
 // Runtime 是 Anthropic Messages 适配器，可安全并发使用。
 type Runtime struct {
-	base     *oaibase.Base
-	official bool
+	base      *oaibase.Base
+	poolModel string // Non-empty only for the validated, single-model workspace pool.
 }
 
 var _ runtime.InferenceRuntime = (*Runtime)(nil)
 
-// New builds an Anthropic or Anthropic-compatible Runtime. The official API
-// takes the key in x-api-key; compatible endpoints differ, so they receive
-// it both there and as a Bearer token. A base URL ending in /v1 is accepted
-// as well as one without it.
-//
-// New 构建 Anthropic 或 Anthropic 兼容运行时。官方 API 从 x-api-key 读取密钥；
-// 兼容端点做法不一，因此同时以该请求头和 Bearer 令牌两种方式发送。base URL
-// 末尾带不带 /v1 都可以。
+// New builds a Messages adapter. Only anthropic_compatible also sends a
+// Bearer token. The local VS Code pool requires an unversioned loopback URL.
+// New 构建 Messages 适配器。仅 anthropic_compatible 额外发送 Bearer 令牌。
+// 本机 VS Code 实例池只接受不带版本路径的回环地址。
 func New(cfg runtime.Config, deps runtime.Dependencies) (runtime.Runtime, error) {
-	if cfg.Kind != runtime.KindAnthropic && cfg.Kind != runtime.KindAnthropicCompatible {
+	if cfg.Kind != runtime.KindAnthropic && cfg.Kind != runtime.KindAnthropicCompatible && cfg.Kind != runtime.KindClaudeVSCode {
 		return nil, &runtime.RuntimeError{Code: runtime.ErrorInvalidConfig, RuntimeID: cfg.ID, Kind: cfg.Kind, Operation: "create_runtime",
 			Message: fmt.Sprintf("kind %q is not an Anthropic Messages provider", cfg.Kind)}
 	}
@@ -72,8 +68,7 @@ func New(cfg runtime.Config, deps runtime.Dependencies) (runtime.Runtime, error)
 	if _, set := headers["Anthropic-Version"]; !set {
 		headers["Anthropic-Version"] = apiVersion
 	}
-	official := cfg.Kind == runtime.KindAnthropic
-	if _, set := headers["Authorization"]; !set && !official && cfg.APIKey != "" {
+	if _, set := headers["Authorization"]; !set && cfg.Kind == runtime.KindAnthropicCompatible && cfg.APIKey != "" {
 		headers["Authorization"] = "Bearer " + cfg.APIKey
 	}
 	cfg.Headers = headers
@@ -86,7 +81,11 @@ func New(cfg runtime.Config, deps runtime.Dependencies) (runtime.Runtime, error)
 	if err != nil {
 		return nil, err
 	}
-	return &Runtime{base: base, official: official}, nil
+	r := &Runtime{base: base}
+	if cfg.Kind == runtime.KindClaudeVSCode {
+		r.poolModel = cfg.Models[0]
+	}
+	return r, nil
 }
 
 // Descriptor reports the instance's stable identity and scheduling summary.
@@ -106,6 +105,9 @@ type modelsPage struct {
 // listModels 翻页读取 GET /v1/models。声明了目录时，没有该路由的端点（404/405）
 // 被接受。
 func (r *Runtime) listModels(ctx context.Context) (ids []string, listed bool, err error) {
+	if r.poolModel != "" {
+		return r.poolModels(ctx)
+	}
 	declared := r.base.Config().Models
 	after := ""
 	seen := map[string]bool{}
@@ -142,18 +144,22 @@ func (r *Runtime) listModels(ctx context.Context) (ids []string, listed bool, er
 	return ids, true, nil
 }
 
-// profile is what the Messages API documents: chat, streaming and tool use
-// everywhere, image input on the official API only.
-// profile 是 Messages API 文档给出的能力：处处支持聊天、流式与工具调用，图片
-// 输入仅在官方 API 上支持。
+// The VS Code pool accepts only single-turn text. Hosted providers also
+// support tools. Only the official API advertises images and token counting.
 func (r *Runtime) profile() runtime.CapabilitySet {
 	set := runtime.CapabilitySet{}
-	caps := []runtime.Capability{runtime.CapabilityChat, runtime.CapabilityChatStream, runtime.CapabilityTools}
-	if r.official {
+	caps := []runtime.Capability{runtime.CapabilityChat, runtime.CapabilityChatStream}
+	detail := "Anthropic Messages API"
+	if r.poolModel == "" {
+		caps = append(caps, runtime.CapabilityTools)
+	} else {
+		detail = "Claude Code VS Code pool (single-turn text)"
+	}
+	if r.base.Descriptor().Kind == runtime.KindAnthropic {
 		caps = append(caps, runtime.CapabilityVision, runtime.CapabilityMessagesTokenCount)
 	}
 	for _, c := range caps {
-		set[c] = runtime.CapabilityEvidence{Capability: c, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "Anthropic Messages API"}
+		set[c] = runtime.CapabilityEvidence{Capability: c, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: detail}
 	}
 	return set
 }
@@ -246,7 +252,7 @@ func (r *Runtime) Chat(ctx context.Context, req runtime.ChatRequest) (runtime.Ch
 		return runtime.ChatResponse{}, err
 	}
 	defer release()
-	body, err := buildRequest(req, false)
+	body, err := r.buildRequest(req, false)
 	if err != nil {
 		return runtime.ChatResponse{}, r.requestError("chat", err)
 	}
@@ -267,7 +273,7 @@ func (r *Runtime) ChatStream(ctx context.Context, req runtime.ChatRequest) (runt
 	if err != nil {
 		return nil, err
 	}
-	body, err := buildRequest(req, true)
+	body, err := r.buildRequest(req, true)
 	if err != nil {
 		release()
 		return nil, r.requestError("chat_stream", err)

@@ -1,6 +1,6 @@
 # Go 控制 Claude Code 官方 VS Code 扩展
 
-2026-12-28，macOS ARM64 宿主机、Linux ARM64 容器、OpenVSCode Server 1.109.5、Anthropic Claude Code 2.1.358。**官方扩展在无头浏览器中完成了真实网关对话。两个独立工作区也通过了离线并发、历史续接和定向取消测试。**
+2026-12-28，**独立 Gateway、Agent 和 Claude Code 官方扩展已在 macOS 桌面登录下完成两轮真实模型调用和一次取消。** 真实验证使用独立的 code-server 工作台。另有两工作区的 Docker 离线并发验证。
 
 ```text
 Go 控制器 ── JSON 行 ── Playwright / 无头 Chromium
@@ -17,7 +17,51 @@ Go 控制器 ── JSON 行 ── Playwright / 无头 Chromium
                          └─ live → 经宿主机发一次真实请求
 ```
 
-控制器只操作官方界面，扩展自行启动随附的 Claude Code 进程。无需自研 VS Code 扩展。此目录独立于生产服务。未改动或部署 Gateway、Agent、Studio。真实请求用了已部署的兼容网关，未验证 Anthropic 直连。
+上图为 Docker 路径。控制器操作官方界面，扩展自行启动随附的 Claude Code 进程。无需自研 VS Code 扩展。`live` 使用已部署的兼容网关。下方 `native` 走官方桌面登录，独立于 Docker 和现有网关配置。两个模式均可能消耗额度。
+
+## 第五阶段 · 真实上游
+
+```text
+本机测试客户端 → Gateway /v1/messages → gRPC mTLS → 独立 Agent
+  → claude_vscode → 单工作区控制器 → 无头 Chromium → code-server
+  → Claude Code 官方扩展 → Claude 官方订阅登录 → Claude Opus 5.6
+```
+
+**验收范围**。macOS ARM64、code-server 4.151.0（Code 1.151.0）、官方扩展 2.1.358、Playwright Core 1.63.0。Docker 引擎未运行。使用现有桌面用户的官方登录，`claude auth status --json` 报告 `claude.ai` 和 `firstParty`。SSH 登录状态与桌面会话不同。没有导出登录凭据，也没有使用其他 Agent 的节点证书。未验证 Microsoft 发行的 VS Code Server、Anthropic API Key 模式或 Studio。
+
+测试 Gateway 使用仓库 HTTP 处理器、调度器、真实 gRPC 监听器、测试鉴权器与临时 CA。单独启动当前代码构建的 Agent，禁用自动发现和指标监听，设置页绑定 `127.0.0.1:0`。Gateway、隧道、控制器和 Web 工作台也使用系统分配的回环端口。原有 Agent 的进程号、设置页和指标端口在验证前后保持不变。临时节点和测试证书均已移除。
+
+| 最终复测 | 结果 | 客户端耗时 | 输入 | 缓存读取 | 缓存写入 | 输出 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| JSON | `42 kiwi` | 2.61 秒 | 2 | 2975 | 386 | 8 |
+| SSE | `31 plum`，6 个事件 | 2.14 秒 | 2 | 3096 | 386 | 6 |
+| 客户端取消 | 已观察到插件停止，无完整助手回复 | 约 1.00 秒 | — | — | — | — |
+
+- 两条响应都经 UI 和 Stop 钩子原文校验，用量取自主会话记录。输入、缓存读、缓存写、输出分列，未核对订阅扣费或辅助请求。SSE 在校验完成后发出一个文本增量，耗时为整轮时间，不能视为逐 token 延迟。
+- 首轮联调中两次模型请求均有结果，第二次因解析器把 `/clear` 计为用户输入而返回 502。修正后离线重放两份记录，再用同一个工作区完成上表两次请求。仅排除本地清空命令及其提示。前后会话 ID 必须不同，每个会话恰好包含一条匹配输入及一条匹配回复。共计四次获得模型回复，另有一次取消。
+- 取消在收到 UserPromptSubmit 后触发，经 HTTP 断开、隧道取消、控制器操作插件停止按钮，并确认该按钮消失。不能据此判定 Anthropic 服务端停止计费。取消或其他异常后该测试工作区退出可用目录，不会自动重放。
+- 这是限量验证。仅开放 `aisw-vscode-live`，同一时间只运行一项。只允许 [livePrompt](live.go)、[secondPrompt 和 cancelPrompt](native.go) 三条固定探针，每条每次启动只提交一次，要求 `max_tokens: 128`。该值用于校验测试请求，插件 UI 不提供按请求设置输出上限的能力。不要将个人订阅暴露为共享推理服务。
+
+### 复现实机工作台
+
+在已登录 Claude 的 macOS 桌面会话运行。准备独立安装的 [code-server](https://github.com/coder/code-server/releases/tag/v4.151.0)、官方扩展、Node 和 Console 的 Playwright 依赖。测试使用的 macOS ARM64 发行包 SHA-256 为 `8c52d4e66586bd2ba4c5d29ebd013d9a6a6f0e66f4d7ce65f56c9d09aa78cdc5`。下面从仓库根目录启动，工作台就绪后才会创建私有端点文件。
+
+```bash
+export AISW_CODE_SERVER=/absolute/path/to/code-server/bin/code-server
+export AISW_EXTENSION="$HOME/.vscode-server/extensions/anthropic.claude-code-2.1.358-darwin-arm64"
+export AISW_PLAYWRIGHT_CORE="$PWD/service/aiServeWeaveConsole/node_modules/.pnpm/playwright-core@1.63.0/node_modules/playwright-core"
+# 若要指定已安装的 Chromium，可将 AISW_CHROMIUM 设为其可执行文件的绝对路径。
+stage=$(mktemp -d)
+go build -o "$stage/probe" ./experiments/claude-vscode
+cp experiments/claude-vscode/{browser.cjs,run-native.sh} "$stage/"
+(cd "$stage" && bash run-native.sh)
+```
+
+启动器为本次运行创建全新工作区、Web 密码和用户数据目录。使用官方扩展的 `claudeProcessWrapper`，仅对聊天进程加入受限模式和禁用工具的参数。通过 [Claude Code 钩子](https://code.claude.com/docs/en/hooks) 核对提交和结束事件。工作台仅信任本次空目录。
+
+将 `$stage/native-endpoint.json` 中的 `base_url`、`api_key` 和 `model` 分别用于[隔离 Agent 配置](../../service/aiServeWeaveAgent/README.md#claude-code-官方-vs-code-扩展)的同名地址、密钥与单元素 `models` 列表。文件权限为 0600，不能输出到共享日志。不要改在线 Agent 配置。通过独立网关的 `/v1/messages` 先后发送上面两条算术提示，第二条设置 `stream: true`。取消探针放在最后一轮。
+
+控制器限时 15 分钟。Ctrl+C 停止后会删除端点文件和临时 Web 工作区。构建目录及 Claude 默认保存的测试会话记录不随工作台删除。本次验收已单独清理这些产物。
 
 ## 复现
 
@@ -37,6 +81,35 @@ bash experiments/claude-vscode/run.sh "$assets" pair
 
 默认 `single`。每条会话有单独的 Chromium、非 root 容器、连接令牌、空工作区和配置目录。只读挂载发行包、启动脚本和实验二进制。容器使用 `--network none`。宿主 Go 在随机回环端口监听，经 `docker exec -i` 将浏览器连接转到容器内固定的 3000 端口。只信任本次创建的 `/home/ubuntu/work`。脚本退出时删除容器和编译产物。
 
+## 第四阶段 · Agent 运行时与 Gateway 联调
+
+```text
+客户端 → Gateway HTTP / SSE → gRPC mTLS → Agent (claude_vscode)
+     → 本机实例池 → 无头 Chromium → OpenVSCode Server → Claude Code 官方扩展
+     → 容器内离线回显
+```
+
+1. 在隔离测试机按上文准备发行包，再按下文用 `serve` 启动实例池。等待两个工作区就绪。保留前台进程。
+2. 在同机 [Agent 配置](../../service/aiServeWeaveAgent/README.md#claude-code-官方-vs-code-扩展) 中声明一个 `claude_vscode`，填入启动实例池时生成的本机密钥。复用测试节点的 Gateway、证书和调度配置，重载 Agent。运行时默认关闭，不能通过控制面远程开通。
+3. 在客户端将 `GATEWAY_URL` 设为隔离测试网关的根地址，`GATEWAY_KEY` 设为获准访问该模型的测试密钥。请勿把实例池密钥作为客户端凭据。
+
+```bash
+curl -fsS "$GATEWAY_URL/v1/models" -H "Authorization: Bearer $GATEWAY_KEY"
+curl -fsS "$GATEWAY_URL/v1/chat/completions" \
+  -H "Authorization: Bearer $GATEWAY_KEY" -H 'Content-Type: application/json' \
+  -d '{"model":"aisw-vscode-echo","messages":[{"role":"user","content":"你好"}]}'
+curl -fsSN "$GATEWAY_URL/v1/messages" \
+  -H "x-api-key: $GATEWAY_KEY" -H 'anthropic-version: 2023-06-01' \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"aisw-vscode-echo","max_tokens":128,"stream":true,"messages":[{"role":"user","content":"你好"}]}'
+```
+
+预期目录含 `aisw-vscode-echo`，JSON 和拼接后的流式文本均为 `Echo: 你好`。只支持一个 user 文本，不支持系统提示、多轮、图片、工具、推理或采样参数。Agent 默认输出上限 4096。该池只用来验证链路，模拟的 token 数不能作为计费用量。结束时先移除本机声明并重载 Agent，再用 Ctrl+C 关闭实例池。
+
+实例池的 `GET /v1/models` 与 `POST /v1/messages` 使用相同的版本头、本机密钥和回流检查。目录请求不占工作区，也不触发推理。两个工作区忙时仍可探测，全部处于恢复状态时返回 503。Agent 仅接受 `aisw_runtime=claude_vscode` 且唯一模型与本地声明一致的目录。不要把测试模型映射到线上模型名。
+
+**2026-12-28 本机验证**使用测试鉴权器和临时证书，运行真实 Gateway HTTP 处理器、调度器、双向认证的 gRPC 隧道、Agent 适配器以及两个断网工作区。两个入口的 JSON 和 SSE 均通过，覆盖中文、换行、尾部空格、按码点截断和 4096 字节输入。错误客户端密钥返回 401，多条用户消息、超长输出限制和温度参数返回 400。带回流标记时模型从目录消失，仅有该池的两条路由均直接返回 404。另用真实插件验证了从本地 YAML 加载和注册运行时。未接入生产控制面、Studio 或真实 Anthropic 推理。
+
 ## 第三阶段 · 常驻实例池与 Messages 接口
 
 ```bash
@@ -52,7 +125,7 @@ bash experiments/claude-vscode/run.sh "$assets" serve
 
 ### 本机调用
 
-`serve` 仅绑定 `127.0.0.1:18081`，需要至少 16 字符的本机实验密钥。在已设置同一密钥的终端调用。
+`serve` 仅绑定 `127.0.0.1:18081`，本机实验密钥至少 16 个可见 ASCII 字符，不含空格。在已设置同一密钥的终端调用。
 
 ```bash
 curl -N http://127.0.0.1:18081/v1/messages \
@@ -66,7 +139,7 @@ curl -N http://127.0.0.1:18081/v1/messages \
 
 - 省略 `stream` 或设为 `false` 返回 JSON。流式响应先从 UI 确认不可变的 `Echo` 前缀，向客户端发送首段后才放行上游剩余内容。回显载荷以 JSON 字符串保护尾部空格，Stop 返回后解码、校验并发送余下文本。通用 Markdown 仍需使用下文的快照语义。
 - 无可用实例立即返回 429 和 `Retry-After: 1`。单次操作上限 30 秒。故障发生在响应开始之前返回 503，开始之后发 SSE error。失败或请求中断会淘汰当前驱动并重启独立容器，重建临时目录和浏览器。请求不会自动重放。
-- 插件向本地回环端点发送 `X-AISW-VSCode-Hop: 1`，模拟上游检查这个标记。入口在分配实例前拒绝任何带该头的请求并返回 508。实验的 live 转发器也会加标记。此保护只在实验入口生效，生产 Gateway 尚未接入；跨服务路由仍需保留标记并排除回源到同一个后端。
+- 插件和 `live` 转发器发送 `X-AISW-VSCode-Hop: 1`。模拟上游检查标记，实例池入口对携带该头的请求返回 508。新版 Gateway 会排除所有同类实例，跨服务代理须保留标记。
 
 ### 测量口径
 
@@ -135,6 +208,6 @@ bash experiments/claude-vscode/run.sh "$assets" live
 
 ## 限制
 
-- 已验证指定英文 UI 的文本场景。界面选择器依赖扩展版本。渲染快照不可当作逐 token、逐字节的原生 Messages 流。当前 Stop 输入读取上限为 1 MiB。
-- 真实测试仅覆盖一轮短回复。多会话隔离和取消使用模拟上游。每个容器同时只执行一轮，未验证单个扩展实例内的多路复用、真实上游取消、工具审批、用量核对及生产容量。
+- 已验证英文工作台及中、英文插件输入框。界面选择器依赖扩展版本。渲染快照不可当作逐 token、逐字节的原生 Messages 流。当前 Stop 输入读取上限为 1 MiB。
+- 真实上游只验证固定短提示的串行执行、会话隔离和插件停止。两个工作区的并发测试仍使用模拟上游。未验证真实并发、服务端停止计费、工具审批或生产容量。
 - 第一阶段尝试 Escape 后立即关闭页面，未确认上游取消。最终改为点击 Stop 并等待上游确认。断网环境可能记录无法获取 MAC 地址，第一阶段一次退出时记录过 `ECONNRESET`。

@@ -1,5 +1,5 @@
-// Independent plugin probe. Each browser has its own networkless container.
-// Only the explicit live mode can submit a single, fixed gateway request.
+// Independent plugin probe. Docker modes isolate each browser's workspace.
+// Only explicit live (gateway) and native (desktop login) modes can bill.
 package main
 
 import (
@@ -26,6 +26,10 @@ func main() {
 func run(args []string) error {
 	if len(args) == 1 {
 		switch args[0] {
+		case "native":
+			return runNative()
+		case "native-hook":
+			return nativeHook(os.Stdin)
 		case "mock", "backend":
 			handler := http.HandlerFunc(upstream)
 			if args[0] == "backend" {
@@ -131,14 +135,25 @@ func open(ctx context.Context, id, lane string, mode string) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err != nil {
-			l.Close()
-		}
-	}()
 	go forward(ctx, l, id)
-	browser := exec.CommandContext(ctx, "node", "browser.cjs", "http://"+l.Addr().String(), mode)
-	browser.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "PROBE_TOKEN=" + os.Getenv("TOKEN_"+lane)}
+	client, err := startBrowser(ctx, "http://"+l.Addr().String(), mode, os.Getenv("TOKEN_"+lane), "")
+	if err != nil {
+		l.Close()
+		return nil, err
+	}
+	client.id, client.lane = id, lane
+	closeBrowser := client.close
+	client.close = func() error { defer l.Close(); return closeBrowser() }
+	return client, nil
+}
+
+func startBrowser(ctx context.Context, url, mode, token, workspace string) (*session, error) {
+	browser := exec.CommandContext(ctx, "node", "browser.cjs", url, mode)
+	browser.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "PROBE_TOKEN=" + token}
+	if mode == "native" {
+		browser.Env = append(browser.Env, "AISW_WORKSPACE="+workspace,
+			"AISW_CHROMIUM="+os.Getenv("AISW_CHROMIUM"), "AISW_PLAYWRIGHT_CORE="+os.Getenv("AISW_PLAYWRIGHT_CORE"))
+	}
 	browser.Cancel = func() error { return browser.Process.Signal(os.Interrupt) }
 	browser.WaitDelay = 4 * time.Second
 	browser.Stderr = os.Stderr
@@ -153,8 +168,7 @@ func open(ctx context.Context, id, lane string, mode string) (*session, error) {
 	if err = browser.Start(); err != nil {
 		return nil, err
 	}
-	return &session{ctx: ctx, id: id, lane: lane, pid: browser.Process.Pid, send: json.NewEncoder(in), receive: json.NewDecoder(out), close: func() error {
-		defer l.Close()
+	return &session{ctx: ctx, pid: browser.Process.Pid, send: json.NewEncoder(in), receive: json.NewDecoder(out), close: func() error {
 		in.Close()
 		return browser.Wait()
 	}}, nil

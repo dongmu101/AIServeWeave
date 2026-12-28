@@ -1,5 +1,9 @@
 # 7x-agent
 
+## Claude Code VS Code 运行时（2026-12-28）
+
+[`claude_vscode`](README.md#claude-code-官方-vs-code-扩展) 已接入本地声明、设置页、健康检查和隧道派发。默认关闭，依赖单独启动的本机工作区池。两个真实工作区完成离线回显验证，本地配置页和定向竞态检查通过。未部署，尚未验证真实上游。
+
 ## OpenAI 图片（2026-12-27）
 
 本机 `kind: openai` 复用已有 Key，支持图像模型发现、文生图、参考图和局部重绘。本地模拟上游和定向竞态测试通过。未部署或使用真实 Key 验收。[OpenAI 图片配置与验收](../../docs/studio-openai-images.md)。

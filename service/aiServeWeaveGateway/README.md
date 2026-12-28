@@ -2,6 +2,12 @@
 
 Messages 会话亲和按会话稳定选择同优先级加权目标。原生请求可用首轮用户输入摘要回退，显式会话 ID 优先。Claude Code Agent 用量可带前缀诊断，升级前先更新控制面。见[配置和升级说明](../../docs/claude-agent-usage.md)。
 
+## Claude Code VS Code 验证
+
+[本机实验池](../aiServeWeaveAgent/README.md#claude-code-官方-vs-code-扩展)通过 `claude_vscode` 发布 `aisw-vscode-echo`，供隔离测试环境的 Chat Completions 和 Messages 入口验证单轮 JSON、SSE。客户端仍使用 Gateway 鉴权。该模型只返回模拟回显，不应用于计费。
+
+插件回源请求携带 `X-AISW-VSCode-Hop: 1`，代理须保留该头。Gateway 检测到该头就从模型目录、调度候选和离线等待判断中排除所有 `claude_vscode` 实例，其他后端仍按原权限调度。该头不提供任何权限。请求可能已交给插件时，Gateway 不会因超时、连接中断或上游错误自动换节点重放。
+
 ## Codex 与 Responses 请求地址
 
 Codex 和 CC Switch 推荐将 API 请求地址填为 `https://<网关域名>/v1`。在 CC Switch 中选择「Responses（原生）」并关闭「完整 URL」，客户端会请求 `POST /v1/responses`。

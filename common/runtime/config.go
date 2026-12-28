@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -47,14 +48,14 @@ var forbiddenConfigHeaders = map[string]bool{
 }
 
 // Normalize returns a copy of c with zero-value duration and concurrency
-// fields filled in with their documented defaults, an empty BaseURL of a
-// hosted kind set to DefaultBaseURL, and BaseURL's trailing slash trimmed.
+// fields filled in with their documented defaults, an empty BaseURL set
+// to DefaultBaseURL, and BaseURL's trailing slash trimmed.
 // It does not modify c. An explicit negative value on a duration or
 // MaxConcurrent is preserved as-is (the documented opt-out of a default),
 // and an invalid BaseURL is left unchanged for Validate to reject with a
 // clear error rather than normalized away.
 //
-// Normalize 返回 c 的副本：零值的期限与并发字段填入文档给出的默认值，托管种类
+// Normalize 返回 c 的副本：零值的期限与并发字段填入文档给出的默认值，
 // 为空的 BaseURL 填入 DefaultBaseURL，并去掉 BaseURL 末尾的斜杠。它不修改 c。
 // 期限或 MaxConcurrent 上显式的负值原样保留（这是文档约定的关闭默认值方式）；
 // 无效的 BaseURL 保持不变，交给 Validate 以清晰的错误拒绝，而不是被规整掉。
@@ -123,6 +124,8 @@ func (c Config) Normalize() Config {
 		switch n.Kind {
 		case KindClaude, KindCodex, KindAntigravity:
 			n.MaxConcurrent = MaxCLIAccountConcurrency
+		case KindClaudeVSCode:
+			n.MaxConcurrent = 2
 		default:
 			n.MaxConcurrent = defaultMaxConcurrent
 		}
@@ -255,6 +258,27 @@ func (c Config) Validate() error {
 		}
 	}
 
+	if c.Kind == KindClaudeVSCode {
+		// The workspace controller runs on IPv4 loopback. Never resolve a hostname
+		// or send its key to a URL carrying a path, userinfo or query.
+		port, ok := strings.CutPrefix(c.BaseURL, "http://127.0.0.1:")
+		n, err := strconv.ParseUint(port, 10, 16)
+		if !ok || err != nil || n == 0 || strconv.FormatUint(n, 10) != port {
+			problems = append(problems, "claude_vscode requires http://127.0.0.1:<port>")
+		}
+		if len(c.APIKey) < 16 || strings.IndexFunc(c.APIKey, func(r rune) bool { return r < '!' || r > '~' }) >= 0 {
+			problems = append(problems, "claude_vscode requires a local pool key of at least 16 visible ASCII characters")
+		}
+		if len(c.Models) != 1 || !cliModelID.MatchString(c.Models[0]) || strings.EqualFold(c.Models[0], "default") {
+			problems = append(problems, "claude_vscode requires exactly one explicit pool model")
+		}
+		if len(c.Headers) != 0 || c.TLS != (TLSConfig{}) || len(c.CapabilityOverrides) != 0 || c.EnableCLITelemetry {
+			problems = append(problems, "claude_vscode does not accept headers, TLS, capability overrides or CLI telemetry")
+		}
+		if c.MaxConcurrent < 1 || c.MaxConcurrent > 2 || c.ProbeTimeout <= 0 || c.RequestTimeout <= 0 || c.StreamIdleTimeout <= 0 {
+			problems = append(problems, "claude_vscode requires concurrency 1..2 and positive deadlines")
+		}
+	}
 	if err := c.DeepSeek.Validate(c.BaseURL); err != nil {
 		problems = append(problems, err.Error())
 	}
@@ -300,7 +324,7 @@ func (c Config) Validate() error {
 	switch c.ReasoningParser {
 	case "":
 	case ReasoningParserThinkTags, ReasoningParserThinkTagsPrefilled:
-		if c.Kind.IsLocalCLI() || c.Kind == KindComfyUI || c.Kind == KindAnthropic || c.Kind == KindAnthropicCompatible {
+		if c.Kind.IsLocalCLI() || c.Kind == KindComfyUI || c.Kind == KindAnthropic || c.Kind == KindAnthropicCompatible || c.Kind == KindClaudeVSCode {
 			problems = append(problems, fmt.Sprintf("reasoning_parser does not apply to kind %q", c.Kind))
 		}
 	default:
