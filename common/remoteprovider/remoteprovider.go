@@ -4,8 +4,8 @@
 // keys included — cross a Gateway and the tunnel without the Gateway being
 // able to read or alter it.
 //
-// Three classes of kind can be provisioned, every one the Agent can run:
-// hosted providers, local CLIs and local inference servers. Which nodes a
+// Provisioning covers hosted providers, local CLIs and local inference servers,
+// except the local-only claude_code_agent and claude_vscode kinds. Which nodes a
 // Console user may provision is decided by the control plane per node id.
 //
 // The control plane seals one Bundle per node to the public key of that node's
@@ -18,7 +18,7 @@
 // 遵守的校验规则，以及让这份打包（含 API Key）穿过 Gateway 与隧道、而 Gateway 既读不到
 // 也改不了的 HPKE 封装。
 //
-// 可下发的种类分三类，即 Agent 能运行的全部种类：托管供应商、本机 CLI 与本地推理服务。
+// 可下发托管供应商、本机 CLI 与本地推理服务。claude_code_agent 与 claude_vscode 仅限本机声明。
 // Console 用户能下发到哪些节点由控制面按节点 id 决定。
 //
 // 控制面为每个节点把一份 Bundle 封装给该节点当前证书的公钥，封装前先用 Registry 记录的
@@ -154,8 +154,8 @@ func ValidateProvider(p Provider) error {
 		return fmt.Errorf("remoteprovider: id must be %q followed by 1-%d letters, digits, '.', '_' or '-'", IDPrefix, MaxIDBytes-len(IDPrefix))
 	}
 	kind := runtime.Kind(p.Kind)
-	if kind == runtime.KindClaudeCodeAgent {
-		return errors.New("remoteprovider: claude_code_agent must be declared locally")
+	if kind == runtime.KindClaudeCodeAgent || kind == runtime.KindClaudeVSCode {
+		return fmt.Errorf("remoteprovider: %s must be declared locally", kind)
 	}
 	if kind == runtime.KindAPIMart && ((p.BaseURL != "" && p.BaseURL != runtime.DefaultBaseURL(kind)) || len(p.Models) > 1 || len(p.Models) == 1 && p.Models[0] != runtime.APIMartModel) {
 		return fmt.Errorf("remoteprovider: invalid APIMart endpoint or model")

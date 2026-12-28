@@ -37,6 +37,8 @@ const (
 	KindClaude Kind = "claude"
 	// KindClaudeCodeAgent runs Claude Code with a locally configured upstream.
 	KindClaudeCodeAgent Kind = "claude_code_agent"
+	// KindClaudeVSCode uses a locally declared pool of VS Code workspaces.
+	KindClaudeVSCode Kind = "claude_vscode"
 
 	// Agent-local headless CLI text adapters live in
 	// service/aiServeWeaveAgent/cliagent.
@@ -123,14 +125,13 @@ func (k Kind) IsLocalCLI() bool {
 
 // IsLocalServer reports whether k is an inference server the operator runs
 // on or near the node and reaches over HTTP: vllm, sglang, ollama, comfyui,
-// trtllm or tokenspeed. Its base_url is usually a loopback or private
-// address.
+// trtllm, tokenspeed or claude_vscode. The VS Code pool is loopback-only.
 //
 // IsLocalServer 报告 k 是否为运维在节点本机或附近运行、经 HTTP 访问的推理服务：vllm、
-// sglang、ollama、comfyui、trtllm 或 tokenspeed。它的 base_url 通常是回环或私网地址。
+// sglang、ollama、comfyui、trtllm、tokenspeed 或 claude_vscode。VS Code 实例池仅允许回环地址。
 func (k Kind) IsLocalServer() bool {
 	switch k {
-	case KindVLLM, KindSGLang, KindOllama, KindComfyUI, KindTRTLLM, KindTokenSpeed:
+	case KindVLLM, KindSGLang, KindOllama, KindComfyUI, KindTRTLLM, KindTokenSpeed, KindClaudeVSCode:
 		return true
 	}
 	return false
@@ -152,21 +153,24 @@ func (k Kind) IsHosted() bool {
 	return false
 }
 
-// UsesProviderKey includes the local CLI whose upstream is authenticated by the Agent.
-func (k Kind) UsesProviderKey() bool { return k.IsHosted() || k == KindClaudeCodeAgent }
+// UsesProviderKey includes locally configured credentials for the CLI upstream and workspace pool.
+func (k Kind) UsesProviderKey() bool {
+	return k.IsHosted() || k == KindClaudeCodeAgent || k == KindClaudeVSCode
+}
 
 // defaultBaseURLs are the documented API roots Normalize fills in when a
-// hosted runtime leaves base_url empty. OpenAI-compatible roots include the
+// runtime leaves base_url empty. OpenAI-compatible roots include the
 // version segment, as each provider documents for its SDK base_url; the
 // Anthropic root does not, matching ANTHROPIC_BASE_URL. The *_compatible
 // kinds have no default.
 //
-// defaultBaseURLs 是托管运行时未填写 base_url 时由 Normalize 填入的官方 API 根
+// defaultBaseURLs 是运行时未填写 base_url 时由 Normalize 填入的默认 API 根
 // 地址。OpenAI 兼容的根地址包含版本段，与各供应商为 SDK base_url 给出的写法一致；
 // Anthropic 根地址不含版本段，与 ANTHROPIC_BASE_URL 一致。*_compatible 种类没有
 // 默认值。
 var defaultBaseURLs = map[Kind]string{
 	KindClaudeCodeAgent: "https://api.deepseek.com/anthropic",
+	KindClaudeVSCode:    "http://127.0.0.1:18081",
 	KindOpenAI:          "https://api.openai.com/v1",
 	KindAPIMart:         "https://api.apimart.ai",
 	KindGemini:          "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -178,8 +182,8 @@ var defaultBaseURLs = map[Kind]string{
 	KindAnthropic:       "https://api.anthropic.com",
 }
 
-// DefaultBaseURL returns the documented API root for a hosted kind, or "".
-// DefaultBaseURL 返回托管种类的官方 API 根地址，没有则返回 ""。
+// DefaultBaseURL returns the documented default API root for a kind, or "".
+// DefaultBaseURL 返回指定种类的默认 API 根地址，没有则返回 ""。
 func DefaultBaseURL(k Kind) string { return defaultBaseURLs[k] }
 
 type Config struct {

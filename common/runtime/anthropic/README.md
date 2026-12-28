@@ -1,6 +1,6 @@
 # Anthropic Messages 供应商
 
-本包实现 `kind: anthropic`（Claude 官方 API）和 `kind: anthropic_compatible`（以 Messages 协议提供服务的第三方端点）。
+本包实现 `kind: anthropic`（Claude 官方 API）、`kind: anthropic_compatible`（以 Messages 协议提供服务的第三方端点）和 `kind: claude_vscode`（同机 VS Code 工作区池）。
 
 ## 为什么经 Chat 适配
 
@@ -9,7 +9,7 @@ Gateway 支持无状态原生 Messages 和依赖 Redis 定位的 CLI 会话。`c
 本包不走那条通道，而是实现 `Chat` / `ChatStream`：先把协议无关的 `ChatRequest` 转换为 `POST /v1/messages`，再把响应和 SSE 转换回 OpenAI 形状。这样一来，Claude API 的服务路径与其他托管供应商完全相同：
 
 - `/v1/chat/completions`
-- 转换到 Chat 的 `/v1/responses`
+- 转换到 Chat 的 `/v1/responses` 和 `/v1/messages`
 
 官方 `anthropic` 运行时还声明 `anthropic_messages_count_tokens`。Gateway 的 `/v1/messages/count_tokens` 将调用方文档和 Anthropic 协议头直接交给上游计数端点，使用路由选中的模型和运行时配置的 API Key。第三方 `anthropic_compatible` 可通过能力覆盖启用自己支持的计数端点。
 
@@ -19,14 +19,17 @@ Gateway 支持无状态原生 Messages 和依赖 Redis 定位的 CLI 会话。`c
 | --- | --- | --- |
 | `anthropic` | `https://api.anthropic.com` | `x-api-key` |
 | `anthropic_compatible` | 无，必填 | `x-api-key` + `Authorization: Bearer`（兼容端点做法不一，两种都发） |
+| `claude_vscode` | `http://127.0.0.1:18081` | `x-api-key`，使用本机池密钥 |
 
-每个请求都携带 `anthropic-version: 2023-06-01`，可以在 Headers 里用其他值覆盖（请求头名称不区分大小写）。
+每个请求都携带 `anthropic-version: 2023-06-01`。两种托管运行时可通过 Headers 覆盖版本头。
 
 重定向一律不跟随，以 `protocol_error`（"redirect not followed"）返回：Go 跨主机重定向时会转发 `x-api-key` 这类自定义请求头，跟随重定向就可能把 Key 带到未声明的地址。
 
-`base_url` 末尾带不带 `/v1` 都可以，不会拼出重复的 `/v1`。
+托管端点的 `base_url` 末尾带不带 `/v1` 都可以，不会拼出重复的 `/v1`。
 
-声明方式、`api_key`、`models`，以及「只能本地声明、`base_url` 必须与本地一致」的规则，都与 [hosted](../hosted/README.md#声明) 相同。
+两种托管运行时的声明、密钥和模型规则见 [hosted](../hosted/README.md#声明)。
+
+[VS Code 实例池](../../../service/aiServeWeaveAgent/README.md#claude-code-官方-vs-code-扩展) 只接受本机回环地址，不允许路径前缀。探测、健康检查和发现均请求 `GET /v1/models`，必须返回 `aisw_runtime=claude_vscode` 和唯一匹配的模型。只发布 `chat` 与 `chat_stream`，仅支持单条 user 文本或一个 text 块，UTF-8 长度 1–4096 字节，`max_tokens` 为 1–4096。多轮、工具、图片、推理、额外参数和能力覆盖均拒绝。以下完整转换与目录回退规则适用于托管端点。
 
 ## 请求转换
 
@@ -136,4 +139,4 @@ assistant 消息上的 `ReasoningBlocks` 按原顺序排在该回合内容最前
 
 ## 验证
 
-本仓库只用 httptest 模拟的端点验证过转换与 SSE 解析，尚未用真实 Key 实机验收。
+托管端点使用 httptest 验证转换与 SSE 解析。VS Code 实例池完成了[本机隧道与官方插件联调](../../../experiments/claude-vscode/README.md#第四阶段--agent-运行时与-gateway-联调)，使用离线回显上游。

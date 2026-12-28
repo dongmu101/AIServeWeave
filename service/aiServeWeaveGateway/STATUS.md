@@ -1,5 +1,9 @@
 # aiserveweave-gateway
 
+## Claude Code VS Code 回流保护（2026-12-28）
+
+[回流保护](README.md#claude-code-vs-code-验证) 已覆盖模型列表、路由候选和离线等待。使用本机 mTLS 隧道与官方扩展的离线回显，验证了两个入口的 JSON、SSE 和带回流头的请求。尚未部署或验证线上反向代理。
+
 ## OpenAI 图片（2026-12-27）
 
 沿用图像调度和产物存储，按实际后端发布高级编辑选项和上游计费提示。OpenAI 生图派发失败不再换节点重放。本地模拟上游和定向竞态测试通过。未部署或使用真实 Key 验收。[OpenAI 图片配置与验收](../../docs/studio-openai-images.md)。

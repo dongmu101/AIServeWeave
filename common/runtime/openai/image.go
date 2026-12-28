@@ -88,12 +88,12 @@ func (c *Client) imageTransportError(ctx context.Context, err error) error {
 }
 
 // The public size is a hint. Older models accept only three fixed sizes.
-// Preserve supported custom dimensions on GPT Image 2.
+// Preserve supported custom dimensions on GPT Image 2 and later.
 func imageSize(model string, w, h int) string {
 	if w == 0 || h == 0 {
 		return "auto"
 	}
-	if model == "gpt-image-2" {
+	if runtime.OpenAIImageCustomSize(model) {
 		// Studio rounds to 8px, and its 4K long edge is 4096. Fit the
 		// requested aspect into the API's 16px grid and pixel budget.
 		long, short := float64(max(w, h)), float64(min(w, h))

@@ -83,7 +83,7 @@ func (s *Scheduler) servedRecently(ctx context.Context, model string, cap runtim
 			}
 			for r := range node.Runtimes {
 				snap := &node.Runtimes[r]
-				if s.accountAllowed(ctx, node.NodeID, snap.Descriptor.ID) && eligible(snap) {
+				if s.runtimeAllowed(ctx, node.NodeID, snap.Descriptor.ID, snap.Descriptor.Kind) && eligible(snap) {
 					return true
 				}
 			}

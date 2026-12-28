@@ -19,6 +19,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Added
 
+- `kind: openai` 运行时支持 `gpt-image-2.5-flare`、`gpt-image-2.5-sunburst`（含 `-2026-09-08` 快照）、`gpt-image-2.6-flare` 与 `gpt-image-2.6-sunburst`，可用自定义尺寸、2K 与透明背景。**行为变化**：未设置 `models` 的运行时升级后会自动上报账号可见的这些型号。Gateway 与 Agent 都需升级。见 [Studio 使用 OpenAI 图片 API](docs/studio-openai-images.md)。
+
 - Docker 模式 Claude Code Agent 在本地缺少 `agent_image` 时自动拉取。默认的 `aisw-claude-code:local` 从 Docker Hub 拉取 `dongmu101/aisw-claude-code:latest` 并打标签，之后照常每日更新；自定义镜像按原名拉取。新部署无需手动构建或拉取镜像，需要 Agent 主机能访问镜像仓库。只需升级 Agent。见 [Docker 模式](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#docker-模式默认)。
 
 - Claude Code Agent 的采购成本与缓存诊断：控制面新增可选配置 `Billing.ClaudeAgentCosts`（按节点 ID、Agent 实例 ID、公开模型 ID 填写四项采购单价，缺项启动报错），运维用量接口与 Console 运维用量页新增 `upstream_cost_micro`、`gross_profit_micro`、`cache_prefix`、`cache_savings_micro`、`cache_miss_cost_micro` 及对应汇总字段；租户接口不展示。Gateway 上报 `claude_agent_id` 与 `cache_prefix`。**数据库 schema 变更**：迁移 `usage_records/0009`、`0010`、`0011`（MySQL 与 PostgreSQL，只加可空或带默认值的列和注释），`sql/init.sql` 已重新生成。先升级控制面并执行迁移，再升级 Gateway 与 Console。见 [Claude Agent 用量说明](docs/claude-agent-usage.md#controlplane-的采购价)。
@@ -166,6 +168,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 - **行为变化**：Compose 部署的 MySQL 重新开启 binlog（`sync_binlog=1`），新增 `MYSQL_BINLOG_EXPIRE_SECONDS`（默认 604800，即 7 天）控制保留时长，可用 mysqldump 加其后的 binlog 做按时间点恢复，见 [database-recovery.md](deploy/database-recovery.md#按时间点恢复mysql-binlog)。每次提交多一次 fsync，数据卷按写入量多占 binlog 空间。升级时 mysql 容器会重建一次。同时修正 deploy/README.md 与 `.env.example` 中 MySQL 内存上限、buffer pool 与最大连接数的默认值，使其与 compose 一致（1024m、512M、256）。
 
 ### Fixed
+
+- 修复慢链路上的大请求以 503 `the selected node is unavailable` 失败：请求传输时间超过 keepalive 时限时，Gateway 会把仍在接收数据的 Agent 误判为失联并断开。Agent 的 HTTP/2 连接窗口改为 2 MiB，传输途中持续回传窗口更新；请求大小不受限制。**行为变化**：高延迟、高带宽链路上，压缩后超过 2 MiB 的请求每多 2 MiB 约多一个往返。只需升级 Agent。见 [HTTP/2 流控窗口](service/aiServeWeaveAgent/tunnel/README.md#http2-流控窗口)。
 
 - Agent 重启后，Claude Code 额度查询失败时可恢复同一登录尚未重置的额度，继续自动重试并保留原查询时间。新增空响应与字段解析失败的[脱敏诊断](service/aiServeWeaveAgent/claudecode/README.md#额度查询诊断)。只需升级 Agent，无需修改安装脚本。
 

@@ -846,7 +846,7 @@ func (s *Scheduler) advertisedModels(ctx context.Context, ownOnly bool, view *no
 		}
 		for r := range node.Runtimes {
 			snap := &node.Runtimes[r]
-			if !s.accountAllowed(ctx, node.NodeID, snap.Descriptor.ID) {
+			if !s.runtimeAllowed(ctx, node.NodeID, snap.Descriptor.ID, snap.Descriptor.Kind) {
 				continue
 			}
 			if !runtimeHealthy(snap.State) {
@@ -1202,7 +1202,7 @@ func (s *Scheduler) collect(ctx context.Context, view *nodeView, target routing.
 		idle := node.IdleInference
 		for r := range node.Runtimes {
 			snap := &node.Runtimes[r]
-			if !s.accountAllowed(ctx, node.NodeID, snap.Descriptor.ID) {
+			if !s.runtimeAllowed(ctx, node.NodeID, snap.Descriptor.ID, snap.Descriptor.Kind) {
 				continue
 			}
 			if !runtimeHealthy(snap.State) {
@@ -1410,9 +1410,9 @@ func (p *prefetchStream[T]) Close() error {
 }
 
 // A missing first event does not establish non-delivery. Do not trust an
-// older Agent's Retryable flag after a CLI could have started inference.
+// older Agent's Retryable flag after a CLI or plugin could have started inference.
 func allowRetry(c Candidate, err error, fallback bool) bool {
-	if !runtime.IsManagedCLI(c.Kind) {
+	if !runtime.IsManagedCLI(c.Kind) && c.Kind != runtime.KindClaudeVSCode {
 		return fallback
 	}
 	if busyError(err) {

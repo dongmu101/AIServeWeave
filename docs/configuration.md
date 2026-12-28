@@ -85,6 +85,10 @@
 
 模型下载、托管 ComfyUI 和节点升级使用单独的启动参数或清单。开发示例使用相对路径，独立部署的 `-check-config` 还要求身份文件使用绝对路径，详见 [Agent 独立部署](../deploy/agent/README.md)。
 
+### Claude Code VS Code 实例池
+
+`claude_vscode` 默认关闭，只允许在 Agent 本地配置。按[Agent 示例](../service/aiServeWeaveAgent/README.md#claude-code-官方-vs-code-扩展)设置回环地址、独立的本机密钥和单个模型 ID。当前仅用于隔离的离线回显验证。
+
 ### DeepSeek 缓存与工具输出优化示例
 
 以下示例为 Agent 的 `runtimes` 添加一个使用本机 Claude Code CLI 的实例。请替换密钥和上游模型 ID。已有实例只需合并 `deepseek` 段，它与 `base_url` 同级。保留现有的 `agent_mode`、模型别名和其他运行时，避免重复声明 `runtimes`。

@@ -41,9 +41,10 @@ func imageProfile(candidates []scheduler.Candidate) *studioImageProfile {
 		p.MaxCount = 1
 		p.Transparent = true
 		for _, c := range candidates {
-			if c.Model == "gpt-image-2" {
+			if !runtime.OpenAIImageTransparent(c.Model) {
 				p.Transparent = false
-			} else {
+			}
+			if !runtime.OpenAIImageCustomSize(c.Model) {
 				p.Resolutions = []string{"1K"}
 			}
 		}

@@ -8,6 +8,23 @@ DeepSeek 官方端点可选启用前缀诊断、系统提示和工具稳定化�
 
 Docker 工作区和声明可用工具的直连请求默认加入[工具错误恢复提示](cliagent/CLAUDE_AGENT.md#工具错误恢复)，引导模型区分临时只读故障与结果不明的写操作。[复杂代码修改指导](cliagent/CLAUDE_AGENT.md#复杂代码修改)提示模型分步实施，并通过公开接口验证失败路径和兼容性。
 
+## Claude Code 官方 VS Code 扩展
+
+`kind: claude_vscode` 是独立的本机 HTTP 运行时，默认关闭，不参与自动发现，也不使用本机 Claude CLI 登录。仅在隔离测试节点显式添加到现有 `runtimes` 列表。按[实例池复现步骤](../../experiments/claude-vscode/README.md#复现)启动同机 `serve` 后，替换下方占位符并保护配置文件权限。需要给 Gateway 和 Agent 同时更新代码才能使用回流保护。
+
+```yaml
+runtimes:
+  - id: vscode-local
+    kind: claude_vscode
+    base_url: http://127.0.0.1:18081
+    api_key: "REPLACE_WITH_AISW_PROBE_KEY"
+    models: [aisw-vscode-echo]
+```
+
+- `api_key` 填本机 `AISW_PROBE_KEY` 的实际值，至少 16 个可见 ASCII 字符，不含空格。请单独生成，不要填 Gateway 或 Anthropic 密钥。本地设置页也可选择 **Claude Code (VS Code)**。
+- 地址可省略，默认如上。仅允许 `http://127.0.0.1:<端口>`。Agent 固定本机声明，拒绝远程开通、重定向、自定义请求头和能力覆盖。工作区由独立控制器维护，Agent 不负责启动 Docker 或浏览器。
+- 只发布经实例池确认的一个模型，支持单轮纯文本 Chat 和流式 Chat，并发上限为 2。当前池仅提供离线回显，模拟用量不可用于计费。详见[第四阶段验证](../../experiments/claude-vscode/README.md#第四阶段--agent-运行时与-gateway-联调)。
+
 ## 客户端工具
 
 Codex 和 Antigravity 使用[客户端工具兼容层](../../common/clienttools/README.md)识别当前请求的工作区工具。工具调用交回客户端审批、执行和回传结果。无需在 Agent 挂载客户端项目或启用宿主终端。Gateway 可将客户端工具搜索转换为普通函数，搜索结果在下一轮加入工具集。Codex 在工具集变化时重建线程。Antigravity 按加载后的实际工具数校验上限。Claude Code Agent 的自定义工具仍走原有直连路径。

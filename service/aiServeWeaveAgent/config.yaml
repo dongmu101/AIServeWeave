@@ -38,6 +38,13 @@ runtimes:
     base_url: ""
     # account_dir: ~/.codex
 
+  # Claude Code 官方 VS Code 扩展。先启动本机实验池，仅用于隔离的离线验证。
+  # - id: vscode-local
+  #   kind: claude_vscode
+  #   base_url: http://127.0.0.1:18081
+  #   api_key: "REPLACE_WITH_AISW_PROBE_KEY"  # 与本机实例池相同的随机值
+  #   models: [aisw-vscode-echo]
+
   # Claude Code + DeepSeek。
   # native 使用宿主机 CLI，禁用本机工具。在此实例配置 API Key。
   # 省略 agent_mode 默认为 docker，缺少镜像时 Agent 自动从 Docker Hub 拉取，需配置凭据。

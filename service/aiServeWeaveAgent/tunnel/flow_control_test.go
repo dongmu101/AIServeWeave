@@ -91,22 +91,23 @@ func (gatewaySideServer) Serve(stream grpc.BidiStreamingServer[tunnelv1.AgentFra
 }
 
 // TestTunnelWindowKeepsKeepaliveAliveOnSlowLink guards the 2026-12-28 fix.
-// A 33 MiB receive window let the Gateway queue a whole multi-MB request as
-// DATA frames without ever waiting for a WINDOW_UPDATE; on a slow link the
-// transport PING sat behind those frames until keepalive declared the tunnel
-// dead and the Gateway reported "the selected node is unavailable". The window
-// must stay bounded so WINDOW_UPDATE flows between chunks, while still being
-// larger than gRPC's 64 KiB default to avoid extra round trips. The transfer
-// below is larger than the window, so it also checks multi-window delivery.
+// A 66 MiB connection window let the Gateway queue a whole multi-MB request
+// without the Agent ever returning a WINDOW_UPDATE; on a slow link the transport
+// PING sat behind those frames until keepalive declared the tunnel dead and the
+// Gateway reported "the selected node is unavailable". The connection window
+// must stay bounded so updates keep flowing during a transfer. The stream window
+// does not provide that bound: gRPC grows it to the size of the message being
+// read. The transfer below fills the connection window, so it also checks
+// delivery across window updates.
 func TestTunnelWindowKeepsKeepaliveAliveOnSlowLink(t *testing.T) {
-	if tunnelStreamWindow >= int32(tunnelwire.MaxTunnelMessageBytes) {
-		t.Fatalf("stream window %d is unbounded like MaxTunnelMessageBytes; PING can starve on slow links", tunnelStreamWindow)
+	if tunnelConnWindow >= int32(tunnelwire.MaxTunnelMessageBytes) {
+		t.Fatalf("conn window %d lets a whole payload go out without a WINDOW_UPDATE; PING can starve on slow links", tunnelConnWindow)
 	}
-	if tunnelStreamWindow < 64<<10 {
-		t.Fatalf("stream window %d is not larger than gRPC's 64 KiB default", tunnelStreamWindow)
+	if tunnelConnWindow <= 64<<10 {
+		t.Fatalf("conn window %d is not larger than gRPC's 64 KiB default", tunnelConnWindow)
 	}
-	if tunnelConnWindow < 2*tunnelStreamWindow {
-		t.Fatalf("conn window %d is too small for stream window %d", tunnelConnWindow, tunnelStreamWindow)
+	if tunnelStreamWindow < tunnelConnWindow {
+		t.Fatalf("stream window %d is below conn window %d; a payload would wait on its own stream", tunnelStreamWindow, tunnelConnWindow)
 	}
 
 	const (

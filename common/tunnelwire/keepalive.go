@@ -19,6 +19,6 @@ import "time"
 // 超时长于间隔是有意的：跨境链路时常停顿十秒以上后又恢复，因这样的停顿切断连接会让其上
 // 每个请求都失败。
 const (
-	KeepaliveInterval = 20 * time.Second
-	KeepaliveTimeout  = 30 * time.Second
+	KeepaliveInterval = 30 * time.Second
+	KeepaliveTimeout  = 60 * time.Second
 )

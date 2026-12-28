@@ -758,7 +758,7 @@ func New(sched *scheduler.Scheduler, cfg Config) *Server {
 		front = withStudio(front, h.studioHandler(cfg.StudioSessions, cfg.StudioStore, cfg.StudioFlows, cfg.StudioReplicaID, logger))
 	}
 	return &Server{
-		Handler:           withWriteDeadline(writeStallTimeout, front),
+		Handler:           withWriteDeadline(writeStallTimeout, withVSCodeHop(front)),
 		fileCleaner:       fileSweep,
 		handlers:          h,
 		syncer:            syncer,
@@ -769,6 +769,17 @@ func New(sched *scheduler.Scheduler, cfg Config) *Server {
 		usageLedgerPusher: usageLedgerPusher,
 		usageOutbox:       usageOutbox,
 	}
+}
+
+// A plugin can itself target this Gateway. This untrusted marker can only
+// remove a route, never grant access or change the caller's identity.
+func withVSCodeHop(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.Header.Values("X-AISW-VSCode-Hop")) != 0 {
+			r = r.WithContext(scheduler.WithVSCodeHop(r.Context()))
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // Server is the front door, plus a read-only window onto the job table.
