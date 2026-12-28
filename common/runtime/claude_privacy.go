@@ -37,6 +37,11 @@ var claudeBetaName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,127}$`)
 // 安全策略的 session 规则根目录使用客户端路径语法，与网关操作系统无关。
 var claudeRuleRoot = regexp.MustCompile(`^(?:/|[a-zA-Z]:[\\/])[^\x00-\x1f]*$`)
 
+// Artifact tool settings are grouped under "session", for the current turn and
+// for earlier ones. The object carries feature flags, not a session ID.
+// Artifact 工具的设置归在 "session" 对象下，本轮和历史回合都可能携带。它是功能开关，不是会话标识。
+var claudeArtifactSession = regexp.MustCompile(`^/safeguards/0/classifier_context/(?:prior_turn_context/[0-9]+/context/)?artifacts/session$`)
+
 // ForClaudeCLI removes caller context before dispatch and again at the process
 // boundary. The original request remains available for other runtime kinds.
 // ForClaudeCLI 在隧道发送前和进程启动前分别隔离调用方信息，不修改其他候选使用的原始请求。
@@ -264,6 +269,14 @@ func (f *claudeDocumentFilter) copyMember(scope claudeScope, objectStart int64) 
 					return err
 				}
 				return f.out.WriteToken(path)
+			}
+			// Members of the object still pass through the policy checks.
+			// 对象内的字段继续执行策略检查。
+			if key == "session" && f.in.PeekKind() == '{' && claudeArtifactSession.MatchString(string(f.in.StackPointer())) {
+				if err := f.out.WriteToken(jsontext.String(key)); err != nil {
+					return err
+				}
+				return f.copyValue(claudePolicy)
 			}
 			return claudeFilterReason("safeguards_client_context")
 		}

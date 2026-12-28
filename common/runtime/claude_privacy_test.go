@@ -158,7 +158,7 @@ func TestClaudeFilterReasonsAreLocal(t *testing.T) {
 	}
 }
 
-func TestClaudeRuleRootsSession(t *testing.T) {
+func TestClaudePolicySessionFields(t *testing.T) {
 	for _, tc := range []struct {
 		fields string
 		allow  bool
@@ -174,6 +174,13 @@ func TestClaudeRuleRootsSession(t *testing.T) {
 		{`"rule_roots":{"session":{"client_ip":"private"}}`, false},
 		{`"rule_roots":{"session":"/work","session_id":"private"}`, false},
 		{`"rule_roots":{"session":"/work","session":"/other"}`, false},
+		{`"artifacts":{"by_path":{},"session":{"live_edit":true,"scratchpad_dir":"/tmp/x","viewer_origin":null}}`, true},
+		{`"prior_turn_context":[{"tool_use_ids":["a"],"context":{"artifacts":{"session":{"live_edit":true}}}}]`, true},
+		{`"artifacts":{"session":"opaque-session-id"}`, false},
+		{`"artifacts":{"session":{"client_ip":"private"}}`, false},
+		{`"artifacts":{"session":{"session":{"live_edit":true}}}`, false},
+		{`"artifacts":{"session":{"nested":{"session_id":"private"}}}`, false},
+		{`"nested":{"artifacts":{"session":{"live_edit":true}}}`, false},
 	} {
 		raw := `{"messages":[],"safeguards":[{"type":"dangerous_tool_use","classifier_context":{` + tc.fields + `}}]}`
 		req := runtime.MessagesRequest{Native: true, JSON: []byte(`{"metadata":{"user_id":"private"},` + raw[1:])}
