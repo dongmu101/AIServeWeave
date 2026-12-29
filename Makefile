@@ -68,6 +68,11 @@ PUBLISH_PLATFORMS ?= linux/amd64,linux/arm64
 # latest 让服务器可以用 deploy/upgrade.sh --image-tag latest 拉取。
 PUBLISH_TAGS      ?= $(VERSION) latest
 BUILDER           ?= aisw-multiarch
+# Build cache each builder keeps: every image build ends by dropping the least
+# recently used cache beyond it (see trim_cache). Empty skips that.
+# 每个构建器保留的构建缓存上限：每次构建镜像后，删除超出部分中最久没用到的缓存（见
+# trim_cache）。留空则不清理。
+BUILD_CACHE_MAX   ?= 10GB
 # The Claude Code Agent's Docker-mode image (deploy/agent/claude-code), which
 # make release pushes when it changed (see release-claude-code). An Agent host
 # without aisw-claude-code:local pulls :latest and tags it so by itself.
@@ -98,6 +103,15 @@ hub_tags         = $(foreach t,$(PUBLISH_TAGS),-t $(HUB_REPO)/aiserveweave-$(1):
 # go_build 为以空格分隔的平台 $(1) 编译服务 $(2)，产物放进 .image-build/ 供根目录 Dockerfile 拷贝。
 go_build         = VERSION="$(VERSION)" PLATFORMS="$(1)" AGENT_PLATFORMS="$(AGENT_PLATFORMS)" \
                    PREBUILT="$(PREBUILT)" $(if $(GOPROXY),GOPROXY="$(GOPROXY)") scripts/build-go.sh $(2)
+# trim_cache caps the build cache of builder $(1), or of the current builder when
+# $(1) is empty. It also covers builders whose own configuration sets no limit,
+# such as Docker Desktop's or one created before deploy/buildkitd.toml. The
+# image is already built, so a failure only warns.
+# trim_cache 把构建器 $(1)（留空为当前构建器）的缓存压到上限以内，对自身没有配置上限的构建器
+# 同样有效，如 Docker Desktop 自带的，或早于 deploy/buildkitd.toml 创建的。此时镜像已构建
+# 完成，失败只告警。
+trim_cache       = $(if $(BUILD_CACHE_MAX),@docker buildx prune $(if $(1),--builder $(1)) --force --max-used-space $(BUILD_CACHE_MAX) >/dev/null \
+                   || echo "警告: 清理构建缓存失败（上限 $(BUILD_CACHE_MAX)），不影响已构建的镜像" >&2)
 # release_files fills the bash array files with dist/SHA256SUMS.txt and every
 # file it lists, i.e. a Release's assets; sha256_fn defines a sha256 command
 # (sha256sum on Linux, shasum -a 256 on macOS).
@@ -124,6 +138,7 @@ help: ## 列出可用目标与变量
 	@echo "    GOPROXY=URL            本机编译 Go 服务时的模块代理，如 https://goproxy.cn,direct"
 	@echo "    PREBUILT=DIR           镜像直接用 build-release.sh 在 DIR 的产物，不再编译（make release 自动设为 dist）"
 	@echo "    UPGRADE_ARGS=\"...\"     deploy 时附加给服务器 upgrade.sh 的参数，如 --no-backup"
+	@echo "    BUILD_CACHE_MAX=10GB   每次构建镜像后把构建缓存压到这个大小以内，留空不清理（$(BUILD_CACHE_MAX)）"
 	@echo "    FORCE=1                deploy / publish 时跳过「工作区干净且已推送」检查"
 	@echo "    HUB_REPO=...           publish 推送到的仓库（$(HUB_REPO)）"
 	@echo "    PUBLISH_TAGS=\"...\"     publish 的 tag，如 \"v0.2.0 latest\"（默认当前版本与 latest）"
@@ -156,11 +171,13 @@ image-console: web-console
 	@echo "==> 构建 console（$(PLATFORM)）"
 	docker buildx build --platform $(PLATFORM) --load \
 	  -t $(REPO)/aiserveweave-console:$(TAG) service/aiServeWeaveConsole
+	$(call trim_cache)
 
 image-studio: web-studio
 	@echo "==> 构建 studio（$(PLATFORM)）"
 	docker buildx build --platform $(PLATFORM) --load \
 	  -t $(REPO)/aiserveweave-studio:$(TAG) service/aiServeWeaveStudio
+	$(call trim_cache)
 
 image-%:
 	@test -n "$(SERVICE_$*)" || { echo "未知服务: $*（可选: registry controlplane gateway console studio）" >&2; exit 1; }
@@ -169,6 +186,7 @@ image-%:
 	docker buildx build --platform $(PLATFORM) --load \
 	  --build-arg SERVICE=$(SERVICE_$*) \
 	  -t $(REPO)/aiserveweave-$*:$(TAG) .
+	$(call trim_cache)
 
 check-server:
 	@test -n "$(SERVER)" || { echo "需要 SERVER=user@host" >&2; exit 1; }
@@ -378,6 +396,7 @@ publish-console: builder web-console
 	@echo "==> 构建并推送 console（$(PUBLISH_PLATFORMS)）"
 	docker buildx build --builder $(BUILDER) --platform $(PUBLISH_PLATFORMS) --push \
 	  $(LABEL_ARGS) $(call hub_tags,console) service/aiServeWeaveConsole
+	$(call trim_cache,$(BUILDER))
 
 # Studio, like the Console, is compiled here and has its own context and Dockerfile.
 # Studio 与 Console 一样在本机编译，有自己的构建上下文与 Dockerfile。
@@ -385,6 +404,7 @@ publish-studio: builder web-studio
 	@echo "==> 构建并推送 studio（$(PUBLISH_PLATFORMS)）"
 	docker buildx build --builder $(BUILDER) --platform $(PUBLISH_PLATFORMS) --push \
 	  $(LABEL_ARGS) $(call hub_tags,studio) service/aiServeWeaveStudio
+	$(call trim_cache,$(BUILDER))
 
 # release-claude-code pushes the Claude Code Agent image only when its build
 # context changed since the previous release tag (CLAUDE_CODE=auto). Agent
@@ -416,6 +436,7 @@ publish-claude-code: builder ## 构建并推送 Claude Code Agent 镜像到 Dock
 	docker buildx build --builder $(BUILDER) --platform $(PUBLISH_PLATFORMS) --push \
 	  $(if $(APT_MIRROR),--build-arg APT_MIRROR=$(APT_MIRROR)) \
 	  $(LABEL_ARGS) $(foreach t,$(PUBLISH_TAGS),-t $(CLAUDE_CODE_IMAGE):$(t)) deploy/agent/claude-code
+	$(call trim_cache,$(BUILDER))
 	@echo "    缺少 aisw-claude-code:local 的 Agent 主机会自动拉取 $(CLAUDE_CODE_IMAGE):latest；已有镜像的主机由每日更新跟进 Claude Code"
 
 publish-%: builder
@@ -425,6 +446,7 @@ publish-%: builder
 	docker buildx build --builder $(BUILDER) --platform $(PUBLISH_PLATFORMS) --push \
 	  --build-arg SERVICE=$(SERVICE_$*) \
 	  $(LABEL_ARGS) $(call hub_tags,$*) .
+	$(call trim_cache,$(BUILDER))
 
 clean: ## 删除 save 产生的压缩包与 scripts/build-go.sh 的产物
 	rm -rf $(OUT_DIR) .image-build
