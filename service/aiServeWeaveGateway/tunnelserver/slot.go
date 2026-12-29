@@ -162,6 +162,14 @@ func (s *slot) finish(c *call) {
 	s.mu.Unlock()
 }
 
+// retired reports whether the Agent closed this slot in order.
+// retired 报告 Agent 是否已有序关闭该槽。
+func (s *slot) retired() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return errors.Is(s.closeErr, errSlotRetired)
+}
+
 func (s *slot) current() *call {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -194,7 +202,7 @@ func (s *slot) close(cause error) {
 
 		close(s.done)
 		if cur != nil {
-			cur.abort(slotDeathError(cause))
+			cur.abort(cur.slotEndError(cause))
 		}
 		s.node.unpark(s)
 	})
@@ -206,6 +214,7 @@ func (s *slot) readLoop() error {
 		frame, err := s.stream.Recv()
 		if err != nil {
 			if errors.Is(err, io.EOF) {
+				s.close(errSlotRetired)
 				return nil
 			}
 			return err
@@ -270,6 +279,7 @@ func (s *slot) route(frame *tunnelv1.AgentFrame) error {
 		return s.fault(FaultFrameTooLarge, err.Error())
 	}
 
+	c.answered.Store(true)
 	last := frame.GetEnd() != nil
 	c.deliver(frame, s.done)
 	if last {

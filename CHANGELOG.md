@@ -171,6 +171,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Fixed
 
+- 修复请求偶发以 503 `the selected node is unavailable` 失败，而 Agent 日志里没有该请求：Agent 的槽到龄（默认 1 小时）或空闲退役时，正在路上的请求会被丢弃，Gateway 当作断线处理，订阅 Claude 又不因断线重试。Gateway 现在识别有序退役，在同一节点的另一个槽上重发从未执行的请求；真正的断线仍不重发。需升级 Gateway。Agent 丢弃此类请求时改记 INFO 日志。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#槽退役时重发请求2026-12-29)。
+
 - Claude Code 从 VS Code 入口使用 auto mode 时，安全策略中的 `artifacts.session` 被误判为客户端会话标识，请求返回 400，客户端提示会话不符合服务端检查条件并退回自己的分类器请求。现在保留该对象，对象内仍检查客户端信息。Gateway 与 Agent 都需升级。见[客户端信息隔离](service/aiServeWeaveAgent/claudecode/README.md#客户端信息隔离)。
 
 - 修复慢链路上的大请求以 503 `the selected node is unavailable` 失败：请求传输时间超过 keepalive 时限时，Gateway 会把仍在接收数据的 Agent 误判为失联并断开。Agent 的 HTTP/2 连接窗口改为 2 MiB，传输途中持续回传窗口更新；请求大小不受限制。**行为变化**：高延迟、高带宽链路上，压缩后超过 2 MiB 的请求每多 2 MiB 约多一个往返。只需升级 Agent。见 [HTTP/2 流控窗口](service/aiServeWeaveAgent/tunnel/README.md#http2-流控窗口)。

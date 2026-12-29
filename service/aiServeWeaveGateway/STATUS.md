@@ -1,5 +1,14 @@
 # aiserveweave-gateway
 
+## 槽退役时重发请求（2026-12-29）
+
+Agent 会半关闭到龄或多余的空闲槽。Gateway 得知之前派发到该槽的请求会被 Agent 丢弃，慢链路上的大请求在途可达数十秒，更容易遇到。`tunnelserver` 现在区分两种结束：
+
+- **流正常结束，且该请求没有收到过任何帧**：请求一定没有执行。在同一节点等一个新槽（最多 15s）后重发，最多 3 次。带流式请求体的操作不重放，错误带 `runtime.ErrNotDelivered`，由调度器决定是否改派。
+- **其他断开**：结果未知，规则不变，订阅 Claude 不重试。
+
+临时测试用真实 Agent 槽池经 40 ms 延迟代理复现：120 个请求中旧实现丢失 21 个，新实现丢失 0 个，没有重复执行。未部署，尚未在真实跨境链路验收。
+
 ## Claude Code VS Code 回流保护（2026-12-28）
 
 [回流保护](README.md#claude-code-vs-code-验证) 已覆盖模型列表、路由候选和离线等待。使用本机 mTLS 隧道与官方扩展的离线回显，验证了两个入口的 JSON、SSE 和带回流头的请求。尚未部署或验证线上反向代理。
@@ -212,7 +221,7 @@ Studio 规格用户故事 27。控制面见 [ControlPlane STATUS](../aiServeWeav
 
 ## 隧道断开：换节点与断线原因（2026-12-01）
 
-**换节点。** 槽在响应结束前断开时，`tunnelserver` 仍以不带 `Retryable` 的 `connection_failed` 结束在途请求，因为它不知道调用方收到过什么；错误的 `Cause` 中带 `tunnelserver.ErrSlotClosed`，由调度器判断。订阅 Claude 的在途请求不因断线换节点。其他运行时的 `Chat`、`ChatStream` 与 `MessagesStart` 在首个事件（非流式为响应）之前遇到它时换下一个候选，首个事件之后照旧报错。
+**换节点。** 槽在响应结束前断开时（有序退役除外，见 [槽退役时重发请求](#槽退役时重发请求2026-12-29)），`tunnelserver` 仍以不带 `Retryable` 的 `connection_failed` 结束在途请求，因为它不知道调用方收到过什么；错误的 `Cause` 中带 `tunnelserver.ErrSlotClosed`，由调度器判断。订阅 Claude 的在途请求不因断线换节点。其他运行时的 `Chat`、`ChatStream` 与 `MessagesStart` 在首个事件（非流式为响应）之前遇到它时换下一个候选，首个事件之后照旧报错。
 
 - 每轮派发只为断线换一次：会让 Agent 崩溃的请求不能依次打到整个机群。调用方已离开时不换。
 - 断开的节点可能已开始生成，换节点会多消耗一次上游额度。

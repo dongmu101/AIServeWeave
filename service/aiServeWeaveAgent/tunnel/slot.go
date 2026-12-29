@@ -267,7 +267,7 @@ func (s *slot) begin(ctx context.Context, handlers *sync.WaitGroup, id string, h
 		// 副本在得知槽正在关闭之前派发的请求。它无法被应答，因此不得执行；流结束时副本会
 		// 令其失败。
 		s.mu.Unlock()
-		s.logger.Debug("dropping a request dispatched to a retiring slot", slog.String("request_id", id))
+		s.logger.Info("dropping a request dispatched to a retiring slot, not executed", slog.String("request_id", id))
 		return true
 	}
 	reqCtx, cancel := context.WithCancelCause(ctx)
