@@ -139,16 +139,47 @@ func thirdPartyBridgeRejection(req anthropicMessagesRequest, doc map[string]json
 			return reason
 		}
 	}
-	toolNames := make(map[string]bool, len(req.Tools))
-	for _, tool := range req.Tools {
-		toolNames[tool.Name] = true
+	if reason := bridgeContentRejection(req.System); reason != "" {
+		return reason
 	}
-	if !claudeBridgeContent(req.System, toolNames) {
-		return "native_content"
+	for i, message := range req.Messages {
+		reject := bridgeContentRejection
+		if message.Role == "system" {
+			reject = func(raw json.RawMessage) string { return bridgeSystemTurnRejection(i, raw) }
+		}
+		if reason := reject(message.Content); reason != "" {
+			return reason
+		}
 	}
-	for _, message := range req.Messages {
-		if !claudeBridgeContent(message.Content, toolNames) {
-			return "native_content"
+	return ""
+}
+
+// bridgeSystemTurnRejection judges a mid-conversation system turn by what
+// nativeBridgeShape can fold. A tool defined inline is held to the same rules
+// as one in "tools".
+// bridgeSystemTurnRejection 按 nativeBridgeShape 能折叠的内容判断对话中途的 system 轮次。
+// 内联定义的工具与 "tools" 中的工具适用同样的规则。
+func bridgeSystemTurnRejection(index int, raw json.RawMessage) string {
+	turn, err := parseAnthropicSystemTurn(index, raw)
+	if err != nil {
+		return "native_content_system"
+	}
+	if len(turn.tools) == 0 {
+		return ""
+	}
+	var blocks []struct {
+		Tool struct{ Definition json.RawMessage }
+	}
+	if json.Unmarshal(raw, &blocks) != nil {
+		return "native_content_system"
+	}
+	for _, b := range blocks {
+		if b.Tool.Definition == nil {
+			continue
+		}
+		tools, _ := json.Marshal([]json.RawMessage{b.Tool.Definition})
+		if reason := bridgeToolRejection(tools); reason != "" {
+			return reason
 		}
 	}
 	return ""
@@ -180,37 +211,39 @@ func bridgeToolRejection(raw json.RawMessage) string {
 }
 
 // Leave server tool history, citations and other native blocks intact.
-// Inspect only routing fields, without copying embedded media.
-// 历史中的服务端工具、引用及其他原生块保持原样。只读取选路字段，不复制媒体。
-func claudeBridgeContent(raw json.RawMessage, toolNames map[string]bool) bool {
+// Inspect only routing fields, without copying embedded media. A past tool_use
+// may name a tool this request no longer declares: the bridge renders history
+// as text, so it needs no definition.
+// 历史中的服务端工具、引用及其他原生块保持原样。只读取选路字段，不复制媒体。历史 tool_use
+// 可以是本次请求不再声明的工具：桥接把历史渲染为文本，不需要其定义。
+func bridgeContentRejection(raw json.RawMessage) string {
 	if len(raw) == 0 || raw[0] == '"' {
-		return true
+		return ""
 	}
 	var blocks []struct {
-		Type, Name        string
+		Type              string
 		Source            *struct{ Type string }
 		Citations, Caller json.RawMessage
 	}
 	if json.Unmarshal(raw, &blocks) != nil {
-		return false
+		return "native_content_malformed"
 	}
 	for _, b := range blocks {
-		if b.Citations != nil || b.Caller != nil {
-			return false
+		switch {
+		case b.Citations != nil:
+			return "native_content_citations"
+		case b.Caller != nil:
+			return "native_content_caller"
 		}
 		switch b.Type {
-		case "text", "thinking", "redacted_thinking", "tool_result":
+		case "text", "thinking", "redacted_thinking", "tool_use", "tool_result":
 		case "image", "document", "video":
 			if b.Source == nil || b.Source.Type != "base64" {
-				return false
-			}
-		case "tool_use":
-			if !toolNames[b.Name] {
-				return false
+				return "native_content_source"
 			}
 		default:
-			return false
+			return "native_content_type"
 		}
 	}
-	return true
+	return ""
 }

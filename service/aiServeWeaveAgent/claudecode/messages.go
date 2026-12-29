@@ -285,8 +285,13 @@ func (r messagesRequest) validate(model string) error {
 					return errMessages
 				}
 			case "tool_use":
+				// History is only transcript text: a client may have since
+				// dropped the tool, or sent no tools at all to summarize.
+				// Calls the model makes now are still checked against Tools.
+				// 历史只作为文本记录：客户端之后可能移除了该工具，或为生成摘要而不带任何
+				// 工具。模型本轮发起的调用仍按 Tools 检查。
 				var args map[string]json.RawMessage
-				if m.Role != "assistant" || b.ID == "" || !names[b.Name] || json.Unmarshal(b.Input, &args) != nil || args == nil {
+				if m.Role != "assistant" || b.ID == "" || b.Name == "" || json.Unmarshal(b.Input, &args) != nil || args == nil {
 					return errMessages
 				}
 			case "tool_result":

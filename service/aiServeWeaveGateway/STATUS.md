@@ -1,5 +1,17 @@
 # aiserveweave-gateway
 
+## 桥接接受工具变化后的历史（2026-12-29）
+
+DeepSeek Harness 会在会话中途增减工具。此前只要历史里有一次调用的工具不在本次 `tools` 中，第三方 Messages 请求就在选路时返回 400 `native_content`，同一会话之后每次重试都会失败。现在：
+
+- **历史工具调用**不要求在本次声明，请求不带 `tools` 时也可以。桥接把历史渲染为文本，不需要工具定义。模型本轮发起的调用仍只能使用已声明的工具。
+- **`system` 轮次**按整形规则判断，接受 `tool_addition` 与 `tool_removal`。内联定义的工具与 `tools` 中的工具适用同样的限制。
+- **拒绝原因**细分，见 [README](README.md#claude-cli-订阅的执行路径)。
+
+工具回合进行中（只提交工具结果时）改变工具列表，仍会因会话设置不一致被 Agent 拒绝，记为 `continuation_config_mismatch`。
+
+需先升级 Agent，再升级 Gateway。旧 Agent 仍会以 400 拒绝未声明的历史工具。临时测试经真实 mTLS 隧道和模拟 CLI 覆盖 JSON 与 SSE，旧代码均返回上述 400，新代码均成功。未部署，真实 Harness 会话待验收。
+
 ## 槽退役时重发请求（2026-12-29）
 
 Agent 会半关闭到龄或多余的空闲槽。Gateway 得知之前派发到该槽的请求会被 Agent 丢弃，慢链路上的大请求在途可达数十秒，更容易遇到。`tunnelserver` 现在区分两种结束：

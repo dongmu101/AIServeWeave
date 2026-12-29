@@ -109,7 +109,7 @@ Gateway 要求同时具备单个 `User-Agent`（首个产品名为 `claude-cli`�
 
 同一模型配置了多种 Messages 后端时，优先按调度顺序选择。桥接无法表达的请求可交给获授权的其他 Messages 后端，按相应后端计费。已选用的 API 原文只发给非订阅后端，桥接文档只发给匹配的运行时。Claude 订阅返回 429 后停止本次派发。
 
-本次调整只需升级 Gateway。按 `request_id` 查询 `Messages route` 的 `path` 和 `reason`。路径包括 `native`、`mcp_bridge`、`api` 和 `rejected`。拒绝原因中，`native_tool_type` 表示非自定义工具类型，`native_tool_strict` 表示严格工具约束，`native_tool_extension` 表示桥接无法处理的工具扩展。对照 Agent 的 `Claude Messages round finished` 查看实际执行路径。主请求和异步标题请求有独立的请求编号。
+本次调整只需升级 Gateway。按 `request_id` 查询 `Messages route` 的 `path` 和 `reason`。路径包括 `native`、`mcp_bridge`、`api` 和 `rejected`。拒绝原因中，`native_tool_type` 表示非自定义工具类型，`native_tool_strict` 表示严格工具约束，`native_tool_extension` 表示桥接无法处理的工具扩展。消息内容的拒绝原因有 `native_content_type`（服务端工具等原生块）、`native_content_source`（图片或文件不是 base64）、`native_content_citations`、`native_content_caller`、`native_content_system`（无法理解的 `system` 轮次）和 `native_content_malformed`。历史中调用过的工具不必在本次请求中声明。对照 Agent 的 `Claude Messages round finished` 查看实际执行路径。主请求和异步标题请求有独立的请求编号。
 
 ## Claude Code 订阅请求排查
 

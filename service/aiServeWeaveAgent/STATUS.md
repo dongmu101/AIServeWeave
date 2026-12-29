@@ -1,5 +1,9 @@
 # 7x-agent
 
+## 历史中未声明的工具（2026-12-29）
+
+兼容桥接不再因历史 `tool_use` 的工具未在本次 `tools` 中声明而返回 400，见[支持范围](claudecode/README.md#兼容桥接的支持范围)。Gateway 有配套修改，需先升级 Agent。默认测试与临时的续接、竞态检查通过。未部署，真实 Harness 会话待验收。
+
 ## Claude Code Docker 探测（2026-12-29）
 
 Docker 模式的 `claude_code_agent` 按运行时和镜像 ID 复用[容器验证结果](cliagent/CLAUDE_AGENT.md#docker-健康检查)，失败后指数退避。只需更新 Agent。Agent 全包默认测试和 cliagent 竞态检查通过。本机 Docker 29.10.2 使用模拟版本输出的临时镜像验证，连续三次检查只创建一个容器，模拟一小时到期后再次创建。未部署，未在故障节点或真实 Claude 镜像上验收。
