@@ -7,7 +7,9 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"strconv"
 	"time"
+	"unicode/utf16"
 )
 
 // callTool forwards a matched model call; it never executes submitted arguments.
@@ -127,6 +129,68 @@ var (
 	callbackPoll  = time.Second
 )
 
+// The CLI shortens what an MCP server sends it, by default at limits a caller's
+// tools easily exceed: a result over 50,000 characters or 25,000 tokens is saved
+// to a file on this host, which the model cannot open because its tools run at
+// the caller's side, and a description is cut at 4096 characters. The bridge
+// raises all three.
+//
+// CLI 会缩短 MCP 服务交给它的内容，默认上限很容易被调用方的工具超过：超过 50,000 字符或
+// 25,000 token 的结果会存成本机文件，而模型的工具在调用方一侧执行，打不开该文件；说明在
+// 4096 字符处截断。桥接把这三项都放宽。
+const (
+	// maxInlineResultChars is the most a tool may declare in
+	// anthropic/maxResultSizeChars. A longer result reaches the model through
+	// the transcript instead (see hasOversizedResult).
+	// maxInlineResultChars 是工具可在 anthropic/maxResultSizeChars 中声明的最大值；更长的
+	// 结果改由文本记录交给模型（见 hasOversizedResult）。
+	maxInlineResultChars = 500_000
+	// maxMCPOutputTokens covers results with images, which the character limit does not.
+	// maxMCPOutputTokens 覆盖含图片的结果，字符上限对它们不生效。
+	maxMCPOutputTokens = 1_000_000
+	// maxMCPDescriptionChars needs CLI 2.1.280; older ones keep their own limit.
+	// maxMCPDescriptionChars 需要 CLI 2.1.280，更早的版本沿用自己的上限。
+	maxMCPDescriptionChars = 1_000_000
+	// maxErrorResultChars is where the CLI starts cutting the middle out of a
+	// failed result, whatever the limits above. A longer one is sent as an
+	// ordinary result that opens with failedResultNote, so a long test or build
+	// log arrives whole.
+	// maxErrorResultChars 是 CLI 开始剪掉失败结果中段的长度，不受以上各项影响。更长的失败
+	// 结果以普通结果发送，开头为 failedResultNote，使较长的测试或构建日志完整到达。
+	maxErrorResultChars = 10_000
+	failedResultNote    = "The tool call failed. Its complete output follows."
+)
+
+func bridgeLimitEnv() []string {
+	return []string{
+		"MAX_MCP_OUTPUT_TOKENS=" + strconv.Itoa(maxMCPOutputTokens),
+		"CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH=" + strconv.Itoa(maxMCPDescriptionChars),
+	}
+}
+
+// hasOversizedResult reports whether the CLI would save one of results to a
+// file instead of showing it to the model. The CLI counts UTF-16 units.
+// hasOversizedResult 报告 results 中是否有结果会被 CLI 存成文件而不交给模型。CLI 按
+// UTF-16 单元计数。
+func hasOversizedResult(results map[string]toolResult) bool {
+	for _, result := range results {
+		if resultChars(result.Content) > maxInlineResultChars {
+			return true
+		}
+	}
+	return false
+}
+
+func resultChars(content []messageBlock) int {
+	n := 0
+	for _, block := range content {
+		for _, r := range block.Text {
+			n += utf16.RuneLen(r)
+		}
+	}
+	return n
+}
+
 func bridgeMCPHandler(s *messagesSession, token, host string) http.Handler {
 	aliases := s.request.toolAliases()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -179,7 +243,8 @@ func bridgeMCPHandler(s *messagesSession, token, host string) http.Handler {
 		case "tools/list":
 			tools := make([]any, len(s.request.Tools))
 			for i, t := range s.request.Tools {
-				tools[i] = map[string]any{"name": aliases.name(t.Name), "description": t.Description, "inputSchema": t.InputSchema}
+				tools[i] = map[string]any{"name": aliases.name(t.Name), "description": t.Description, "inputSchema": t.InputSchema,
+					"_meta": map[string]any{"anthropic/maxResultSizeChars": maxInlineResultChars}}
 			}
 			reply["result"] = map[string]any{"tools": tools}
 		case "tools/call":
@@ -246,7 +311,12 @@ func bridgeMCPHandler(s *messagesSession, token, host string) http.Handler {
 					content = append(content, map[string]string{"type": "text", "text": block.Text})
 				}
 			}
-			reply["result"] = map[string]any{"content": content, "isError": result.IsError}
+			failed := result.IsError
+			if failed && resultChars(prepared) > maxErrorResultChars {
+				failed = false
+				content = append([]any{map[string]string{"type": "text", "text": failedResultNote}}, content...)
+			}
+			reply["result"] = map[string]any{"content": content, "isError": failed}
 		default:
 			reply["error"] = rpcError(-32601, "method not found")
 		}

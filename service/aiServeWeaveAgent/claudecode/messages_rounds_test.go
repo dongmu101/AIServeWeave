@@ -227,12 +227,15 @@ func checkRebuild(t *testing.T, mixed bool) {
 			fixtureStart(s)
 			return
 		}
-		prompt := sessionPrompt(s.messages)
+		var prompt string
+		for _, block := range sessionContent(s.messages) {
+			prompt += block.Text
+		}
 		if mixed && !strings.Contains(prompt, "new instructions") {
 			_ = s.send(nil, errCLIProtocol)
 			return
 		}
-		if !strings.HasPrefix(prompt, resumeInstruction) || !strings.Contains(prompt, "already executed result") {
+		if !strings.HasPrefix(prompt, transcriptInstruction) || !strings.Contains(prompt, "already executed result") {
 			_ = s.send(nil, errCLIProtocol)
 			return
 		}

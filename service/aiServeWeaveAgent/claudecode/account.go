@@ -146,8 +146,30 @@ func (a *accountGuard) beginCheck(ctx context.Context) (context.Context, func(),
 	if !a.since.IsZero() {
 		return nil, nil, loginRestricted()
 	}
-	if a.check != nil || len(a.sessions) >= maxSessions {
+	if a.check != nil {
 		return nil, nil, errCapacity
+	}
+	if len(a.sessions) >= maxSessions {
+		idle := reclaimIdle(a.sessions)
+		if idle == nil {
+			return nil, nil, errCapacity
+		}
+		released := a.sessions[idle]
+		a.mu.Unlock()
+		select {
+		case <-released:
+		case <-ctx.Done():
+		}
+		a.mu.Lock()
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		if !a.since.IsZero() {
+			return nil, nil, loginRestricted()
+		}
+		if a.check != nil || len(a.sessions) >= maxSessions {
+			return nil, nil, errCapacity
+		}
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	a.check = cancel
@@ -191,7 +213,13 @@ func (a *accountGuard) acquire(s *messagesSession) error {
 			}
 		}
 		if released == nil {
-			return errCapacity
+			// An idle CLI of any runtime on this login yields its slot.
+			// 同一登录下任一运行时的空闲 CLI 都会让出名额。
+			idle := reclaimIdle(a.sessions)
+			if idle == nil {
+				return errCapacity
+			}
+			released = a.sessions[idle]
 		}
 		a.mu.Unlock()
 		<-released

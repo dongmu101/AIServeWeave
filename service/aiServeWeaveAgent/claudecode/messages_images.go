@@ -4,7 +4,6 @@ import (
 	"AIServeWeave/service/aiServeWeaveAgent/attachments"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"io"
 	"strings"
 )
@@ -62,53 +61,4 @@ func inputBlocks(raw json.RawMessage) ([]messageBlock, error) {
 		}
 	}
 	return list, nil
-}
-
-// sessionInput keeps the text-only wire unchanged. Images and PDFs use the CLI's
-// stream-json user envelope. For folded history, numbered placeholders keep
-// each image's location while the actual bytes travel as image blocks once,
-// including images nested in historical tool results.
-// sessionInput 保持纯文本输入不变；有图片或 PDF 时使用 CLI 的 stream-json 用户信封。
-// 历史记录用编号标明每张图的位置，图片字节作为独立图片块只传一次，包含历史工具结果里的图。
-func sessionInput(messages []bridgeMessage) (string, bool) {
-	var images []messageBlock
-	var detach func([]messageBlock)
-	detach = func(list []messageBlock) {
-		for i, block := range list {
-			switch block.Type {
-			case "image", "document":
-				images = append(images, block)
-				list[i] = messageBlock{Type: "text", Text: fmt.Sprintf("[%s %d attached below]", block.Type, len(images))}
-			case "tool_result":
-				count := len(images)
-				content, _ := inputBlocks(block.Content)
-				detach(content)
-				if len(images) != count {
-					list[i].Content = mustMarshal(content)
-				}
-			}
-		}
-	}
-	prompt := renderTranscript(messages, detach)
-	if len(images) == 0 {
-		return prompt, false
-	}
-	content := []messageBlock{{Type: "text", Text: prompt}}
-	for i, image := range images {
-		content = append(content, messageBlock{Type: "text", Text: fmt.Sprintf("%s %d:", image.Type, i+1)}, image)
-	}
-	if len(messages) == 1 {
-		list, _ := inputBlocks(messages[0].Content)
-		if list != nil {
-			content = list // preserve the caller's text/image order for a single prompt
-		}
-	}
-	envelope := struct {
-		Type            string        `json:"type"`
-		Message         bridgeMessage `json:"message"`
-		ParentToolUseID *string       `json:"parent_tool_use_id"`
-	}{Type: "user", Message: bridgeMessage{Role: "user"}}
-	envelope.Message.Content, _ = json.Marshal(content)
-	data, _ := json.Marshal(envelope)
-	return string(data) + "\n", true
 }

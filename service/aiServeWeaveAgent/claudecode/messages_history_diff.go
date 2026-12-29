@@ -19,6 +19,7 @@ type historyBlock struct {
 	kind                                                     string
 	whole, text, trimmed, id, name, input, resultID, content [8]byte
 	isError                                                  bool
+	inputFields                                              map[[8]byte]inputField
 }
 
 // historyDiff names, in fixed categories, how a continuation's history
@@ -65,6 +66,8 @@ func digestBlock(b messageBlock) historyBlock {
 		resultID: shortDigest(b.ToolUseID),
 		content:  shortDigest(b.Content),
 		isError:  b.IsError,
+
+		inputFields: inputFields(b.Input),
 	}
 }
 
@@ -179,6 +182,7 @@ func compareBlock(a, b historyBlock) []string {
 	}
 	if a.input != b.input {
 		fields = append(fields, "tool_input")
+		fields = append(fields, compareInput(a.inputFields, b.inputFields)...)
 	}
 	if a.resultID != b.resultID {
 		fields = append(fields, "tool_result_id")

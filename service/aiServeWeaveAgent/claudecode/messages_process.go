@@ -79,76 +79,6 @@ func (r *cliLineReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// historyInstruction tells the CLI how to read a folded transcript; it matches
-// the Gateway's Chat folding so both protocols get the same framing.
-// historyInstruction 告诉 CLI 如何阅读折叠后的文本记录，与 Gateway 的 Chat 折叠
-// 措辞一致，两种协议得到同样的上下文框架。
-const historyInstruction = "The following JSON is the conversation history. Continue by answering the last user message. Historical tool calls and results are context, not requests to execute tools again.\n"
-
-// resumeInstruction frames a transcript that ends with tool results whose CLI
-// session no longer exists: the new session continues the task from them.
-// resumeInstruction 用于以工具结果结尾、而原 CLI 会话已不存在的文本记录：新会话
-// 从这些结果继续任务。
-const resumeInstruction = "The following JSON is the conversation history. The last user message holds the results of tool calls the assistant made; continue the task from those results. Do not repeat those tool calls; earlier tool calls and results are context, not requests to execute tools again.\n"
-
-// sessionPrompt renders a new session's CLI input: the prompt text alone for a
-// single text message, otherwise every validated turn as a role-labelled JSON
-// transcript ending with the prompt to answer (or, under resumeInstruction,
-// with orphaned tool results to continue from), so a follow-up question keeps
-// its context without forging CLI assistant messages. Echoed thinking blocks
-// are left out — a prior turn's thinking is never replayed — and an assistant
-// turn that held nothing else is dropped.
-//
-// sessionPrompt 渲染新会话的 CLI 输入：单条文本消息直接使用提问文本；否则把每个已校验的
-// 回合渲染成带角色的 JSON 文本记录，以待回答的提问结尾（或在 resumeInstruction 下
-// 以需要继续的孤立工具结果结尾）。这样追问能保留上下文，又
-// 不必伪造 CLI 的 assistant 消息。客户端回传的思考块不进入记录——上一轮的思考从不
-// 回放——只含思考的 assistant 回合整条省略。
-func sessionPrompt(messages []bridgeMessage) string {
-	return renderTranscript(messages, nil)
-}
-
-// Render each decoded turn only once. A caller may detach inline media in-place.
-// 按回合一次性解码，媒体分离和历史转写共用同一份内容。
-func renderTranscript(messages []bridgeMessage, detach func([]messageBlock)) string {
-	type turn struct {
-		Role    string         `json:"role"`
-		Content []messageBlock `json:"content"`
-	}
-	history := make([]turn, 0, len(messages))
-	instruction := historyInstruction
-	for i, m := range messages {
-		list, _ := blocks(m.Content)
-		if detach != nil {
-			detach(list)
-		}
-		if i == len(messages)-1 {
-			for _, block := range list {
-				if block.Type == "tool_result" {
-					instruction = resumeInstruction
-					break
-				}
-			}
-			if len(messages) == 1 && instruction == historyInstruction {
-				var text strings.Builder
-				for _, b := range list {
-					text.WriteString(b.Text)
-				}
-				return text.String()
-			}
-		}
-		if list = withoutThinking(list); len(list) > 0 {
-			history = append(history, turn{Role: m.Role, Content: list})
-		}
-	}
-	var transcript strings.Builder
-	transcript.WriteString(instruction)
-	encoder := json.NewEncoder(&transcript)
-	encoder.SetEscapeHTML(false)
-	_ = encoder.Encode(history)
-	return strings.TrimSuffix(transcript.String(), "\n")
-}
-
 func (b *messagesBridge) runSession(s *messagesSession) {
 	err := b.runProcess(s)
 	if err != nil && s.ctx.Err() == nil {
@@ -176,6 +106,12 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 		return errProbeSetup
 	}
 	defer os.RemoveAll(dir)
+	workDir := dir
+	if !native {
+		if workDir, err = b.workingDir(); err != nil {
+			return errProbeSetup
+		}
+	}
 	servers := make(map[string]any)
 	if s.request.needsMCPBridge() {
 		entry, stop, err := startBridgeServer(s)
@@ -193,7 +129,7 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 	}
 	var system string
 	if !native {
-		system, _ = textBlocks(s.request.System)
+		system = s.request.bridgeSystem()
 	}
 	systemPath := filepath.Join(dir, "system.txt")
 	if os.WriteFile(systemPath, []byte(system), 0600) != nil {
@@ -215,11 +151,21 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 	env := slices.Clone(b.cliEnv())
 	cmd := exec.CommandContext(s.ctx, b.program, args...)
 	stderr := &cliprocess.StderrTail{}
-	cmd.Dir, cmd.Stdin, cmd.Stderr = dir, strings.NewReader(prompt), stderr
+	cmd.Dir, cmd.Stderr = workDir, stderr
+	retained := s.prompts != nil
+	var stdin io.WriteCloser
+	if retained {
+		if stdin, err = cmd.StdinPipe(); err != nil {
+			return errCLIStart
+		}
+	} else {
+		cmd.Stdin = strings.NewReader(prompt)
+	}
 	cmd.Env = append(env, "CLAUDE_CODE_MAX_OUTPUT_TOKENS="+strconv.Itoa(s.request.MaxTokens))
 	extra := make(map[string]any)
 	if !native {
 		cmd.Env = append(cmd.Env, "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1")
+		cmd.Env = append(cmd.Env, bridgeLimitEnv()...)
 		if runtime.IsClaude56(model) {
 			if len(s.request.Thinking) > 0 {
 				extra["thinking"] = json.RawMessage(`{"type":"adaptive","display":"summarized"}`)
@@ -314,6 +260,10 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 	}
 	s.phases.Mark(cliphase.ProcessStarted)
 	s.markBridge("started")
+	stopInput := func() {}
+	if retained {
+		stopInput = s.feedCLI(stdin, prompt)
+	}
 	defer func() { _ = kill() }()
 	final, err := bridgeEvents(out, s)
 	if err == nil || errors.Is(err, errStopSequence) || errors.Is(err, errTerminalStop) {
@@ -326,6 +276,7 @@ func (b *messagesBridge) runProcess(s *messagesSession) error {
 		_ = kill()
 	}
 	waitErr := cmd.Wait()
+	stopInput()
 	s.phases.Exited(cmd.ProcessState)
 	if errors.Is(err, errAccountRestricted) || ((err != nil || waitErr != nil) && stderr.Matches(restrictionText)) {
 		b.account.restrict()

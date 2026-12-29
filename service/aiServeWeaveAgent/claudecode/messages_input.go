@@ -95,23 +95,59 @@ func (s *messagesSession) bridgeInput(ctx context.Context) (bridgeInput, error) 
 	if err != nil {
 		return bridgeInput{}, err
 	}
-	aliases := s.request.toolAliases()
+	names := s.request.transcriptNames()
 	for i, m := range messages {
 		if len(m.Content) == 0 || m.Content[0] != '[' {
 			continue
 		}
-		if content, changed := aliases.content(m.Content); changed {
+		if content, changed := names.content(m.Content); changed {
 			messages[i].Content = content
 		}
 	}
-	prompt, structured := sessionInput(messages)
-	if !structured && len(prompt) > maxPipedTextBytes {
+	return newBridgeInput(sessionContent(messages), s.request.retainsCLI())
+}
+
+// literalPrompt keeps the CLI from running a caller's prompt as one of its own
+// commands: even with --disable-slash-commands it does so for text that starts
+// with a built-in name such as /compact or /help. A leading space is enough.
+// literalPrompt 防止 CLI 把调用方的提问当作自己的命令执行：即使带 --disable-slash-commands，
+// 文本以 /compact、/help 等内置名称开头时仍会如此。前面加一个空格即可避免。
+func literalPrompt(content []messageBlock) []messageBlock {
+	content = slices.Clone(content)
+	for i, block := range content {
+		if block.Type == "text" && strings.HasPrefix(block.Text, "/") {
+			content[i].Text = " " + block.Text
+		}
+	}
+	return content
+}
+
+// newBridgeInput pipes a one-off prompt that is only text and sends everything
+// else as one stream-json user message, which structured forces.
+// newBridgeInput 把一次性的纯文本提问直接送入管道，其余内容作为一条 stream-json 用户消息发送；
+// structured 强制使用后者。
+func newBridgeInput(content []messageBlock, structured bool) (bridgeInput, error) {
+	content = literalPrompt(content)
+	var text strings.Builder
+	for _, block := range content {
+		text.WriteString(block.Text)
+	}
+	media := slices.ContainsFunc(content, isMedia)
+	if !media && text.Len() > maxPipedTextBytes {
 		return bridgeInput{}, promptTooLong(413)
 	}
-	if len(prompt) > maxRequestBytes {
+	input := bridgeInput{prompt: text.String()}
+	if structured || media || (len(content) > 0 && content[0].Text == transcriptInstruction) {
+		var err error
+		if input.prompt, err = userEnvelope(content); err != nil {
+			return bridgeInput{}, err
+		}
+		input.structured = true
+	}
+	if len(input.prompt) > maxRequestBytes {
 		return bridgeInput{}, &attachmentFailure{attachments.ErrLimit}
 	}
-	return bridgeInput{prompt, structured}, nil
+	return input, nil
 }
 
 // No account guard is used in isolated, fixture-only bridges.

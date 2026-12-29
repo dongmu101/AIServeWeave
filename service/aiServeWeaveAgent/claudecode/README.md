@@ -256,9 +256,22 @@ Agent 通过[子进程环境](../internal/cliprocess/environment.go)设置 [Clau
 
 支持以 user 文本、图片、文档或本平台视频附件结尾的单轮或多轮对话、system 文本、调用方定义的工具及其 JSON Schema、文本和附件工具结果（包括 `is_error`）、JSON/SSE、多轮工具往返。工具续接的后续请求必须携带未改动的完整历史和本回合全部 `tool_result`；原始附件、标题及字节也参与历史校验。客户端补入工具 schema 明确声明的默认值视为等价，其他参数修改被拒绝。
 
-多轮追问开启一个新 CLI 会话：Agent 把此前的全部回合（包括已完成的工具调用与结果）渲染成带角色标记的 JSON 文本记录，作为 CLI 的首轮输入。这与 Chat 兼容层的做法一致，不伪造 CLI 的 assistant 消息，也不重放历史工具。历史图片以编号占位标记位置，并作为独立图片块附在文本记录之后，不把 base64 编码当作提示词文本。文本历史以引用形式提供，思考块不进入记录，thinking 也不跨会话保留。历史 `tool_use` 可以是本次 `tools` 未声明的工具，例如客户端已移除它，或为生成摘要而不带工具；该工具不会因此注册给 CLI。
+多轮追问优先交给刚回答完的 CLI（见[追问复用 CLI](#追问复用-cli)）。没有可用的 CLI 时开启新会话：Agent 把此前的全部回合（包括已完成的工具调用与结果）渲染成带角色标记的 JSON 文本记录，每行一条消息，作为 CLI 的首轮输入，不伪造 CLI 的 assistant 消息，也不重放历史工具。记录以一段固定说明开头，之后每个用户提问结束一个文本块。CLI 的缓存标记在最后一块，因此下一个提问到来时此前各块不变，可从缓存读取；说明文字与分块方式不能随请求变化，否则缓存失效。历史图片以编号占位标记位置，并作为独立图片块附在提到它的文本块之后，不把 base64 编码当作提示词文本。已声明工具在记录中使用 CLI 注册的全名（`mcp__aisw_bridge__` 前缀），避免模型照着调用不存在的工具；多余的 `\u` 转义还原为原字符。文本历史以引用形式提供，思考块不进入记录，thinking 也不跨会话保留。历史 `tool_use` 可以是本次 `tools` 未声明的工具，例如客户端已移除它，或为生成摘要而不带工具；该工具不会因此注册给 CLI。
 
 支持 `max_tokens`（必填正整数）、`temperature`（0–1）、`thinking`（见下文「思考内容」）、`tool_choice: {"type":"auto"}`、`output_config.effort`（low/medium/high/xhigh/max）和 `stop_sequences`（见下文「停止序列」）。`metadata` 为调用方注记，不转发给 CLI。不支持缓存控制、独立音频附件、以 assistant 消息结尾的预填历史、强制工具选择、其他采样参数、输出 schema、上下文压缩或未定义的客户端扩展。未知字段严格拒绝，不静默丢弃。
+
+### 传给模型的工具内容
+
+CLI 对 MCP 内容有默认上限，超出部分模型看不到。桥接放宽如下（已用 2.1.358 与本机模拟上游验证）：
+
+| 内容 | CLI 默认 | 桥接 |
+| --- | --- | --- |
+| 工具说明 | 截断到 4096 字符 | 不截断（`CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH`，需要 CLI 2.1.280） |
+| 工具结果 | 超过 5 万字符或 2.5 万 token 时存成 Agent 本机文件，模型读不到 | 每个工具声明 `anthropic/maxResultSizeChars` 为 CLI 允许的最大值 50 万字符，含图片的结果另放宽 `MAX_MCP_OUTPUT_TOKENS` |
+| 超过 50 万字符的结果 | 同上 | 用新 CLI 从文本记录恢复，`bridge_restore_reason` 为 `large_result` |
+| 失败的工具结果 | 超过 1 万字符时剪掉中段 | 作为普通结果完整发送，开头注明调用失败 |
+
+带工具的请求在调用方 `system` 之后附加一段英文说明：CLI 描述的工作目录、平台等是中转主机，应当忽略；工具在用户机器上执行，须用注册的全名调用。所有桥接 CLI 共用一个空工作目录（运行时关闭时删除），因为 CLI 会把目录写在对话之前，每个会话用不同目录会使缓存失效。以 `/` 开头的提问前加一个空格，否则 `/compact`、`/help` 等会被 CLI 当作自己的命令执行。
 
 ### Messages 文件与视频输入
 
@@ -318,7 +331,7 @@ Chat Completions 的 `stop` 仍明确返回 400，未接入此模拟。此行为
 
 以下常驻 CLI 和 409 续接说明适用于兼容桥接（MCP）路径；原生直通与带安全上下文的请求每轮独立，不使用该续接绑定。
 
-CLI 返回的 `max_tokens`、`stop_sequence`、`refusal` 和 `model_context_window_exceeded` 作为终止响应传给客户端，保留原始 `stop_reason` 与已生成内容；收到完整 `message_stop` 后停止该 CLI，避免 CLI 的自动恢复续写越过调用方的输出边界。`tool_use` 仍保留原进程等待工具结果。自然结束 `end_turn` 继续校验 CLI 最终成功结果和退出状态。`auth_status`、`tool_progress`、`tool_use_summary`、`prompt_suggestion` 与非初始化 `system` 生命周期通知在结果前后均只由本机消费，不进入公开回复；成功结果后的额度通知也不推翻已完成的结果。结果前的额度拒绝仍参与失败分类。通知不能替代模型回复或成功结果；新的初始化、额外模型输出、重复结果和 `conversation_reset` 仍明确拒绝，不能把语义变化当成普通通知忽略。`keep_alive` 同样只是通知。
+CLI 返回的 `max_tokens`、`stop_sequence`、`refusal` 和 `model_context_window_exceeded` 作为终止响应传给客户端，保留原始 `stop_reason` 与已生成内容；收到完整 `message_stop` 后停止该 CLI，避免 CLI 的自动恢复续写越过调用方的输出边界。`tool_use` 仍保留原进程等待工具结果。自然结束 `end_turn` 继续校验 CLI 最终成功结果；不保留的 CLI 还校验退出状态。`auth_status`、`tool_progress`、`tool_use_summary`、`prompt_suggestion` 与非初始化 `system` 生命周期通知在结果前后均只由本机消费，不进入公开回复；成功结果后的额度通知也不推翻已完成的结果。结果前的额度拒绝仍参与失败分类。通知不能替代模型回复或成功结果；没有新提问时，成功结果之后新的初始化、额外模型输出、重复结果和 `conversation_reset` 仍明确拒绝，不能把语义变化当成普通通知忽略。`keep_alive` 同样只是通知。
 
 2026-11-18 起，对 CLI 不认识的内容，原生回合与兼容桥接回合分开处理：
 
@@ -369,13 +382,15 @@ jq -c --arg id '替换为响应头 X-Request-Id 的值' 'select(.request_id == $
 
 以下等待工具、历史恢复、原节点绑定及每回合 64 个 ID 限制适用于兼容桥接（MCP）路径。原生直通与带安全上下文的请求共用运行时并发名额和请求/响应大小限制，每轮结束回收 CLI。
 
-每个运行时的 CLI 会话并发默认值和上限均为 8。Go 适配器的 `runtime.Config.MaxConcurrent` 设为 1～7 可调低该运行时的上限。推理和后台检查共同受登录目录的 8 个名额限制。等待调用方送回工具结果最多 1 小时，CLI 生成阶段无输出最多 10 分钟（与 CLI 自身的 API 请求超时一致；CLI 每输出一行即重新计时，持续输出的长回合不受限），会话总寿命 24 小时；超时的会话被回收后，其续接按孤立回合从文本记录恢复。运行时或共享登录目录的名额已满时，最多回收本运行时等待工具结果最久的一个空闲会话来开启新会话（它之后的续接同样从文本记录恢复），没有可用名额时答复会话已满。消息、工具定义、内容块和停止序列受请求大小约束。Agent 与 Gateway 对桥接单回合均限制 64 个工具调用，第 65 个调用触发 `tool_round_limit`。隧道请求最多 32 MiB，原生回合的最终 CLI 设置文件最多 2 MiB，CLI 单行最多 256 MiB（仅防范进程异常）；Gateway 侧单次响应最多 64 MiB、续接每回合最多 64 个工具调用。流式事件逐条传递，使用同步背压。
+每个运行时的 CLI 会话并发默认值和上限均为 8。Go 适配器的 `runtime.Config.MaxConcurrent` 设为 1～7 可调低该运行时的上限。推理和后台检查共同受登录目录的 8 个名额限制。等待调用方送回工具结果最多 1 小时，CLI 生成阶段无输出最多 10 分钟（与 CLI 自身的 API 请求超时一致；CLI 每输出一行即重新计时，持续输出的长回合不受限），会话总寿命 24 小时；超时的会话被回收后，其续接按孤立回合从文本记录恢复。运行时或共享登录目录的名额已满时，先回收等待下一个提问最久的 CLI（同一登录下的任一运行时），没有时再回收本运行时等待工具结果最久的一个会话来开启新会话（它之后的续接同样从文本记录恢复），没有可用名额时答复会话已满。消息、工具定义、内容块和停止序列受请求大小约束。Agent 与 Gateway 对桥接单回合均限制 64 个工具调用，第 65 个调用触发 `tool_round_limit`。隧道请求最多 32 MiB，原生回合的最终 CLI 设置文件最多 2 MiB，CLI 单行最多 256 MiB（仅防范进程异常）；Gateway 侧单次响应最多 64 MiB、续接每回合最多 64 个工具调用。流式事件逐条传递，使用同步背压。
 
-心跳按运行时报告 `starting`、`generating`、`waiting_tool`、`closing`、`reclaimable` 和 `available`。可回收数是等待工具的子集，可用名额已扣除该登录目录下的其他进程和后台检查。采样遇到锁竞争时省略本轮。Gateway 只参考这些数据排序。会话已满时新请求可尝试其他候选，订阅 Claude 限流后本次请求停止派发。
+心跳按运行时报告 `starting`、`generating`、`waiting_tool`、`closing`、`reclaimable` 和 `available`。可回收数是等待工具的子集，可用名额已扣除该登录目录下的其他进程和后台检查；等待下一个提问的 CLI 会立即让出名额，按可用计算，不计入其他状态。采样遇到锁竞争时省略本轮。Gateway 只参考这些数据排序。会话已满时新请求可尝试其他候选，订阅 Claude 限流后本次请求停止派发。
 
-`agent_claude_cli_sessions` 按状态记录名额。`agent_claude_bridge_events_total` 记录新建、续接、恢复、混合重建、淘汰与容量拒绝。`agent_claude_bridge_phase_seconds` 记录进程启动、首行输出、MCP 初始化、首个公开事件、工具等待、投递和回合时长。阶段随路径而异。日志按 `request_id` 关联 `bridge_mode` 和各阶段的毫秒数，不记录登录摘要、历史、参数或工具结果。在新 CLI 中恢复的回合另记 `bridge_restore_reason`：`history_mismatch`、`tools_changed`、`beta_features`、`user_text`（附带用户文本）或 `session_gone`（原会话已不存在），并按 `restore_<原因>` 计入事件计数。原因为 `history_mismatch` 时附带 `bridge_history_diff`、`bridge_history_diff_turn`（从 0 起第一个不同的回合）、`bridge_history_turns_expected` 与 `bridge_history_turns_received`。续接因其他原因被拒绝而历史也不同时，`Claude Messages request rejected` 同样附带不带前缀的这组字段。
+`agent_claude_cli_sessions` 按状态记录名额。`agent_claude_bridge_events_total` 记录新建、续接、追问复用、恢复、混合重建、淘汰与容量拒绝。`agent_claude_bridge_phase_seconds` 记录进程启动、首行输出、MCP 初始化、首个公开事件、工具等待、投递和回合时长。阶段随路径而异。日志按 `request_id` 关联 `bridge_mode` 和各阶段的毫秒数，不记录登录摘要、历史、参数或工具结果。在新 CLI 中恢复的回合另记 `bridge_restore_reason`：`history_mismatch`、`tools_changed`、`beta_features`、`user_text`（附带用户文本）、`large_result`（结果超过 CLI 上限）或 `session_gone`（原会话已不存在），并按 `restore_<原因>` 计入事件计数。原因为 `history_mismatch` 时附带 `bridge_history_diff`、`bridge_history_diff_turn`（从 0 起第一个不同的回合）、`bridge_history_turns_expected` 与 `bridge_history_turns_received`。续接因其他原因被拒绝而历史也不同时，`Claude Messages request rejected` 同样附带不带前缀的这组字段。
 
-`history_diff` 只含固定分类：位置 `last_assistant`（请求工具的那条 CLI 回复）或 `earlier`，加字段 `role`、`block_count`、`block_type`、`text`、`text_whitespace`（仅首尾空白不同）、`tool_id`、`tool_name`、`tool_input`、`tool_result_id`、`tool_result_content`、`tool_result_error`、`content`、`other`；另有 `message_count_fewer`、`message_count_more`，以及末尾对齐后最近回合仍一致时的 `suffix_aligned`（通常说明客户端删除或压缩了较早回合）。比较前与历史校验相同地忽略思考块、补全工具参数默认值并合并 Chat 文本。会话只保留每个字段 8 字节摘要，不保留也不记录内容。
+每个桥接回合另记上游报告的用量，含未对外展示的采样：`bridge_samplings`（采样次数）、`bridge_input_tokens`、`bridge_cache_read_tokens`、`bridge_cache_write_tokens`、`bridge_cache_write_1h_tokens`（写入中 1 小时有效的部分）和 `bridge_output_tokens`。上游没有给出的字段省略，不估算。缓存命中率为 `bridge_cache_read_tokens` 除以前三项输入（普通输入、缓存读取、缓存写入）之和。
+
+`history_diff` 只含固定分类：位置 `last_assistant`（请求工具的那条 CLI 回复）或 `earlier`，加字段 `role`、`block_count`、`block_type`、`text`、`text_whitespace`（仅首尾空白不同）、`tool_id`、`tool_name`、`tool_input`、`tool_result_id`、`tool_result_content`、`tool_result_error`、`content`、`other`；`tool_input` 另附具体类别：`tool_input_added`、`tool_input_removed`（字段增减）、`tool_input_type`（类型变化）、`tool_input_whitespace`（仅空白不同）或 `tool_input_value`；另有 `message_count_fewer`、`message_count_more`，以及末尾对齐后最近回合仍一致时的 `suffix_aligned`（通常说明客户端删除或压缩了较早回合）。比较前与历史校验相同地忽略思考块、统一工具参数写法并合并 Chat 文本。统一写法用于抵消客户端解析后重新序列化的影响：数字写法（`1.0` 与 `1`）、按 schema 声明类型转换的标量（`"42"` 与 `42`）、省略的可选 null 和默认值视为相同，其他差异都算改动。会话只保留每个字段 8 字节摘要，不保留也不记录内容。
 
 Redis 原子保存工具 ID 的完整集合、租户/Key、公共模型及原节点/runtime/实际模型，TTL 1 小时（与 Agent 等待工具的时限一致），不保存消息或工具结果；续接成功后保留已使用标记 24 小时。每次续接重新认证，限流后不换节点、不自动重试；已应用或结果不确定的工具结果不可重放。Agent 另外在本地记住已投递的工具 ID 24 小时（最多 8192 个，超出丢弃最早的），会话结束后重放同一批已投递的结果仍被拒绝（孤立回合的恢复不属于投递，见下文）。HTTP 断开取消未完成回合；正常完成的工具回合保留进程等待下一请求。Agent 关闭、会话超时及 CLI 退出会清理进程组、MCP 监听和临时文件。
 
@@ -391,6 +406,18 @@ Agent 按最近一轮实际公开的 `tool_use` ID 集合校验结果数量和�
 
 限流时，Gateway 只在本地未派发或 Agent 明确回报工具结果未应用时释放租约。收到已应用回执或无法确认投递状态时消费租约。先升级 Gateway，再升级 Agent，旧 Agent 在限流时没有投递回执。
 
+### 追问复用 CLI
+
+带工具且没有 `stop_sequences` 的桥接会话，在 `end_turn` 回答后保留 CLI，最多等 15 分钟。下一个请求满足以下条件时交给同一个 CLI，`bridge_mode` 为 `reused`，`bridge_idle_ms` 为等待时长：
+
+- 租户、Key 与会话配置（`system`、`tools`、`max_tokens`、思考等）不变；
+- 历史与 CLI 持有的一致，之后只追加了用户提问；
+- 本机登录未变，账号与模型未被暂停。
+
+模型因此保留自己的思考与工具记录，上游缓存沿用整个前缀。不满足时照常开启新 CLI，不报错。若空闲 CLI 持有的正是同一对话，日志记录 `bridge_reuse_miss`：`config`（另附 `bridge_config_changes`）、`history`（附历史差异字段）、`login` 或 `session_gone`。新提问的附件转换失败时，该 CLI 继续保留。
+
+空闲的 CLI 不占用名额：新请求或后台检查需要时立即回收。无工具的请求（标题、摘要等）、停止序列、`max_tokens` 等终止原因和原生回合不保留 CLI。Chat 与 Responses 的历史由 Gateway 折叠为一段文本，追问时历史不一致，因此不会复用。
+
 ### 续接失败的处理
 
 - 仅有工具结果的孤立回合（Gateway 租约已过期，或 Agent 重启、会话超时、CLI 已退出，没有任何会话还持有这些工具 ID，且这些 ID 未投递过）：不再返回 409，而是开启新会话恢复。新会话把完整历史连同最后的工具结果渲染成文本记录，提示 CLI 从这些结果继续任务、不要重复这些调用；工具已在调用方执行，不会重复执行。新会话看到的是文本记录而不是原进程上下文，效果可能略逊于原会话。租约仍有效时请求回到原节点恢复；租约已过期时按新会话调度到任一节点。恢复不触及存活的 CLI，因此不记录状态：与无状态的 Messages API 一样，以同一批孤立结果结尾的请求可以重复发送——回合失败后的重试，或客户端并发的旁路请求（Claude Code 会复用同一段历史）——各自开启新会话，不会被当作重放拒绝。
@@ -399,7 +426,7 @@ Agent 按最近一轮实际公开的 `tool_use` ID 集合校验结果数量和�
 - 仅 beta 功能集合、工具列表或历史变化，其余匹配：按上述方式在原节点重建 CLI 并恢复，Gateway 无需修改。
 - 节点失联：返回 503，租约同样被消费。
 
-2026-12-17 起，桥接不再设置 `DISABLE_PROMPT_CACHING=1`，保留 CLI 默认的提示缓存。常驻 CLI 每个工具回合都会重发完整上下文，缓存标记让上游复用这段前缀。调用方请求中的 `cache_control` 仍由 Gateway 去掉，缓存断点由 CLI 按自己的提示布局放置。以下可选测试用隔离目录、测试密钥和本机 HTTP 上游运行已安装的 CLI，检查桥接发出的请求带有缓存标记。该测试无法测量实际缓存命中、费用或订阅额度消耗，真实订阅下的命中率尚未验收。
+2026-12-17 起，桥接不再设置 `DISABLE_PROMPT_CACHING=1`，保留 CLI 默认的提示缓存。常驻 CLI 每个工具回合都会重发完整上下文，缓存标记让上游复用这段前缀。调用方请求中的 `cache_control` 仍由 Gateway 去掉，缓存断点由 CLI 按自己的提示布局放置。以下可选测试用隔离目录、测试密钥和本机 HTTP 上游运行已安装的 CLI，检查桥接发出的请求带有缓存标记。该测试无法测量实际缓存命中、费用或订阅额度消耗，真实订阅下的命中率尚未验收，部署后可用上文的 `bridge_*_tokens` 日志字段计算。
 
 ```sh
 AISW_CLAUDE_CONTRACT_TEST=1 go test ./service/aiServeWeaveAgent/claudecode -run '^TestBridge.*CLIContract$' -count=1

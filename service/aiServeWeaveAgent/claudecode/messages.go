@@ -332,7 +332,23 @@ type messagesSession struct {
 	round               bridgeRound
 	loginDigest         string // local only, never logged or sent over the tunnel
 	prepared            *bridgeInput
-	rebuild             bool
+	// idlePrompt is when, in Unix nanoseconds, the CLI began waiting for the
+	// caller's next prompt, or 0. Whoever swaps it to 0 owns the session next
+	// (see claimIdle), so a reclaim needs no session lock.
+	// idlePrompt 是 CLI 开始等待调用方下一个提问的时刻（Unix 纳秒），否则为 0。把它换成 0 的
+	// 一方接管会话（见 claimIdle），因此回收无需会话锁。
+	idlePrompt atomic.Int64
+	// prompts carries further prompts to feedCLI; nil when the CLI ends with
+	// its answer (see retainsCLI).
+	// prompts 把后续提问交给 feedCLI；CLI 随回答结束时为 nil（见 retainsCLI）。
+	prompts chan string
+	// answered is set once a retained CLI finished its answer, until the public
+	// round ends; prompted from when a further prompt is sent until the CLI
+	// starts on it. Both guarded by mu.
+	// answered 在保留的 CLI 完成回答后设置，直到公开回合结束；prompted 从发送后续提问起，直到
+	// CLI 开始处理。两者受 mu 保护。
+	answered, prompted bool
+	rebuild            bool
 
 	authStatus  int           // CLI synthetic error only, read after bridgeEvents returns
 	stats       headlessStats // guarded by mu, reset after each public round
@@ -346,6 +362,7 @@ type messagesSession struct {
 	// name which part a mismatched continuation changed (see diffHistory).
 	// historyTurns 保存同一段历史的逐字段摘要，仅用于说明不匹配的续接改了哪部分。
 	historyTurns []historyTurn
+	historyCount int // messages in history / history 包含的消息数
 	ctx          context.Context
 	cancel       context.CancelFunc
 	cancelCause  context.CancelCauseFunc
@@ -412,6 +429,12 @@ type messagesBridge struct {
 	// start is replaced by offline fixtures, never by HTTP input.
 	// start 仅由离线测试替换，从不取自 HTTP 输入。
 	start func(*messagesSession)
+	// workPath is the shared CLI working directory and workInfo identifies it;
+	// see workingDir. Guarded by workMu.
+	// workPath 是共用的 CLI 工作目录，workInfo 用于识别它，见 workingDir。受 workMu 保护。
+	workMu   sync.Mutex
+	workPath string
+	workInfo os.FileInfo
 	// consumed maps tool IDs whose results were delivered to their expiry,
 	// so a replay is rejected even after its session ended. Guarded by mu.
 	// consumed 记录已投递结果的工具 ID 及其到期时间，会话结束后重放仍被拒绝。受 mu 保护。
@@ -510,6 +533,7 @@ func (b *messagesBridge) close() {
 	}
 	b.mu.Unlock()
 	b.wg.Wait()
+	b.removeWorkingDir()
 }
 
 func (b *messagesBridge) authenticate(r *http.Request) (principal, bool) {
@@ -591,18 +615,11 @@ func (b *messagesBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	kept := false
 	defer func() {
-		s.mu.Lock()
-		s.busy = false
-		s.mu.Unlock()
 		if !kept {
 			s.cancel()
 		}
 	}()
-	if err := b.respond(r.Context(), w, s, req.Stream); err == nil {
-		s.mu.Lock()
-		kept = s.waiting
-		s.mu.Unlock()
-	}
+	kept = s.finishRound(b.respond(r.Context(), w, s, req.Stream), b.clock.Now())
 }
 
 func canonical(v any) [32]byte {
@@ -638,35 +655,6 @@ func canonicalBetaFeatures(raw string) string {
 	}
 	slices.Sort(names)
 	return strings.Join(slices.Compact(names), ",")
-}
-
-// normalizedToolInput equates omitted defaults with values declared by the tool schema.
-// normalizedToolInput 将省略的默认值与工具 schema 明确声明的默认值视为等价。
-func normalizedToolInput(name string, input json.RawMessage, tools []bridgeTool) json.RawMessage {
-	var args map[string]json.RawMessage
-	if json.Unmarshal(input, &args) != nil || args == nil {
-		return input
-	}
-	for _, tool := range tools {
-		if tool.Name != name {
-			continue
-		}
-		var schema struct {
-			Properties map[string]struct {
-				Default json.RawMessage `json:"default"`
-			} `json:"properties"`
-		}
-		if json.Unmarshal(tool.InputSchema, &schema) != nil {
-			return input
-		}
-		for key, property := range schema.Properties {
-			if _, exists := args[key]; !exists && len(property.Default) > 0 {
-				args[key] = property.Default
-			}
-		}
-	}
-	result, _ := json.Marshal(args)
-	return result
 }
 
 func historyHash(messages []bridgeMessage, toolSets ...[]bridgeTool) [32]byte {
@@ -796,6 +784,7 @@ func (b *messagesBridge) acquireContext(ctx context.Context, owner principal, re
 	if len(results) > 0 {
 		held := false
 		replace := false
+		oversized := hasOversizedResult(results)
 		var mismatch error
 		for s := range b.sessions {
 			s.mu.Lock()
@@ -816,7 +805,7 @@ func (b *messagesBridge) acquireContext(ctx context.Context, owner principal, re
 				}
 			}
 			sameHistory := ready && s.historyHash(req.Messages[:len(req.Messages)-1]) == s.history
-			if sameHistory && !mixed && sessionConfig(s.request) == sessionConfig(req) {
+			if sameHistory && !mixed && !oversized && sessionConfig(s.request) == sessionConfig(req) {
 				s.toolDelivery = runtime.ToolApplied
 				s.startBridge("continued")
 				s.round.phases["tool_wait"] = max(0, b.clock.Now().Sub(s.idleSince))
@@ -837,11 +826,14 @@ func (b *messagesBridge) acquireContext(ctx context.Context, owner principal, re
 			// earlier turns (compaction, trimmed text), and rejecting that would
 			// only make it start over. It may also add or drop tools between a
 			// call and its result; a running CLI keeps the list it started with,
-			// so only a new one can offer the current tools. The old CLI never
-			// sees these results.
+			// so only a new one can offer the current tools. A result too long for
+			// the CLI's MCP limit is read from the transcript for the same reason:
+			// the running CLI would put it in a file. The old CLI never sees these
+			// results.
 			// 调用尚未投递且设置一致时，以调用方自己的文本记录恢复：客户端可能改写了此前的回合
 			// （压缩、裁剪文本），拒绝只会让它从头重来。它也可能在调用与结果之间增减工具；
-			// 运行中的 CLI 沿用启动时的列表，只有新 CLI 能提供当前工具。旧 CLI 不会收到这些结果。
+			// 运行中的 CLI 沿用启动时的列表，只有新 CLI 能提供当前工具。超过 CLI 的 MCP 上限的
+			// 结果同样改从文本记录读取，运行中的 CLI 会把它存成文件。旧 CLI 不会收到这些结果。
 			if ready {
 				previous := s.request
 				sameTools := canonical(previous.Tools) == canonical(req.Tools)
@@ -854,6 +846,8 @@ func (b *messagesBridge) acquireContext(ctx context.Context, owner principal, re
 						restoreReason = "user_text"
 					case !sameTools:
 						restoreReason = "tools_changed"
+					case oversized:
+						restoreReason = "large_result"
 					default:
 						restoreReason = "beta_features"
 					}
@@ -926,12 +920,23 @@ func (b *messagesBridge) acquireContext(ctx context.Context, owner principal, re
 			return nil, rejectAdmission(errCallRejected, "continuation_consumed")
 		}
 	}
+	var missed *reuseMiss
+	if len(results) == 0 {
+		s, miss, err := b.resumeIdleLocked(ctx, owner, req)
+		if s != nil || err != nil {
+			return s, err
+		}
+		if b.closed {
+			return nil, errClosed
+		}
+		missed = miss
+	}
 	// Public CLI input cannot faithfully inject assistant history, so a new
 	// session must end with a user message: a prompt, or the results that
 	// resume an orphaned round. Earlier turns reach the CLI only as the
-	// role-labelled transcript sessionPrompt renders.
+	// role-labelled transcript sessionContent renders.
 	// 公开 CLI 输入无法保真注入 assistant 历史，因此新会话必须以一条用户消息结尾：
-	// 提问，或恢复孤立回合的工具结果。此前的回合只以 sessionPrompt 渲染的带角色
+	// 提问，或恢复孤立回合的工具结果。此前的回合只以 sessionContent 渲染的带角色
 	// 文本记录交给 CLI。
 	if !req.isNative() && req.Messages[len(req.Messages)-1].Role != "user" {
 		return nil, rejectAdmission(errMessages, "last_message_not_user")
@@ -957,6 +962,9 @@ func (b *messagesBridge) acquireContext(ctx context.Context, owner principal, re
 	sessionCtx, cancelCause := context.WithCancelCause(context.Background())
 	cancel := func() { cancelCause(context.Canceled) }
 	s := &messagesSession{processor: b.processor, attachments: b.attachments, quotaNotice: b.quotaNotice, quotaRefused: b.quotaRefused, owner: owner, request: req, messages: req.Messages, ctx: sessionCtx, cancel: cancel, cancelCause: cancelCause, done: make(chan struct{}), events: make(chan bridgeEvent), busy: true, pending: make(map[string]*pendingTool), changed: make(chan struct{}), activity: make(chan bool, 1)}
+	if req.retainsCLI() {
+		s.prompts = make(chan string, 1)
+	}
 	if req.isNative() {
 		s.phases = cliphase.New(b.clock)
 	}
@@ -994,6 +1002,7 @@ func (b *messagesBridge) acquireContext(ctx context.Context, owner principal, re
 		}
 		s.startBridge(mode)
 		s.round.restoreReason, s.round.history = restoreReason, historyChanges
+		s.round.reuseMiss = missed
 		if s.rebuild {
 			s.round.phases["tool_wait"] = wait
 		}
@@ -1028,17 +1037,23 @@ func (b *messagesBridge) liveLocked() int {
 	return n
 }
 
-// evictIdleLocked cancels the session that has waited longest for tool
-// results, so a new session can start when capacity is full. As with the
+// evictIdleLocked cancels a session waiting for its caller, so a new session can
+// start when capacity is full: the one idle longest for a next prompt if any,
+// otherwise the one that has waited longest for tool results. As with the
 // stateless Messages API, an idle conversation must not lock others out; its
 // continuation later resumes from the transcript. A session that is
 // generating is never evicted. It reports whether one was. The caller holds
 // b.mu.
 //
-// evictIdleLocked 取消等待工具结果最久的会话，使名额已满时仍能开启新会话。与无状态的
+// evictIdleLocked 取消一个等待调用方的会话，使名额已满时仍能开启新会话：优先选等待下一个提问
+// 最久的，没有时选等待工具结果最久的。与无状态的
 // Messages API 一样，空闲的对话不能把其他对话挡在外面；它之后的续接从文本记录恢复。
 // 正在生成的会话从不被淘汰。返回是否淘汰了会话。调用方持有 b.mu。
 func (b *messagesBridge) evictIdleLocked() bool {
+	if reclaimIdle(b.sessions) != nil {
+		b.countEvent("evicted")
+		return true
+	}
 	var victim *messagesSession
 	var since time.Time
 	for s := range b.sessions {
@@ -1110,6 +1125,7 @@ func (b *messagesBridge) expire(s *messagesSession) {
 	defer stopLife()
 	phase, stopPhase := b.clock.NewTimer(generationTimeout)
 	defer func() { stopPhase() }()
+	idle := false
 	for {
 		select {
 		case <-s.ctx.Done():
@@ -1118,14 +1134,25 @@ func (b *messagesBridge) expire(s *messagesSession) {
 			s.cancelCause(context.DeadlineExceeded)
 			return
 		case <-phase:
+			if idle && !s.claimIdle() {
+				// A request took the session as its idle time ran out.
+				// 空闲时限到期的同时，有请求接手了会话。
+				phase, stopPhase = b.clock.NewTimer(generationTimeout)
+				idle = false
+				continue
+			}
 			s.cancelCause(context.DeadlineExceeded)
 			return
 		case <-s.activity:
 			stopPhase()
 			s.mu.Lock()
 			limit := generationTimeout
-			if s.waiting {
+			idle = s.idlePrompt.Load() != 0
+			switch {
+			case s.waiting:
 				limit = toolWaitTimeout
+			case idle:
+				limit = idlePromptTimeout
 			}
 			s.mu.Unlock()
 			phase, stopPhase = b.clock.NewTimer(limit)
@@ -1286,10 +1313,13 @@ func (b *messagesBridge) respond(ctx context.Context, w http.ResponseWriter, s *
 						return errCLIProtocol
 					}
 					s.roundTools = roundTools
+				}
+				if waiting || s.answered {
 					body, _ := json.Marshal(content)
 					history := append(append([]bridgeMessage(nil), s.messages...), bridgeMessage{Role: "assistant", Content: body})
 					s.history = s.historyHash(history)
 					s.historyTurns = s.historyDigests(history)
+					s.historyCount = len(history)
 				}
 				s.mu.Unlock()
 				if waiting {

@@ -406,10 +406,8 @@ func (r *Runtime) Messages(parent context.Context, req runtime.MessagesRequest) 
 		logger.Info("Claude Messages round finished", finished...)
 		s.mu.Lock()
 		delivery := s.toolDelivery
-		s.busy = false
-		keep := err == nil && s.waiting && !s.request.isNative()
 		s.mu.Unlock()
-		if !keep {
+		if !s.finishRound(err, r.bridge.clock.Now()) {
 			s.cancel()
 			<-s.done
 		}

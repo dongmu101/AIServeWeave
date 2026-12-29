@@ -152,6 +152,7 @@ func (u *cliTurnUsage) reconcile(usage, modelUsage json.RawMessage, s *messagesS
 		event["usage"], _ = json.Marshal(patch)
 		u.pending, _ = json.Marshal(event)
 	}
+	s.fillUsage(usageCounts(u.stream))
 	s.mu.Lock()
 	s.stats.usageFallback = fallback
 	s.stats.usageMismatch = mismatch

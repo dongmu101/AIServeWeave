@@ -115,6 +115,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Changed
 
+- Claude 订阅桥接减少重复计入的输入 token：带工具的会话回答后保留 CLI 最多 15 分钟，追问交给同一进程；需要新开 CLI 时，历史按提问分块以便命中缓存。空闲进程占用内存，名额不足时立即回收。工具参数的等价写法（如 `1.0` 与 `1`）不再导致重开 CLI。日志新增 `bridge_*_tokens`、`bridge_reuse_miss`，`bridge_mode` 新增 `reused`。Chat 与 Responses 不受益。真实订阅下的命中率尚未验收。只需升级 Agent。见[追问复用 CLI](service/aiServeWeaveAgent/claudecode/README.md#追问复用-cli)。
+
 - 构建：`make images`、`make publish` 与 `make release` 每构建完一个镜像，就把构建缓存压到 `BUILD_CACHE_MAX`（默认 `10GB`）以内。此前早于 `deploy/buildkitd.toml` 创建的构建器没有这个上限，缓存会随发布不断增长。见 [RELEASING.md](RELEASING.md)。
 
 - 发布：GitHub Release 不再包含 Gateway、控制面、Registry 的 darwin 二进制（amd64 与 arm64），这三个服务只发布 linux 版，Agent 不变。`make release` 在 `deploy/agent/claude-code` 自上一个发布 tag 以来有改动时，另把 Claude Code Agent 镜像推到 Docker Hub 的 `docker.io/dongmu101/aisw-claude-code`（`:VERSION` 与 `:latest`，amd64 + arm64），`CLAUDE_CODE=1` 或 `0` 可强制推送或跳过。Agent 主机拉取后标为 `aisw-claude-code:local`。该镜像的 Dockerfile 改用 BuildKit 缓存挂载保存 apt 的索引与安装包，并新增构建参数 `APT_MIRROR`。见 [RELEASING.md](RELEASING.md)。
@@ -170,6 +172,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 - **行为变化**：Compose 部署的 MySQL 重新开启 binlog（`sync_binlog=1`），新增 `MYSQL_BINLOG_EXPIRE_SECONDS`（默认 604800，即 7 天）控制保留时长，可用 mysqldump 加其后的 binlog 做按时间点恢复，见 [database-recovery.md](deploy/database-recovery.md#按时间点恢复mysql-binlog)。每次提交多一次 fsync，数据卷按写入量多占 binlog 空间。升级时 mysql 容器会重建一次。同时修正 deploy/README.md 与 `.env.example` 中 MySQL 内存上限、buffer pool 与最大连接数的默认值，使其与 compose 一致（1024m、512M、256）。
 
 ### Fixed
+
+- 修复 Claude 订阅桥接丢失工具内容：工具说明超过 4096 字符被截断，工具结果超过 5 万字符被存成 Agent 本机文件而模型读不到，失败的工具结果超过 1 万字符被剪掉中段，历史中的工具名与实际注册名不同，以及以 `/compact`、`/help` 等开头的提问被 CLI 当作命令执行而返回 502。只需升级 Agent。见[传给模型的工具内容](service/aiServeWeaveAgent/claudecode/README.md#传给模型的工具内容)。
 
 - 修复 Claude 订阅桥接在工具调用与结果之间增减工具时返回 400（Agent 日志为 `continuation_config_mismatch`，`config_changes` 为 `tools`）。Agent 现在用当前工具列表重开 CLI，从调用方记录恢复，已执行的工具不会重复执行。该回合比直接续接多一次 CLI 启动。只需升级 Agent。见[生命周期与限额](service/aiServeWeaveAgent/claudecode/README.md#生命周期与限额)。
 
