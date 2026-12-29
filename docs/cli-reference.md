@@ -31,7 +31,7 @@
 - `context_management` 是可选请求字段。原生请求省略时，Agent 不补空 `edits`，仅为本轮子进程设置 [`CLAUDE_CODE_DISABLE_THINKING=1`](https://code.claude.com/docs/en/env-vars)，避免 CLI 自动添加 `thinking` 和 `clear_thinking` 编辑。该路径不再统一关闭实验性 beta。调用方显式指定的 `thinking` 仍通过 `CLAUDE_CODE_EXTRA_BODY` 传递，两项均省略时由上游决定默认推理行为。客户端无需设置 `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1`。
 - 默认客户端可能同时发出 `context_management` 和 [上下文编辑 beta](https://platform.claude.com/docs/en/build-with-claude/context-editing)。若 Agent 显式构造 beta 列表，会[补齐清理策略所需的版本](../service/aiServeWeaveAgent/claudecode/messages_input.go)，避免覆盖 CLI 默认列表时遗失该项。已有版本不替换。未构造列表时由 CLI 自行选择。
 - 若上游返回 `context_management: Extra inputs are not permitted`，Gateway 传递规范化错误。实测 2.1.346 和 2.1.347 客户端会移除该字段和相应 beta 后重试，Agent 遵循新请求。其他客户端需自行决定是否降级，服务端不会静默删除调用方的清理策略。
-- `safeguards` 由调用方提供。非空时 Agent 显式传递 `dangerous-tool-use-2026-09-03`。策略里的 `classifier_context.rule_roots.session` 表示规则根目录，可能含客户端目录名。Gateway 和 Agent 都执行[同一过滤规则](../common/runtime/claude_privacy.go)。客户端 auto 模式的开关另见[版本差异](../service/aiServeWeaveAgent/claudecode/README.md#claude-code-auto-服务端安全检查)。
+- `safeguards` 由调用方提供。非空时 Agent 显式传递 `dangerous-tool-use-2026-09-03`。策略里的 `classifier_context.rule_roots.session` 表示规则根目录，可能含客户端目录名。`artifacts.session` 对象是 Artifact 工具的功能开关，同样保留。Gateway 和 Agent 都执行[同一过滤规则](../common/runtime/claude_privacy.go)。客户端 auto 模式的开关另见[版本差异](../service/aiServeWeaveAgent/claudecode/README.md#claude-code-auto-服务端安全检查)。
 
 **原生回合的错误与大小限制**
 

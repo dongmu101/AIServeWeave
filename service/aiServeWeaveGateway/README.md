@@ -117,7 +117,7 @@ Gateway 要求同时具备单个 `User-Agent`（首个产品名为 `claude-cli`�
 
 | 现象 | 定位方法 |
 | --- | --- |
-| 400，`stage=gateway_filter` | 该次派发在进入隧道前被拒。查看 `filter_reason`。其中 `safeguards_rule_roots_session` 表示安全策略的规则根目录不符合路径格式。旧版会拒绝此字段的所有值，需同时升级 Gateway 和 Agent。`safeguards_client_context` 表示其他客户端信息，`unknown_top_level_field` 表示未审核的顶层字段，`ambiguous_original_json` 表示原始 JSON 有重复键等问题。 |
+| 400，`stage=gateway_filter` | 该次派发在进入隧道前被拒。查看 `filter_reason`。其中 `safeguards_rule_roots_session` 表示安全策略的规则根目录不符合路径格式。旧版会拒绝此字段的所有值，需同时升级 Gateway 和 Agent。`safeguards_client_context` 表示其他客户端信息，旧版还会误拒 VS Code 入口发送的 `artifacts.session`，需同时升级 Gateway 和 Agent，`unknown_top_level_field` 表示未审核的顶层字段，`ambiguous_original_json` 表示原始 JSON 有重复键等问题。 |
 | 400，`stage=claude_cli` | 按 `rejection` 查 CLI 拒绝分类，如 `context_management`、`beta_header`。若返回 `capability_rejected: thinking_type:disabled`，模型拒绝关闭思考，调用方可按模型能力省略该设置或选择 adaptive。再查 Agent 的同一请求。 |
 | 413、422 | Agent 的 `settings_oversized=true` 表示本地 CLI 设置超出 2 MiB。检查历史、媒体与工具字节数。上游拒绝按 `status` 与 `rejection` 区分。 |
 | 503，`code=subscription_unavailable` | 订阅登录或模型权限暂不可用。核对 Agent 记录的 401、403 和现有账号暂停状态。 |

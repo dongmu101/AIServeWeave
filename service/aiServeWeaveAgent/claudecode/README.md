@@ -128,6 +128,7 @@ Agent 为后台 CLI 设置 `CLAUDE_CODE_MAX_RETRIES=0`、`CLAUDE_CODE_DISABLE_NO
 - 不传调用方 `metadata`、会话或设备标识、IP、时区、定位和 [web_search 的 user_location](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool)。兼容桥接只读取内部布尔标记 `aisw_chat_completions`，不会写入 CLI 设置。CLI 可生成自己的账户或会话元数据。保留指定推理处理区域的 `inference_geo`。
 - Gateway 根据原始 Messages 文档校验重复键，避免模型后缀和缓存改写掩盖重复字段。普通结构化字段中的代理来源地址、语言和地区信息会被移除，包括 `X-Envoy-External-Address`、`CF-Timezone` 和 `client_language` 等。未列入允许列表的顶层字段、重复 JSON 键、无效协议选择以及 `safeguards` 中识别出的客户端信息会导致请求在派发或启动进程前被拒绝。拒绝信息不回显字段值。新增上游选项时同步检查允许列表及测试。
 - 仅在 `safeguards[0].classifier_context.rule_roots.session` 处接受以 `/` 或 Windows 盘符加路径分隔符开头、无 ASCII 控制字符（0–31）的字符串。该字段是权限规则根目录，会随策略发送给订阅上游，可能包含客户端目录名。其他位置的客户端会话标识仍按原规则过滤。Gateway 和 Agent 都需要更新。
+- `classifier_context.artifacts.session`（以及 `prior_turn_context[].context` 下的同名字段）是客户端 Artifact 工具的功能开关，仅接受对象，对象内的字段继续检查客户端信息。Claude Code `2.1.358` 从 VS Code 入口启动时会发送它，旧版 Gateway 或 Agent 会因此拒绝整个请求，客户端随后退回自己的分类器请求。
 - [MCP 工具集](https://platform.claude.com/docs/en/agents-and-tools/mcp-connector)的 `configs` 以工具名为键。当工具名与隐私字段同名（例如 `session`、`location` 或 `ip`）时，仅保留布尔选项 `enabled` 和 `defer_loading`，避免丢失 `enabled: false` 或传出客户端标识。动态工具定义中的参数结构和示例与顶层工具定义同样保留。只有协议规定位置的工具输入、参数定义和输出结构可跳过内部字段过滤。
 - 提示词、工具输入、工具定义中的 JSON Schema 和附件属于推理内容，系统不扫描或替换其中的地址、地名和时间。部署边界及宿主机时区见 [Agent 隐私设置](../README.md#claude-code-隐私设置)。
 

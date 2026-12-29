@@ -88,6 +88,10 @@ DeepSeek [历史工具输出优化](docs/claude-agent-usage.md#历史工具输�
 
 已实现 [DeepSeek 前缀优化与诊断、会话路由、重复工具结果压缩、附件复用与缓存收益估算](docs/claude-agent-usage.md)。本地 Go 回归与运维页模拟浏览器测试通过。真实上游多轮工具链已通过，私有续接命中与账单仍待核对。
 
+## Claude Code VS Code 安全策略兼容（2026-12-28）
+
+Gateway 与 Agent 都需升级。保留安全策略中的 `artifacts.session` 对象，修复 VS Code 入口下 auto mode 请求被隐私过滤误拒。修复前在生产网关复现 400 与客户端回退。修复后相关包的默认测试通过，Claude Code 2.1.358 配合本地过滤器和模拟上游完成 3 次工具调用。未部署，生产链路待验收。
+
 ## Claude Code 安全检查回退（2026-12-17）
 
 仅更新 Gateway。可用 API 节点满足原生 Messages 和协议头要求、仅缺服务端安全检查时，返回点名 `safeguards` 的 400 供客户端回退。Gateway 默认测试通过。本机 Claude Code 2.1.346 对本地 Gateway 和模拟节点的测试观察到带策略的 400 和后续不带策略的 200。未部署此修复，未验证生产 VS Code 或真实上游。
