@@ -1,5 +1,13 @@
 # aiserveweave-gateway
 
+## Studio 对话的思考强度（2026-12-29）
+
+- `POST /studio/v1/conversations/{id}/messages` 接受可选的 `reasoning_effort`，取值与 Chat Completions 相同，格式错误在写入消息前返回 400。它只作用于本轮，不存入对话。
+- 带思考强度的发送被 Chat 入口以 400 拒绝且历史没有图片时，错误码为 `generation_unsupported`。
+- Claude 订阅的 Chat、Responses 与 Gemini 入口：调用方开启思考而没给输出上限时，`max_tokens` 取思考预算加 4096，与托管 Anthropic 一致。此前固定 4096，`high` 及以上几乎不给正文留空间。显式上限不变。
+
+默认测试通过，一次性用例（已删）覆盖取值、重新生成、非法值不写入、错误码与输出上限。未部署，真实上游待验收。
+
 ## 桥接接受工具变化后的历史（2026-12-29）
 
 DeepSeek Harness 会在会话中途增减工具。此前只要历史里有一次调用的工具不在本次 `tools` 中，第三方 Messages 请求就在选路时返回 400 `native_content`，同一会话之后每次重试都会失败。现在：

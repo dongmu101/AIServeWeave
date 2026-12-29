@@ -321,6 +321,11 @@ type studioSendRequest struct {
 	// with any, Content may be empty.
 	// Attachments 列出为这条消息上传到本对话的文件；有附件时 Content 可以为空。
 	Attachments []studioAttachmentRef `json:"attachments"`
+	// ReasoningEffort is this turn's Chat Completions reasoning_effort; empty
+	// leaves the model's own default. Like Model it is chosen per send.
+	// ReasoningEffort 是本轮 Chat Completions 的 reasoning_effort；为空时沿用模型默认。
+	// 与 Model 一样按每次发送选择。
+	ReasoningEffort string `json:"reasoning_effort"`
 }
 
 // send implements POST /studio/v1/conversations/{id}/messages. The user side
@@ -354,6 +359,10 @@ func (s *studioConversations) send(w http.ResponseWriter, r *http.Request) {
 	if req.Regenerate == hasContent || (req.Regenerate && req.ReplaceFromMessageID != "") ||
 		(req.ReplaceFromMessageID != "" && !validStudioID(req.ReplaceFromMessageID, studioMessagePrefix)) {
 		writeStudioError(w, http.StatusBadRequest, "invalid_request", "send either content or regenerate")
+		return
+	}
+	if _, err := reasoningFromEffort(req.ReasoningEffort, "reasoning_effort"); err != nil {
+		writeStudioError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
 	if !s.offered(r.Context(), req.Model) {
@@ -404,16 +413,18 @@ func (s *studioConversations) send(w http.ResponseWriter, r *http.Request) {
 		s.logger.Warn("reading studio attachments for a turn failed", slog.String("conversation_id", id), slog.Any("error", err))
 		status, code = studioReplyError, "storage_unavailable"
 	} else {
-		s.h.studioLogged(requestLogEndpointStudioChat, s.h.chatCompletions)(tap, studioChatRequest(r, conversation, history, req.Model, parts))
+		s.h.studioLogged(requestLogEndpointStudioChat, s.h.chatCompletions)(tap, studioChatRequest(r, conversation, history, req.Model, req.ReasoningEffort, parts))
 		status, code = tap.outcome(r.Context().Err() != nil)
 		switch {
 		case status != studioReplyError || (code != "invalid_request" && code != "capability_unsupported"):
 		case historyHasImage(history):
 			code = codeImageUnsupported
-		case code == "invalid_request" && conversation.Generation.set():
-			// The likeliest reason by far: a temperature or output length the
-			// model does not take, such as Claude CLI's 0–1 temperature.
-			// 最可能的原因：模型不接受的温度或输出长度，例如 Claude CLI 只接受 0–1 的温度。
+		case code == "invalid_request" && (conversation.Generation.set() || req.ReasoningEffort != ""):
+			// The likeliest reason by far: a temperature, output length or
+			// effort the model does not take, such as Claude CLI's 0–1
+			// temperature.
+			// 最可能的原因：模型不接受的温度、输出长度或思考强度，例如 Claude CLI 只接受
+			// 0–1 的温度。
 			code = codeGenerationUnsupported
 		}
 	}
@@ -490,7 +501,7 @@ func (s *studioConversations) saveReply(ctx context.Context, owner StudioOwner, 
 // parts gives, by message id, the content parts a user message with files is
 // sent as instead of its plain text (see attachmentParts).
 // parts 按消息 id 给出带文件的用户消息要代替纯文本发送的内容片段（见 attachmentParts）。
-func studioChatRequest(r *http.Request, c StudioConversation, history []StudioMessage, model string, parts map[string][]any) *http.Request {
+func studioChatRequest(r *http.Request, c StudioConversation, history []StudioMessage, model, effort string, parts map[string][]any) *http.Request {
 	type message struct {
 		Role    string `json:"role"`
 		Content any    `json:"content"`
@@ -518,6 +529,9 @@ func studioChatRequest(r *http.Request, c StudioConversation, history []StudioMe
 	}
 	if n := c.Generation.MaxTokens; n != nil {
 		request["max_tokens"] = *n
+	}
+	if effort != "" {
+		request["reasoning_effort"] = effort
 	}
 	body, _ := json.Marshal(request)
 	inner := r.Clone(r.Context())
@@ -795,7 +809,7 @@ func studioDispatchMessage(code string) string {
 	case codeImageUnsupported:
 		return "the model does not accept images"
 	case codeGenerationUnsupported:
-		return "the model does not accept this conversation's temperature or output length"
+		return "the model does not accept this conversation's temperature, output length or reasoning effort"
 	case "storage_unavailable":
 		return "the conversation's attachments cannot be read right now"
 	default:

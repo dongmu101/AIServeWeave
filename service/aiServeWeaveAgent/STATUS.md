@@ -1,5 +1,9 @@
 # 7x-agent
 
+## Claude Code Agent 思考强度（2026-12-29）
+
+`claude_code_agent` 的 CLI 任务此前忽略 Chat 的 `reasoning_effort` 和 Responses 的 `reasoning.effort`，现在会传给 Claude Code，两种运行模式都支持，见 [思考强度](cliagent/CLAUDE_AGENT.md#思考强度)。只需升级 Agent。已用真实 CLI 2.1.358 和本机模拟上游确认请求中的 `output_config.effort`，Docker 模式以宿主机进程代替容器运行 runner。未部署，真实容器与上游待验收。
+
 ## Claude 桥接节省 token 与工具内容完整性（2026-12-29）
 
 代码已交付，默认测试通过。工具内容、请求前缀与追问复用已用真实 CLI 2.1.358 和本机模拟上游验证。真实订阅下的缓存命中率、额度节省和长时间运行尚未验收。只需升级 Agent。

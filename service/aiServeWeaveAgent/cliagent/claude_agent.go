@@ -174,7 +174,7 @@ func (r *Runtime) runAgent(c *call, model string, input agentInput, emit func(ru
 // one model, within the call deadline. Its stdin carries response chunks, never upstream headers or keys.
 func (r *Runtime) agentExchange(c *call, model string, input agentInput, in io.Writer, out io.Reader, emit func(runtime.ChatEvent) error, abort func()) error {
 	enc := json.NewEncoder(in)
-	if enc.Encode(map[string]any{"model": model, "turns": r.cfg.AgentMaxTurns, "prompt": input.prompt, "images": input.images}) != nil {
+	if enc.Encode(map[string]any{"model": model, "turns": r.cfg.AgentMaxTurns, "prompt": input.prompt, "images": input.images, "effort": input.effort}) != nil {
 		return ErrProcess
 	}
 	scan := bufio.NewScanner(out)

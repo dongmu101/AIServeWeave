@@ -100,13 +100,14 @@ export function ChatView({
           if (response.status === 401) sendToSignIn(returnTo);
           return response;
         },
-        // The model rides in each call's body: the one chosen for that send.
-        // 模型随每次调用的 body 传入：即这次发送所选的模型。
+        // The model and effort ride in each call's body: the ones chosen for that send.
+        // 模型与思考强度随每次调用的 body 传入：即这次发送所选的值。
         prepareSendMessagesRequest: ({ messages, trigger, body }) => ({
           body: buildSendBody({
             trigger,
             messages,
             model: typeof body?.model === "string" ? body.model : "",
+            effort: typeof body?.effort === "string" ? body.effort : "",
             replaceFrom: typeof body?.replaceFrom === "string" ? body.replaceFrom : undefined,
           }),
         }),
@@ -158,7 +159,7 @@ export function ChatView({
   React.useEffect(() => {
     const first = takeFirstMessage(conversation.id);
     if (first) {
-      void sendMessage(outgoing(first.text, first.files ?? []), { body: { model: first.model } });
+      void sendMessage(outgoing(first.text, first.files ?? []), { body: { model: first.model, effort: first.effort } });
     }
   }, [conversation.id, sendMessage]);
 
@@ -167,7 +168,7 @@ export function ChatView({
   // submit uploads the files first, then sends; a failed upload keeps the
   // text and files in the composer.
   // submit 先上传文件再发送；上传失败时文字与文件留在输入框中。
-  async function submit(text: string, chosen: string, files: File[]): Promise<boolean> {
+  async function submit(text: string, chosen: string, files: File[], effort: string): Promise<boolean> {
     if (streaming) return false;
     let parts: FilePart[] = [];
     if (files.length > 0) {
@@ -182,7 +183,7 @@ export function ChatView({
     setEditing(null);
     pendingEdit.current = null;
     lastFiles.current = files;
-    void sendMessage(outgoing(text, parts), { body: { model: chosen } });
+    void sendMessage(outgoing(text, parts), { body: { model: chosen, effort } });
     return true;
   }
 
@@ -202,7 +203,7 @@ export function ChatView({
     lastFiles.current = [];
     void sendMessage(
       { ...outgoing(text, files), messageId: message.id },
-      { body: { model: composer.current?.model() ?? conversation.model, replaceFrom: storedId } }
+      { body: { model: composer.current?.model() ?? conversation.model, effort: composer.current?.effort() ?? "", replaceFrom: storedId } }
     );
   }
 
@@ -215,9 +216,9 @@ export function ChatView({
   function retry() {
     clearError();
     setEditing(null);
-    // Regenerate with the model the picker shows now.
-    // 使用选择器当前显示的模型重新生成。
-    void regenerate({ body: { model: composer.current?.model() ?? conversation.model } });
+    // Regenerate with the model and effort the pickers show now.
+    // 使用选择器当前显示的模型与思考强度重新生成。
+    void regenerate({ body: { model: composer.current?.model() ?? conversation.model, effort: composer.current?.effort() ?? "" } });
   }
 
   // Esc stops the reply from anywhere on the page. It listens in the capture

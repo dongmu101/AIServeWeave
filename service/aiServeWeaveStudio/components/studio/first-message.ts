@@ -11,11 +11,12 @@
 
 import type { AttachmentFilePart } from "@/components/studio/upload-attachments";
 
-/** FirstMessage is the text, model and already uploaded files of a first send.
- * FirstMessage 是首次发送的文字、模型与已上传的文件。 */
+/** FirstMessage is the text, model, effort and already uploaded files of a first send.
+ * FirstMessage 是首次发送的文字、模型、思考强度与已上传的文件。 */
 export interface FirstMessage {
   text: string;
   model: string;
+  effort: string;
   files?: AttachmentFilePart[];
 }
 

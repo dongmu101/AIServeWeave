@@ -56,8 +56,10 @@ const (
 	// codeImageUnsupported 在交给模型的历史含有图片时替换派发拒绝：这是最可能的原因。
 	codeImageUnsupported = "image_unsupported"
 	// codeGenerationUnsupported replaces a Chat refusal when the conversation
-	// sets a temperature or output length and has no image.
-	// codeGenerationUnsupported 在对话设置了温度或输出长度且没有图片时替换 Chat 的拒绝。
+	// sets a temperature or output length, or the send an effort, and there
+	// is no image.
+	// codeGenerationUnsupported 在对话设置了温度或输出长度、或本次发送带思考强度，且没有
+	// 图片时替换 Chat 的拒绝。
 	codeGenerationUnsupported = "generation_unsupported"
 )
 

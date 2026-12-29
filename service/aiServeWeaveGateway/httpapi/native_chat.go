@@ -102,6 +102,10 @@ func (h *handlers) nativeChat(w http.ResponseWriter, r *http.Request, req chatCo
 func (req chatCompletionRequest) toNativeMessages() (anthropicMessagesRequest, error) {
 	out := anthropicMessagesRequest{Model: req.Model, Stream: req.Stream, MaxTokens: 4096, Temperature: req.Temperature}
 	out.Metadata = json.RawMessage(`{"aisw_chat_completions":true}`)
+	reasoning, err := reasoningFromEffort(req.ReasoningEffort, "reasoning_effort")
+	if err != nil {
+		return out, err
+	}
 	if req.MaxTokens != nil && req.MaxCompletionTokens != nil && *req.MaxTokens != *req.MaxCompletionTokens {
 		return out, errors.New("max_tokens and max_completion_tokens must agree")
 	}
@@ -109,13 +113,16 @@ func (req chatCompletionRequest) toNativeMessages() (anthropicMessagesRequest, e
 		out.MaxTokens = *req.MaxTokens
 	} else if req.MaxCompletionTokens != nil {
 		out.MaxTokens = *req.MaxCompletionTokens
+	} else if reasoning != nil && reasoning.Enabled {
+		// Thinking counts against max_tokens, so the default output room goes
+		// on top of it, as in common/runtime/anthropic; otherwise a high
+		// effort would leave the answer next to nothing.
+		// 思考计入 max_tokens，因此默认输出空间加在思考预算之上，与
+		// common/runtime/anthropic 一致；否则高档位几乎不给正文留空间。
+		out.MaxTokens += reasoning.Budget()
 	}
 	if out.MaxTokens < 1 || (req.Temperature != nil && (*req.Temperature < 0 || *req.Temperature > 1)) {
 		return out, errors.New("Claude CLI requires positive max_tokens and temperature in 0..1")
-	}
-	reasoning, err := reasoningFromEffort(req.ReasoningEffort, "reasoning_effort")
-	if err != nil {
-		return out, err
 	}
 	out.Thinking = nativeThinking(reasoning, out.MaxTokens, req.Temperature)
 	out.bridgeReasoning = reasoning

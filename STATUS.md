@@ -1,5 +1,9 @@
 # 项目状态
 
+## Studio 思考强度（2026-12-29）
+
+[Studio](service/aiServeWeaveStudio/STATUS.md#对话的思考强度2026-12-29代码已交付未部署) 对话可按模型选择思考强度，[Claude Code Agent](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#思考强度) 会执行它。依次升级 Agent、Gateway、Studio，无数据库变更。默认测试与浏览器模拟验证通过，未部署，真实上游待验收。
+
 ## Claude Code VS Code 运行时（2026-12-28）
 
 [第四阶段](experiments/claude-vscode/README.md#第四阶段--agent-运行时与-gateway-联调) 已接入默认关闭的 `claude_vscode`。本机 Gateway、gRPC mTLS 隧道、Agent 和真实官方扩展完成 Chat Completions 与 Messages 的单轮 JSON、SSE 验证。上游为断网回显，未部署，尚未验证真实 Anthropic 推理或 Studio。

@@ -1,4 +1,5 @@
 import { messageAttachments, messageText } from "./conversations.ts";
+import { isReasoningEffort, readEffort, type ReasoningEffort } from "./reasoning-effort.ts";
 
 /**
  * The body of a send, built in the browser from what useChat hands the
@@ -21,9 +22,13 @@ export const MAX_MESSAGE_CHARS = 32_000;
 /** attachments names files already uploaded to the conversation; with any,
  * content may be empty.
  * attachments 列出已上传到对话的文件；有附件时 content 可以为空。 */
-export type SendBody =
+/** reasoning_effort is how hard the model thinks for this turn; left out, the
+ * model's own default applies.
+ * reasoning_effort 是本轮的思考强度；省略时沿用模型默认。 */
+export type SendBody = (
   | { content: string; model: string; replace_from_message_id?: string; attachments?: AttachmentRef[] }
-  | { regenerate: true; model: string };
+  | { regenerate: true; model: string }
+) & { reasoning_effort?: ReasoningEffort };
 
 export interface AttachmentRef {
   id: string;
@@ -51,12 +56,15 @@ export function buildSendBody(input: {
   trigger: "submit-message" | "regenerate-message";
   messages: Array<{ role: string; parts: Array<{ type: string; text?: string; url?: string; filename?: string }> }>;
   model: string;
+  effort?: string;
   replaceFrom?: string;
 }): SendBody {
-  if (input.trigger === "regenerate-message") return { regenerate: true, model: input.model };
+  const effort = readEffort(input.effort);
+  const thinking = effort ? { reasoning_effort: effort } : {};
+  if (input.trigger === "regenerate-message") return { regenerate: true, model: input.model, ...thinking };
   const last = input.messages.at(-1);
   const isUser = last !== undefined && last.role === "user";
-  const body: SendBody = { content: isUser ? messageText(last) : "", model: input.model };
+  const body: SendBody = { content: isUser ? messageText(last) : "", model: input.model, ...thinking };
   if (input.replaceFrom) body.replace_from_message_id = input.replaceFrom;
   const attachments = isUser ? messageAttachments(last) : [];
   if (attachments.length > 0) body.attachments = attachments;
@@ -87,13 +95,16 @@ export function parseSendBody(value: unknown): SendBody | null {
   const source = value as Record<string, unknown>;
   const model = source.model;
   if (typeof model !== "string" || model === "" || model.length > 128) return null;
-  const keys = Object.keys(source).sort().join(",");
-  if (source.regenerate === true && keys === "model,regenerate") return { regenerate: true, model };
+  const effort = source.reasoning_effort;
+  if (effort !== undefined && !isReasoningEffort(effort)) return null;
+  const thinking = effort ? { reasoning_effort: effort } : {};
+  const keys = Object.keys(source).filter((key) => key !== "reasoning_effort").sort().join(",");
+  if (source.regenerate === true && keys === "model,regenerate") return { regenerate: true, model, ...thinking };
   const content = source.content;
   if (typeof content !== "string" || content.length > MAX_MESSAGE_CHARS) return null;
-  const allowed = new Set(["content", "model", "replace_from_message_id", "attachments"]);
+  const allowed = new Set(["content", "model", "replace_from_message_id", "attachments", "reasoning_effort"]);
   if (!Object.keys(source).every((key) => allowed.has(key))) return null;
-  const body: SendBody = { content, model };
+  const body: SendBody = { content, model, ...thinking };
   if ("replace_from_message_id" in source) {
     const replaceFrom = source.replace_from_message_id;
     if (typeof replaceFrom !== "string" || !MESSAGE_ID.test(replaceFrom)) return null;

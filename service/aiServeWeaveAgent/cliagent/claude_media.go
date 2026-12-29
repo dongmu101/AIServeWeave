@@ -18,6 +18,32 @@ type agentInput struct {
 	prompt string
 	images []attachments.Part
 	live   bool
+	// effort is the CLI's effort level, empty for the CLI's own default.
+	// effort 是 CLI 的思考强度，为空时沿用 CLI 默认值。
+	effort string
+}
+
+// claudeEffort maps ChatRequest.Reasoning onto Claude Code's effort levels
+// (low, medium, high, xhigh, max). minimal and ultra take the nearest one.
+// A hint that names no level, or turns thinking off, keeps the CLI default.
+//
+// claudeEffort 把 ChatRequest.Reasoning 映射为 Claude Code 的思考强度（low、medium、
+// high、xhigh、max）。minimal 与 ultra 取最接近的一档；没给档位或要求关闭思考时沿用
+// CLI 默认值。
+func claudeEffort(reasoning *runtime.ReasoningConfig) string {
+	if reasoning == nil || !reasoning.Enabled {
+		return ""
+	}
+	switch level := reasoning.EffortLevel(); level {
+	case runtime.ReasoningEffortMinimal:
+		return runtime.ReasoningEffortLow
+	case runtime.ReasoningEffortUltra:
+		return runtime.ReasoningEffortMax
+	case runtime.ReasoningEffortLow, runtime.ReasoningEffortMedium, runtime.ReasoningEffortHigh,
+		runtime.ReasoningEffortXHigh, runtime.ReasoningEffortMax:
+		return level
+	}
+	return ""
 }
 
 func inlineSource(raw string) (*attachments.Source, error) {
@@ -121,7 +147,7 @@ func (r *Runtime) prepareMedia(ctx context.Context, req runtime.ChatRequest) (ru
 // The CLI accepts one structured user turn. Numbered references keep images
 // associated with their original position in the role-tagged transcript.
 func (r *Runtime) agentPrompt(req runtime.ChatRequest, live bool) (agentInput, error) {
-	input := agentInput{live: live}
+	input := agentInput{live: live, effort: claudeEffort(req.Reasoning)}
 	for _, m := range req.Messages {
 		for j, part := range m.ContentParts {
 			if part.Type != "image_url" {

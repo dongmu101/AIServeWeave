@@ -698,7 +698,7 @@ paths:
            `model_unavailable`、`insufficient_balance`、`account_subscription_expired`、
            `rate_limited`、`timeout`、`invalid_request`、`capability_unsupported`（模型不支持
            请求用到的能力）、`image_unsupported`（历史中有图片时被拒绝，替代前两者）、
-           `generation_unsupported`（对话设置了生成参数、没有图片且 Chat 入口以 400 拒绝，替代
+           `generation_unsupported`（对话设置了生成参数或本次带 `reasoning_effort`、没有图片且 Chat 入口以 400 拒绝，替代
            `invalid_request`）、
            `storage_unavailable`（读不出历史中的附件）、`upstream_error`
         5. `message_stop`：`{message_id, status, error_code?}`，`status` 为
@@ -2838,6 +2838,10 @@ components:
           description: 本条消息携带的已上传附件；有附件时 `content` 可以为空
           items:
             $ref: "#/components/schemas/StudioAttachmentRef"
+        reasoning_effort:
+          type: string
+          enum: ["", none, minimal, low, medium, high, xhigh, max, ultra]
+          description: 本轮的思考强度，含义同 Chat Completions；省略或为空时沿用模型默认，不存入对话
 
     StudioMessageStartFrame:
       type: object

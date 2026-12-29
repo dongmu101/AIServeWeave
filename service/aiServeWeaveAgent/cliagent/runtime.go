@@ -576,10 +576,12 @@ func (s *chatStream[T]) Close() error {
 // ChatStream streams reply and thinking deltas with synchronous
 // backpressure; the final event is sent only after the CLI has finished
 // successfully. req.Reasoning is a hint: it becomes the CLI's thinking flags
-// where the cliSpec has a ReasoningArgs, and is dropped otherwise.
+// where the cliSpec has a ReasoningArgs, the effort level of a Claude Code
+// Agent task (see claudeEffort), and is dropped otherwise.
 //
 // ChatStream 以同步背压流式发送回复与思考增量；最终事件只在 CLI 成功结束后发送。
-// req.Reasoning 是提示：cliSpec 有 ReasoningArgs 时转为该 CLI 的思考参数，否则丢弃。
+// req.Reasoning 是提示：cliSpec 有 ReasoningArgs 时转为该 CLI 的思考参数；Claude Code
+// Agent 任务转为思考强度（见 claudeEffort）；否则丢弃。
 func (r *Runtime) ChatStream(parent context.Context, req runtime.ChatRequest) (runtime.Stream[runtime.ChatEvent], error) {
 	return r.chatStream(parent, req, true)
 }

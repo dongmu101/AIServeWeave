@@ -19,6 +19,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Added
 
+- Studio 对话可选择思考强度，`claude_code_agent` 的 CLI 任务开始执行 `reasoning_effort`。**行为变化**：以往被忽略的档位现在会生效，可能改变耗时与用量；Claude 订阅在开启思考且未给输出上限时，`max_tokens` 改为思考预算加 4096。先升级 Agent 和 Gateway，再升级 Studio。见 [思考强度](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#思考强度)。
+
 - `kind: openai` 运行时支持 `gpt-image-2.5-flare`、`gpt-image-2.5-sunburst`（含 `-2026-09-08` 快照）、`gpt-image-2.6-flare` 与 `gpt-image-2.6-sunburst`，可用自定义尺寸、2K 与透明背景。**行为变化**：未设置 `models` 的运行时升级后会自动上报账号可见的这些型号。Gateway 与 Agent 都需升级。见 [Studio 使用 OpenAI 图片 API](docs/studio-openai-images.md)。
 
 - Docker 模式 Claude Code Agent 在本地缺少 `agent_image` 时自动拉取。默认的 `aisw-claude-code:local` 从 Docker Hub 拉取 `dongmu101/aisw-claude-code:latest` 并打标签，之后照常每日更新；自定义镜像按原名拉取。新部署无需手动构建或拉取镜像，需要 Agent 主机能访问镜像仓库。只需升级 Agent。见 [Docker 模式](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#docker-模式默认)。

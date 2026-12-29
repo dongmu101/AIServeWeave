@@ -101,6 +101,12 @@ runtimes:
 
 `base_url` 和 `agent_image` 使用默认值，`agent_image` 省略即为 `aisw-claude-code:local`。示例把 `agent_max_turns` 从默认的 12 调到 64。它限制单次 CLI 任务中主会话的 Claude Code 回合数，可设为 1–64。子代理的回合另计，直连请求不受此项影响。文档转换限制见[附件可选配置](#附件可选配置)。
 
+### 思考强度
+
+CLI 任务按 Chat 的 `reasoning_effort` 或 Responses 的 `reasoning.effort` 设置 Claude Code 的思考强度，由 CLI 写入上游请求的 `output_config.effort`。`low`、`medium`、`high`、`xhigh`、`max` 原样使用，`minimal` 按 `low`，`ultra` 按 `max`。没给档位或传 `none` 时沿用 CLI 默认值，`none` 不会关闭思考。
+
+Agent 通过环境变量 `CLAUDE_CODE_EFFORT_LEVEL` 传递，不识别它的旧版 CLI 会忽略。上游是否支持各档位由提供方决定。`deepseek.thinking: disabled` 优先，会移除思考强度。
+
 ### Docker 健康检查
 
 每个 Docker 运行时的启动探测、健康检查和模型发现共用一份内存记录。常规检查用 `docker image inspect` 确认 Docker 可达并读取本地镜像 ID。首次检查、镜像 ID 变化或距离上次验证成功已满一小时，才按该 ID 启动临时容器执行 `claude --version`。相同镜像的并发检查共用验证结果。实际推理仍使用独立容器。

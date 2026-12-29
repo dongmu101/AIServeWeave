@@ -35,7 +35,7 @@ const server = http.createServer(async (req, res) => {
   } catch { fail() }
 })
 
-function start({ model, turns, prompt, images }) {
+function start({ model, turns, prompt, images, effort }) {
   const home = process.env.HOME
   const cwd = home + '/project'
   fs.mkdirSync(cwd, { recursive: true })
@@ -58,6 +58,8 @@ function start({ model, turns, prompt, images }) {
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1',
     DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1'
   }
+  // A variable, not --effort: an older CLI ignores it instead of exiting.
+  if (effort) env.CLAUDE_CODE_EFFORT_LEVEL = effort
   const cli = spawn('claude', [
     '--print', '--model', model, '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     '--input-format', 'stream-json',
