@@ -138,7 +138,7 @@ func newFactory(executable string, processor *attachments.Processor, updateImage
 				local.WorkspaceTools = false
 				local.Discover = func(c *call) ([]string, error) { return discoverNativeAgent(c, ids) }
 			} else {
-				local.Discover = func(c *call) ([]string, error) { return discoverAgent(c, cfg.AgentImage, ids) }
+				local.Discover = newAgentDiscovery(deps.Clock, cfg.AgentImage, ids)
 			}
 			spec = &local
 		}

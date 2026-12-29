@@ -1,5 +1,9 @@
 # 7x-agent
 
+## Claude Code Docker 探测（2026-12-29）
+
+Docker 模式的 `claude_code_agent` 按运行时和镜像 ID 复用[容器验证结果](cliagent/CLAUDE_AGENT.md#docker-健康检查)，失败后指数退避。只需更新 Agent。Agent 全包默认测试和 cliagent 竞态检查通过。本机 Docker 29.10.2 使用模拟版本输出的临时镜像验证，连续三次检查只创建一个容器，模拟一小时到期后再次创建。未部署，未在故障节点或真实 Claude 镜像上验收。
+
 ## 慢链路大请求断线（2026-12-28）
 
 隧道 [连接窗口](tunnel/README.md#http2-流控窗口) 改为 2 MiB，慢链路传输大请求时不再被 Gateway 的 keepalive 误判断开。临时测试用限速代理复现旧窗口断开，新窗口下传输完成、槽可复用，停住的链路仍会断开。未部署，尚未在真实跨境链路验收。

@@ -63,7 +63,64 @@ func sandboxArgs(name string) []string {
 	return args
 }
 
-func discoverAgent(c *call, image string, ids []string) ([]string, error) {
+// Probe, Health and Discover share one check per runtime. Image inspection
+// also tests daemon access without creating a container or a writable layer.
+// 同一运行时共用探测结果。检查镜像即可确认 Docker 可达，无需创建容器和可写层。
+func newAgentDiscovery(clock runtime.Clock, image string, ids []string) func(*call) ([]string, error) {
+	gate := make(chan struct{}, 1)
+	var lastID string
+	var nextCheck time.Time
+	var backoff time.Duration
+
+	return func(c *call) ([]string, error) {
+		select {
+		case gate <- struct{}{}:
+			defer func() { <-gate }()
+		case <-c.ctx.Done():
+			return nil, context.Cause(c.ctx)
+		}
+		if err := context.Cause(c.ctx); err != nil {
+			return nil, err
+		}
+		// An unavailable daemon or missing image backs off inspection itself.
+		// Docker 不可达或镜像缺失时，镜像检查本身也退避。
+		if lastID == "" && clock.Now().Before(nextCheck) {
+			return nil, ErrProcess
+		}
+		lines, err := docker(c, "image", "inspect", "--format", "{{.Id}}", image)
+		var id string
+		if err == nil && len(lines) == 1 && imageIDPattern.MatchString(lines[0]) {
+			id = lines[0]
+			if id == lastID && clock.Now().Before(nextCheck) {
+				if backoff > 0 {
+					return nil, ErrProcess
+				}
+				return ids, nil
+			}
+			// Pin the check to the inspected image even if an update moves the tag.
+			// 按 ID 验证，避免更新期间标签移动导致缓存与实际镜像不符。
+			err = verifyAgentImage(c, id)
+		} else {
+			err = ErrProcess
+		}
+		if cause := context.Cause(c.ctx); cause != nil {
+			return nil, cause
+		}
+		if id != lastID {
+			lastID, backoff = id, 0
+		}
+		if err != nil {
+			backoff = min(5*time.Minute, max(30*time.Second, 2*backoff))
+			nextCheck = clock.Now().Add(backoff)
+			return nil, err
+		}
+		backoff = 0
+		nextCheck = clock.Now().Add(time.Hour)
+		return ids, nil
+	}
+}
+
+func verifyAgentImage(c *call, image string) error {
 	name := "aisw-probe-" + randomHex()
 	args := append(sandboxArgs(name), "--entrypoint=node", image, "-e",
 		"require('node:child_process').execFileSync('claude',['--version'],{stdio:'inherit'})")
@@ -74,9 +131,9 @@ func discoverAgent(c *call, image string, ids []string) ([]string, error) {
 	})
 	if err != nil || !found {
 		cleanupSandbox(c, name)
-		return nil, ErrProcess
+		return ErrProcess
 	}
-	return ids, nil
+	return nil
 }
 
 func cleanupSandbox(c *call, name string) {

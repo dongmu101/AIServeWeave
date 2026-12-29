@@ -8,6 +8,8 @@ DeepSeek 官方端点可选启用前缀诊断、系统提示和工具稳定化�
 
 Docker 工作区和声明可用工具的直连请求默认加入[工具错误恢复提示](cliagent/CLAUDE_AGENT.md#工具错误恢复)，引导模型区分临时只读故障与结果不明的写操作。[复杂代码修改指导](cliagent/CLAUDE_AGENT.md#复杂代码修改)提示模型分步实施，并通过公开接口验证失败路径和兼容性。
 
+[Docker 健康检查](cliagent/CLAUDE_AGENT.md#docker-健康检查)与模型发现共用容器验证结果。镜像不变且验证成功时，每个运行时每小时只需启动一次探测容器。
+
 ## Claude Code 官方 VS Code 扩展
 
 `kind: claude_vscode` 是独立的本机 HTTP 运行时，默认关闭，不参与自动发现，也不使用本机 Claude CLI 登录。仅在隔离测试节点显式添加到现有 `runtimes` 列表。按[实例池复现步骤](../../experiments/claude-vscode/README.md#复现)启动同机 `serve` 后，替换下方占位符并保护配置文件权限。需要给 Gateway 和 Agent 同时更新代码才能使用回流保护。

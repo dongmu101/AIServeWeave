@@ -175,7 +175,7 @@ func (r *Runtime) updateImage(parent context.Context) error {
 			log.Warn("Claude Code image build failed / Claude Code 镜像构建失败", "to", latest, "error", err, "output", tail(diag, 1024))
 			return err
 		}
-		if _, err := discoverAgent(c, built, nil); err != nil {
+		if err := verifyAgentImage(c, built); err != nil {
 			log.Warn("new Claude Code image failed its check; keeping the old one / 新镜像检查失败，继续使用旧镜像", "to", latest, "error", err)
 			_, _ = docker(c, "image", "rm", built)
 			return err
