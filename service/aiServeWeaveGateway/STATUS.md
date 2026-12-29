@@ -8,7 +8,7 @@ DeepSeek Harness 会在会话中途增减工具。此前只要历史里有一次
 - **`system` 轮次**按整形规则判断，接受 `tool_addition` 与 `tool_removal`。内联定义的工具与 `tools` 中的工具适用同样的限制。
 - **拒绝原因**细分，见 [README](README.md#claude-cli-订阅的执行路径)。
 
-工具回合进行中（只提交工具结果时）改变工具列表，仍会因会话设置不一致被 Agent 拒绝，记为 `continuation_config_mismatch`。
+工具回合进行中改变工具列表时，由新版 Agent 用当前列表[重开 CLI 恢复](../aiServeWeaveAgent/claudecode/README.md#生命周期与限额)。
 
 需先升级 Agent，再升级 Gateway。旧 Agent 仍会以 400 拒绝未声明的历史工具。临时测试经真实 mTLS 隧道和模拟 CLI 覆盖 JSON 与 SSE，旧代码均返回上述 400，新代码均成功。未部署，真实 Harness 会话待验收。
 

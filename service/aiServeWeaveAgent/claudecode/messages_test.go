@@ -231,10 +231,10 @@ func TestMessagesContinuationGuards(t *testing.T) {
 			var invalid messagesRequest
 			_ = json.Unmarshal(data, &invalid)
 			tc.mutate(&invalid)
-			// No session holds an unknown ID; a changed history replaces the
-			// holding session with one built from the caller's transcript.
-			// 没有会话持有未知 ID；历史变化时以调用方文本记录新建会话替换原会话。
-			replaced := tc.name == "changed history"
+			// No session holds an unknown ID; a changed history or tool list replaces
+			// the holding session with one built from the caller's transcript.
+			// 没有会话持有未知 ID；历史或工具列表变化时以调用方文本记录新建会话替换原会话。
+			replaced := tc.name == "changed history" || tc.name == "changed tools"
 			resumes := tc.name == "unknown ID" || replaced
 			if w := sendMessages(b, invalid, tc.key); resumes && w.Code != 200 {
 				t.Fatalf("orphan status = %d, want 200", w.Code)

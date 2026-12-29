@@ -1,5 +1,9 @@
 # 7x-agent
 
+## 工具回合中途改变工具列表（2026-12-29）
+
+[兼容桥接](claudecode/README.md#生命周期与限额)续接时，工具列表变化不再返回 400 `continuation_config_mismatch`，改为用当前列表开启新 CLI 并从调用方记录恢复，结果不投递给旧 CLI。恢复回合记录 `bridge_restore_reason=tools_changed`。生产日志中 2026-12-26 有两次此类拒绝。只需升级 Agent。默认测试通过，临时测试覆盖配置组合、并发、取消及真实 mTLS 隧道。未部署，真实 Harness 会话待验收。
+
 ## 历史中未声明的工具（2026-12-29）
 
 兼容桥接不再因历史 `tool_use` 的工具未在本次 `tools` 中声明而返回 400，见[支持范围](claudecode/README.md#兼容桥接的支持范围)。Gateway 有配套修改，需先升级 Agent。默认测试与临时的续接、竞态检查通过。未部署，真实 Harness 会话待验收。

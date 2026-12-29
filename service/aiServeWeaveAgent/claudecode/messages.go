@@ -835,18 +835,25 @@ func (b *messagesBridge) acquireContext(ctx context.Context, owner principal, re
 			// The calls are still undelivered and the settings match, so the
 			// caller's own transcript can resume them: a client may rewrite
 			// earlier turns (compaction, trimmed text), and rejecting that would
-			// only make it start over. The old CLI never sees these results.
+			// only make it start over. It may also add or drop tools between a
+			// call and its result; a running CLI keeps the list it started with,
+			// so only a new one can offer the current tools. The old CLI never
+			// sees these results.
 			// 调用尚未投递且设置一致时，以调用方自己的文本记录恢复：客户端可能改写了此前的回合
-			// （压缩、裁剪文本），拒绝只会让它从头重来。旧 CLI 不会收到这些结果。
+			// （压缩、裁剪文本），拒绝只会让它从头重来。它也可能在调用与结果之间增减工具；
+			// 运行中的 CLI 沿用启动时的列表，只有新 CLI 能提供当前工具。旧 CLI 不会收到这些结果。
 			if ready {
 				previous := s.request
-				previous.betaFeatures = req.betaFeatures
+				sameTools := canonical(previous.Tools) == canonical(req.Tools)
+				previous.betaFeatures, previous.Tools = req.betaFeatures, req.Tools
 				if sessionConfig(previous) == sessionConfig(req) {
 					switch {
 					case !sameHistory:
 						restoreReason, historyChanges = "history_mismatch", s.diffHistory(req.Messages[:len(req.Messages)-1])
 					case mixed:
 						restoreReason = "user_text"
+					case !sameTools:
+						restoreReason = "tools_changed"
 					default:
 						restoreReason = "beta_features"
 					}
@@ -878,7 +885,7 @@ func (b *messagesBridge) acquireContext(ctx context.Context, owner principal, re
 						rebuiltLogin = s.loginDigest
 						wait = max(0, b.clock.Now().Sub(s.idleSince))
 					}
-					// Changed betas or new user text require a fresh CLI. Never
+					// Changed betas, tools or new user text require a fresh CLI. Never
 					// send these results into the old process as well.
 					s.cancel()
 					replace = true

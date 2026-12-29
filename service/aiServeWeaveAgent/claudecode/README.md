@@ -373,7 +373,7 @@ jq -c --arg id '替换为响应头 X-Request-Id 的值' 'select(.request_id == $
 
 心跳按运行时报告 `starting`、`generating`、`waiting_tool`、`closing`、`reclaimable` 和 `available`。可回收数是等待工具的子集，可用名额已扣除该登录目录下的其他进程和后台检查。采样遇到锁竞争时省略本轮。Gateway 只参考这些数据排序。会话已满时新请求可尝试其他候选，订阅 Claude 限流后本次请求停止派发。
 
-`agent_claude_cli_sessions` 按状态记录名额。`agent_claude_bridge_events_total` 记录新建、续接、恢复、混合重建、淘汰与容量拒绝。`agent_claude_bridge_phase_seconds` 记录进程启动、首行输出、MCP 初始化、首个公开事件、工具等待、投递和回合时长。阶段随路径而异。日志按 `request_id` 关联 `bridge_mode` 和各阶段的毫秒数，不记录登录摘要、历史、参数或工具结果。在新 CLI 中恢复的回合另记 `bridge_restore_reason`：`history_mismatch`、`beta_features`、`user_text`（附带用户文本）或 `session_gone`（原会话已不存在），并按 `restore_<原因>` 计入事件计数。原因为 `history_mismatch` 时附带 `bridge_history_diff`、`bridge_history_diff_turn`（从 0 起第一个不同的回合）、`bridge_history_turns_expected` 与 `bridge_history_turns_received`。续接因其他原因被拒绝而历史也不同时，`Claude Messages request rejected` 同样附带不带前缀的这组字段。
+`agent_claude_cli_sessions` 按状态记录名额。`agent_claude_bridge_events_total` 记录新建、续接、恢复、混合重建、淘汰与容量拒绝。`agent_claude_bridge_phase_seconds` 记录进程启动、首行输出、MCP 初始化、首个公开事件、工具等待、投递和回合时长。阶段随路径而异。日志按 `request_id` 关联 `bridge_mode` 和各阶段的毫秒数，不记录登录摘要、历史、参数或工具结果。在新 CLI 中恢复的回合另记 `bridge_restore_reason`：`history_mismatch`、`tools_changed`、`beta_features`、`user_text`（附带用户文本）或 `session_gone`（原会话已不存在），并按 `restore_<原因>` 计入事件计数。原因为 `history_mismatch` 时附带 `bridge_history_diff`、`bridge_history_diff_turn`（从 0 起第一个不同的回合）、`bridge_history_turns_expected` 与 `bridge_history_turns_received`。续接因其他原因被拒绝而历史也不同时，`Claude Messages request rejected` 同样附带不带前缀的这组字段。
 
 `history_diff` 只含固定分类：位置 `last_assistant`（请求工具的那条 CLI 回复）或 `earlier`，加字段 `role`、`block_count`、`block_type`、`text`、`text_whitespace`（仅首尾空白不同）、`tool_id`、`tool_name`、`tool_input`、`tool_result_id`、`tool_result_content`、`tool_result_error`、`content`、`other`；另有 `message_count_fewer`、`message_count_more`，以及末尾对齐后最近回合仍一致时的 `suffix_aligned`（通常说明客户端删除或压缩了较早回合）。比较前与历史校验相同地忽略思考块、补全工具参数默认值并合并 Chat 文本。会话只保留每个字段 8 字节摘要，不保留也不记录内容。
 
@@ -382,6 +382,8 @@ Redis 原子保存工具 ID 的完整集合、租户/Key、公共模型及原节
 Agent 按最近一轮实际公开的 `tool_use` ID 集合校验结果数量和归属。`pending` 邮箱可暂时保留已投递、但尚待迟到 MCP 回调取走的旧结果；这些旧邮箱不计入新一轮待决工具数量，也不会因开始新一轮而被清空。连续多轮与迟到回调已有跨两个 Gateway、真实 mTLS 隧道和模拟 CLI 的回归覆盖；原来按全部邮箱数量检查会产生的 `continuation_tool_count_mismatch` 已在本地复现并修复，真实长任务仍需更新 Agent 后验收。
 
 `anthropic-beta` 按功能集合比较，顺序、逗号旁空格及重复项不影响续接；[官方 beta 文档](https://platform.claude.com/docs/en/api/beta-headers#multiple-beta-features)支持逗号列表与重复请求头。实际增加或删除功能时，只有归属、本轮完整工具 ID 集合以及其他会话配置均匹配，才会终止旧 CLI，使用新 beta 设置开启新 CLI，并从包含已执行工具结果的完整记录恢复；不会把这些结果同时投递给旧 CLI。恢复采用与孤立回合相同的文本记录及媒体输入方式，效果可能略逊于保留原进程。API 版本变化及其他配置不匹配仍明确拒绝，不会把新协议设置静默应用到旧进程。
+
+2026-12-29 起，工具列表变化（增减、改定义或调整顺序）同样改为恢复。DeepSeek Harness 会在工具调用与结果之间增减工具，而运行中的 CLI 只认启动时的列表。归属、本轮完整工具 ID 集合（均未投递）及其余配置都匹配时，终止旧 CLI，用本次的工具列表开启新 CLI，并从完整记录恢复。`system`、`max_tokens` 等其他配置变化仍拒绝。此前返回 400 `continuation_config_mismatch`。
 
 2026-12-18 起，历史不匹配也改为恢复：归属、本轮完整工具 ID 集合（均未投递）及 beta 以外的会话配置都匹配，只有此前的历史与原会话不同（例如客户端压缩、裁剪或改写了较早回合）时，终止旧 CLI，按调用方本次发送的完整记录开启新 CLI，`bridge_mode` 为 `restored`（附带用户文本时为 `rebuilt`）。结果绝不投递给旧 CLI，新进程只看到调用方的版本。此前返回 400 `continuation_history_mismatch`，小型客户端收到后会整段重来。
 
@@ -393,8 +395,8 @@ Agent 按最近一轮实际公开的 `tool_use` ID 集合校验结果数量和�
 
 - 仅有工具结果的孤立回合（Gateway 租约已过期，或 Agent 重启、会话超时、CLI 已退出，没有任何会话还持有这些工具 ID，且这些 ID 未投递过）：不再返回 409，而是开启新会话恢复。新会话把完整历史连同最后的工具结果渲染成文本记录，提示 CLI 从这些结果继续任务、不要重复这些调用；工具已在调用方执行，不会重复执行。新会话看到的是文本记录而不是原进程上下文，效果可能略逊于原会话。租约仍有效时请求回到原节点恢复；租约已过期时按新会话调度到任一节点。恢复不触及存活的 CLI，因此不记录状态：与无状态的 Messages API 一样，以同一批孤立结果结尾的请求可以重复发送——回合失败后的重试，或客户端并发的旁路请求（Claude Code 会复用同一段历史）——各自开启新会话，不会被当作重放拒绝。
 - 已消费（重放）或被并发认领：返回 409 `continuation_unavailable`。
-- 会话还在，但工具、归属或 beta 以外的配置不匹配：返回 400，租约保留，客户端修正后可以重试。
-- 仅 beta 功能集合变化或仅历史不同、其余匹配：按上述方式在原节点重建 CLI 并恢复，Gateway 无需修改。
+- 会话还在，但工具结果 ID、归属，或工具列表与 beta 以外的配置不匹配：返回 400，租约保留，客户端修正后可以重试。
+- 仅 beta 功能集合、工具列表或历史变化，其余匹配：按上述方式在原节点重建 CLI 并恢复，Gateway 无需修改。
 - 节点失联：返回 503，租约同样被消费。
 
 2026-12-17 起，桥接不再设置 `DISABLE_PROMPT_CACHING=1`，保留 CLI 默认的提示缓存。常驻 CLI 每个工具回合都会重发完整上下文，缓存标记让上游复用这段前缀。调用方请求中的 `cache_control` 仍由 Gateway 去掉，缓存断点由 CLI 按自己的提示布局放置。以下可选测试用隔离目录、测试密钥和本机 HTTP 上游运行已安装的 CLI，检查桥接发出的请求带有缓存标记。该测试无法测量实际缓存命中、费用或订阅额度消耗，真实订阅下的命中率尚未验收。

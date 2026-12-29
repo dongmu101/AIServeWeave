@@ -171,6 +171,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Fixed
 
+- 修复 Claude 订阅桥接在工具调用与结果之间增减工具时返回 400（Agent 日志为 `continuation_config_mismatch`，`config_changes` 为 `tools`）。Agent 现在用当前工具列表重开 CLI，从调用方记录恢复，已执行的工具不会重复执行。该回合比直接续接多一次 CLI 启动。只需升级 Agent。见[生命周期与限额](service/aiServeWeaveAgent/claudecode/README.md#生命周期与限额)。
+
 - 修复第三方客户端（如 DeepSeek Harness）经 Claude 订阅桥接时，会话中途增减工具后返回 400 `native_content`：历史里调用过、本次请求不再声明的工具，以及 `system` 轮次里的 `tool_addition` / `tool_removal`，现在都能处理。其余无法桥接的内容改为返回细分原因。Gateway 与 Agent 都需升级，先升级 Agent。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#桥接接受工具变化后的历史2026-12-29)。
 
 - 修复请求偶发以 503 `the selected node is unavailable` 失败，而 Agent 日志里没有该请求：Agent 的槽到龄（默认 1 小时）或空闲退役时，正在路上的请求会被丢弃，Gateway 当作断线处理，订阅 Claude 又不因断线重试。Gateway 现在识别有序退役，在同一节点的另一个槽上重发从未执行的请求；真正的断线仍不重发。需升级 Gateway。Agent 丢弃此类请求时改记 INFO 日志。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#槽退役时重发请求2026-12-29)。
