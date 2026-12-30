@@ -1,5 +1,9 @@
 # 项目状态
 
+## 隧道自动返回默认路径（2026-12-30）
+
+启用[网络直连兜底](service/aiServeWeaveAgent/README.md#网络直连兜底)的节点切到直连后，默认路径恢复即自动返回，不中断请求。此前会停在直连，链路慢时请求可能耗时数分钟。仅需更新 Agent，Gateway 需为 v5.3.6 或更高版本。默认测试与本机真实 Gateway 联调通过，未部署，真实链路待验收。
+
 ## Studio 思考强度（2026-12-29）
 
 [Studio](service/aiServeWeaveStudio/STATUS.md#对话的思考强度2026-12-29代码已交付未部署) 对话可按模型选择思考强度，[Claude Code Agent](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#思考强度) 会执行它。依次升级 Agent、Gateway、Studio，无数据库变更。默认测试与浏览器模拟验证通过，未部署，真实上游待验收。

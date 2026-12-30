@@ -31,15 +31,36 @@ type DirectDial func(ctx context.Context, address string) (net.Conn, error)
 // tunnelPaths 是 fallbackTransport 两条路径在日志中的名字。
 var tunnelPaths = [2]string{"default", "direct"}
 
-// fallbackTransport keeps one Transport open at a time, over the default path
-// or the direct one, and moves to the other when the current path cannot carry
-// the Control stream. The path that works is kept until it fails in turn.
+// The direct path is the fallback, so a tunnel on it looks for a way back: one
+// probe of the default path every returnProbeInterval, and a return after
+// returnProbes consecutive successes. A default path that fails again within
+// returnSettled of a return doubles the successes the next return needs, up to
+// returnProbesMax, so an unstable path does not keep moving the tunnel.
 //
-// fallbackTransport 同一时刻只保持一个 Transport，经默认路径或直连路径；当前路径承载不了
-// Control 流时换到另一条。能用的路径一直沿用，直到它也失败。
+// 直连是兜底路径，因此走在其上的隧道会寻找返回的机会：每隔 returnProbeInterval 探测一次
+// 默认路径，连续成功 returnProbes 次后返回。返回后 returnSettled 之内默认路径再次失败，
+// 下一次返回所需的成功次数加倍，至多 returnProbesMax，使不稳定的路径不会让隧道来回切换。
+const (
+	returnProbeInterval = time.Minute
+	returnProbes        = 3
+	returnProbesMax     = 24
+	returnSettled       = 30 * time.Minute
+)
+
+// fallbackTransport carries new streams over one Transport at a time, on the
+// default path or the direct one. It moves to the other path when the current
+// one cannot carry the Control stream, and back to the default path once that
+// has recovered (see path_return.go).
+//
+// fallbackTransport 同一时刻只用一个 Transport 承载新流，经默认路径或直连路径。当前路径
+// 承载不了 Control 流时换到另一条；默认路径恢复后再返回（见 path_return.go）。
 type fallbackTransport struct {
 	open   [2]func() (Transport, error)
 	logger *slog.Logger
+	// probe reports whether the default path reaches the replica, without
+	// opening a stream. Nil means the tunnel never returns on its own.
+	// probe 报告默认路径能否到达副本，不打开任何流。nil 表示隧道不会自行返回。
+	probe func(context.Context) bool
 
 	mu      sync.Mutex
 	path    int
@@ -48,6 +69,13 @@ type fallbackTransport struct {
 	// suspect 使下一条 Control 流换到另一条路径。
 	suspect bool
 	closed  bool
+	// passed counts consecutive successful probes and needed how many a return
+	// takes. returned is when the tunnel last returned to the default path.
+	// passed 是连续成功的探测次数，needed 是返回所需的次数；returned 是隧道上一次返回
+	// 默认路径的时刻。
+	passed   int
+	needed   int
+	returned time.Time
 }
 
 func newFallbackTransport(defaultPath, directPath func() (Transport, error), logger *slog.Logger) (*fallbackTransport, error) {
@@ -59,6 +87,7 @@ func newFallbackTransport(defaultPath, directPath func() (Transport, error), log
 		open:    [2]func() (Transport, error){defaultPath, directPath},
 		logger:  logger,
 		current: current,
+		needed:  returnProbes,
 	}, nil
 }
 
@@ -68,6 +97,13 @@ func (f *fallbackTransport) Control(ctx context.Context) (ControlStream, error) 
 	if err != nil {
 		return nil, err
 	}
+	return f.openControl(ctx, t)
+}
+
+// openControl opens a Control stream on t and watches it for a silent path.
+//
+// openControl 在 t 上打开 Control 流，并监视路径是否已无响应。
+func (f *fallbackTransport) openControl(ctx context.Context, t Transport) (ControlStream, error) {
 	stream, err := t.Control(ctx)
 	if err != nil {
 		if ctx.Err() == nil && status.Code(err) == codes.Unavailable {
@@ -144,8 +180,69 @@ func (f *fallbackTransport) forControl() (Transport, error) {
 	}
 	_ = f.current.Close()
 	f.current, f.path, f.suspect = next, other, false
+	f.passed = 0
+	if other == 1 {
+		if !f.returned.IsZero() && time.Since(f.returned) < returnSettled {
+			f.needed = min(f.needed*2, returnProbesMax)
+		} else {
+			f.needed = returnProbes
+		}
+	}
 	f.logger.Info("switching the tunnel to the other network path", slog.String("path", tunnelPaths[other]))
 	return next, nil
+}
+
+// canReturn reports whether the tunnel is on the direct path and able to look
+// for a way back.
+//
+// canReturn 报告隧道是否正走直连，且能够寻找返回的机会。
+func (f *fallbackTransport) canReturn() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.probe != nil && f.path == 1 && !f.closed
+}
+
+// probeDefault probes the default path once and reports whether it has now
+// succeeded often enough in a row to return to.
+//
+// probeDefault 探测一次默认路径，并报告它连续成功的次数是否已足以返回。
+func (f *fallbackTransport) probeDefault(ctx context.Context) bool {
+	ok := f.probe(ctx)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !ok {
+		f.passed = 0
+		return false
+	}
+	f.passed++
+	return f.passed >= f.needed
+}
+
+// restartProbes makes the next return start counting from zero.
+//
+// restartProbes 使下一次返回从零开始计数。
+func (f *fallbackTransport) restartProbes() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.passed = 0
+}
+
+// adopt makes next, a Transport on the default path, the one new streams use.
+// It returns the direct Transport it replaces, which the caller closes once
+// the streams still on it have ended.
+//
+// adopt 让默认路径上的 next 成为新流所用的 Transport，并返回被它取代的直连 Transport；
+// 其上剩余的流结束后由调用方关闭。
+func (f *fallbackTransport) adopt(next Transport) (Transport, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed {
+		return nil, errTransportClosed
+	}
+	previous := f.current
+	f.current, f.path, f.suspect = next, 0, false
+	f.passed, f.returned = 0, time.Now()
+	return previous, nil
 }
 
 func (f *fallbackTransport) suspectPath(t Transport) {
@@ -187,7 +284,7 @@ func (s *pathStream) Recv() (*tunnelv1.GatewayControl, error) {
 //
 // NewFallbackGRPCTransport 是以 dial 为第二条路径的 NewGRPCTransport。
 func NewFallbackGRPCTransport(endpoint string, id *Identity, keepaliveInterval, keepaliveTimeout time.Duration, dial DirectDial, logger *slog.Logger) (Transport, error) {
-	return newFallbackTransport(
+	f, err := newFallbackTransport(
 		func() (Transport, error) {
 			return newGRPCTransport(endpoint, id, keepaliveInterval, keepaliveTimeout, nil)
 		},
@@ -195,13 +292,31 @@ func NewFallbackGRPCTransport(endpoint string, id *Identity, keepaliveInterval, 
 			return newGRPCTransport(endpoint, id, keepaliveInterval, keepaliveTimeout, dial)
 		},
 		logger.With(slog.String("endpoint", endpoint)))
+	if err != nil {
+		return nil, err
+	}
+	// A TUN proxy accepts any TCP connection itself, so only a finished mTLS
+	// and HTTP/2 handshake shows that the path reaches the replica.
+	// TUN 代理会自行接受任何 TCP 连接，因此只有完成 mTLS 与 HTTP/2 握手才说明路径能到达
+	// 副本。
+	f.probe = func(ctx context.Context) bool {
+		t, err := newGRPCTransport(endpoint, id, keepaliveInterval, keepaliveTimeout, nil)
+		if err != nil {
+			return false
+		}
+		defer t.Close()
+		return established(ctx, t.(*grpcTransport).controlConn)
+	}
+	return f, nil
 }
 
-// registryProbeTimeout bounds how long the default path may take to connect
-// before the Registry connection moves to the direct one.
+// pathProbeTimeout bounds how long the default path may take to connect before
+// it counts as failed: the Registry connection then moves to the direct path,
+// and a tunnel already there stays on it.
 //
-// registryProbeTimeout 限定默认路径建立连接的时间，超过后 Registry 连接换到直连路径。
-const registryProbeTimeout = 10 * time.Second
+// pathProbeTimeout 限定默认路径建立连接的时间，超过即视为不通：Registry 连接随之换到直连
+// 路径，已在直连上的隧道则继续留在直连。
+const pathProbeTimeout = 10 * time.Second
 
 // fallbackRegistryConnector connects over the default path and, when that
 // cannot be established, over the direct one. It settles this before any call
@@ -247,7 +362,7 @@ func (c *fallbackRegistryConnector) Connect(ctx context.Context, id *Identity) (
 //
 // established 等待 conn 完成第一次连接尝试。
 func established(ctx context.Context, conn *grpc.ClientConn) bool {
-	ctx, cancel := context.WithTimeout(ctx, registryProbeTimeout)
+	ctx, cancel := context.WithTimeout(ctx, pathProbeTimeout)
 	defer cancel()
 	conn.Connect()
 	for {

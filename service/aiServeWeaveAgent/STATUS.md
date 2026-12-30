@@ -1,5 +1,11 @@
 # 7x-agent
 
+## 隧道自动返回默认路径（2026-12-30）
+
+开启 `gateway.direct_fallback` 的节点切到直连后，此前会一直停在直连，直到直连也失败或 Agent 重启。现在默认路径恢复约 3 到 4 分钟后自动返回，不中断请求，见[返回默认路径](tunnel/README.md#返回默认路径)。只需升级 Agent，配置不变。Gateway 需为 v5.3.6 或更高版本，否则返回时尚在途中的请求会失败。
+
+代码已交付，隧道包默认测试与竞态检查通过。临时测试用真实 Gateway、回环 mTLS、可切断的默认路径和限速直连验证：切换期间在途的 1.6 MB 请求与运行中的流都完成，后端没有重复执行，并发小请求没有失败。未部署，真实 TUN 代理与跨境链路待验收。
+
 ## Claude Code Agent 思考强度（2026-12-29）
 
 `claude_code_agent` 的 CLI 任务此前忽略 Chat 的 `reasoning_effort` 和 Responses 的 `reasoning.effort`，现在会传给 Claude Code，两种运行模式都支持，见 [思考强度](cliagent/CLAUDE_AGENT.md#思考强度)。只需升级 Agent。已用真实 CLI 2.1.358 和本机模拟上游确认请求中的 `output_config.effort`，Docker 模式以宿主机进程代替容器运行 runner。未部署，真实容器与上游待验收。
@@ -484,7 +490,7 @@ APIMart 运行时固定官方地址与模型，支持基础图像调用和 Studi
 
 ## 网络直连兜底（2026-12-01）
 
-新增默认关闭的 `gateway.direct_fallback`：默认路径（如经故障 TUN 代理）不通时绑定物理网卡并用该网卡解析域名直连，覆盖隧道与 Registry；`tunnel/fallback.go` 同刻仅维持一条路径。设置页不展示、保存时保留（[README](README.md#网络直连兜底)）。临时测试已在 macOS 与 Linux 容器绑定网卡完成真实 Gateway 握手；真实 TUN 代理切换未验收，Windows 仅验证编译。
+新增默认关闭的 `gateway.direct_fallback`：默认路径（如经故障 TUN 代理）不通时绑定物理网卡并用该网卡解析域名直连，覆盖隧道与 Registry；`tunnel/fallback.go` 的新流同一时刻只走一条路径（返回默认路径时的交接见[隧道自动返回默认路径](#隧道自动返回默认路径2026-12-30)）。设置页不展示、保存时保留（[README](README.md#网络直连兜底)）。临时测试已在 macOS 与 Linux 容器绑定网卡完成真实 Gateway 握手；真实 TUN 代理切换未验收，Windows 仅验证编译。
 
 ---
 

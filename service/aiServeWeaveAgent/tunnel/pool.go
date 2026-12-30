@@ -206,9 +206,14 @@ type Pool struct {
 	activeReplicas int
 	hint           *tunnelv1.SlotHint
 	draining       bool
+	superseded     bool
 	serving        bool
 	started        bool
 	stopped        bool
+	// warm, when set before Start, is closed once every class has its floor of
+	// slots parked for the first time.
+	// warm 若在 Start 之前设置，会在每一类首次停放满最低数量的槽后关闭。
+	warm chan struct{}
 }
 
 // NewPool validates cfg and returns a pool with no slots open yet. Start
@@ -348,6 +353,27 @@ func (p *Pool) SetDraining(draining bool) {
 	if changed {
 		p.poke()
 	}
+}
+
+// supersede retires the pool for good because another pool of the same tunnel
+// has taken over. It drains, and leaves the occupancy gauges to its successor:
+// both pools would write the same series.
+//
+// supersede 让槽池永久退役，因为同一隧道的另一个槽池已接手。它开始排空，并把占用量表留给
+// 接手者：两个槽池会写同一组序列。
+func (p *Pool) supersede() {
+	p.mu.Lock()
+	p.superseded = true
+	p.mu.Unlock()
+	p.SetDraining(true)
+}
+
+// isServing reports whether the pool has a live slot.
+// isServing 报告槽池是否有可用的槽。
+func (p *Pool) isServing() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.serving
 }
 
 // Draining reports whether refilling is currently suspended.
@@ -513,7 +539,11 @@ func (p *Pool) reportSlots() {
 	p.mu.Lock()
 	inference := p.statsLocked(tunnelv1.SlotClass_SLOT_CLASS_INFERENCE)
 	bulk := p.statsLocked(tunnelv1.SlotClass_SLOT_CLASS_BULK)
+	superseded := p.superseded
 	p.mu.Unlock()
+	if superseded {
+		return
+	}
 
 	p.metrics.Slots(tunnelv1.SlotClass_SLOT_CLASS_INFERENCE, inference.Idle, inference.Busy)
 	p.metrics.Slots(tunnelv1.SlotClass_SLOT_CLASS_BULK, bulk.Idle, bulk.Busy)
@@ -611,6 +641,27 @@ func (p *Pool) statsLocked(class tunnelv1.SlotClass) ClassStats {
 	return stats
 }
 
+// atFloorLocked reports whether every class has its floor of slots up, idle or
+// busy. A draining pool has no floor to reach.
+//
+// atFloorLocked 报告每一类是否都有最低数量的槽可用，无论空闲或忙碌。排空中的槽池没有
+// 可达到的最低数量。
+func (p *Pool) atFloorLocked() bool {
+	if p.draining {
+		return false
+	}
+	for _, class := range []tunnelv1.SlotClass{
+		tunnelv1.SlotClass_SLOT_CLASS_INFERENCE,
+		tunnelv1.SlotClass_SLOT_CLASS_BULK,
+	} {
+		floor, _, _ := p.limitsLocked(class)
+		if stats := p.statsLocked(class); stats.Idle+stats.Busy < floor {
+			return false
+		}
+	}
+	return true
+}
+
 // openPauseLocked is how long opening is held off after the latest failure:
 // slotOpenBackoff doubled for every round of failures after the first.
 func (p *Pool) openPauseLocked() time.Duration {
@@ -654,6 +705,10 @@ func (p *Pool) slotIdle(s *slot) {
 	// A slot came up, so whatever stopped the last one is over.
 	p.openFailedAt = time.Time{}
 	p.openFailures = 0
+	if p.warm != nil && p.atFloorLocked() {
+		close(p.warm)
+		p.warm = nil
+	}
 	p.mu.Unlock()
 	p.refreshServing()
 	p.reportSlots()

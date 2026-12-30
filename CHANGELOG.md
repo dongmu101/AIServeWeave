@@ -117,6 +117,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Changed
 
+- 开启 `gateway.direct_fallback` 的 Agent 切到直连后，会在默认路径恢复后自动返回，不再停在直连直到其失败或 Agent 重启。每分钟探测一次，连续成功 3 次后返回；返回后 30 分钟内再次失败则次数加倍，最多 24 次。运行中的请求在旧连接上完成，在途请求由 Gateway 重发。只需升级 Agent，配置不变；Gateway 需为 v5.3.6 或更高版本，否则返回时在途的请求会失败。见[返回默认路径](service/aiServeWeaveAgent/tunnel/README.md#返回默认路径)。
+
 - Claude 订阅桥接减少重复计入的输入 token：带工具的会话回答后保留 CLI 最多 15 分钟，追问交给同一进程；需要新开 CLI 时，历史按提问分块以便命中缓存。空闲进程占用内存，名额不足时立即回收。工具参数的等价写法（如 `1.0` 与 `1`）不再导致重开 CLI。日志新增 `bridge_*_tokens`、`bridge_reuse_miss`，`bridge_mode` 新增 `reused`。Chat 与 Responses 不受益。真实订阅下的命中率尚未验收。只需升级 Agent。见[追问复用 CLI](service/aiServeWeaveAgent/claudecode/README.md#追问复用-cli)。
 
 - 构建：`make images`、`make publish` 与 `make release` 每构建完一个镜像，就把构建缓存压到 `BUILD_CACHE_MAX`（默认 `10GB`）以内。此前早于 `deploy/buildkitd.toml` 创建的构建器没有这个上限，缓存会随发布不断增长。见 [RELEASING.md](RELEASING.md)。

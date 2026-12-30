@@ -496,6 +496,21 @@ TLS 和拨号字段取打开 Control 流期间最近完成的对应操作，并�
 
 已建立的 Control 流断开后，断线日志另记 `disconnect_cleanup`，表示 Agent 从结束控制循环到清理完旧流和槽池的耗时。
 
+#### 返回默认路径
+
+直连是兜底路径，可能比默认路径慢得多，因此走直连的隧道会寻找返回的机会。
+
+1. **探测。** 每分钟在默认路径上新建一条连接，10 秒内完成 mTLS 与 HTTP/2 握手才算成功。只看 TCP 不够，TUN 代理会自行接受任何 TCP 连接。连续成功 3 次后进入下一步，失败一次即重新计数。
+2. **建新链路。** 在默认路径上打开 Control 流并完成 Hello。Hello 被拒、超时或到达另一个副本时留在直连，重新计数，并记一条 WARN 日志。
+3. **交接。** 旧 Control 流半关闭，不发 `Draining`，节点因此始终可调度。旧槽在新槽池停满最低数量后才退役，方式与到龄轮换相同。
+4. **收尾。** 直连上运行中的请求在原处完成，随后关闭直连连接。交接期间每个副本最多有六条连接。
+
+不采用「等空闲再重连」，是因为慢链路上的请求可能在途几分钟，Agent 此时看不到它，会误以为空闲。到达已退役槽的请求不会执行，由 Gateway（v5.3.6 起）在同一节点的新槽上重发。更早的 Gateway 会让这些请求失败。
+
+返回后 30 分钟内默认路径再次失败，下一次返回所需的成功次数加倍，最多 24 次，避免来回切换。Agent 停止或收到 Gateway 的 `Shutdown` 时先停止寻找，再开始排空。
+
+返回成功时记录 `the default network path has recovered; moved the tunnel back to it`，随附的 `tunnel connected` 日志中 `connect_timing.path` 为 `default`。
+
 ### 多副本连接管理
 
 **实现文件：** `roster.go`
@@ -618,6 +633,7 @@ per_replica_max = max(min_slots, ceil(node_total_slots / active_replica_count))
 | `control.go` | Control 流：Hello、心跳、Snapshot 上报、配置下发应用、名册与槽位建议转发 | 已实现 |
 | `backoff.go` | 全抖动指数退避 | 已实现 |
 | `fallback.go` | 默认路径与直连路径的切换（隧道与 Registry），拨号实现在 `../internal/directdial` | 已实现 |
+| `path_return.go` | 走直连时探测默认路径，恢复后不中断地迁回 | 已实现 |
 | `disconnect.go` | 断线原因的封闭词表分类，用于重连日志 | 已实现 |
 | `pool.go` | 单副本槽池水位管理、预热、空闲回收、分类配额、额度分摊 | 已实现 |
 | `slot.go` | 单槽状态机、帧读写循环、per-request context 与取消 | 已实现 |
