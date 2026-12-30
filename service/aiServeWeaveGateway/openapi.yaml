@@ -1740,6 +1740,540 @@ paths:
         "503":
           $ref: "#/components/responses/StudioUnavailable"
 
+  /studio/v1/collab/models:
+    get:
+      tags: [studio]
+      summary: 可供协作成员使用的模型
+      description: |
+        该用户可调用、且当前有上报 `agent_run` 的运行时可执行的聊天模型。
+        协作接口只在 Gateway 以 `-studio-collab` 启动时提供，未启用时全部 404；`GET /studio/v1/me` 的
+        `collab` 说明是否启用。
+      operationId: studioListCollabModels
+      security:
+        - studioSession: []
+      responses:
+        "200":
+          description: 模型列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioModelList"
+        "401":
+          $ref: "#/components/responses/StudioUnauthorized"
+        "503":
+          $ref: "#/components/responses/StudioUnavailable"
+
+  /studio/v1/collab/rooms:
+    get:
+      tags: [studio]
+      summary: 列出本人的协作房间
+      description: |
+        按最近变化时间倒序，一次返回全部。每个用户至多 100 个房间，因此不分页。
+      operationId: studioListCollabRooms
+      security:
+        - studioSession: []
+      responses:
+        "200":
+          description: 房间列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioCollabRoomList"
+        "401":
+          $ref: "#/components/responses/StudioUnauthorized"
+        "503":
+          $ref: "#/components/responses/StudioUnavailable"
+    post:
+      tags: [studio]
+      summary: 新建协作房间
+      description: |
+        2 到 8 名成员，权力相同；开场先唤醒第一个成员。任一成员的模型当前不可用时为 400
+        `model_unavailable`。`hold: true` 让房间以暂停状态创建，用于先上传初始文件，再调用 `resume` 开始。
+      operationId: studioCreateCollabRoom
+      security:
+        - studioSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudioCollabCreate"
+      responses:
+        "201":
+          description: 房间已创建
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioCollabState"
+        "400":
+          $ref: "#/components/responses/StudioInvalidRequest"
+        "401":
+          $ref: "#/components/responses/StudioUnauthorized"
+        "402":
+          $ref: "#/components/responses/StudioPaymentRequired"
+        "403":
+          $ref: "#/components/responses/StudioContentPolicy"
+        "409":
+          $ref: "#/components/responses/StudioConflict"
+        "429":
+          $ref: "#/components/responses/StudioRateLimited"
+        "503":
+          $ref: "#/components/responses/StudioUnavailable"
+
+  /studio/v1/collab/rooms/{id}:
+    parameters:
+      - $ref: "#/components/parameters/StudioCollabRoomID"
+    get:
+      tags: [studio]
+      summary: 读取房间、成员与任务板
+      operationId: studioGetCollabRoom
+      security:
+        - studioSession: []
+      responses:
+        "200":
+          description: 房间状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioCollabState"
+        "401":
+          $ref: "#/components/responses/StudioUnauthorized"
+        "404":
+          $ref: "#/components/responses/StudioNotFound"
+        "503":
+          $ref: "#/components/responses/StudioUnavailable"
+    delete:
+      tags: [studio]
+      summary: 删除房间
+      description: |
+        停止正在进行的回合并删除记录与文件。成员在各节点上的工作区随后异步清除。
+      operationId: studioDeleteCollabRoom
+      security:
+        - studioSession: []
+      responses:
+        "204":
+          description: 已删除
+        "401":
+          $ref: "#/components/responses/StudioUnauthorized"
+        "404":
+          $ref: "#/components/responses/StudioNotFound"
+        "503":
+          $ref: "#/components/responses/StudioUnavailable"
+
+  /studio/v1/collab/rooms/{id}/events:
+    parameters:
+      - $ref: "#/components/parameters/StudioCollabRoomID"
+    get:
+      tags: [studio]
+      summary: 读取时间线
+      description: |
+        返回 `before` 之前的最近至多 200 条事件，按编号升序；省略 `before` 时返回最新的一页。
+      operationId: studioListCollabEvents
+      security:
+        - studioSession: []
+      parameters:
+        - name: before
+          in: query
+          required: false
+          description: 只返回编号小于该值的事件
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        "200":
+          description: 一页事件
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioCollabTimeline"
+        "400":
+          $ref: "#/components/responses/StudioInvalidRequest"
+        "401":
+          $ref: "#/components/responses/StudioUnauthorized"
+        "404":
+          $ref: "#/components/responses/StudioNotFound"
+        "503":
+          $ref: "#/components/responses/StudioUnavailable"
+
+  /studio/v1/collab/rooms/{id}/stream:
+    parameters:
+      - $ref: "#/components/parameters/StudioCollabRoomID"
+    get:
+      tags: [studio]
+      summary: 观察房间（SSE）
+      description: |
+        首先发送一个 `room` 帧与一个 `events` 帧（最新至多 200 条），此后：
+
+        - `room`（StudioCollabState）：房间、成员或任务有变化时。
+        - `events`（StudioCollabTimeline）：有新事件时，只含新增部分。
+        - `text`（StudioCollabTextFrame）：进行中的回合写出的文本。**只有页面连接的副本正在运行该回合时
+          才有**；其他副本上的回合结束后仍会经 `room` 与 `events` 帧出现。
+        - `deleted`：房间已被删除，流随即结束。
+
+        没有内容时发送注释行保活。流最长 10 分钟，到时结束，客户端重新连接即可（会话在连接时校验）。
+        不计入租户并发数；每个用户在每个副本上至多 20 条，超过为 429 `too_many_streams`。
+      operationId: studioWatchCollabRoom
+      security:
+        - studioSession: []
+      responses:
+        "200":
+          description: 事件流
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/StudioUnauthorized"
+        "404":
+          $ref: "#/components/responses/StudioNotFound"
+        "429":
+          $ref: "#/components/responses/StudioRateLimited"
+        "503":
+          $ref: "#/components/responses/StudioUnavailable"
+
+  /studio/v1/collab/rooms/{id}/messages:
+    parameters:
+      - $ref: "#/components/parameters/StudioCollabRoomID"
+    post:
+      tags: [studio]
+      summary: 向房间发言
+      description: |
+        `to` 指定成员会唤醒该成员；省略时唤醒正在等待答复的成员，没有这样的成员则唤醒第一个成员。
+        处于 `waiting` 或 `done` 的房间收到消息后继续；`paused` 的房间保持暂停，须调用 `resume`。
+      operationId: studioPostCollabMessage
+      security:
+        - studioSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudioCollabMessage"
+      responses:
+        "200":
+          description: 更新后的房间状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioCollabState"
+        "400":
+          $ref: "#/components/responses/StudioInvalidRequest"
+        "401":
+          $ref: "#/components/responses/StudioUnauthorized"
+        "402":
+          $ref: "#/components/responses/StudioPaymentRequired"
+        "403":
+          $ref: "#/components/responses/StudioContentPolicy"
+        "404":
+          $ref: "#/components/responses/StudioNotFound"
+        "409":
+          $ref: "#/components/responses/StudioConflict"
+        "429":
+          $ref: "#/components/responses/StudioRateLimited"
+        "503":
+          $ref: "#/components/responses/StudioUnavailable"
+
+  /studio/v1/collab/rooms/{id}/tasks:
+    parameters:
+      - $ref: "#/components/parameters/StudioCollabRoomID"
+    post:
+      tags: [studio]
+      summary: 新增任务
+      description: |
+        省略 `to` 时，由系统逐个询问空闲成员是否认领。
+      operationId: studioAddCollabTask
+      security:
+        - studioSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudioCollabNewTask"
+      responses:
+        "200":
+          description: 更新后的房间状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioCollabState"
+        "400":
+          $ref: "#/components/responses/StudioInvalidRequest"
+        "401":
+          $ref: "#/components/responses/StudioUnauthorized"
+        "402":
+          $ref: "#/components/responses/StudioPaymentRequired"
+        "403":
+          $ref: "#/components/responses/StudioContentPolicy"
+        "404":
+          $ref: "#/components/responses/StudioNotFound"
+        "409":
+          $ref: "#/components/responses/StudioConflict"
+        "429":
+          $ref: "#/components/responses/StudioRateLimited"
+        "503":
+          $ref: "#/components/responses/StudioUnavailable"
+
+  /studio/v1/collab/rooms/{id}/tasks/{number}/retry:
+    parameters:
+      - $ref: "#/components/parameters/StudioCollabRoomID"
+    post:
+      tags: [studio]
+      summary: 重试或改派任务
+      description: |
+        `to` 为新的负责人，省略则重新询问认领；`text` 附加给下一位执行者的说明。`version` 是页面所见任务的
+        版本，任务已变化时为 409 `task_changed`；省略则不检查。任务正由运行中的回合处理时为 409
+        `room_state`。
+      operationId: studioRetryCollabTask
+      security:
+        - studioSession: []
+      parameters:
+        - name: number
+          in: path
+          required: true
+          description: 任务编号
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudioCollabRetryTask"
+      responses:
+        "200":
+          description: 更新后的房间状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioCollabState"
+        "400":
+          $ref: "#/components/responses/StudioInvalidRequest"
+        "401":
+          $ref: "#/components/responses/StudioUnauthorized"
+        "402":
+          $ref: "#/components/responses/StudioPaymentRequired"
+        "403":
+          $ref: "#/components/responses/StudioContentPolicy"
+        "404":
+          $ref: "#/components/responses/StudioNotFound"
+        "409":
+          $ref: "#/components/responses/StudioConflict"
+        "429":
+          $ref: "#/components/responses/StudioRateLimited"
+        "503":
+          $ref: "#/components/responses/StudioUnavailable"
+
+  /studio/v1/collab/rooms/{id}/members/retry:
+    parameters:
+      - $ref: "#/components/parameters/StudioCollabRoomID"
+    post:
+      tags: [studio]
+      summary: 让停下的成员重新开始
+      description: |
+        成员的回合失败或中断后，系统不会自动重跑。`move: true` 放弃原节点上的工作区，在另一个节点重新开始，
+        并恢复最后保存的代码；未保存到代码快照的修改会丢失。
+      operationId: studioRetryCollabMember
+      security:
+        - studioSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudioCollabRetryMember"
+      responses:
+        "200":
+          description: 更新后的房间状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioCollabState"
+        "400":
+          $ref: "#/components/responses/StudioInvalidRequest"
+        "401":
+          $ref: "#/components/responses/StudioUnauthorized"
+        "402":
+          $ref: "#/components/responses/StudioPaymentRequired"
+        "404":
+          $ref: "#/components/responses/StudioNotFound"
+        "409":
+          $ref: "#/components/responses/StudioConflict"
+        "429":
+          $ref: "#/components/responses/StudioRateLimited"
+        "503":
+          $ref: "#/components/responses/StudioUnavailable"
+
+  /studio/v1/collab/rooms/{id}/pause:
+    parameters:
+      - $ref: "#/components/parameters/StudioCollabRoomID"
+    post:
+      tags: [studio]
+      summary: 暂停房间
+      description: |
+        不再开始新的回合。`stop: true` 同时取消正在进行的回合。余额耗尽时仍可调用。
+      operationId: studioPauseCollabRoom
+      security:
+        - studioSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudioCollabPause"
+      responses:
+        "200":
+          description: 更新后的房间状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioCollabState"
+        "400":
+          $ref: "#/components/responses/StudioInvalidRequest"
+        "401":
+          $ref: "#/components/responses/StudioUnauthorized"
+        "404":
+          $ref: "#/components/responses/StudioNotFound"
+        "409":
+          $ref: "#/components/responses/StudioConflict"
+        "429":
+          $ref: "#/components/responses/StudioRateLimited"
+        "503":
+          $ref: "#/components/responses/StudioUnavailable"
+
+  /studio/v1/collab/rooms/{id}/resume:
+    parameters:
+      - $ref: "#/components/parameters/StudioCollabRoomID"
+    post:
+      tags: [studio]
+      summary: 继续房间
+      description: |
+        可同时提高 `token_limit`，不得低于原值；用量已达上限而未提高时，房间会再次暂停。被用户停止的回合随之重新开始。
+      operationId: studioResumeCollabRoom
+      security:
+        - studioSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudioCollabResume"
+      responses:
+        "200":
+          description: 更新后的房间状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioCollabState"
+        "400":
+          $ref: "#/components/responses/StudioInvalidRequest"
+        "401":
+          $ref: "#/components/responses/StudioUnauthorized"
+        "402":
+          $ref: "#/components/responses/StudioPaymentRequired"
+        "404":
+          $ref: "#/components/responses/StudioNotFound"
+        "409":
+          $ref: "#/components/responses/StudioConflict"
+        "429":
+          $ref: "#/components/responses/StudioRateLimited"
+        "503":
+          $ref: "#/components/responses/StudioUnavailable"
+
+  /studio/v1/collab/rooms/{id}/files:
+    parameters:
+      - $ref: "#/components/parameters/StudioCollabRoomID"
+    post:
+      tags: [studio]
+      summary: 上传文件
+      description: |
+        一个名为 `file` 的分片，至多 64 MiB。扩展名为 `.bundle` 的文件按 git bundle 处理，成员收到后会得到
+        `human/<分支>`；其他文件放入成员的 `inbox/`。需要部署配置对象存储，否则为 503
+        `artifact_storage_unavailable`。指定 `to` 时唤醒该成员；省略则不唤醒任何人。
+      operationId: studioUploadCollabFile
+      security:
+        - studioSession: []
+      parameters:
+        - name: to
+          in: query
+          required: false
+          description: 接收的成员；省略为所有人
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "201":
+          description: 更新后的房间状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioCollabState"
+        "400":
+          $ref: "#/components/responses/StudioInvalidRequest"
+        "401":
+          $ref: "#/components/responses/StudioUnauthorized"
+        "402":
+          $ref: "#/components/responses/StudioPaymentRequired"
+        "404":
+          $ref: "#/components/responses/StudioNotFound"
+        "409":
+          $ref: "#/components/responses/StudioConflict"
+        "413":
+          $ref: "#/components/responses/StudioTooLarge"
+        "429":
+          $ref: "#/components/responses/StudioRateLimited"
+        "503":
+          $ref: "#/components/responses/StudioUnavailable"
+
+  /studio/v1/collab/rooms/{id}/files/{file_id}:
+    parameters:
+      - $ref: "#/components/parameters/StudioCollabRoomID"
+    get:
+      tags: [studio]
+      summary: 下载房间的文件
+      description: |
+        一律作为附件下载，不在浏览器中打开。
+      operationId: studioDownloadCollabFile
+      security:
+        - studioSession: []
+      parameters:
+        - name: file_id
+          in: path
+          required: true
+          description: 文件 id，`cfl_` 开头
+          schema:
+            type: string
+        - name: name
+          in: query
+          required: false
+          description: 保存时使用的文件名；省略时用文件 id
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 文件内容
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/StudioUnauthorized"
+        "404":
+          $ref: "#/components/responses/StudioNotFound"
+        "503":
+          $ref: "#/components/responses/StudioUnavailable"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1782,6 +2316,14 @@ components:
       schema:
         type: string
         example: cnv_0123456789abcdef
+    StudioCollabRoomID:
+      name: id
+      in: path
+      required: true
+      description: 协作房间 id，`crm_` 开头，总长不超过 40；形状不合法的 id 直接 404
+      schema:
+        type: string
+        example: crm_0123456789abcdef
     StudioFlowID:
       name: id
       in: path
@@ -1844,7 +2386,13 @@ components:
           schema:
             $ref: "#/components/schemas/StudioErrorBody"
     StudioPaymentRequired:
-      description: 账户余额耗尽（`insufficient_balance`），或仅限订阅账户且订阅已过期（`account_subscription_expired`）；只对发送消息与启动运行返回
+      description: 账户余额耗尽（`insufficient_balance`），或仅限订阅账户且订阅已过期（`account_subscription_expired`）；只对发送消息、启动运行与协作房间的写操作（暂停、删除除外）返回
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/StudioErrorBody"
+    StudioContentPolicy:
+      description: 内容被部署的内容策略拒绝（`content_policy_violation`）
       content:
         application/json:
           schema:
@@ -1856,7 +2404,7 @@ components:
           schema:
             $ref: "#/components/schemas/StudioErrorBody"
     StudioInvalidRequest:
-      description: 请求无效。code 常见为 `invalid_request`（查询参数、请求体或其内容不合法），发送消息时还可能是 `model_unavailable`
+      description: 请求无效。code 常见为 `invalid_request`（查询参数、请求体或其内容不合法），发送消息或新建协作房间时还可能是 `model_unavailable`
       content:
         application/json:
           schema:
@@ -1864,20 +2412,22 @@ components:
     StudioConflict:
       description: |
         冲突。code 为 `limit_reached`（对话/消息/编排/版本数已达上限）、`conflict`（对话已变化，
-        需重新加载）、`flow_changed`（编排已在别处保存）、`run_elsewhere` 或 `run_finished`
+        需重新加载）、`flow_changed`（编排已在别处保存）、`run_elsewhere` 或 `run_finished`；协作房间
+        另有 `task_changed`（任务已变化）与 `room_state`（房间当前状态不允许该操作）
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/StudioErrorBody"
     StudioTooLarge:
-      description: 请求体超过该端点的上限（`too_large`）
+      description: 请求体超过该端点的上限（`too_large`；协作房间的文件为 `attachment_too_large`）
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/StudioErrorBody"
     StudioRateLimited:
       description: |
-        被拒绝。可能是 Studio 形状的 `run_limit`（进行中的运行数已达上限），也可能是租户限流的
+        被拒绝。可能是 Studio 形状的 `run_limit`（进行中的运行数已达上限）或 `too_many_streams`
+        （打开的协作房间页面过多），也可能是租户限流的
         OpenAI 形状错误体（带 `Retry-After`）
       headers:
         Retry-After:
@@ -1893,7 +2443,8 @@ components:
     StudioUnavailable:
       description: |
         依赖暂不可用。code 为 `verification_unavailable`（控制面无法校验会话）、
-        `storage_unavailable`（控制面无法读写对话/编排/运行）或 `unavailable`（本副本正在关闭）
+        `storage_unavailable`（控制面无法读写对话/编排/运行/协作房间）、
+        `artifact_storage_unavailable`（部署没有配置文件存储）或 `unavailable`（本副本正在关闭）
       content:
         application/json:
           schema:
@@ -2491,6 +3042,7 @@ components:
         tenant_id: { type: string }
         user_id: { type: string }
         role: { type: string, description: 该用户在租户内的角色 }
+        collab: { type: boolean, description: 协作房间已启用；未启用时省略 }
 
     StudioModel:
       type: object
@@ -3467,3 +4019,209 @@ components:
                     name: { type: string }
                     type: { type: string }
                     description: { type: string }
+
+    StudioCollabRoom:
+      type: object
+      required: [id, name, goal, status, token_limit, tokens_used, seq, version, created_at, updated_at]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        goal: { type: string }
+        status:
+          type: string
+          enum: [active, waiting, paused, done]
+          description: waiting 表示等待用户，任何消息都会让它继续；paused 须调用 resume；done 之后仍可用消息或新任务让它继续
+        reason:
+          type: string
+          enum: [question, blocked, idle, user, turn_limit, token_limit, insufficient_balance, access_revoked]
+          description: waiting 或 paused 的原因；turn_limit 表示连续 60 个回合没有用户发言
+        token_limit: { type: integer, format: int64, description: 用量上限（输入与输出 token 之和） }
+        tokens_used: { type: integer, format: int64 }
+        reviewer: { type: string, description: 负责或已完成完工复核的成员 }
+        seq: { type: integer, format: int64, description: 最后一个事件的编号 }
+        version: { type: integer, format: int64, description: 房间每次变化都会增加 }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    StudioCollabRoomList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudioCollabRoom"
+
+    StudioCollabMember:
+      type: object
+      required: [name, role, model, status]
+      properties:
+        name: { type: string }
+        role: { type: string }
+        model: { type: string }
+        status:
+          type: string
+          enum: [idle, queued, working, asking, stopped]
+          description: asking 表示在等用户答复；stopped 表示回合失败或中断，须由用户重试
+        error: { type: string, description: 停下的原因，或排队的回合尚未能开始的原因 }
+        code_file: { type: string, description: 该成员最新代码快照（git bundle）的文件 id }
+
+    StudioCollabTask:
+      type: object
+      required: [number, title, status, created_by, version, updated_at]
+      properties:
+        number: { type: integer }
+        title: { type: string }
+        body: { type: string }
+        status:
+          type: string
+          enum: [open, doing, blocked, done]
+        block: { type: string, description: 阻塞原因：declined_by_all、no_progress 或失败回合的错误码 }
+        assignee: { type: string }
+        asked: { type: string, description: 正在为其保留该任务的成员 }
+        declined:
+          type: array
+          items: { type: string }
+        depends_on:
+          type: array
+          items: { type: integer }
+        created_by: { type: string, description: 成员名，或 human }
+        result: { type: string }
+        version: { type: integer, format: int64 }
+        updated_at: { type: string, format: date-time }
+
+    StudioCollabState:
+      type: object
+      required: [room, members, tasks]
+      properties:
+        room:
+          $ref: "#/components/schemas/StudioCollabRoom"
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudioCollabMember"
+        tasks:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudioCollabTask"
+
+    StudioCollabFile:
+      type: object
+      required: [id, name, kind, size, sha256]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind:
+          type: string
+          enum: [attachment, bundle, snapshot]
+        size: { type: integer, format: int64 }
+        sha256: { type: string }
+
+    StudioCollabEvent:
+      type: object
+      required: [seq, kind, at]
+      properties:
+        seq: { type: integer, format: int64 }
+        kind:
+          type: string
+          enum: [message, file, question, task, turn, rejected, room]
+        from: { type: string, description: 成员名，或 human；系统事件省略 }
+        to: { type: string, description: 接收者；省略为所有人 }
+        task: { type: integer }
+        detail: { type: string, description: 同类事件中的哪一种，如任务的新状态或回合的结果 }
+        text: { type: string }
+        turn_id: { type: string }
+        file:
+          $ref: "#/components/schemas/StudioCollabFile"
+        at: { type: string, format: date-time }
+
+    StudioCollabTimeline:
+      type: object
+      required: [version, seq, events]
+      properties:
+        version: { type: integer, format: int64 }
+        seq: { type: integer, format: int64 }
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudioCollabEvent"
+
+    StudioCollabTextFrame:
+      type: object
+      description: 协作 SSE `text` 帧的载荷：进行中回合的文本增量。
+      required: [turn_id, member, offset, text]
+      properties:
+        turn_id: { type: string }
+        member: { type: string }
+        offset: { type: integer, description: 本段在该回合文本中的起始位置，单位为 UTF-8 字节 }
+        text: { type: string }
+
+    StudioCollabCreate:
+      type: object
+      additionalProperties: false
+      required: [name, goal, members]
+      properties:
+        name: { type: string, maxLength: 200 }
+        goal: { type: string, description: 至多 16 KiB }
+        token_limit: { type: integer, format: int64, minimum: 1, maximum: 1000000000, description: 省略或 0 时为 5000000 }
+        hold: { type: boolean, description: 以暂停状态创建 }
+        members:
+          type: array
+          minItems: 2
+          maxItems: 8
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, role, model]
+            properties:
+              name: { type: string, maxLength: 32, description: 字母（任何文字）、数字、- 与 _，在房间内不区分大小写地唯一；human、all、inbox 保留 }
+              role: { type: string, description: 角色说明，至多 16 KiB }
+              model: { type: string }
+
+    StudioCollabMessage:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        to: { type: string }
+        text: { type: string, description: 至多 16 KiB }
+
+    StudioCollabNewTask:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title: { type: string, maxLength: 200 }
+        text: { type: string, description: 至多 16 KiB }
+        to: { type: string }
+        depends_on:
+          type: array
+          items: { type: integer }
+
+    StudioCollabRetryTask:
+      type: object
+      additionalProperties: false
+      properties:
+        to: { type: string }
+        text: { type: string }
+        version: { type: integer, format: int64 }
+
+    StudioCollabRetryMember:
+      type: object
+      additionalProperties: false
+      required: [member]
+      properties:
+        member: { type: string }
+        move: { type: boolean }
+
+    StudioCollabPause:
+      type: object
+      additionalProperties: false
+      properties:
+        stop: { type: boolean }
+
+    StudioCollabResume:
+      type: object
+      additionalProperties: false
+      properties:
+        token_limit: { type: integer, format: int64, description: 新的上限；省略或 0 时保持原值 }

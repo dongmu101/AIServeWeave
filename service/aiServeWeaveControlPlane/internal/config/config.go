@@ -256,6 +256,14 @@ type Config struct {
 	// 为零（默认）时对话一直保留，直到所有者删除。
 	StudioConversationRetention time.Duration `json:",optional"`
 
+	// StudioCollabRetention is how long a collaboration room is kept after it
+	// last changed. Zero uses DefaultStudioCollabRetention: an idle room holds
+	// workspaces on the nodes, whose number is limited.
+	//
+	// StudioCollabRetention 是协作房间自最后一次变化起保留多久。为零时采用
+	// DefaultStudioCollabRetention：闲置房间占用节点上的工作区，而其数量有限。
+	StudioCollabRetention time.Duration `json:",optional"`
+
 	// ComfyEditor configures the embedded ComfyUI workflow editor served under
 	// /operator/v1/comfy-editor/ for the Console's template page. Optional:
 	// left unset, the prefix answers 404 like any unknown path.
@@ -840,6 +848,13 @@ const DefaultAuditLogRetention = 400 * 24 * time.Hour
 // 时长——30 天。
 const DefaultStudioRunRetention = 30 * 24 * time.Hour
 
+// DefaultStudioCollabRetention is how long an idle collaboration room is kept
+// when Config.StudioCollabRetention is zero — 30 days.
+//
+// DefaultStudioCollabRetention 是 Config.StudioCollabRetention 为零时闲置协作房间的保留
+// 时长——30 天。
+const DefaultStudioCollabRetention = 30 * 24 * time.Hour
+
 // MaxDailyPartitionedRetention caps the retention of a table partitioned by
 // day (request_logs, metrics_history_points, response_turns), keeping its
 // partition count well under MySQL's 8192-partitions-per-table limit.
@@ -1418,6 +1433,9 @@ func (c Config) Validate() error {
 	}
 	if c.StudioRunRetention < 0 {
 		return errors.New("config: StudioRunRetention must not be negative")
+	}
+	if c.StudioCollabRetention < 0 {
+		return errors.New("config: StudioCollabRetention must not be negative")
 	}
 	if c.StudioConversationRetention < 0 {
 		return errors.New("config: StudioConversationRetention must not be negative")

@@ -30,3 +30,7 @@
 ## Gemini Nano Banana 3
 
 仅平台运维可为平台节点写入 APIMart 配置。个人工程使用 studio/0013 迁移，素材按工程登记，删除工程后进入待清理状态。 [配置与验收说明](../../docs/studio-nano-banana-3.md)。
+
+## 多 Agent 协作
+
+保存[协作房间](../../docs/agent-collaboration.md)的成员、任务、时间线和回合。升级时执行 `studio/0014`–`0018` 迁移。`StudioCollabRetention` 设置闲置房间的保留时长，默认 30 天。

@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm/migrator"
 	"gorm.io/gorm/schema"
 
+	"AIServeWeave/common/collab"
 	ip "AIServeWeave/common/imageproject"
 	"AIServeWeave/service/aiServeWeaveControlPlane/internal/model"
 )
@@ -23,6 +24,7 @@ func checkSchemaObjects(db *gorm.DB, all bool) error {
 		models = append(models, &model.CatalogModel{}, &model.CatalogPrice{}, &model.CatalogPending{}, &model.CatalogSyncState{}, &model.BillingSettings{})
 		models = append(models, &model.RouteRevision{}, &model.RouteActive{}, &model.WorkflowTemplateRevision{}, &model.WorkflowTemplateActive{}, &model.APIDoc{})
 		models = append(models, &ip.Project{}, &model.StudioConversation{}, &model.StudioMessage{}, &model.StudioFlow{}, &model.StudioFlowVersion{}, &model.StudioFlowRun{}, &model.StudioFlowRunStep{})
+		models = append(models, &collab.Room{}, &collab.Member{}, &collab.Task{}, &collab.Event{}, &collab.Turn{})
 		if db.Name() == "mysql" {
 			models = append(models, &model.Job{}, &model.JobArtifact{})
 		}

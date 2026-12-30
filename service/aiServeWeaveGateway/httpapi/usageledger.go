@@ -55,6 +55,10 @@ const (
 	// UsageEndpointVideoGeneration 是 Studio 视频节点在火山方舟上的任务，按其 completion
 	// token 计费。
 	UsageEndpointVideoGeneration = "video_generation"
+	// UsageEndpointCollab is one turn of a collaboration room's member: every
+	// model call the turn made, in one record.
+	// UsageEndpointCollab 是协作房间成员的一个回合：该回合的全部模型调用合为一条记录。
+	UsageEndpointCollab = "studio_collab"
 )
 
 // UsageRecord is one billable request's token usage, ready to be pushed to

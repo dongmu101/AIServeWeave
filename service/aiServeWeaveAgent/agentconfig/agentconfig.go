@@ -296,6 +296,13 @@ type RuntimeConfig struct {
 	AgentMode          string              `yaml:"agent_mode,omitempty"`
 	AgentImage         string              `yaml:"agent_image,omitempty"`
 	AgentMaxTurns      int                 `yaml:"agent_max_turns,omitempty"`
+	// Collaboration rooms, see runtime.Config.AgentCollab. The setup page has
+	// no field for these; a save from it keeps the file's values.
+	// 协作房间，见 runtime.Config.AgentCollab。设置页面没有这些字段，从页面保存时保留
+	// 文件中的值。
+	AgentCollab        bool `yaml:"agent_collab,omitempty"`
+	AgentMaxWorkspaces int  `yaml:"agent_max_workspaces,omitempty"`
+	AgentWorkspaceMB   int  `yaml:"agent_workspace_mb,omitempty"`
 	// ReasoningParser is runtime.Config.ReasoningParser: "think_tags" or
 	// "think_tags_prefilled" splits inline <think> reasoning out of the
 	// replies of an OpenAI-compatible backend that does not separate it
@@ -588,6 +595,15 @@ func Save(path string, cfg *Config) error {
 		}
 		if rc.AgentMaxTurns != 0 {
 			entry["agent_max_turns"] = rc.AgentMaxTurns
+		}
+		if rc.AgentCollab {
+			entry["agent_collab"] = true
+		}
+		if rc.AgentMaxWorkspaces != 0 {
+			entry["agent_max_workspaces"] = rc.AgentMaxWorkspaces
+		}
+		if rc.AgentWorkspaceMB != 0 {
+			entry["agent_workspace_mb"] = rc.AgentWorkspaceMB
 		}
 		if rc.ReasoningParser != "" {
 			entry["reasoning_parser"] = rc.ReasoningParser

@@ -133,6 +133,7 @@ Ark:
 # ResponseTurnRetention: 720h
 # AuditLogRetention: 9600h
 # StudioRunRetention: 720h
+# StudioCollabRetention: 720h          # 协作房间按闲置时间整间清理，默认 30 天
 # StudioConversationRetention: 4320h    # 默认关闭清理，示例保留 180 天
 
 # ── 08  ComfyUI 编辑器 / Workflow editor ─────────────────────────────

@@ -1,6 +1,6 @@
 import { StudioShell } from "@/components/studio/studio-shell";
 import { errorMessage, greetingName } from "@/lib/studio/contract";
-import { loadConversations, requireSession } from "@/lib/server/studio";
+import { loadCollab, loadConversations, requireSession } from "@/lib/server/studio";
 
 /**
  * The signed-in frame: sidebar plus main area. Only display fields of the
@@ -10,9 +10,10 @@ import { loadConversations, requireSession } from "@/lib/server/studio";
  */
 export default async function StudioLayout({ children }: LayoutProps<"/">) {
   const session = await requireSession("/");
-  const conversations = await loadConversations(session, "/");
+  const [conversations, collab] = await Promise.all([loadConversations(session, "/"), loadCollab(session)]);
   return (
     <StudioShell
+      collab={collab}
       user={{ displayName: greetingName(session.user), email: session.user.email, role: session.user.role }}
       conversations={
         conversations.kind === "ok"

@@ -606,6 +606,14 @@ func (d *Dispatcher) run(ctx context.Context, rt runtime.Runtime, spec tunnelwir
 		}
 		return d.sendChunk(sink, payload)
 
+	case tunnelv1.Operation_OPERATION_AGENT_RUN, tunnelv1.Operation_OPERATION_AGENT_FILE_PUT,
+		tunnelv1.Operation_OPERATION_AGENT_FILE_OPEN, tunnelv1.Operation_OPERATION_AGENT_WORKSPACE_DELETE:
+		ar, ok := rt.(runtime.AgentRunner)
+		if !ok {
+			return capabilityGap(rt, id, "collaboration")
+		}
+		return d.runAgent(ctx, ar, spec.Operation, reqPayload, req, sink)
+
 	default:
 		// tunnelwire.SpecFor already rejected unknown operations, so reaching here means
 		// the table and this switch have drifted apart.
@@ -616,6 +624,44 @@ func (d *Dispatcher) run(ctx context.Context, rt runtime.Runtime, spec tunnelwir
 			Message:   "operation " + tunnelwire.OperationName(spec.Operation) + " has no dispatch path",
 		}
 	}
+}
+
+// runAgent performs one collaboration operation. Files stream in both
+// directions and are never held whole.
+//
+// runAgent 执行一个协作操作。文件在两个方向上都是流式传输，从不整体持有。
+func (d *Dispatcher) runAgent(ctx context.Context, ar runtime.AgentRunner, op tunnelv1.Operation, payload []byte, req *Request, sink ResponseSink) error {
+	id := req.Headers.GetRuntimeId()
+	switch op {
+	case tunnelv1.Operation_OPERATION_AGENT_RUN:
+		run, err := tunnelwire.UnmarshalAgentRunRequest(payload)
+		if err != nil {
+			return err
+		}
+		stream, err := ar.RunAgent(ctx, run)
+		if err != nil {
+			return err
+		}
+		return forwardStream(sink, stream, tunnelwire.MarshalAgentEvent, d.cfg.MaxFrameBytes)
+	case tunnelv1.Operation_OPERATION_AGENT_WORKSPACE_DELETE:
+		room, err := tunnelwire.UnmarshalAgentWorkspaceRef(payload)
+		if err != nil {
+			return err
+		}
+		return ar.DeleteAgentWorkspaces(ctx, room)
+	}
+	ref, err := tunnelwire.UnmarshalAgentFileRef(payload)
+	if err != nil {
+		return err
+	}
+	if op == tunnelv1.Operation_OPERATION_AGENT_FILE_PUT {
+		return ar.PutAgentFile(ctx, ref, &chanReader{ctx: ctx, body: req.Body, limit: int(ref.Size), id: id})
+	}
+	artifact, err := ar.OpenAgentFile(ctx, ref)
+	if err != nil {
+		return err
+	}
+	return d.forwardArtifact(ctx, sink, id, artifact)
 }
 
 // -----------------------------------------------------------------------
@@ -763,12 +809,13 @@ func admissionFor(op tunnelv1.Operation, kind runtime.Kind) (gate bool, class st
 		return false, ""
 	}
 	switch op {
-	case tunnelv1.Operation_OPERATION_WORKFLOW_SUBMIT, tunnelv1.Operation_OPERATION_INPUT_UPLOAD:
+	case tunnelv1.Operation_OPERATION_WORKFLOW_SUBMIT, tunnelv1.Operation_OPERATION_INPUT_UPLOAD,
+		tunnelv1.Operation_OPERATION_AGENT_FILE_PUT:
 		return true, ""
 	case tunnelv1.Operation_OPERATION_CHAT, tunnelv1.Operation_OPERATION_CHAT_STREAM,
 		tunnelv1.Operation_OPERATION_MESSAGES, tunnelv1.Operation_OPERATION_MESSAGES_COUNT_TOKENS, tunnelv1.Operation_OPERATION_IMAGE_GENERATE,
 		tunnelv1.Operation_OPERATION_EMBED, tunnelv1.Operation_OPERATION_RERANK,
-		tunnelv1.Operation_OPERATION_AUDIO_TRANSCRIBE:
+		tunnelv1.Operation_OPERATION_AUDIO_TRANSCRIBE, tunnelv1.Operation_OPERATION_AGENT_RUN:
 		if kind.IsLocalCLI() {
 			return true, admissionClassCLI
 		}

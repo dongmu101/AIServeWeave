@@ -111,6 +111,12 @@ const (
 	// PayloadRerankResponse carries a marshalled runtime.RerankResponse.
 	PayloadRerankResponse     PayloadKind = "rerank_response"
 	PayloadMessagesTokenCount PayloadKind = "messages_token_count"
+	// The collaboration payloads, see agentrun.go.
+	// 协作相关的载荷，见 agentrun.go。
+	PayloadAgentRunRequest   PayloadKind = "agent_run_request"
+	PayloadAgentRunEvent     PayloadKind = "agent_run_event"
+	PayloadAgentFileRef      PayloadKind = "agent_file_ref"
+	PayloadAgentWorkspaceRef PayloadKind = "agent_workspace_ref"
 )
 
 // ResponseShape describes how many DataChunks an Operation's response uses,
@@ -178,6 +184,31 @@ var operationSpecs = map[tunnelv1.Operation]OperationSpec{
 	//
 	// 图像生成是一个元数据事件加若干有界字节分块组成的流，跑在推理槽上：单张图像
 	// 受 runtime.MaxImageBytes 限制，不同于走批量槽、大小由调用方决定的文件。
+	tunnelv1.Operation_OPERATION_AGENT_RUN: {
+		Operation: tunnelv1.Operation_OPERATION_AGENT_RUN,
+		Request:   PayloadAgentRunRequest,
+		Response:  PayloadAgentRunEvent,
+		Shape:     ShapeStream,
+	},
+	tunnelv1.Operation_OPERATION_AGENT_FILE_PUT: {
+		Operation:   tunnelv1.Operation_OPERATION_AGENT_FILE_PUT,
+		Request:     PayloadAgentFileRef,
+		Response:    PayloadNone,
+		Shape:       ShapeNone,
+		RequestBody: true,
+	},
+	tunnelv1.Operation_OPERATION_AGENT_FILE_OPEN: {
+		Operation: tunnelv1.Operation_OPERATION_AGENT_FILE_OPEN,
+		Request:   PayloadAgentFileRef,
+		Response:  PayloadArtifactBytes,
+		Shape:     ShapeBody,
+	},
+	tunnelv1.Operation_OPERATION_AGENT_WORKSPACE_DELETE: {
+		Operation: tunnelv1.Operation_OPERATION_AGENT_WORKSPACE_DELETE,
+		Request:   PayloadAgentWorkspaceRef,
+		Response:  PayloadNone,
+		Shape:     ShapeNone,
+	},
 	tunnelv1.Operation_OPERATION_IMAGE_STUDIO: {
 		Operation: tunnelv1.Operation_OPERATION_IMAGE_STUDIO, Request: PayloadImageStudioRequest,
 		Response: PayloadImageGenerateEvent, Shape: ShapeStream, RequestBody: true,

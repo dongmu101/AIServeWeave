@@ -747,8 +747,12 @@ func NewServiceContext(ctx context.Context, cfg config.Config) (*ServiceContext,
 	if studioRunRetention <= 0 {
 		studioRunRetention = config.DefaultStudioRunRetention
 	}
+	studioCollabRetention := cfg.StudioCollabRetention
+	if studioCollabRetention <= 0 {
+		studioCollabRetention = config.DefaultStudioCollabRetention
+	}
 	studioRetention := studioretention.New(st, studioretention.Config{
-		Runs: studioRunRetention, Conversations: cfg.StudioConversationRetention,
+		Runs: studioRunRetention, Conversations: cfg.StudioConversationRetention, CollabRooms: studioCollabRetention,
 	}, nil, slog.Default())
 	suCtx, suCancel := context.WithCancel(ctx)
 	suDone := make(chan struct{})

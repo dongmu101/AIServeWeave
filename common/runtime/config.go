@@ -80,6 +80,12 @@ func (c Config) Normalize() Config {
 		if n.MaxConcurrent == 0 {
 			n.MaxConcurrent = 8
 		}
+		if n.AgentCollab && n.AgentMaxWorkspaces == 0 {
+			n.AgentMaxWorkspaces = 20
+		}
+		if n.AgentCollab && n.AgentWorkspaceMB == 0 {
+			n.AgentWorkspaceMB = 2048
+		}
 	}
 	if n.ProbeTimeout == 0 {
 		n.ProbeTimeout = defaultProbeTimeout
@@ -301,11 +307,19 @@ func (c Config) Validate() error {
 		if c.AgentMaxTurns < 1 || c.AgentMaxTurns > 64 || len(c.Models) == 0 || len(c.Models) > MaxCLIModels {
 			problems = append(problems, "claude_code_agent requires 1-256 models and agent_max_turns in [1,64]")
 		}
+		if c.AgentCollab {
+			if c.AgentMode != AgentModeDocker || c.AgentMaxWorkspaces < 1 || c.AgentMaxWorkspaces > 1000 || c.AgentWorkspaceMB < 64 || c.AgentWorkspaceMB > 1<<20 {
+				problems = append(problems, "agent_collab requires agent_mode docker, agent_max_workspaces in [1,1000] and agent_workspace_mb in [64,1048576]")
+			}
+		} else if c.AgentMaxWorkspaces != 0 || c.AgentWorkspaceMB != 0 {
+			problems = append(problems, "agent_max_workspaces and agent_workspace_mb require agent_collab")
+		}
 		if c.MaxConcurrent < 1 || c.RequestTimeout <= 0 || c.StreamIdleTimeout <= 0 {
 			problems = append(problems, "claude_code_agent requires positive concurrency and deadlines")
 		}
-	} else if c.DeepSeek.Thinking != "" || c.DeepSeek.ToolContinuity || c.SupportsSafeguards || c.AgentMode != "" || c.AgentImage != "" || c.AgentMaxTurns != 0 || len(c.ModelAliases) != 0 {
-		problems = append(problems, "deepseek, supports_safeguards, agent_mode, agent_image, agent_max_turns and model_aliases require claude_code_agent")
+	} else if c.DeepSeek.Thinking != "" || c.DeepSeek.ToolContinuity || c.SupportsSafeguards || c.AgentMode != "" || c.AgentImage != "" || c.AgentMaxTurns != 0 ||
+		c.AgentCollab || c.AgentMaxWorkspaces != 0 || c.AgentWorkspaceMB != 0 || len(c.ModelAliases) != 0 {
+		problems = append(problems, "deepseek, supports_safeguards, agent_mode, agent_image, agent_max_turns, agent_collab and model_aliases require claude_code_agent")
 	}
 
 	seenModels := make(map[string]bool, len(c.Models))

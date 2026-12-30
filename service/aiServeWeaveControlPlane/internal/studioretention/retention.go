@@ -1,13 +1,15 @@
 // Package studioretention periodically deletes Studio data that has aged out
 // or lost its owner: flow runs past Config.StudioRunRetention (30 days by
 // default), conversations idle past Config.StudioConversationRetention (off
-// by default), and the conversations and flows of users who were deleted.
+// by default), collaboration rooms idle past Config.StudioCollabRetention
+// (30 days by default), and what belonged to users who were deleted.
 // It copies responseturnretention's shape rather than abstracting over it,
 // the same choice usageretention's doc comment explains.
 //
 // studioretention 包定时删除过期或失去所有者的 Studio 数据：超过
 // Config.StudioRunRetention（默认 30 天）的编排运行、闲置超过
-// Config.StudioConversationRetention（默认关闭）的对话，以及已删除用户的对话与编排。
+// Config.StudioConversationRetention（默认关闭）的对话、闲置超过
+// Config.StudioCollabRetention（默认 30 天）的协作房间，以及已删除用户的数据。
 // 它复制 responseturnretention 的形状而不是为之抽象，理由与 usageretention 的文档注释
 // 所述相同。
 package studioretention
@@ -27,13 +29,21 @@ import (
 // Store 是 Studio 保留期清理所需要的持久化接口。
 type Store interface {
 	store.StudioRetention
+	store.CollabRooms
 }
 
-// Config sets the retention windows. Runs must be positive; a zero
-// Conversations keeps conversations.
+// abandonedRoom is how long a deleted collaboration room waits for the nodes
+// holding its workspaces before it is forgotten.
 //
-// Config 设置保留期。Runs 必须为正；Conversations 为零时保留对话。
+// abandonedRoom 是已删除的协作房间等待保存其工作区的节点的最长时间，超过后不再记录它。
+const abandonedRoom = 30 * 24 * time.Hour
+
+// Config sets the retention windows. Runs and CollabRooms must be positive; a
+// zero Conversations keeps conversations.
+//
+// Config 设置保留期。Runs 与 CollabRooms 必须为正；Conversations 为零时保留对话。
 type Config struct {
+	CollabRooms   time.Duration
 	Runs          time.Duration
 	Conversations time.Duration
 }
@@ -88,6 +98,14 @@ func (r *Retention) RunOnce(ctx context.Context) error {
 		if conversations > 0 {
 			r.logger.Info("studio conversation retention cleanup", slog.Time("before", before), slog.Int64("conversations_deleted", conversations))
 		}
+	}
+
+	rooms, err := r.store.ExpireCollabRooms(ctx, now.Add(-r.cfg.CollabRooms), now.Add(-abandonedRoom), now)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	if rooms > 0 {
+		r.logger.Info("collaboration room retention cleanup", slog.Int64("rooms_deleted", rooms))
 	}
 
 	orphans, err := r.store.DeleteOrphanStudioData(ctx)

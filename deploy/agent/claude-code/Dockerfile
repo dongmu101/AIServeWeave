@@ -34,4 +34,8 @@ RUN npm install --global --no-audit --no-fund "@anthropic-ai/claude-code@${CLAUD
     && claude --version
 COPY --chown=node:node profile/ /opt/aisw/profile/
 COPY --chown=node:node project/ /opt/aisw/project/
+# A collaboration room member's volume is mounted here and takes over this
+# owner. The Agent offers collaboration only on images that have it.
+# 协作房间成员的卷挂载在这里，并继承此属主。只有具备它的镜像，Agent 才会上报协作能力。
+RUN install -d -o node -g node -m 0755 /workspace
 USER node

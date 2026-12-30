@@ -455,6 +455,9 @@ func keepFileOnlyRuntimeFields(next, saved []agentconfig.RuntimeConfig) {
 		for _, old := range saved {
 			if old.ID == next[i].ID && old.Kind == next[i].Kind {
 				next[i].AgentImage, next[i].AgentMaxTurns = old.AgentImage, old.AgentMaxTurns
+				if next[i].AgentMode != runtime.AgentModeNative {
+					next[i].AgentCollab, next[i].AgentMaxWorkspaces, next[i].AgentWorkspaceMB = old.AgentCollab, old.AgentMaxWorkspaces, old.AgentWorkspaceMB
+				}
 				for _, model := range next[i].Models.IDs() {
 					if alias, ok := old.ModelAliases[model]; ok {
 						if next[i].ModelAliases == nil {

@@ -1,3 +1,7 @@
+## 多 Agent 协作（2026-12-29，代码已交付，未部署，真实上游待验收）
+
+Gateway 开启协作时，侧栏显示「协作」：房间列表、新建房间（内置开发、测试、评审模板）、任务板、时间线、成员实时输出、文件上传下载、提问与回答、暂停、重试、改派和继续。路由在 `/collab`，实时更新经 `/api/studio/collab/rooms/{id}/stream`。[验收状态](../../docs/agent-collaboration.md#验收状态)。
+
 ## OpenAI 图片（2026-12-27）
 
 图像生成页、编排和图片编辑支持 OpenAI 图像模型。画布按模型能力显示工具及费用提示。Studio 的 lint、类型检查、175 项测试及使用本地字体的 Webpack 构建通过。默认构建获取 Google Fonts 失败。未部署或使用真实 Key 验收。[OpenAI 图片配置与验收](../../docs/studio-openai-images.md)。

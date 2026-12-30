@@ -124,7 +124,11 @@ func (c *fileCleaner) sweep() {
 			// Conversation attachments keep the same retention, counted from
 			// the upload, not from the conversation's last use.
 			// 对话附件沿用相同的保留期，从上传时算起，而不是从对话最后一次使用算起。
-			FileQuery{Storage: fileStorageDeployment, BizType: fileBizStudioConversation, Before: now.Add(-c.cfg.StudioRetention)})
+			FileQuery{Storage: fileStorageDeployment, BizType: fileBizStudioConversation, Before: now.Add(-c.cfg.StudioRetention)},
+			// A collaboration room's files too; the ones a room replaced or
+			// left behind are pending and go sooner.
+			// 协作房间的文件同样如此；被替换或随房间删除的文件为 pending，会更早清理。
+			FileQuery{Storage: fileStorageDeployment, BizType: fileBizCollabRoom, Before: now.Add(-c.cfg.StudioRetention)})
 	}
 	for _, q := range queries {
 		c.drain(ctx, q)

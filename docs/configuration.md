@@ -9,6 +9,7 @@
 | 安装或升级整套服务 | `deploy/.env` | [部署模板](../deploy/.env.example) · [安装与更新](../deploy/README.md) |
 | 调整认证、节点、运维、计费与数据保留 | `deploy/controlplane.yaml` | [控制面部署模板](../deploy/controlplane.example.yaml) |
 | 调整对话违规检查 | Gateway 可选的 `-moderation-config` YAML，未配置时默认拦截 | [默认配置](../service/aiServeWeaveGateway/moderation.example.yaml) · [检查范围和限制](../service/aiServeWeaveGateway/README.md#对话违规检查) |
+| 开启多 Agent 协作 | Gateway 的 `-studio-collab`、Agent 的 `agent_collab`、控制面的 `StudioCollabRetention`，默认关闭 | [前提与升级顺序](agent-collaboration.md#升级与开启) · [配置](agent-collaboration.md#配置) |
 | 调整节点、运行时、并发或附件转换 | Agent 启动时 `-config` 指向的文件 | [开发示例](../service/aiServeWeaveAgent/config.yaml) · [独立部署路径](../deploy/agent/README.md) |
 | 改公网入口与证书分流 | 宿主机 Nginx 配置 | [网站与 API](../deploy/nginx.example.conf) · [节点隧道与 Registry](../deploy/nginx.stream.example.conf) |
 | 单独运行控制面 | `-f` 指定的 YAML | [本机开发模板](../service/aiServeWeaveControlPlane/etc/controlplane.yaml) |
@@ -68,7 +69,7 @@
 
 ## Agent
 
-[Claude Code Agent](../service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md) 使用本地声明的 `claude_code_agent`。默认 `agent_mode: docker`，选择 `agent_mode: native` 可调用本机 CLI 并使用本地 YAML 的 `api_key`，禁用本机工具。仅在确认上游所有声明模型都支持服务端安全检查后，才将 `supports_safeguards` 设为 `true`（默认关闭）。支持 `agent_image`、`agent_max_turns`、`models`、[`model_aliases`](../service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#模型别名) 和上游地址及 Key。每个上游 ID 可映射到一个字符串或非空别名列表。运行时默认并发 8。[PDF 和 Office](../service/aiServeWeaveAgent/attachments/README.md#内置文档解析) 默认使用 Agent 内置解析器。要改用外部程序，可在 `attachments` 中明确配置路径。
+[Claude Code Agent](../service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md) 使用本地声明的 `claude_code_agent`。默认 `agent_mode: docker`，选择 `agent_mode: native` 可调用本机 CLI 并使用本地 YAML 的 `api_key`，禁用本机工具。仅在确认上游所有声明模型都支持服务端安全检查后，才将 `supports_safeguards` 设为 `true`（默认关闭）。支持 `agent_image`、`agent_max_turns`、协作房间的 [`agent_collab`、`agent_max_workspaces`、`agent_workspace_mb`](agent-collaboration.md#配置)、`models`、[`model_aliases`](../service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#模型别名) 和上游地址及 Key。每个上游 ID 可映射到一个字符串或非空别名列表。运行时默认并发 8。[PDF 和 Office](../service/aiServeWeaveAgent/attachments/README.md#内置文档解析) 默认使用 Agent 内置解析器。要改用外部程序，可在 `attachments` 中明确配置路径。
 
 [本机交互终端](../service/aiServeWeaveAgent/README.md#本机交互终端)使用独立命令 `7x-agent -pty claude`、`-pty codex` 或 `-pty antigravity`。该入口不加载服务配置，没有对应的 YAML 字段。
 

@@ -244,6 +244,8 @@ func run() error {
 		"how long a persisted \"output\" artifact is kept before the cleanup sweep reaps it; zero uses httpapi.DefaultArtifactRetention")
 	artifactPreviewRetention := flag.Duration("artifact-preview-retention", 0,
 		"how long a persisted \"temp\" (preview/intermediate) artifact is kept, deliberately much shorter than -artifact-retention; zero uses httpapi.DefaultArtifactPreviewRetention")
+	studioCollab := flag.Bool("studio-collab", false,
+		"serve collaboration rooms under /studio/v1/collab and run their turns on nodes that report agent_run; requires -studio and a control plane that has them")
 	studioArtifactRetention := flag.Duration("studio-artifact-retention", 0,
 		"how long the objects Studio writes to -artifact-storage itself (flow run inference images and uploaded run inputs) are kept before the file cleanup deletes them; zero uses httpapi.DefaultStudioArtifactRetention. Keep it well above -studio run deadlines")
 
@@ -382,6 +384,9 @@ func run() error {
 	verifier, err := keyVerifier(*controlPlaneAddr, *controlPlaneToken, *keyCacheTTL, logger)
 	if err != nil {
 		return err
+	}
+	if *studioCollab && !*studio {
+		return errors.New("-studio-collab requires -studio")
 	}
 	if *studio && verifier == nil {
 		return errors.New("-studio requires -control-plane-addr: Studio sessions are verified by the control plane")
@@ -714,6 +719,10 @@ func run() error {
 		}
 		httpCfg.StudioStore = conversations
 		httpCfg.StudioFlows = conversations
+		if *studioCollab {
+			httpCfg.StudioCollab = conversations
+			logger.Info("serving collaboration rooms and claiming their turns")
+		}
 		httpCfg.StudioReplicaID = id
 		httpCfg.StudioArtifactRetention = *studioArtifactRetention
 		logger.Info("serving the Studio API at /studio/v1")

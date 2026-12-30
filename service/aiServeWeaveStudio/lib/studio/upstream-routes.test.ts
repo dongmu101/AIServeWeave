@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { FLOW_BODY_BYTES, resolveStudioRoute } from "./upstream-routes.ts";
+import { COLLAB_BODY_BYTES, FLOW_BODY_BYTES, resolveStudioRoute } from "./upstream-routes.ts";
 
 const none = new URLSearchParams();
 
@@ -71,4 +71,13 @@ test("starting a run is not on the forward list: it has its own streaming route 
   assert.equal(resolveStudioRoute("POST", ["flows", "flw_1", "runs"], none), null);
   assert.equal(resolveStudioRoute("POST", ["flows", "flw_1", "runs", "start"], none), null);
   assert.equal(resolveStudioRoute("GET", ["flows", "flw_1", "runs"], none)?.path, "/studio/v1/flows/flw_1/runs");
+});
+
+test("collaboration rooms are allowed, except their stream and files", () => {
+  assert.equal(resolveStudioRoute("POST", ["collab", "rooms"], none)?.maxBody, COLLAB_BODY_BYTES);
+  assert.deepEqual(resolveStudioRoute("GET", ["collab", "rooms", "crm_1", "events"], new URLSearchParams("before=9&after=1")), { method: "GET", path: "/studio/v1/collab/rooms/crm_1/events", search: "?before=9" });
+  assert.equal(resolveStudioRoute("POST", ["collab", "rooms", "crm_1", "tasks", "3", "retry"], none)?.path, "/studio/v1/collab/rooms/crm_1/tasks/3/retry");
+  assert.equal(resolveStudioRoute("POST", ["collab", "rooms", "crm_1", "members", "retry"], none)?.path, "/studio/v1/collab/rooms/crm_1/members/retry");
+  for (const last of ["stream", "files"]) assert.equal(resolveStudioRoute("GET", ["collab", "rooms", "crm_1", last], none), null);
+  assert.equal(resolveStudioRoute("POST", ["collab", "rooms", "crm_1", "files"], none), null);
 });

@@ -1331,6 +1331,7 @@ type Store interface {
 	StudioFlows
 	ImageProject(context.Context, StudioOwner, ip.Command, time.Time) (ip.Result, error)
 	StudioRetention
+	CollabRooms
 	MetricsHistory
 	RequestLogs
 	UsageRecords

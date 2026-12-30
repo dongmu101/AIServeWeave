@@ -337,6 +337,53 @@ func (v *Verifier) storeFor(hash string, identity httpapi.Identity, epoch uint64
 	v.entries[hash] = entry{identity: identity, expiry: now.Add(ttl)}
 }
 
+// verificationWire is what a verified tenant may consume, as the control plane
+// answers it for a key, a session and a collaboration turn alike.
+//
+// verificationWire 是已校验的租户能消费的范围；控制面对 key、会话与协作回合都以它作答。
+type verificationWire struct {
+	ClaudePromptCacheTTL string             `json:"claude_prompt_cache_ttl"`
+	TenantID             string             `json:"tenant_id"`
+	KeyID                string             `json:"key_id"`
+	Limits               quota.Limits       `json:"limits"`
+	Models               modelaccess.Policy `json:"models"`
+	// Nodes is absent from a control plane that predates common/nodeaccess,
+	// which decodes as nothing excluded.
+	//
+	// 早于 common/nodeaccess 的控制面不带 Nodes，解码结果是什么都不排除。
+	Nodes    nodeaccess.Policy    `json:"nodes"`
+	Accounts accountaccess.Policy `json:"accounts"`
+	// BillingBlocked is absent unless the tenant is prepaid with an exhausted
+	// balance.
+	//
+	// BillingBlocked 仅在租户为 prepaid 且余额耗尽时出现。
+	BillingBlocked bool   `json:"billing_blocked"`
+	UserID         string `json:"user_id"`
+	Role           string `json:"role"`
+}
+
+func (w verificationWire) identity() (httpapi.Identity, error) {
+	if w.TenantID == "" {
+		// A verification with no tenant would attribute the request to nobody,
+		// and "nobody" is one join away from "everybody".
+		//
+		// 一条没有租户的校验结果会把请求归属给「没有人」，而「没有人」离「所有人」只差一次
+		// join。
+		return httpapi.Identity{}, errors.New("controlplaneclient: the control plane returned no tenant")
+	}
+	identity := httpapi.Identity{TenantID: w.TenantID, KeyID: w.KeyID, UserID: w.UserID, Role: w.Role, Limits: w.Limits, BillingBlocked: w.BillingBlocked, ClaudePromptCacheTTL: w.ClaudePromptCacheTTL}
+	if !w.Models.Unrestricted() {
+		identity.Models = &w.Models
+	}
+	if !w.Nodes.Unrestricted() {
+		identity.Nodes = &w.Nodes
+	}
+	if !w.Accounts.Unrestricted() {
+		identity.Accounts = &w.Accounts
+	}
+	return identity, nil
+}
+
 // ask performs one verification call against the control plane.
 //
 // ask 向控制面发起一次校验调用。
@@ -371,48 +418,11 @@ func (v *Verifier) askAt(ctx context.Context, path string, payload any, rejected
 
 	switch resp.StatusCode {
 	case http.StatusOK:
-		var decoded struct {
-			ClaudePromptCacheTTL string             `json:"claude_prompt_cache_ttl"`
-			TenantID             string             `json:"tenant_id"`
-			KeyID                string             `json:"key_id"`
-			Limits               quota.Limits       `json:"limits"`
-			Models               modelaccess.Policy `json:"models"`
-			// Nodes is absent from a control plane that predates
-			// common/nodeaccess, which decodes as nothing excluded.
-			//
-			// 早于 common/nodeaccess 的控制面不带 Nodes，解码结果是什么都不排除。
-			Nodes    nodeaccess.Policy    `json:"nodes"`
-			Accounts accountaccess.Policy `json:"accounts"`
-			// BillingBlocked is absent unless the tenant is prepaid with an
-			// exhausted balance.
-			//
-			// BillingBlocked 仅在租户为 prepaid 且余额耗尽时出现。
-			BillingBlocked bool   `json:"billing_blocked"`
-			UserID         string `json:"user_id"`
-			Role           string `json:"role"`
-		}
+		var decoded verificationWire
 		if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
 			return httpapi.Identity{}, fmt.Errorf("controlplaneclient: decoding the verification: %w", err)
 		}
-		if decoded.TenantID == "" {
-			// A verification with no tenant would attribute the request to
-			// nobody, and "nobody" is one join away from "everybody".
-			//
-			// 一条没有租户的校验结果会把请求归属给「没有人」，而「没有人」离「所有人」
-			// 只差一次 join。
-			return httpapi.Identity{}, errors.New("controlplaneclient: the control plane returned no tenant")
-		}
-		identity := httpapi.Identity{TenantID: decoded.TenantID, KeyID: decoded.KeyID, UserID: decoded.UserID, Role: decoded.Role, Limits: decoded.Limits, BillingBlocked: decoded.BillingBlocked, ClaudePromptCacheTTL: decoded.ClaudePromptCacheTTL}
-		if !decoded.Models.Unrestricted() {
-			identity.Models = &decoded.Models
-		}
-		if !decoded.Nodes.Unrestricted() {
-			identity.Nodes = &decoded.Nodes
-		}
-		if !decoded.Accounts.Unrestricted() {
-			identity.Accounts = &decoded.Accounts
-		}
-		return identity, nil
+		return decoded.identity()
 
 	case http.StatusNotFound:
 		return httpapi.Identity{}, rejected

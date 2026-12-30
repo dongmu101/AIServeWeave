@@ -378,6 +378,13 @@ enum Operation {
   OPERATION_IMAGE_GENERATE = 15;       // one generated image: ImageGenerateEvent meta first, then bounded byte chunks
   OPERATION_MESSAGES_COUNT_TOKENS = 16;
   OPERATION_IMAGE_STUDIO = 17; // ImageStudioRequest + raw body; ordered ImageGenerateEvent sequences
+  // One turn of a collaboration room's member, run by a CLI in its own
+  // sandboxed workspace. The stream is bound to its slot: losing it cancels
+  // the turn, and the Gateway never sends the same turn twice.
+  OPERATION_AGENT_RUN = 18;
+  OPERATION_AGENT_FILE_PUT = 19;         // AgentFileRef + raw body into the workspace inbox
+  OPERATION_AGENT_FILE_OPEN = 20;        // a file the member attached during its last turn
+  OPERATION_AGENT_WORKSPACE_DELETE = 21; // every workspace of one deleted room
 }
 
 // MessagesRequest preserves the native inference document, validated by the
@@ -1556,4 +1563,69 @@ message CLISessionLoad {
   uint32 reclaimable = 5;
   uint32 closing = 6;
   uint32 available = 7;
+}
+
+// AgentRunRequest is one turn of a room member. It names a room and a member,
+// never a path, a container or a volume: the Agent derives those itself.
+message AgentRunRequest {
+  string room_id = 1;
+  string member = 2;
+  string turn_id = 3;
+  string model = 4;
+  string system_prompt = 5;
+  string prompt = 6;
+  repeated string members = 7;          // every member's name, so the tools can check an address at once
+  repeated int32 tasks = 8;             // the numbers of the tasks on the board
+  string code = 9;                      // digest of the member's last stored code snapshot; the same code is not sent again
+}
+
+// AgentRunEvent is one OPERATION_AGENT_RUN stream event. usage is cumulative
+// and is metered by the Agent at its upstream, never reported by the sandbox;
+// the last one received is what the turn consumed, however the stream ends.
+// done is the last event of a turn that completed.
+message AgentRunEvent {
+  oneof event {
+    string text = 1;
+    AgentAction action = 2;
+    Usage usage = 3;
+    AgentRunDone done = 4;
+  }
+}
+
+message AgentRunDone {}
+
+// AgentAction is one thing the member asked for through its tools; see
+// common/collab.Action, whose fields these are.
+message AgentAction {
+  string type = 1;
+  string to = 2;
+  sint32 task = 3;
+  string title = 4;
+  string text = 5;
+  repeated sint32 depends_on = 6;
+  AgentFile file = 7;
+}
+
+// AgentFile describes a file; id is its name in the workspace outbox.
+message AgentFile {
+  string id = 1;
+  string name = 2;
+  string kind = 3;
+  int64 size = 4;
+  string sha256 = 5;
+}
+
+// AgentFileRef names one file of a member's workspace: a name under inbox/
+// for AGENT_FILE_PUT, an outbox id for AGENT_FILE_OPEN. size and sha256 are
+// checked by the Agent when it writes the file.
+message AgentFileRef {
+  string room_id = 1;
+  string member = 2;
+  string name = 3;
+  int64 size = 4;
+  string sha256 = 5;
+}
+
+message AgentWorkspaceRef {
+  string room_id = 1;
 }

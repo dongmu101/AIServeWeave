@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"AIServeWeave/common/collab"
 	"AIServeWeave/common/objectstore"
 )
 
@@ -27,6 +28,7 @@ const (
 	fileBizJob                = "job"
 	fileBizStudioRun          = "studio_run"
 	fileBizStudioConversation = "studio_conversation"
+	fileBizCollabRoom         = collab.FileBiz
 
 	fileKindUpload = "upload"
 	fileKindCopy   = "copy"

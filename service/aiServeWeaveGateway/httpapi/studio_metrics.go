@@ -43,6 +43,12 @@ const (
 	// MetricStudioMessagesTotal 按结束方式统计对话回复：complete、incomplete（客户端离开）
 	// 或 error。
 	MetricStudioMessagesTotal = "gateway_studio_messages_total"
+	// MetricStudioCollabTurnsTotal counts collaboration turns this replica
+	// claimed, by how it was done with them: succeeded, failed, canceled,
+	// interrupted, released (not started, queued again) or lost.
+	// MetricStudioCollabTurnsTotal 按处理结果统计本副本认领的协作回合：succeeded、failed、
+	// canceled、interrupted、released（未开始，重新排队）或 lost。
+	MetricStudioCollabTurnsTotal = "gateway_studio_collab_turns_total"
 )
 
 // Studio label keys and the values of LabelStudioWrite.
@@ -79,6 +85,10 @@ func studioDescriptions() metrics.Descriptions {
 		MetricStudioFlowPersistFailedTotal: {
 			Kind: metrics.KindCounter,
 			Help: "Studio flow run writes to the control plane that failed for good, by write.",
+		},
+		MetricStudioCollabTurnsTotal: {
+			Kind: metrics.KindCounter,
+			Help: "Collaboration turns this replica claimed, by how it was done with them.",
 		},
 		MetricStudioMessagesTotal: {
 			Kind: metrics.KindCounter,
@@ -119,6 +129,12 @@ func (r *recorder) StudioFlowStep(nodeType, status string) {
 // StudioFlowPersistFailed 记录一次最终失败的运行写入。
 func (r *recorder) StudioFlowPersistFailed(write string) {
 	r.sink.Counter(MetricStudioFlowPersistFailedTotal, map[string]string{LabelStudioWrite: write}).Add(1)
+}
+
+// StudioCollabTurn records this replica being done with one turn.
+// StudioCollabTurn 记录本副本处理完一个协作回合。
+func (r *recorder) StudioCollabTurn(status string) {
+	r.sink.Counter(MetricStudioCollabTurnsTotal, map[string]string{LabelStatus: status}).Add(1)
 }
 
 // StudioMessage records one conversation reply ending with status.

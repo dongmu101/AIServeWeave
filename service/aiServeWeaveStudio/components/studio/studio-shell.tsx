@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { AudioLinesIcon, ChevronsUpDownIcon, ImagePlusIcon, EllipsisIcon, ImageIcon, LogOutIcon, MenuIcon, PanelLeftIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon, VideoIcon, WorkflowIcon } from "lucide-react";
+import { AudioLinesIcon, ChevronsUpDownIcon, ImagePlusIcon, EllipsisIcon, ImageIcon, LogOutIcon, MenuIcon, PanelLeftIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon, UsersIcon, VideoIcon, WorkflowIcon } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
 
@@ -51,7 +51,7 @@ function isFlowEditorPath(pathname: string): boolean {
   return /^\/flows\/[^/]+\/?$/.test(pathname);
 }
 
-export function StudioShell({ user, conversations, children }: { user: ShellUser; conversations: ShellConversations; children: React.ReactNode }) {
+export function StudioShell({ user, conversations, collab, children }: { user: ShellUser; conversations: ShellConversations; collab: boolean; children: React.ReactNode }) {
   const pathname = usePathname();
   const isFlowEditor = isFlowEditorPath(pathname);
   const [drawerOpen, setDrawerOpen] = React.useState(false);
@@ -86,13 +86,13 @@ export function StudioShell({ user, conversations, children }: { user: ShellUser
 
   return (
     <div className="flex h-svh shrink-0 overflow-hidden">
-      <DesktopSidebar key={isFlowEditor ? pathname : "studio"} user={user} conversations={conversations} isFlowEditor={isFlowEditor} onSearch={openSearch} />
+      <DesktopSidebar key={isFlowEditor ? pathname : "studio"} user={user} conversations={conversations} collab={collab} isFlowEditor={isFlowEditor} onSearch={openSearch} />
 
       {drawerOpen ? (
         <div className="fixed inset-0 z-40 md:hidden">
           <button type="button" aria-label="关闭侧边栏" className="absolute inset-0 bg-black/40" onClick={() => setDrawerOpen(false)} />
           <aside className="absolute inset-y-0 left-0 flex w-72 flex-col border-r bg-sidebar text-sidebar-foreground shadow-xl">
-            <SidebarContent user={user} conversations={conversations} collapsed={false} onToggle={() => setDrawerOpen(false)} onSearch={openSearch} onNavigate={() => setDrawerOpen(false)} />
+            <SidebarContent user={user} conversations={conversations} collab={collab} collapsed={false} onToggle={() => setDrawerOpen(false)} onSearch={openSearch} onNavigate={() => setDrawerOpen(false)} />
           </aside>
         </div>
       ) : null}
@@ -112,7 +112,7 @@ export function StudioShell({ user, conversations, children }: { user: ShellUser
   );
 }
 
-function DesktopSidebar({ user, conversations, isFlowEditor, onSearch }: { user: ShellUser; conversations: ShellConversations; isFlowEditor: boolean; onSearch: () => void }) {
+function DesktopSidebar({ user, conversations, collab, isFlowEditor, onSearch }: { user: ShellUser; conversations: ShellConversations; collab: boolean; isFlowEditor: boolean; onSearch: () => void }) {
   const [stored, store] = useStoredValue(COLLAPSED_KEY);
   const [editorCollapsed, setEditorCollapsed] = React.useState(true);
   const collapsed = isFlowEditor ? editorCollapsed : stored === "1";
@@ -129,7 +129,7 @@ function DesktopSidebar({ user, conversations, isFlowEditor, onSearch }: { user:
         collapsed ? "w-14" : "w-64"
       )}
     >
-      <SidebarContent user={user} conversations={conversations} collapsed={collapsed} onToggle={toggleCollapsed} onSearch={onSearch} />
+      <SidebarContent user={user} conversations={conversations} collab={collab} collapsed={collapsed} onToggle={toggleCollapsed} onSearch={onSearch} />
     </aside>
   );
 }
@@ -137,6 +137,7 @@ function DesktopSidebar({ user, conversations, isFlowEditor, onSearch }: { user:
 function SidebarContent({
   user,
   conversations,
+  collab,
   collapsed,
   onToggle,
   onSearch,
@@ -144,6 +145,8 @@ function SidebarContent({
 }: {
   user: ShellUser;
   conversations: ShellConversations;
+  /** whether this deployment serves collaboration rooms / 本部署是否提供协作房间 */
+  collab: boolean;
   collapsed: boolean;
   onToggle: () => void;
   onSearch: () => void;
@@ -170,6 +173,7 @@ function SidebarContent({
       <nav className="grid gap-0.5 px-2" aria-label="主导航">
         <NavItem href="/" icon={<PlusIcon />} label="新建对话" collapsed={collapsed} onNavigate={onNavigate} prominent hint={inFlowEditor ? undefined : newShortcut} />
         <NavItem icon={<SearchIcon />} label="搜索" collapsed={collapsed} onClick={onSearch} hint={shortcut} />
+        {collab ? <NavItem href="/collab" icon={<UsersIcon />} label="协作" collapsed={collapsed} onNavigate={onNavigate} /> : null}
         <NavItem href="/flows" icon={<WorkflowIcon />} label="编排" collapsed={collapsed} onNavigate={onNavigate} />
         <NavItem href="/media/image" icon={<ImageIcon />} label="图像" collapsed={collapsed} onNavigate={onNavigate} nested />
         <NavItem href="/media/video" icon={<VideoIcon />} label="视频" collapsed={collapsed} onNavigate={onNavigate} nested />

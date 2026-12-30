@@ -193,25 +193,7 @@ func (r *NodeRuntime) Transcribe(ctx context.Context, req runtime.AudioTranscrip
 	if err != nil {
 		return runtime.AudioTranscriptionResponse{}, err
 	}
-	sendBody := func(send func([]byte) error) error {
-		limit := r.srv.cfg.MaxFrameBytes
-		buf := make([]byte, limit)
-		for {
-			n, readErr := audio.Read(buf)
-			if n > 0 {
-				if sendErr := send(buf[:n]); sendErr != nil {
-					return sendErr
-				}
-			}
-			if readErr == io.EOF {
-				return nil
-			}
-			if readErr != nil {
-				return readErr
-			}
-		}
-	}
-	out, err := r.single(ctx, tunnelv1.Operation_OPERATION_AUDIO_TRANSCRIBE, payload, sendBody)
+	out, err := r.single(ctx, tunnelv1.Operation_OPERATION_AUDIO_TRANSCRIBE, payload, r.streamBody(audio))
 	if err != nil {
 		return runtime.AudioTranscriptionResponse{}, err
 	}
@@ -317,7 +299,17 @@ func (r *NodeRuntime) OpenArtifact(ctx context.Context, ref runtime.ArtifactRef)
 	if err != nil {
 		return runtime.Artifact{}, err
 	}
-	resp, err := r.srv.Dispatch(ctx, r.request(tunnelv1.Operation_OPERATION_ARTIFACT_OPEN, payload, nil))
+	artifact, err := r.openBody(ctx, tunnelv1.Operation_OPERATION_ARTIFACT_OPEN, payload)
+	artifact.Ref = ref
+	return artifact, err
+}
+
+// openBody runs an operation whose response is ResponseHeaders followed by
+// raw bytes, and returns it unread.
+//
+// openBody 运行一个响应为 ResponseHeaders 加原始字节的操作，返回时尚未读取内容。
+func (r *NodeRuntime) openBody(ctx context.Context, op tunnelv1.Operation, payload []byte) (runtime.Artifact, error) {
+	resp, err := r.srv.Dispatch(ctx, r.request(op, payload, nil))
 	if err != nil {
 		return runtime.Artifact{}, err
 	}
@@ -338,7 +330,6 @@ func (r *NodeRuntime) OpenArtifact(ctx context.Context, ref runtime.ArtifactRef)
 		contentType = headers.GetContentType()
 	}
 	return runtime.Artifact{
-		Ref:         ref,
 		ContentType: contentType,
 		Size:        size,
 		Body:        &artifactBody{resp: resp, pending: first, done: err == io.EOF},
@@ -361,9 +352,24 @@ func (r *NodeRuntime) UploadInput(ctx context.Context, meta runtime.InputUploadM
 	if err != nil {
 		return runtime.InputUploadResult{}, err
 	}
-	sendBody := func(send func([]byte) error) error {
-		limit := r.srv.cfg.MaxFrameBytes
-		buf := make([]byte, limit)
+	out, err := r.single(ctx, tunnelv1.Operation_OPERATION_INPUT_UPLOAD, payload, r.streamBody(body))
+	if err != nil {
+		return runtime.InputUploadResult{}, err
+	}
+	return tunnelwire.UnmarshalInputUploadResult(out)
+}
+
+// -----------------------------------------------------------------------
+// Plumbing
+// -----------------------------------------------------------------------
+
+// streamBody sends body in frame-sized pieces as it is read, so a large file
+// is never held whole in this process.
+//
+// streamBody 随读随发，把 body 按帧大小分块发送，因此大文件从不被本进程完整持有。
+func (r *NodeRuntime) streamBody(body io.Reader) func(func([]byte) error) error {
+	return func(send func([]byte) error) error {
+		buf := make([]byte, r.srv.cfg.MaxFrameBytes)
 		for {
 			n, readErr := body.Read(buf)
 			if n > 0 {
@@ -379,16 +385,7 @@ func (r *NodeRuntime) UploadInput(ctx context.Context, meta runtime.InputUploadM
 			}
 		}
 	}
-	out, err := r.single(ctx, tunnelv1.Operation_OPERATION_INPUT_UPLOAD, payload, sendBody)
-	if err != nil {
-		return runtime.InputUploadResult{}, err
-	}
-	return tunnelwire.UnmarshalInputUploadResult(out)
 }
-
-// -----------------------------------------------------------------------
-// Plumbing
-// -----------------------------------------------------------------------
 
 func (r *NodeRuntime) request(op tunnelv1.Operation, payload []byte, body func(func([]byte) error) error) Request {
 	return Request{

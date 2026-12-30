@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"AIServeWeave/common/idgen"
@@ -60,7 +61,12 @@ type Runtime struct {
 	// variants 把基础名映射到其各档位变体，见 cliSpec.EffortVariants。
 	variants  map[string]map[string]string
 	upstreams map[string]string // immutable public ID → Claude Code upstream model
-	wg        sync.WaitGroup
+	// collabReady is whether the last probe found collaboration enabled and the
+	// image able to hold a workspace; busy holds the workspaces in use.
+	// collabReady 表示最近一次探测时协作已启用且镜像能承载工作区；busy 是使用中的工作区。
+	collabReady *atomic.Bool
+	busy        map[string]bool
+	wg          sync.WaitGroup
 }
 
 var _ runtime.InferenceRuntime = (*Runtime)(nil)
@@ -121,6 +127,7 @@ func newFactory(executable string, processor *attachments.Processor, updateImage
 			return nil, err
 		}
 		var upstreams map[string]string
+		collabReady := new(atomic.Bool)
 		if cfg.Kind == runtime.KindClaudeCodeAgent {
 			if deps.HTTPClient == nil {
 				return nil, &runtime.RuntimeError{Code: runtime.ErrorInvalidConfig, Kind: cfg.Kind, RuntimeID: cfg.ID, Message: "invalid Claude Code Agent models or HTTP client"}
@@ -138,7 +145,11 @@ func newFactory(executable string, processor *attachments.Processor, updateImage
 				local.WorkspaceTools = false
 				local.Discover = func(c *call) ([]string, error) { return discoverNativeAgent(c, ids) }
 			} else {
-				local.Discover = func(c *call) ([]string, error) { return discoverAgent(c, cfg.AgentImage, ids) }
+				local.Discover = func(c *call) ([]string, error) {
+					models, workspace, err := discoverAgent(c, cfg.AgentImage, ids)
+					collabReady.Store(err == nil && workspace && cfg.AgentCollab)
+					return models, err
+				}
 			}
 			spec = &local
 		}
@@ -146,7 +157,7 @@ func newFactory(executable string, processor *attachments.Processor, updateImage
 			cfg.MaxConcurrent = cliprocess.AccountConcurrency(cfg.MaxConcurrent)
 		}
 		root, cancel := context.WithCancel(context.Background())
-		r := &Runtime{provider: providerFor(cfg), spec: spec, attachments: processor, cfg: cfg, upstreams: upstreams, deps: deps, executable: executable, env: os.Environ(), root: root, cancel: cancel,
+		r := &Runtime{provider: providerFor(cfg), spec: spec, attachments: processor, cfg: cfg, upstreams: upstreams, collabReady: collabReady, deps: deps, executable: executable, env: os.Environ(), root: root, cancel: cancel,
 			limiter: runtime.NewLimiter(cfg.MaxConcurrent)}
 		// Any missing image is pulled; a custom one is the operator's to pin and update.
 		// 缺失的镜像都会拉取；自定义镜像由运维自行固定版本和更新。
@@ -287,6 +298,8 @@ func (r *Runtime) wrap(operation string, err error) error {
 		code = runtime.ErrorUnauthorized
 	case errors.Is(err, ErrProcess):
 		code = runtime.ErrorConnection
+	case errors.Is(err, errWorkspaceFull):
+		code = runtime.ErrorResponseTooLarge
 	case errors.Is(err, attachments.ErrBusy):
 		code = runtime.ErrorBackpressure
 	case errors.Is(err, attachments.ErrLimit):
@@ -507,6 +520,10 @@ func (r *Runtime) capabilities() runtime.CapabilitySet {
 		result[c] = runtime.CapabilityEvidence{Capability: c, Level: runtime.SupportUnsupported, Source: runtime.SourceRuntimeProfile, Detail: spec.Label + " CLI headless adapter"}
 	}
 	if spec.Kind == runtime.KindClaudeCodeAgent {
+		if r.collabReady.Load() {
+			const cap = runtime.CapabilityAgentRun
+			result[cap] = runtime.CapabilityEvidence{Capability: cap, Level: runtime.SupportSupported, Source: runtime.SourceRuntimeProfile, Detail: "Claude Code Agent with a persistent workspace"}
+		}
 		if r.cfg.SupportsSafeguards {
 			const cap = runtime.CapabilityMessagesSafeguards
 			result[cap] = runtime.CapabilityEvidence{Capability: cap, Level: runtime.SupportSupported, Source: runtime.SourceConfigOverride, Detail: "Configured upstream supports Messages safeguards"}
@@ -688,12 +705,18 @@ func (r *Runtime) chatStream(parent context.Context, req runtime.ChatRequest, li
 }
 
 func startCLIStream[T any](r *Runtime, parent context.Context, operation, model string, run func(context.Context, func(), *chatStream[T]) error) (runtime.Stream[T], error) {
+	return startCLIStreamFor(r, parent, operation, model, r.cfg.RequestTimeout, r.cfg.StreamIdleTimeout, run)
+}
+
+// startCLIStreamFor is startCLIStream with its own deadlines; zero means none.
+// startCLIStreamFor 是带有自己期限的 startCLIStream；零表示没有期限。
+func startCLIStreamFor[T any](r *Runtime, parent context.Context, operation, model string, timeout, idle time.Duration, run func(context.Context, func(), *chatStream[T]) error) (runtime.Stream[T], error) {
 	release, err := r.limiter.Acquire()
 	if err != nil {
 		return nil, err
 	}
 	parent, cancel := context.WithCancelCause(parent)
-	ctx, finish, touch, err := r.operation(parent, r.cfg.RequestTimeout, r.cfg.StreamIdleTimeout)
+	ctx, finish, touch, err := r.operation(parent, timeout, idle)
 	if err != nil {
 		release()
 		cancel(err)

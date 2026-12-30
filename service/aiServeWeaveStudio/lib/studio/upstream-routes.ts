@@ -31,6 +31,10 @@ interface Route {
  * FLOW_BODY_BYTES 容得下 common/flowdef 上限 1 MiB 的定义加名称。 */
 export const FLOW_BODY_BYTES = (1 << 20) + 64 * 1024;
 
+/** COLLAB_BODY_BYTES fits a room's goal and eight members' role descriptions.
+ * COLLAB_BODY_BYTES 容得下房间目标与八名成员的角色说明。 */
+export const COLLAB_BODY_BYTES = 256 * 1024;
+
 const ROUTES: Route[] = [
   { method: "GET", pattern: ["image-projects"], query: [] },
   { method: "POST", pattern: ["image-projects"], query: [], maxBody: FLOW_BODY_BYTES },
@@ -63,6 +67,21 @@ const ROUTES: Route[] = [
   { method: "GET", pattern: ["generations"], query: ["kind", "cursor", "limit"] },
   { method: "GET", pattern: ["runs", ":id"], query: [] },
   { method: "POST", pattern: ["runs", ":id", "cancel"], query: [] },
+  // A room's event stream and its files are not here: they have their own
+  // streaming routes (app/api/studio/collab/rooms/[id]).
+  // 房间的事件流与文件不在这里：它们有自己的流式路由（app/api/studio/collab/rooms/[id]）。
+  { method: "GET", pattern: ["collab", "models"], query: [] },
+  { method: "GET", pattern: ["collab", "rooms"], query: [] },
+  { method: "POST", pattern: ["collab", "rooms"], query: [], maxBody: COLLAB_BODY_BYTES },
+  { method: "GET", pattern: ["collab", "rooms", ":id"], query: [] },
+  { method: "DELETE", pattern: ["collab", "rooms", ":id"], query: [] },
+  { method: "GET", pattern: ["collab", "rooms", ":id", "events"], query: ["before"] },
+  { method: "POST", pattern: ["collab", "rooms", ":id", "messages"], query: [] },
+  { method: "POST", pattern: ["collab", "rooms", ":id", "tasks"], query: [] },
+  { method: "POST", pattern: ["collab", "rooms", ":id", "tasks", ":id", "retry"], query: [] },
+  { method: "POST", pattern: ["collab", "rooms", ":id", "members", "retry"], query: [] },
+  { method: "POST", pattern: ["collab", "rooms", ":id", "pause"], query: [] },
+  { method: "POST", pattern: ["collab", "rooms", ":id", "resume"], query: [] },
 ];
 
 const SEGMENT = /^[A-Za-z0-9_-]{1,128}$/;

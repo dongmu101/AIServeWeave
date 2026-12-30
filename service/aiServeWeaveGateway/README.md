@@ -173,3 +173,7 @@ Gateway 将 Messages 流转换为 OpenAI Chat、Responses 和 Gemini 时，按�
 ## OpenAI 图片
 
 沿用图像调度和产物存储，按实际后端发布高级编辑选项和上游计费提示。OpenAI 生图派发失败不再换节点重放。[OpenAI 图片配置与验收](../../docs/studio-openai-images.md)。
+
+## 多 Agent 协作
+
+以 `-studio -studio-collab` 启动后，Studio 用户可建立[协作房间](../../docs/agent-collaboration.md)。各副本共同认领并执行回合，须使用同一控制面。传文件需要对象存储。

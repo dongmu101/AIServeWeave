@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"AIServeWeave/common/collab"
 	"AIServeWeave/common/flowdef"
 	"AIServeWeave/service/aiServeWeaveGateway/httpapi"
 )
@@ -263,7 +264,7 @@ func (c *StudioClient) call(ctx context.Context, method, path string, body, out 
 
 	switch resp.StatusCode {
 	case http.StatusOK, http.StatusCreated, http.StatusNoContent:
-		if out == nil {
+		if out == nil || resp.StatusCode == http.StatusNoContent {
 			return nil
 		}
 		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
@@ -286,6 +287,12 @@ func (c *StudioClient) call(ctx context.Context, method, path string, body, out 
 			return httpapi.ErrStudioFlowChanged
 		case "studio_run_finished":
 			return httpapi.ErrStudioRunFinished
+		case "collab_stale":
+			return collab.ErrStale
+		case "collab_state":
+			return collab.ErrState
+		case "collab_turn_lost":
+			return collab.ErrTurnLost
 		}
 		return httpapi.ErrStudioConflict
 	case http.StatusTooManyRequests:

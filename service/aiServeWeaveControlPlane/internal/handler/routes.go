@@ -658,6 +658,16 @@ func RegisterHandlers(server *rest.Server, ctx *svc.ServiceContext) {
 		// Studio flows and their runs, written by the Gateway the same way.
 		// Studio 编排及其运行，同样由 Gateway 写入。
 		studioRoute(ctx, http.MethodPost, "/internal/v1/studio/image-projects", imageProject),
+		studioRoute(ctx, http.MethodPost, "/internal/v1/studio/collab/rooms", createCollabRoom),
+		studioRoute(ctx, http.MethodGet, "/internal/v1/studio/collab/rooms", listCollabRooms),
+		studioRoute(ctx, http.MethodGet, "/internal/v1/studio/collab/rooms/:id", getCollabRoom),
+		studioRoute(ctx, http.MethodDelete, "/internal/v1/studio/collab/rooms/:id", deleteCollabRoom),
+		studioRoute(ctx, http.MethodGet, "/internal/v1/studio/collab/rooms/:id/events", listCollabEvents),
+		studioRoute(ctx, http.MethodPost, "/internal/v1/studio/collab/rooms/:id/commands", commandCollabRoom),
+		studioRoute(ctx, http.MethodPost, "/internal/v1/studio/collab/rooms/:id/turns/:turn/:action", updateCollabTurn),
+		studioRoute(ctx, http.MethodPost, "/internal/v1/studio/collab/claim", claimCollabTurn),
+		studioRoute(ctx, http.MethodGet, "/internal/v1/studio/collab/deleted", listDeletedCollabRooms),
+		studioRoute(ctx, http.MethodPost, "/internal/v1/studio/collab/deleted/:id", purgeCollabRoom),
 		studioRoute(ctx, http.MethodPost, "/internal/v1/studio/flows", createStudioFlow),
 		studioRoute(ctx, http.MethodGet, "/internal/v1/studio/flows", listStudioFlows),
 		studioRoute(ctx, http.MethodGet, "/internal/v1/studio/flows/:id", getStudioFlow),

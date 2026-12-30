@@ -19,6 +19,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Added
 
+- 多 Agent 协作（协作房间），默认关闭：Studio 用户为 2–8 名成员分配角色和模型，成员由平台节点上 Docker 模式的 Claude Code 扮演，共用任务板，互发消息、传文件与代码并交接任务。新增 Gateway 参数 `-studio-collab` 与 `/studio/v1/collab/*` 接口，Agent 配置 `agent_collab`、`agent_max_workspaces`、`agent_workspace_mb`，控制面配置 `StudioCollabRetention`（默认 `720h`）。**数据库 schema 变更**：迁移 `studio/0014`–`0018`（MySQL 与 PostgreSQL，只新增表），`sql/init.sql` 已重新生成。**隧道协议变更**：新增操作 18–21，只发给上报 `agent_run` 的运行时。需要重新构建 Claude Code Agent 镜像（新增 `/workspace`）。依次升级控制面、Gateway、Agent 与镜像、Studio，最后打开开关。见[多 Agent 协作](docs/agent-collaboration.md)。
+
 - `kind: openai` 运行时支持 `gpt-image-2.5-flare`、`gpt-image-2.5-sunburst`（含 `-2026-09-08` 快照）、`gpt-image-2.6-flare` 与 `gpt-image-2.6-sunburst`，可用自定义尺寸、2K 与透明背景。**行为变化**：未设置 `models` 的运行时升级后会自动上报账号可见的这些型号。Gateway 与 Agent 都需升级。见 [Studio 使用 OpenAI 图片 API](docs/studio-openai-images.md)。
 
 - Docker 模式 Claude Code Agent 在本地缺少 `agent_image` 时自动拉取。默认的 `aisw-claude-code:local` 从 Docker Hub 拉取 `dongmu101/aisw-claude-code:latest` 并打标签，之后照常每日更新；自定义镜像按原名拉取。新部署无需手动构建或拉取镜像，需要 Agent 主机能访问镜像仓库。只需升级 Agent。见 [Docker 模式](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#docker-模式默认)。

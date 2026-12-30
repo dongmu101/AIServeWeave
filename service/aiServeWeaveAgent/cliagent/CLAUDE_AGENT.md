@@ -269,6 +269,21 @@ runtimes:
 - 每个运行时默认 **8 个并发请求**，所有接口共享，另受整机准入与资源限制。每次请求默认 5 分钟，空闲 60 秒。主会话回合数可设 1–64。使用子代理的长任务更容易用满 5 分钟。容器模式沿用[其他 CLI 的文本和采样限制](README.md)，`max_tokens` 仅作提示。直连模式会把输出上限交给上游。
 - 成功请求汇总多次上游 Messages 响应的用量，包含上游报告的缓存明细。失败或取消前的请求仍可能产生上游费用。请为本运行时单独设定供应商预算。
 
+## 协作房间成员
+
+Docker 模式可承载[协作房间](../../../docs/agent-collaboration.md)的成员，默认关闭。在运行时条目中设置 `agent_collab: true`，并使用含 `/workspace` 目录的镜像。`agent_max_workspaces`、`agent_workspace_mb` 限制工作区的数量和大小，见[配置表](../../../docs/agent-collaboration.md#配置)。
+
+与上文普通请求的区别：
+
+- 工作区跨回合保留。每个成员使用一个 Docker 卷，挂在 `/workspace`：`repo/` 为代码，`inbox/` 为收到的文件。镜像 `project/` 目录不会复制进去，用户级技能、Hooks 和预置 Memory 照常可用。
+- 启用一个容器内的 stdio MCP 服务，提供 `send`、`add_task`、`take`、`handoff`、`done`、`drop`、`attach`、`ask_human`。仍不接入外部 MCP。
+- 单回合最长 30 分钟，主会话至多 200 次模型调用，不受 `agent_max_turns` 和普通请求 5 分钟期限约束。与其他请求共用并发名额。
+- 容器与卷带标签 `ai.aiserveweave.collab`，Agent 只删除带该标签且房间已删除的卷。离线期间错过的清理会在重新连接后补上，已删除的房间最多等待节点 30 天，之后需手动清理：
+
+  ```bash
+  docker volume ls --filter label=ai.aiserveweave.collab
+  ```
+
 ## 验证
 
 安装本机 Claude Code CLI 后，可用模拟 HTTPS 上游验证宿主机模式的探测、模型上报、流式回复、附件、工具和取消。测试不读取真实 DeepSeek 凭据。

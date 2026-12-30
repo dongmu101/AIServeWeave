@@ -1,0 +1,23 @@
+CREATE TABLE IF NOT EXISTS collab_rooms (
+ id VARCHAR(40) NOT NULL COMMENT '协作房间标识',
+ tenant_id VARCHAR(40) NOT NULL COMMENT '所属租户标识',
+ user_id VARCHAR(40) NOT NULL COMMENT '创建房间的用户标识',
+ name VARCHAR(200) NOT NULL COMMENT '房间名称',
+ goal TEXT NOT NULL COMMENT '用户给出的目标',
+ status VARCHAR(16) NOT NULL COMMENT '房间状态：active、waiting、paused、done、deleted',
+ reason VARCHAR(32) NOT NULL DEFAULT '' COMMENT '等待或暂停的原因代码',
+ token_limit BIGINT NOT NULL COMMENT '房间的 Token 用量上限',
+ tokens_used BIGINT NOT NULL DEFAULT 0 COMMENT '房间已用的 Token 数',
+ silent_turns BIGINT NOT NULL DEFAULT 0 COMMENT '用户上次发言以来结束的回合数',
+ reviewer VARCHAR(128) COLLATE utf8mb4_bin NOT NULL DEFAULT '' COMMENT '负责复核的成员名，未指定时为空',
+ reviewed BOOLEAN NOT NULL DEFAULT FALSE COMMENT '全部任务是否已经复核',
+ last_done_by VARCHAR(128) COLLATE utf8mb4_bin NOT NULL DEFAULT '' COMMENT '最后完成任务的成员名',
+ placements MEDIUMTEXT NULL COMMENT '曾创建过工作区的节点与运行时 JSON，删除房间后据此清理',
+ seq BIGINT NOT NULL COMMENT '最后一个事件的编号',
+ version BIGINT NOT NULL COMMENT '房间版本号，内容变化时递增',
+ created_at DATETIME(6) NOT NULL COMMENT '创建时间',
+ updated_at DATETIME(6) NOT NULL COMMENT '最后更新时间',
+ PRIMARY KEY (id),
+ INDEX idx_collab_rooms_owner (tenant_id, user_id, updated_at),
+ INDEX idx_collab_rooms_status (status, updated_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='协作房间';

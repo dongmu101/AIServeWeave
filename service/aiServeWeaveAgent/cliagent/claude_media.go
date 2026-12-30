@@ -18,6 +18,9 @@ type agentInput struct {
 	prompt string
 	images []attachments.Part
 	live   bool
+	// room is set for a turn of a collaboration room, see collab.go.
+	// room 用于协作房间的回合，见 collab.go。
+	room *roomTurn
 }
 
 func inlineSource(raw string) (*attachments.Source, error) {

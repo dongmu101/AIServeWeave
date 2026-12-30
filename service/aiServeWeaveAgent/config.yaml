@@ -77,6 +77,10 @@ runtimes:
   #       - 7x-ops-Fast
   #   # agent_image: aisw-claude-code:local  # 仅 Docker 模式，缺失时自动拉取
   #   agent_max_turns: 12
+  #   # 允许本节点承载协作房间的成员，仅 Docker 模式，默认关闭。每个成员占用一个 Docker 卷。
+  #   agent_collab: false
+  #   agent_max_workspaces: 20             # 本节点最多保留的工作区数量
+  #   agent_workspace_mb: 2048             # 单个工作区的大小上限
 
   # 托管 API 与 claude_code_agent 只读取本条目的 api_key，含密钥的配置和备份权限设为 0600。模型列表按需指定。
   # - id: team-api

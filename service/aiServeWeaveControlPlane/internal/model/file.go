@@ -1,6 +1,10 @@
 package model
 
-import "time"
+import (
+	"time"
+
+	"AIServeWeave/common/collab"
+)
 
 // File storage locations: the deployment's own object storage or the
 // tenant's.
@@ -29,6 +33,7 @@ const (
 	FileBizImageProject       = "studio_image_project"
 	FileBizStudioRun          = "studio_run"
 	FileBizStudioConversation = "studio_conversation"
+	FileBizCollabRoom         = collab.FileBiz
 )
 
 // File is one object the platform wrote to object storage. ID is the file's

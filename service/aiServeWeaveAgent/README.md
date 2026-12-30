@@ -150,3 +150,7 @@ curl -fsSL --proto '=https' https://www.open7x.com/agent/uninstall.sh | sudo bas
 ## OpenAI 图片
 
 本机 `kind: openai` 复用已有 Key，支持图像模型发现、文生图、参考图和局部重绘。[OpenAI 图片配置与验收](../../docs/studio-openai-images.md)。
+
+## 多 Agent 协作
+
+Docker 模式的 Claude Code Agent 可承载 Studio [协作房间](../../docs/agent-collaboration.md)的成员，默认关闭。配置和工作区说明见 [Claude Code Agent](cliagent/CLAUDE_AGENT.md#协作房间成员)。

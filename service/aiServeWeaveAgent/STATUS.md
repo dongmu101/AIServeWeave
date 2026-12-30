@@ -1,5 +1,9 @@
 # 7x-agent
 
+## 多 Agent 协作（2026-12-29，代码已交付，未部署，真实上游待验收）
+
+Docker 模式的 `claude_code_agent` 可承载[协作房间成员](cliagent/CLAUDE_AGENT.md#协作房间成员)：每名成员一个持久 Docker 卷、容器内 MCP 工具、代码快照与 git bundle 传递。实现在 `cliagent/collab.go`、`collab.cjs`、`collab_mcp.cjs`。`agent_collab` 默认关闭，镜像缺少 `/workspace` 时不上报 `agent_run`。本地设置页没有这三个配置项，保存时保留原值。工作区大小靠定期检查，不是磁盘配额。宿主机模式、订阅账号和 Codex 不支持。[验收状态](../../docs/agent-collaboration.md#验收状态)。
+
 ## 慢链路大请求断线（2026-12-28）
 
 隧道 [连接窗口](tunnel/README.md#http2-流控窗口) 改为 2 MiB，慢链路传输大请求时不再被 Gateway 的 keepalive 误判断开。临时测试用限速代理复现旧窗口断开，新窗口下传输完成、槽可复用，停住的链路仍会断开。未部署，尚未在真实跨境链路验收。

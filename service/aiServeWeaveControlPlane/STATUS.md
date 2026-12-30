@@ -1,3 +1,14 @@
+## 多 Agent 协作（2026-12-29，代码已交付，未部署，真实上游待验收）
+
+迁移 `studio/0014`–`0018` 在 MySQL 与 PostgreSQL 上新增 `collab_rooms`、`collab_members`、`collab_tasks`、`collab_events`、`collab_turns`，`sql/init.sql` 已同步。只新增表。
+
+- 内部接口位于 `/internal/v1/studio/collab/*`，沿用 Studio 的共享密钥。每次改动在房间行锁下装载、套用 `common/collab` 规则、写回。
+- 回合认领使用条件更新和租约，结果按回合 ID 幂等提交。
+- 每用户至多 100 个房间。运行中的回合约束为每用户 8 个、每租户 20 个，并发认领时可能短暂超出。
+- `StudioCollabRetention`（默认 30 天）按闲置时间整间清理。已删除的房间保留到各节点清除工作区，最多 30 天。
+
+使用与升级见[多 Agent 协作](../../docs/agent-collaboration.md)，[验收状态](../../docs/agent-collaboration.md#验收状态)。
+
 ## Claude 5.6 价目表（2026-12-25）
 
 [内置快照](../../docs/billing-token-pricing.md#价目表与审核)新增 `claude-opus-5-6`、`claude-sonnet-5-6`。解析测试通过，两个模型的单价分别与对应 5.5 条目一致。未变更线上价目表或别名。

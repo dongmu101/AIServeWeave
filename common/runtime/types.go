@@ -227,6 +227,16 @@ type Config struct {
 	AgentMode          string
 	AgentImage         string
 	AgentMaxTurns      int
+	// AgentCollab lets a Docker claude_code_agent run turns of collaboration
+	// rooms (AgentRunner), each member in a Docker volume of its own.
+	// AgentMaxWorkspaces bounds how many volumes the node keeps and
+	// AgentWorkspaceMB the size of each. Off by default.
+	// AgentCollab 允许 Docker 模式的 claude_code_agent 运行协作房间的回合（AgentRunner），
+	// 每个成员使用自己的 Docker 卷。AgentMaxWorkspaces 限制节点保留的卷数，AgentWorkspaceMB
+	// 限制每个卷的大小。默认关闭。
+	AgentCollab        bool
+	AgentMaxWorkspaces int
+	AgentWorkspaceMB   int
 	// ModelAliases maps upstream IDs to the exact IDs advertised by this local Agent.
 	ModelAliases map[string][]string
 	// ReasoningParser names a fallback that splits reasoning out of the

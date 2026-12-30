@@ -544,6 +544,7 @@ runtimes:
 - `kind` 只能是已注册值之一：本地服务（vllm、sglang、trtllm、tokenspeed、ollama、comfyui、claude_vscode）、本地 CLI（codex、claude、claude_code_agent、grok、opencode、cursor、codebuddy、qoder、pi、antigravity、gemini-cli）或托管供应商（openai、gemini、deepseek、kimi、qwen、zhipu、minimax、openai_compatible、anthropic、anthropic_compatible）。
 - HTTP 后端的 `base_url` 只允许 `http` 或 `https`，拒绝 URL userinfo、query 和 fragment。[Claude Code Agent](../../service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md) 使用本地声明的 HTTPS 端点、Key 和模型。其余本地 CLI 种类的 `base_url`、API Key、Headers 和 TLS 均必须为空，默认探测期限为 60 秒；实现分别位于 `service/aiServeWeaveAgent/codexcli`、`service/aiServeWeaveAgent/claudecode`、`service/aiServeWeaveAgent/cliagent` 和 `service/aiServeWeaveAgent/geminicli`，不会链入 Gateway。托管供应商（`Kind.IsHosted`）的 `base_url` 留空时取 `DefaultBaseURL`（两种 compatible 必填），默认探测期限为 10 秒；实现位于 `runtime/hosted` 与 `runtime/anthropic`，只由 Agent 注册，且 ID 必须在 Agent 本地声明、下发配置的 `base_url` 必须与本地声明一致（Agent 始终使用本地的端点、Key、Headers 与 TLS），否则拒绝创建。
 - `claude_code_agent` 的 `agent_mode` 默认为 `docker`，`native` 直接启动宿主机 CLI 并禁用本机工具。模式只取 Agent 本地声明。默认并发 8，Chat、调用方工具和原生 Messages 共用名额。本机 [`model_aliases`](../../service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#模型别名) 可为每个上游指定一个字符串或一组公开 ID。Go 字段 `Config.ModelAliases` 使用 `map[string][]string`。未映射项仍追加 `-agent`，展开后最多 256 个公开 ID。
+- `claude_code_agent` 的 `agent_collab`（默认 `false`，仅 Docker 模式）、`agent_max_workspaces`（默认 20，1–1000）与 `agent_workspace_mb`（默认 2048，64–1048576）控制[协作房间](#协作回合契约)，只取 Agent 本地声明。
 - [`claude_vscode`](../../service/aiServeWeaveAgent/README.md#claude-code-官方-vs-code-扩展) 仅限本机声明。默认地址 `http://127.0.0.1:18081`，并发默认 2，允许 1 或 2。必须提供本机池密钥和一个模型 ID。目录探测失败或模型不匹配时不发布。
 - `models` 对 `claude_code_agent` 也必填，托管供应商可选。每项非空、不超过 256 字节且不重复。托管供应商可以使用显式声明的模型目录兼容不提供列表路由的端点。
 - 路径前缀允许存在，但 URL 拼接必须保留前缀，不能用字符串直接相加。
@@ -1388,3 +1389,13 @@ go test -race ./common/runtime/...
 - `CapabilityImageGeneration`（`image_generation`）为它门禁。图像模型必须把各项聊天能力**显式**标为 `unsupported`，对话模型也必须把 `image_generation` 显式标为 `unsupported`。原因是 `Intersect` 会用运行时级别的能力补齐模型没提到的项，只省略不写，就会让图像模型继承运行时级别的聊天能力。
 - `CapabilityImageEdit`（`image_edit`）标记接受参考图的图像模型，总是与 `image_generation` 一起发布；对话模型同样须显式标为 `unsupported`。Gateway 只把带参考图的请求派给带它的模型，不带它的后端收到参考图时应拒绝而不是忽略。
 - Agent 的 `codexcli` 发布 `codex-image`（带 `image_edit`，参考图作为 `localImage` 输入，尺寸作为提示词提示）；`geminicli` 通过 Gemini CLI 官方 Nano Banana 扩展发布 `gemini-image`，后者只实现 `ImageRuntime`，不实现聊天接口，尺寸同样只作提示，不发布 `image_edit`。见 [Codex 包说明](../../service/aiServeWeaveAgent/codexcli/README.md#图像生成) 与 [Gemini CLI 包说明](../../service/aiServeWeaveAgent/geminicli/README.md)。
+
+## 协作回合契约
+
+`agentrun.go` 定义可选接口 `AgentRunner`，由 `CapabilityAgentRun`（`agent_run`）门禁，目前只有 Docker 模式的 `claude_code_agent` 实现。它在跨回合保留的工作区中运行[协作房间](../../docs/agent-collaboration.md)成员的一个回合，不复用 ComfyUI 的 `WorkflowRuntime`。
+
+- `RunAgent` 返回流之前完成一切可能拒绝回合的检查。此前返回的 `ErrorBackpressure` 表示必然什么都没有运行，可以安全重试；返回流之后不得自动重跑。
+- `AgentEvent` 每次恰好设置一个字段。`Usage` 为累计值，以最后一次为准，失败的回合同样有效。没有 `Done` 就结束的流表示回合没有完成。
+- 同一成员的两个回合从不重叠，后一个以 `ErrorBackpressure` 被拒绝。
+- `PutAgentFile`、`OpenAgentFile` 只接受文件名，`DeleteAgentWorkspaces` 只接受房间 ID。工作区位置由 `RoomID` 与 `Member` 推导。
+- 动作类型与校验由 `common/collab.Action` 定义，Agent 与控制面都会调用。

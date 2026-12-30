@@ -1,5 +1,17 @@
 # aiserveweave-gateway
 
+## 多 Agent 协作（2026-12-29，代码已交付，未部署，真实上游待验收）
+
+`-studio-collab`（默认关闭，须同时开启 `-studio`）提供 `/studio/v1/collab/*`，见 [OpenAPI](openapi.yaml) 与[使用说明](../../docs/agent-collaboration.md)。
+
+- **调度**（`httpapi/collabrunner.go`）：任一副本可认领其节点可达的回合。租约 60 秒，每 10 秒续租。已开始的回合中断后不重跑，未开始的交回重排。每副本至多 16 个并发回合。模型与节点权限、租户并发、计费走现有路径，用量端点为 `studio_collab`。
+- **接口**（`httpapi/studio_collab.go`）：观察流不计入租户并发，每用户每副本至多 20 条，10 分钟后由页面重连。实时文本只在运行该回合的副本上可见，其余内容任何副本都有。
+- **文件**：`biz_type=collab_room`，部署存储按 `-studio-artifact-retention` 清理。需要对象存储。
+- **清理**：每分钟清除已删除房间在可达节点上的工作区。
+- **指标**：`gateway_studio_collab_turns_total{status}`。
+
+[验收状态](../../docs/agent-collaboration.md#验收状态)。
+
 ## Claude Code VS Code 回流保护（2026-12-28）
 
 [回流保护](README.md#claude-code-vs-code-验证) 已覆盖模型列表、路由候选和离线等待。使用本机 mTLS 隧道与官方扩展的离线回显，验证了两个入口的 JSON、SSE 和带回流头的请求。尚未部署或验证线上反向代理。

@@ -58,6 +58,11 @@ type Config struct {
 	//
 	// StudioFlows 持久化 Studio 编排及其运行。为 nil 时不挂载编排与运行端点。
 	StudioFlows StudioFlowStore
+	// StudioCollab keeps collaboration rooms. nil leaves their endpoints
+	// unmounted and claims none of their turns.
+	//
+	// StudioCollab 保存协作房间。为 nil 时不挂载其端点，也不认领其回合。
+	StudioCollab StudioCollabStore
 	// StudioReplicaID names this replica when it holds a flow run, the
 	// same identity it announces to Agents; a per-process suffix is added.
 	//
@@ -755,7 +760,7 @@ func New(sched *scheduler.Scheduler, cfg Config) *Server {
 	// 租户，每条路由都受配额约束。
 	front := withAPIPathAliases(h.observe(withLogging(logger, auth.middleware(h.requestLogMiddleware(h.rateLimit(mux))))))
 	if cfg.StudioSessions != nil {
-		front = withStudio(front, h.studioHandler(cfg.StudioSessions, cfg.StudioStore, cfg.StudioFlows, cfg.StudioReplicaID, logger))
+		front = withStudio(front, h.studioHandler(cfg.StudioSessions, cfg.StudioStore, cfg.StudioFlows, cfg.StudioCollab, cfg.StudioReplicaID, logger))
 	}
 	return &Server{
 		Handler:           withWriteDeadline(writeStallTimeout, withVSCodeHop(front)),
@@ -844,6 +849,11 @@ func (s *Server) Close() {
 	if s.handlers.studioRunner != nil {
 		s.handlers.studioRunner.close()
 	}
+	// Collaboration turns likewise, but each says how it ended first.
+	// 协作回合同样如此，但每个回合会先说明自己如何结束。
+	if s.handlers.collabRunner != nil {
+		s.handlers.collabRunner.close()
+	}
 	// The queue goes first: its in-flight submits finish while the tunnels,
 	// the persister and the syncer they hand their jobs to are still up, and
 	// tasks it holds go back to the queue for another replica.
@@ -915,7 +925,10 @@ type handlers struct {
 	nativeLabels nativeSessionLabels
 	// studioRunner executes Studio flow runs; nil when flows are not mounted.
 	// studioRunner 执行 Studio 编排运行；未挂载编排时为 nil。
-	studioRunner     *studioRunner
+	studioRunner *studioRunner
+	// collabRunner runs collaboration turns; nil when rooms are not served.
+	// collabRunner 运行协作回合；不提供房间时为 nil。
+	collabRunner     *collabRunner
 	queue            *jobqueue.Queue
 	messagesSessions messagesession.Store
 	sched            *scheduler.Scheduler

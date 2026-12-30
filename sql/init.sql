@@ -1845,6 +1845,115 @@ CREATE TABLE IF NOT EXISTS studio_image_projects (
  INDEX idx_image_projects_owner (tenant_id, user_id, updated_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='图片工程版本';
 
+-- studio/mysql/0014_create_collab_rooms.sql
+CREATE TABLE IF NOT EXISTS collab_rooms (
+ id VARCHAR(40) NOT NULL COMMENT '协作房间标识',
+ tenant_id VARCHAR(40) NOT NULL COMMENT '所属租户标识',
+ user_id VARCHAR(40) NOT NULL COMMENT '创建房间的用户标识',
+ name VARCHAR(200) NOT NULL COMMENT '房间名称',
+ goal TEXT NOT NULL COMMENT '用户给出的目标',
+ status VARCHAR(16) NOT NULL COMMENT '房间状态：active、waiting、paused、done、deleted',
+ reason VARCHAR(32) NOT NULL DEFAULT '' COMMENT '等待或暂停的原因代码',
+ token_limit BIGINT NOT NULL COMMENT '房间的 Token 用量上限',
+ tokens_used BIGINT NOT NULL DEFAULT 0 COMMENT '房间已用的 Token 数',
+ silent_turns BIGINT NOT NULL DEFAULT 0 COMMENT '用户上次发言以来结束的回合数',
+ reviewer VARCHAR(128) COLLATE utf8mb4_bin NOT NULL DEFAULT '' COMMENT '负责复核的成员名，未指定时为空',
+ reviewed BOOLEAN NOT NULL DEFAULT FALSE COMMENT '全部任务是否已经复核',
+ last_done_by VARCHAR(128) COLLATE utf8mb4_bin NOT NULL DEFAULT '' COMMENT '最后完成任务的成员名',
+ placements MEDIUMTEXT NULL COMMENT '曾创建过工作区的节点与运行时 JSON，删除房间后据此清理',
+ seq BIGINT NOT NULL COMMENT '最后一个事件的编号',
+ version BIGINT NOT NULL COMMENT '房间版本号，内容变化时递增',
+ created_at DATETIME(6) NOT NULL COMMENT '创建时间',
+ updated_at DATETIME(6) NOT NULL COMMENT '最后更新时间',
+ PRIMARY KEY (id),
+ INDEX idx_collab_rooms_owner (tenant_id, user_id, updated_at),
+ INDEX idx_collab_rooms_status (status, updated_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='协作房间';
+
+-- studio/mysql/0015_create_collab_members.sql
+CREATE TABLE IF NOT EXISTS collab_members (
+ room_id VARCHAR(40) NOT NULL COMMENT '所属协作房间标识',
+ name VARCHAR(128) COLLATE utf8mb4_bin NOT NULL COMMENT '成员名，房间内唯一',
+ ordinal BIGINT NOT NULL COMMENT '成员顺序，从 0 开始',
+ role TEXT NOT NULL COMMENT '用户给出的角色说明',
+ model VARCHAR(256) NOT NULL COMMENT '成员使用的模型对外名',
+ node_id VARCHAR(128) NOT NULL DEFAULT '' COMMENT '工作区所在节点标识，尚未放置时为空',
+ runtime_id VARCHAR(128) NOT NULL DEFAULT '' COMMENT '工作区所在运行时标识，尚未放置时为空',
+ wake VARCHAR(16) NOT NULL DEFAULT '' COMMENT '欠成员的回合的原因，没有时为空',
+ read_seq BIGINT NOT NULL DEFAULT 0 COMMENT '成员已看过的最后一个事件编号',
+ asking BOOLEAN NOT NULL DEFAULT FALSE COMMENT '是否在等用户答复',
+ nudged BOOLEAN NOT NULL DEFAULT FALSE COMMENT '是否已因房间停滞而多得一个回合',
+ restore BOOLEAN NOT NULL DEFAULT FALSE COMMENT '是否需要把最后的代码放回新工作区',
+ stall VARCHAR(64) NOT NULL DEFAULT '' COMMENT '停下的原因代码，正常时为空',
+ code VARCHAR(64) NOT NULL DEFAULT '' COMMENT '最后一份代码快照的摘要',
+ code_file VARCHAR(64) NOT NULL DEFAULT '' COMMENT '最后一份代码快照的文件标识',
+ PRIMARY KEY (room_id, name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='协作房间的成员';
+
+-- studio/mysql/0016_create_collab_tasks.sql
+CREATE TABLE IF NOT EXISTS collab_tasks (
+ room_id VARCHAR(40) NOT NULL COMMENT '所属协作房间标识',
+ number BIGINT NOT NULL COMMENT '任务编号，房间内从 1 递增',
+ title VARCHAR(200) NOT NULL COMMENT '任务标题',
+ body TEXT NOT NULL COMMENT '任务说明',
+ status VARCHAR(16) NOT NULL COMMENT '任务状态：open、doing、blocked、done',
+ block VARCHAR(64) NOT NULL DEFAULT '' COMMENT '阻塞的原因代码',
+ assignee VARCHAR(128) COLLATE utf8mb4_bin NOT NULL DEFAULT '' COMMENT '负责的成员名，未指定时为空',
+ asked VARCHAR(128) COLLATE utf8mb4_bin NOT NULL DEFAULT '' COMMENT '正为之保留任务的成员名',
+ declined TEXT NULL COMMENT '未认领该任务的成员名 JSON',
+ depends_on TEXT NULL COMMENT '所依赖的任务编号 JSON',
+ created_by VARCHAR(128) COLLATE utf8mb4_bin NOT NULL COMMENT '创建者的成员名，用户创建时为 human',
+ result TEXT NOT NULL COMMENT '完成结果',
+ version BIGINT NOT NULL COMMENT '任务版本号，防止覆盖他人的修改',
+ updated_at DATETIME(6) NOT NULL COMMENT '最后更新时间',
+ PRIMARY KEY (room_id, number)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='协作房间任务板上的任务';
+
+-- studio/mysql/0017_create_collab_events.sql
+CREATE TABLE IF NOT EXISTS collab_events (
+ room_id VARCHAR(40) NOT NULL COMMENT '所属协作房间标识',
+ seq BIGINT NOT NULL COMMENT '事件编号，房间内从 1 递增',
+ kind VARCHAR(16) NOT NULL COMMENT '事件类型：message、file、question、task、turn、rejected、room',
+ sender VARCHAR(128) COLLATE utf8mb4_bin NOT NULL DEFAULT '' COMMENT '发出者的成员名，用户为 human，系统为空',
+ recipient VARCHAR(128) COLLATE utf8mb4_bin NOT NULL DEFAULT '' COMMENT '接收者的成员名，发给所有人时为空',
+ task_number BIGINT NOT NULL DEFAULT 0 COMMENT '相关任务编号，没有时为 0',
+ detail VARCHAR(64) NOT NULL DEFAULT '' COMMENT '同类事件中的具体类别',
+ text TEXT NOT NULL COMMENT '事件正文',
+ turn_id VARCHAR(40) NOT NULL DEFAULT '' COMMENT '产生事件的回合标识',
+ file TEXT NULL COMMENT '文件描述 JSON，仅 file 事件有值',
+ created_at DATETIME(6) NOT NULL COMMENT '发生时间',
+ PRIMARY KEY (room_id, seq)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='协作房间的时间线，写入后不修改';
+
+-- studio/mysql/0018_create_collab_turns.sql
+CREATE TABLE IF NOT EXISTS collab_turns (
+ id VARCHAR(40) NOT NULL COMMENT '协作回合标识',
+ room_id VARCHAR(40) NOT NULL COMMENT '所属协作房间标识',
+ tenant_id VARCHAR(40) NOT NULL COMMENT '所属租户标识',
+ user_id VARCHAR(40) NOT NULL COMMENT '房间所有者的用户标识',
+ member VARCHAR(128) COLLATE utf8mb4_bin NOT NULL COMMENT '运行回合的成员名',
+ wake VARCHAR(16) NOT NULL COMMENT '得到回合的原因',
+ status VARCHAR(16) NOT NULL COMMENT '回合状态：queued、running、succeeded、failed、canceled、interrupted',
+ due_at DATETIME(6) NOT NULL COMMENT '排队回合可认领的时间，或运行回合租约的到期时间',
+ attempts BIGINT NOT NULL DEFAULT 0 COMMENT '未能开始的次数',
+ replica_id VARCHAR(128) NOT NULL DEFAULT '' COMMENT '执行回合的 Gateway 副本标识',
+ started BOOLEAN NOT NULL DEFAULT FALSE COMMENT '是否已通知节点运行',
+ placed BOOLEAN NOT NULL DEFAULT FALSE COMMENT '是否由本回合为成员选定节点',
+ cancel BOOLEAN NOT NULL DEFAULT FALSE COMMENT '用户是否已要求停止',
+ from_seq BIGINT NOT NULL DEFAULT 0 COMMENT '回合之前成员已看过的最后一个事件编号',
+ error_code VARCHAR(64) NOT NULL DEFAULT '' COMMENT '失败时的错误代码',
+ request_id VARCHAR(64) NOT NULL DEFAULT '' COMMENT '用量账目中的请求标识',
+ prompt_tokens BIGINT NOT NULL DEFAULT 0 COMMENT '输入 Token 数',
+ completion_tokens BIGINT NOT NULL DEFAULT 0 COMMENT '输出 Token 数',
+ created_at DATETIME(6) NOT NULL COMMENT '排队时间',
+ started_at DATETIME(6) NULL COMMENT '认领时间，尚未认领时为空',
+ finished_at DATETIME(6) NULL COMMENT '结束时间，未结束时为空',
+ PRIMARY KEY (id),
+ INDEX idx_collab_turns_room (room_id, created_at),
+ INDEX idx_collab_turns_due (status, due_at),
+ INDEX idx_collab_turns_tenant (tenant_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='协作成员的回合';
+
 -- ============================================================
 -- jobs
 -- ============================================================

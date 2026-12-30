@@ -1,5 +1,9 @@
 # 项目状态
 
+## 多 Agent 协作（2026-12-29，代码已交付，未部署，真实上游待验收）
+
+[协作房间](docs/agent-collaboration.md)让平台节点上的多个 Claude Code 担任不同角色，共用任务板、传文件和代码、交接任务。涉及 `common/collab`、控制面五张新表、Gateway 调度、四个隧道操作、Agent 持久工作区和 Studio 协作页，两端开关默认关闭。已验证的范围与未验收项见[验收状态](docs/agent-collaboration.md#验收状态)。默认镜像需重新发布后才能启用。
+
 ## Claude Code VS Code 运行时（2026-12-28）
 
 [第四阶段](experiments/claude-vscode/README.md#第四阶段--agent-运行时与-gateway-联调) 已接入默认关闭的 `claude_vscode`。本机 Gateway、gRPC mTLS 隧道、Agent 和真实官方扩展完成 Chat Completions 与 Messages 的单轮 JSON、SSE 验证。上游为断网回显，未部署，尚未验证真实 Anthropic 推理或 Studio。

@@ -163,6 +163,13 @@ const (
 	Operation_OPERATION_IMAGE_GENERATE        Operation = 15 // one generated image: ImageGenerateEvent meta first, then bounded byte chunks
 	Operation_OPERATION_MESSAGES_COUNT_TOKENS Operation = 16
 	Operation_OPERATION_IMAGE_STUDIO          Operation = 17 // ImageStudioRequest + raw body; ordered ImageGenerateEvent sequences
+	// One turn of a collaboration room's member, run by a CLI in its own
+	// sandboxed workspace. The stream is bound to its slot: losing it cancels
+	// the turn, and the Gateway never sends the same turn twice.
+	Operation_OPERATION_AGENT_RUN              Operation = 18
+	Operation_OPERATION_AGENT_FILE_PUT         Operation = 19 // AgentFileRef + raw body into the workspace inbox
+	Operation_OPERATION_AGENT_FILE_OPEN        Operation = 20 // a file the member attached during its last turn
+	Operation_OPERATION_AGENT_WORKSPACE_DELETE Operation = 21 // every workspace of one deleted room
 )
 
 // Enum value maps for Operation.
@@ -186,26 +193,34 @@ var (
 		15: "OPERATION_IMAGE_GENERATE",
 		16: "OPERATION_MESSAGES_COUNT_TOKENS",
 		17: "OPERATION_IMAGE_STUDIO",
+		18: "OPERATION_AGENT_RUN",
+		19: "OPERATION_AGENT_FILE_PUT",
+		20: "OPERATION_AGENT_FILE_OPEN",
+		21: "OPERATION_AGENT_WORKSPACE_DELETE",
 	}
 	Operation_value = map[string]int32{
-		"OPERATION_UNSPECIFIED":           0,
-		"OPERATION_LIST_MODELS":           1,
-		"OPERATION_CHAT":                  2,
-		"OPERATION_CHAT_STREAM":           3,
-		"OPERATION_EMBED":                 4,
-		"OPERATION_WORKFLOW_SUBMIT":       5,
-		"OPERATION_WORKFLOW_SUBSCRIBE":    6,
-		"OPERATION_WORKFLOW_STATUS":       7,
-		"OPERATION_WORKFLOW_CANCEL":       8,
-		"OPERATION_ARTIFACT_OPEN":         9,
-		"OPERATION_ARTIFACT_LIST":         10,
-		"OPERATION_INPUT_UPLOAD":          11,
-		"OPERATION_AUDIO_TRANSCRIBE":      12,
-		"OPERATION_RERANK":                13,
-		"OPERATION_MESSAGES":              14,
-		"OPERATION_IMAGE_GENERATE":        15,
-		"OPERATION_MESSAGES_COUNT_TOKENS": 16,
-		"OPERATION_IMAGE_STUDIO":          17,
+		"OPERATION_UNSPECIFIED":            0,
+		"OPERATION_LIST_MODELS":            1,
+		"OPERATION_CHAT":                   2,
+		"OPERATION_CHAT_STREAM":            3,
+		"OPERATION_EMBED":                  4,
+		"OPERATION_WORKFLOW_SUBMIT":        5,
+		"OPERATION_WORKFLOW_SUBSCRIBE":     6,
+		"OPERATION_WORKFLOW_STATUS":        7,
+		"OPERATION_WORKFLOW_CANCEL":        8,
+		"OPERATION_ARTIFACT_OPEN":          9,
+		"OPERATION_ARTIFACT_LIST":          10,
+		"OPERATION_INPUT_UPLOAD":           11,
+		"OPERATION_AUDIO_TRANSCRIBE":       12,
+		"OPERATION_RERANK":                 13,
+		"OPERATION_MESSAGES":               14,
+		"OPERATION_IMAGE_GENERATE":         15,
+		"OPERATION_MESSAGES_COUNT_TOKENS":  16,
+		"OPERATION_IMAGE_STUDIO":           17,
+		"OPERATION_AGENT_RUN":              18,
+		"OPERATION_AGENT_FILE_PUT":         19,
+		"OPERATION_AGENT_FILE_OPEN":        20,
+		"OPERATION_AGENT_WORKSPACE_DELETE": 21,
 	}
 )
 
@@ -9801,6 +9816,564 @@ func (x *CLISessionLoad) GetAvailable() uint32 {
 	return 0
 }
 
+// AgentRunRequest is one turn of a room member. It names a room and a member,
+// never a path, a container or a volume: the Agent derives those itself.
+type AgentRunRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RoomId        string                 `protobuf:"bytes,1,opt,name=room_id,json=roomId,proto3" json:"room_id,omitempty"`
+	Member        string                 `protobuf:"bytes,2,opt,name=member,proto3" json:"member,omitempty"`
+	TurnId        string                 `protobuf:"bytes,3,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
+	Model         string                 `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
+	SystemPrompt  string                 `protobuf:"bytes,5,opt,name=system_prompt,json=systemPrompt,proto3" json:"system_prompt,omitempty"`
+	Prompt        string                 `protobuf:"bytes,6,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	Members       []string               `protobuf:"bytes,7,rep,name=members,proto3" json:"members,omitempty"`     // every member's name, so the tools can check an address at once
+	Tasks         []int32                `protobuf:"varint,8,rep,packed,name=tasks,proto3" json:"tasks,omitempty"` // the numbers of the tasks on the board
+	Code          string                 `protobuf:"bytes,9,opt,name=code,proto3" json:"code,omitempty"`           // digest of the member's last stored code snapshot; the same code is not sent again
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AgentRunRequest) Reset() {
+	*x = AgentRunRequest{}
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[126]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentRunRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentRunRequest) ProtoMessage() {}
+
+func (x *AgentRunRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[126]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentRunRequest.ProtoReflect.Descriptor instead.
+func (*AgentRunRequest) Descriptor() ([]byte, []int) {
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{126}
+}
+
+func (x *AgentRunRequest) GetRoomId() string {
+	if x != nil {
+		return x.RoomId
+	}
+	return ""
+}
+
+func (x *AgentRunRequest) GetMember() string {
+	if x != nil {
+		return x.Member
+	}
+	return ""
+}
+
+func (x *AgentRunRequest) GetTurnId() string {
+	if x != nil {
+		return x.TurnId
+	}
+	return ""
+}
+
+func (x *AgentRunRequest) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *AgentRunRequest) GetSystemPrompt() string {
+	if x != nil {
+		return x.SystemPrompt
+	}
+	return ""
+}
+
+func (x *AgentRunRequest) GetPrompt() string {
+	if x != nil {
+		return x.Prompt
+	}
+	return ""
+}
+
+func (x *AgentRunRequest) GetMembers() []string {
+	if x != nil {
+		return x.Members
+	}
+	return nil
+}
+
+func (x *AgentRunRequest) GetTasks() []int32 {
+	if x != nil {
+		return x.Tasks
+	}
+	return nil
+}
+
+func (x *AgentRunRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+// AgentRunEvent is one OPERATION_AGENT_RUN stream event. usage is cumulative
+// and is metered by the Agent at its upstream, never reported by the sandbox;
+// the last one received is what the turn consumed, however the stream ends.
+// done is the last event of a turn that completed.
+type AgentRunEvent struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Event:
+	//
+	//	*AgentRunEvent_Text
+	//	*AgentRunEvent_Action
+	//	*AgentRunEvent_Usage
+	//	*AgentRunEvent_Done
+	Event         isAgentRunEvent_Event `protobuf_oneof:"event"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AgentRunEvent) Reset() {
+	*x = AgentRunEvent{}
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[127]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentRunEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentRunEvent) ProtoMessage() {}
+
+func (x *AgentRunEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[127]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentRunEvent.ProtoReflect.Descriptor instead.
+func (*AgentRunEvent) Descriptor() ([]byte, []int) {
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{127}
+}
+
+func (x *AgentRunEvent) GetEvent() isAgentRunEvent_Event {
+	if x != nil {
+		return x.Event
+	}
+	return nil
+}
+
+func (x *AgentRunEvent) GetText() string {
+	if x != nil {
+		if x, ok := x.Event.(*AgentRunEvent_Text); ok {
+			return x.Text
+		}
+	}
+	return ""
+}
+
+func (x *AgentRunEvent) GetAction() *AgentAction {
+	if x != nil {
+		if x, ok := x.Event.(*AgentRunEvent_Action); ok {
+			return x.Action
+		}
+	}
+	return nil
+}
+
+func (x *AgentRunEvent) GetUsage() *Usage {
+	if x != nil {
+		if x, ok := x.Event.(*AgentRunEvent_Usage); ok {
+			return x.Usage
+		}
+	}
+	return nil
+}
+
+func (x *AgentRunEvent) GetDone() *AgentRunDone {
+	if x != nil {
+		if x, ok := x.Event.(*AgentRunEvent_Done); ok {
+			return x.Done
+		}
+	}
+	return nil
+}
+
+type isAgentRunEvent_Event interface {
+	isAgentRunEvent_Event()
+}
+
+type AgentRunEvent_Text struct {
+	Text string `protobuf:"bytes,1,opt,name=text,proto3,oneof"`
+}
+
+type AgentRunEvent_Action struct {
+	Action *AgentAction `protobuf:"bytes,2,opt,name=action,proto3,oneof"`
+}
+
+type AgentRunEvent_Usage struct {
+	Usage *Usage `protobuf:"bytes,3,opt,name=usage,proto3,oneof"`
+}
+
+type AgentRunEvent_Done struct {
+	Done *AgentRunDone `protobuf:"bytes,4,opt,name=done,proto3,oneof"`
+}
+
+func (*AgentRunEvent_Text) isAgentRunEvent_Event() {}
+
+func (*AgentRunEvent_Action) isAgentRunEvent_Event() {}
+
+func (*AgentRunEvent_Usage) isAgentRunEvent_Event() {}
+
+func (*AgentRunEvent_Done) isAgentRunEvent_Event() {}
+
+type AgentRunDone struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AgentRunDone) Reset() {
+	*x = AgentRunDone{}
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[128]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentRunDone) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentRunDone) ProtoMessage() {}
+
+func (x *AgentRunDone) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[128]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentRunDone.ProtoReflect.Descriptor instead.
+func (*AgentRunDone) Descriptor() ([]byte, []int) {
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{128}
+}
+
+// AgentAction is one thing the member asked for through its tools; see
+// common/collab.Action, whose fields these are.
+type AgentAction struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Type          string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
+	To            string                 `protobuf:"bytes,2,opt,name=to,proto3" json:"to,omitempty"`
+	Task          int32                  `protobuf:"zigzag32,3,opt,name=task,proto3" json:"task,omitempty"`
+	Title         string                 `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
+	Text          string                 `protobuf:"bytes,5,opt,name=text,proto3" json:"text,omitempty"`
+	DependsOn     []int32                `protobuf:"zigzag32,6,rep,packed,name=depends_on,json=dependsOn,proto3" json:"depends_on,omitempty"`
+	File          *AgentFile             `protobuf:"bytes,7,opt,name=file,proto3" json:"file,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AgentAction) Reset() {
+	*x = AgentAction{}
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[129]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentAction) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentAction) ProtoMessage() {}
+
+func (x *AgentAction) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[129]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentAction.ProtoReflect.Descriptor instead.
+func (*AgentAction) Descriptor() ([]byte, []int) {
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{129}
+}
+
+func (x *AgentAction) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *AgentAction) GetTo() string {
+	if x != nil {
+		return x.To
+	}
+	return ""
+}
+
+func (x *AgentAction) GetTask() int32 {
+	if x != nil {
+		return x.Task
+	}
+	return 0
+}
+
+func (x *AgentAction) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *AgentAction) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *AgentAction) GetDependsOn() []int32 {
+	if x != nil {
+		return x.DependsOn
+	}
+	return nil
+}
+
+func (x *AgentAction) GetFile() *AgentFile {
+	if x != nil {
+		return x.File
+	}
+	return nil
+}
+
+// AgentFile describes a file; id is its name in the workspace outbox.
+type AgentFile struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Kind          string                 `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
+	Size          int64                  `protobuf:"varint,4,opt,name=size,proto3" json:"size,omitempty"`
+	Sha256        string                 `protobuf:"bytes,5,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AgentFile) Reset() {
+	*x = AgentFile{}
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[130]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentFile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentFile) ProtoMessage() {}
+
+func (x *AgentFile) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[130]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentFile.ProtoReflect.Descriptor instead.
+func (*AgentFile) Descriptor() ([]byte, []int) {
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{130}
+}
+
+func (x *AgentFile) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *AgentFile) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *AgentFile) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *AgentFile) GetSize() int64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *AgentFile) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+// AgentFileRef names one file of a member's workspace: a name under inbox/
+// for AGENT_FILE_PUT, an outbox id for AGENT_FILE_OPEN. size and sha256 are
+// checked by the Agent when it writes the file.
+type AgentFileRef struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RoomId        string                 `protobuf:"bytes,1,opt,name=room_id,json=roomId,proto3" json:"room_id,omitempty"`
+	Member        string                 `protobuf:"bytes,2,opt,name=member,proto3" json:"member,omitempty"`
+	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Size          int64                  `protobuf:"varint,4,opt,name=size,proto3" json:"size,omitempty"`
+	Sha256        string                 `protobuf:"bytes,5,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AgentFileRef) Reset() {
+	*x = AgentFileRef{}
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[131]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentFileRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentFileRef) ProtoMessage() {}
+
+func (x *AgentFileRef) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[131]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentFileRef.ProtoReflect.Descriptor instead.
+func (*AgentFileRef) Descriptor() ([]byte, []int) {
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{131}
+}
+
+func (x *AgentFileRef) GetRoomId() string {
+	if x != nil {
+		return x.RoomId
+	}
+	return ""
+}
+
+func (x *AgentFileRef) GetMember() string {
+	if x != nil {
+		return x.Member
+	}
+	return ""
+}
+
+func (x *AgentFileRef) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *AgentFileRef) GetSize() int64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *AgentFileRef) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+type AgentWorkspaceRef struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RoomId        string                 `protobuf:"bytes,1,opt,name=room_id,json=roomId,proto3" json:"room_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AgentWorkspaceRef) Reset() {
+	*x = AgentWorkspaceRef{}
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[132]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentWorkspaceRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentWorkspaceRef) ProtoMessage() {}
+
+func (x *AgentWorkspaceRef) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_tunnel_v1_tunnel_proto_msgTypes[132]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentWorkspaceRef.ProtoReflect.Descriptor instead.
+func (*AgentWorkspaceRef) Descriptor() ([]byte, []int) {
+	return file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP(), []int{132}
+}
+
+func (x *AgentWorkspaceRef) GetRoomId() string {
+	if x != nil {
+		return x.RoomId
+	}
+	return ""
+}
+
 var File_api_proto_tunnel_v1_tunnel_proto protoreflect.FileDescriptor
 
 const file_api_proto_tunnel_v1_tunnel_proto_rawDesc = "" +
@@ -10488,14 +11061,54 @@ const file_api_proto_tunnel_v1_tunnel_proto_rawDesc = "" +
 	"\fwaiting_tool\x18\x04 \x01(\rR\vwaitingTool\x12 \n" +
 	"\vreclaimable\x18\x05 \x01(\rR\vreclaimable\x12\x18\n" +
 	"\aclosing\x18\x06 \x01(\rR\aclosing\x12\x1c\n" +
-	"\tavailable\x18\a \x01(\rR\tavailable*K\n" +
+	"\tavailable\x18\a \x01(\rR\tavailable\"\xf2\x01\n" +
+	"\x0fAgentRunRequest\x12\x17\n" +
+	"\aroom_id\x18\x01 \x01(\tR\x06roomId\x12\x16\n" +
+	"\x06member\x18\x02 \x01(\tR\x06member\x12\x17\n" +
+	"\aturn_id\x18\x03 \x01(\tR\x06turnId\x12\x14\n" +
+	"\x05model\x18\x04 \x01(\tR\x05model\x12#\n" +
+	"\rsystem_prompt\x18\x05 \x01(\tR\fsystemPrompt\x12\x16\n" +
+	"\x06prompt\x18\x06 \x01(\tR\x06prompt\x12\x18\n" +
+	"\amembers\x18\a \x03(\tR\amembers\x12\x14\n" +
+	"\x05tasks\x18\b \x03(\x05R\x05tasks\x12\x12\n" +
+	"\x04code\x18\t \x01(\tR\x04code\"\xb9\x01\n" +
+	"\rAgentRunEvent\x12\x14\n" +
+	"\x04text\x18\x01 \x01(\tH\x00R\x04text\x120\n" +
+	"\x06action\x18\x02 \x01(\v2\x16.tunnel.v1.AgentActionH\x00R\x06action\x12(\n" +
+	"\x05usage\x18\x03 \x01(\v2\x10.tunnel.v1.UsageH\x00R\x05usage\x12-\n" +
+	"\x04done\x18\x04 \x01(\v2\x17.tunnel.v1.AgentRunDoneH\x00R\x04doneB\a\n" +
+	"\x05event\"\x0e\n" +
+	"\fAgentRunDone\"\xb8\x01\n" +
+	"\vAgentAction\x12\x12\n" +
+	"\x04type\x18\x01 \x01(\tR\x04type\x12\x0e\n" +
+	"\x02to\x18\x02 \x01(\tR\x02to\x12\x12\n" +
+	"\x04task\x18\x03 \x01(\x11R\x04task\x12\x14\n" +
+	"\x05title\x18\x04 \x01(\tR\x05title\x12\x12\n" +
+	"\x04text\x18\x05 \x01(\tR\x04text\x12\x1d\n" +
+	"\n" +
+	"depends_on\x18\x06 \x03(\x11R\tdependsOn\x12(\n" +
+	"\x04file\x18\a \x01(\v2\x14.tunnel.v1.AgentFileR\x04file\"o\n" +
+	"\tAgentFile\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
+	"\x04kind\x18\x03 \x01(\tR\x04kind\x12\x12\n" +
+	"\x04size\x18\x04 \x01(\x03R\x04size\x12\x16\n" +
+	"\x06sha256\x18\x05 \x01(\tR\x06sha256\"\x7f\n" +
+	"\fAgentFileRef\x12\x17\n" +
+	"\aroom_id\x18\x01 \x01(\tR\x06roomId\x12\x16\n" +
+	"\x06member\x18\x02 \x01(\tR\x06member\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x12\n" +
+	"\x04size\x18\x04 \x01(\x03R\x04size\x12\x16\n" +
+	"\x06sha256\x18\x05 \x01(\tR\x06sha256\",\n" +
+	"\x11AgentWorkspaceRef\x12\x17\n" +
+	"\aroom_id\x18\x01 \x01(\tR\x06roomId*K\n" +
 	"\x0fPayloadEncoding\x12\x1d\n" +
 	"\x19PAYLOAD_ENCODING_IDENTITY\x10\x00\x12\x19\n" +
 	"\x15PAYLOAD_ENCODING_ZSTD\x10\x01*V\n" +
 	"\tSlotClass\x12\x1a\n" +
 	"\x16SLOT_CLASS_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14SLOT_CLASS_INFERENCE\x10\x01\x12\x13\n" +
-	"\x0fSLOT_CLASS_BULK\x10\x02*\x87\x04\n" +
+	"\x0fSLOT_CLASS_BULK\x10\x02*\x83\x05\n" +
 	"\tOperation\x12\x19\n" +
 	"\x15OPERATION_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15OPERATION_LIST_MODELS\x10\x01\x12\x12\n" +
@@ -10515,7 +11128,11 @@ const file_api_proto_tunnel_v1_tunnel_proto_rawDesc = "" +
 	"\x12OPERATION_MESSAGES\x10\x0e\x12\x1c\n" +
 	"\x18OPERATION_IMAGE_GENERATE\x10\x0f\x12#\n" +
 	"\x1fOPERATION_MESSAGES_COUNT_TOKENS\x10\x10\x12\x1a\n" +
-	"\x16OPERATION_IMAGE_STUDIO\x10\x11*y\n" +
+	"\x16OPERATION_IMAGE_STUDIO\x10\x11\x12\x17\n" +
+	"\x13OPERATION_AGENT_RUN\x10\x12\x12\x1c\n" +
+	"\x18OPERATION_AGENT_FILE_PUT\x10\x13\x12\x1d\n" +
+	"\x19OPERATION_AGENT_FILE_OPEN\x10\x14\x12$\n" +
+	" OPERATION_AGENT_WORKSPACE_DELETE\x10\x15*y\n" +
 	"\x12LoadPressureReason\x12$\n" +
 	" LOAD_PRESSURE_REASON_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18LOAD_PRESSURE_REASON_CPU\x10\x01\x12\x1f\n" +
@@ -10639,7 +11256,7 @@ func file_api_proto_tunnel_v1_tunnel_proto_rawDescGZIP() []byte {
 }
 
 var file_api_proto_tunnel_v1_tunnel_proto_enumTypes = make([]protoimpl.EnumInfo, 17)
-var file_api_proto_tunnel_v1_tunnel_proto_msgTypes = make([]protoimpl.MessageInfo, 135)
+var file_api_proto_tunnel_v1_tunnel_proto_msgTypes = make([]protoimpl.MessageInfo, 142)
 var file_api_proto_tunnel_v1_tunnel_proto_goTypes = []any{
 	(PayloadEncoding)(0),                           // 0: tunnel.v1.PayloadEncoding
 	(SlotClass)(0),                                 // 1: tunnel.v1.SlotClass
@@ -10784,26 +11401,33 @@ var file_api_proto_tunnel_v1_tunnel_proto_goTypes = []any{
 	(*ImageGenerateMeta)(nil),                      // 140: tunnel.v1.ImageGenerateMeta
 	(*MessagesTokenCount)(nil),                     // 141: tunnel.v1.MessagesTokenCount
 	(*CLISessionLoad)(nil),                         // 142: tunnel.v1.CLISessionLoad
-	nil,                                            // 143: tunnel.v1.RequestHeaders.TraceEntry
-	nil,                                            // 144: tunnel.v1.Hello.LabelsEntry
-	nil,                                            // 145: tunnel.v1.RuntimeSpec.HeadersEntry
-	nil,                                            // 146: tunnel.v1.RuntimeSpec.CapabilityOverridesEntry
-	nil,                                            // 147: tunnel.v1.Discovery.CapabilitiesEntry
-	nil,                                            // 148: tunnel.v1.Model.CapabilitiesEntry
-	nil,                                            // 149: tunnel.v1.ChatRequest.ExtraEntry
-	nil,                                            // 150: tunnel.v1.Usage.DetailsEntry
-	nil,                                            // 151: tunnel.v1.Usage.AttributesEntry
-	(*timestamppb.Timestamp)(nil),                  // 152: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),                    // 153: google.protobuf.Duration
+	(*AgentRunRequest)(nil),                        // 143: tunnel.v1.AgentRunRequest
+	(*AgentRunEvent)(nil),                          // 144: tunnel.v1.AgentRunEvent
+	(*AgentRunDone)(nil),                           // 145: tunnel.v1.AgentRunDone
+	(*AgentAction)(nil),                            // 146: tunnel.v1.AgentAction
+	(*AgentFile)(nil),                              // 147: tunnel.v1.AgentFile
+	(*AgentFileRef)(nil),                           // 148: tunnel.v1.AgentFileRef
+	(*AgentWorkspaceRef)(nil),                      // 149: tunnel.v1.AgentWorkspaceRef
+	nil,                                            // 150: tunnel.v1.RequestHeaders.TraceEntry
+	nil,                                            // 151: tunnel.v1.Hello.LabelsEntry
+	nil,                                            // 152: tunnel.v1.RuntimeSpec.HeadersEntry
+	nil,                                            // 153: tunnel.v1.RuntimeSpec.CapabilityOverridesEntry
+	nil,                                            // 154: tunnel.v1.Discovery.CapabilitiesEntry
+	nil,                                            // 155: tunnel.v1.Model.CapabilitiesEntry
+	nil,                                            // 156: tunnel.v1.ChatRequest.ExtraEntry
+	nil,                                            // 157: tunnel.v1.Usage.DetailsEntry
+	nil,                                            // 158: tunnel.v1.Usage.AttributesEntry
+	(*timestamppb.Timestamp)(nil),                  // 159: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),                    // 160: google.protobuf.Duration
 }
 var file_api_proto_tunnel_v1_tunnel_proto_depIdxs = []int32{
-	152, // 0: tunnel.v1.RegisterResponse.not_after:type_name -> google.protobuf.Timestamp
-	152, // 1: tunnel.v1.RenewResponse.not_after:type_name -> google.protobuf.Timestamp
-	153, // 2: tunnel.v1.MintTokenRequest.ttl:type_name -> google.protobuf.Duration
-	152, // 3: tunnel.v1.MintTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
+	159, // 0: tunnel.v1.RegisterResponse.not_after:type_name -> google.protobuf.Timestamp
+	159, // 1: tunnel.v1.RenewResponse.not_after:type_name -> google.protobuf.Timestamp
+	160, // 2: tunnel.v1.MintTokenRequest.ttl:type_name -> google.protobuf.Duration
+	159, // 3: tunnel.v1.MintTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
 	39,  // 4: tunnel.v1.ListNodeStatesResponse.states:type_name -> tunnel.v1.NodeState
-	152, // 5: tunnel.v1.NodeState.first_seen_at:type_name -> google.protobuf.Timestamp
-	152, // 6: tunnel.v1.NodeState.last_seen_at:type_name -> google.protobuf.Timestamp
+	159, // 5: tunnel.v1.NodeState.first_seen_at:type_name -> google.protobuf.Timestamp
+	159, // 6: tunnel.v1.NodeState.last_seen_at:type_name -> google.protobuf.Timestamp
 	43,  // 7: tunnel.v1.GatewayFrame.headers:type_name -> tunnel.v1.RequestHeaders
 	53,  // 8: tunnel.v1.GatewayFrame.data:type_name -> tunnel.v1.DataChunk
 	48,  // 9: tunnel.v1.GatewayFrame.end:type_name -> tunnel.v1.RequestEnd
@@ -10818,13 +11442,13 @@ var file_api_proto_tunnel_v1_tunnel_proto_depIdxs = []int32{
 	1,   // 18: tunnel.v1.Ready.class:type_name -> tunnel.v1.SlotClass
 	0,   // 19: tunnel.v1.Ready.payload_encodings:type_name -> tunnel.v1.PayloadEncoding
 	2,   // 20: tunnel.v1.RequestHeaders.operation:type_name -> tunnel.v1.Operation
-	143, // 21: tunnel.v1.RequestHeaders.trace:type_name -> tunnel.v1.RequestHeaders.TraceEntry
+	150, // 21: tunnel.v1.RequestHeaders.trace:type_name -> tunnel.v1.RequestHeaders.TraceEntry
 	0,   // 22: tunnel.v1.RequestHeaders.payload_encoding:type_name -> tunnel.v1.PayloadEncoding
 	46,  // 23: tunnel.v1.MessagesRequest.anthropic_headers:type_name -> tunnel.v1.UpstreamHeader
 	46,  // 24: tunnel.v1.MessagesEvent.upstream_headers:type_name -> tunnel.v1.UpstreamHeader
 	46,  // 25: tunnel.v1.UpstreamResponse.headers:type_name -> tunnel.v1.UpstreamHeader
 	56,  // 26: tunnel.v1.ResponseEnd.error:type_name -> tunnel.v1.TunnelError
-	153, // 27: tunnel.v1.TunnelError.retry_after:type_name -> google.protobuf.Duration
+	160, // 27: tunnel.v1.TunnelError.retry_after:type_name -> google.protobuf.Duration
 	47,  // 28: tunnel.v1.TunnelError.upstream:type_name -> tunnel.v1.UpstreamResponse
 	16,  // 29: tunnel.v1.TunnelError.tool_delivery:type_name -> tunnel.v1.ToolDelivery
 	59,  // 30: tunnel.v1.AgentControl.hello:type_name -> tunnel.v1.Hello
@@ -10850,16 +11474,16 @@ var file_api_proto_tunnel_v1_tunnel_proto_depIdxs = []int32{
 	80,  // 50: tunnel.v1.GatewayControl.agent_upgrade_action:type_name -> tunnel.v1.AgentUpgradeAction
 	133, // 51: tunnel.v1.GatewayControl.remote_providers:type_name -> tunnel.v1.RemoteProviders
 	60,  // 52: tunnel.v1.Hello.resources:type_name -> tunnel.v1.NodeResources
-	144, // 53: tunnel.v1.Hello.labels:type_name -> tunnel.v1.Hello.LabelsEntry
+	151, // 53: tunnel.v1.Hello.labels:type_name -> tunnel.v1.Hello.LabelsEntry
 	63,  // 54: tunnel.v1.Heartbeat.load:type_name -> tunnel.v1.NodeLoad
 	142, // 55: tunnel.v1.Heartbeat.cli_sessions:type_name -> tunnel.v1.CLISessionLoad
 	3,   // 56: tunnel.v1.NodeLoad.pressure_reasons:type_name -> tunnel.v1.LoadPressureReason
-	153, // 57: tunnel.v1.Shutdown.grace_period:type_name -> google.protobuf.Duration
+	160, // 57: tunnel.v1.Shutdown.grace_period:type_name -> google.protobuf.Duration
 	69,  // 58: tunnel.v1.GatewayRoster.replicas:type_name -> tunnel.v1.GatewayReplica
 	4,   // 59: tunnel.v1.GatewayReplica.state:type_name -> tunnel.v1.ReplicaState
 	4,   // 60: tunnel.v1.JoinRequest.state:type_name -> tunnel.v1.ReplicaState
 	88,  // 61: tunnel.v1.RuntimeStatus.snapshots:type_name -> tunnel.v1.RuntimeSnapshot
-	152, // 62: tunnel.v1.RuntimeStatus.reported_at:type_name -> google.protobuf.Timestamp
+	159, // 62: tunnel.v1.RuntimeStatus.reported_at:type_name -> google.protobuf.Timestamp
 	5,   // 63: tunnel.v1.RuntimeConfig.action:type_name -> tunnel.v1.ConfigAction
 	86,  // 64: tunnel.v1.RuntimeConfig.spec:type_name -> tunnel.v1.RuntimeSpec
 	75,  // 65: tunnel.v1.ModelPullReport.pulls:type_name -> tunnel.v1.ModelPullStatus
@@ -10874,31 +11498,31 @@ var file_api_proto_tunnel_v1_tunnel_proto_depIdxs = []int32{
 	12,  // 74: tunnel.v1.AgentUpgradeReport.reason:type_name -> tunnel.v1.AgentUpgradeFailureReason
 	83,  // 75: tunnel.v1.CLIUsageReport.accounts:type_name -> tunnel.v1.CLIUsageAccount
 	84,  // 76: tunnel.v1.CLIUsageAccount.windows:type_name -> tunnel.v1.CLIUsageWindow
-	145, // 77: tunnel.v1.RuntimeSpec.headers:type_name -> tunnel.v1.RuntimeSpec.HeadersEntry
-	153, // 78: tunnel.v1.RuntimeSpec.probe_timeout:type_name -> google.protobuf.Duration
-	153, // 79: tunnel.v1.RuntimeSpec.request_timeout:type_name -> google.protobuf.Duration
-	153, // 80: tunnel.v1.RuntimeSpec.stream_idle_timeout:type_name -> google.protobuf.Duration
-	153, // 81: tunnel.v1.RuntimeSpec.health_interval:type_name -> google.protobuf.Duration
-	153, // 82: tunnel.v1.RuntimeSpec.discovery_interval:type_name -> google.protobuf.Duration
+	152, // 77: tunnel.v1.RuntimeSpec.headers:type_name -> tunnel.v1.RuntimeSpec.HeadersEntry
+	160, // 78: tunnel.v1.RuntimeSpec.probe_timeout:type_name -> google.protobuf.Duration
+	160, // 79: tunnel.v1.RuntimeSpec.request_timeout:type_name -> google.protobuf.Duration
+	160, // 80: tunnel.v1.RuntimeSpec.stream_idle_timeout:type_name -> google.protobuf.Duration
+	160, // 81: tunnel.v1.RuntimeSpec.health_interval:type_name -> google.protobuf.Duration
+	160, // 82: tunnel.v1.RuntimeSpec.discovery_interval:type_name -> google.protobuf.Duration
 	87,  // 83: tunnel.v1.RuntimeSpec.tls:type_name -> tunnel.v1.TLSSpec
-	146, // 84: tunnel.v1.RuntimeSpec.capability_overrides:type_name -> tunnel.v1.RuntimeSpec.CapabilityOverridesEntry
+	153, // 84: tunnel.v1.RuntimeSpec.capability_overrides:type_name -> tunnel.v1.RuntimeSpec.CapabilityOverridesEntry
 	89,  // 85: tunnel.v1.RuntimeSnapshot.descriptor:type_name -> tunnel.v1.RuntimeDescriptor
 	90,  // 86: tunnel.v1.RuntimeSnapshot.probe:type_name -> tunnel.v1.ProbeResult
 	91,  // 87: tunnel.v1.RuntimeSnapshot.health:type_name -> tunnel.v1.HealthReport
 	92,  // 88: tunnel.v1.RuntimeSnapshot.discovery:type_name -> tunnel.v1.Discovery
-	152, // 89: tunnel.v1.RuntimeSnapshot.updated_at:type_name -> google.protobuf.Timestamp
-	152, // 90: tunnel.v1.ProbeResult.probed_at:type_name -> google.protobuf.Timestamp
-	153, // 91: tunnel.v1.HealthReport.latency:type_name -> google.protobuf.Duration
-	152, // 92: tunnel.v1.HealthReport.checked_at:type_name -> google.protobuf.Timestamp
+	159, // 89: tunnel.v1.RuntimeSnapshot.updated_at:type_name -> google.protobuf.Timestamp
+	159, // 90: tunnel.v1.ProbeResult.probed_at:type_name -> google.protobuf.Timestamp
+	160, // 91: tunnel.v1.HealthReport.latency:type_name -> google.protobuf.Duration
+	159, // 92: tunnel.v1.HealthReport.checked_at:type_name -> google.protobuf.Timestamp
 	94,  // 93: tunnel.v1.Discovery.models:type_name -> tunnel.v1.Model
-	147, // 94: tunnel.v1.Discovery.capabilities:type_name -> tunnel.v1.Discovery.CapabilitiesEntry
-	152, // 95: tunnel.v1.Discovery.discovered_at:type_name -> google.protobuf.Timestamp
-	148, // 96: tunnel.v1.Model.capabilities:type_name -> tunnel.v1.Model.CapabilitiesEntry
+	154, // 94: tunnel.v1.Discovery.capabilities:type_name -> tunnel.v1.Discovery.CapabilitiesEntry
+	159, // 95: tunnel.v1.Discovery.discovered_at:type_name -> google.protobuf.Timestamp
+	155, // 96: tunnel.v1.Model.capabilities:type_name -> tunnel.v1.Model.CapabilitiesEntry
 	94,  // 97: tunnel.v1.ModelList.models:type_name -> tunnel.v1.Model
 	97,  // 98: tunnel.v1.ChatRequest.messages:type_name -> tunnel.v1.ChatMessage
 	106, // 99: tunnel.v1.ChatRequest.tools:type_name -> tunnel.v1.Tool
 	108, // 100: tunnel.v1.ChatRequest.response_format:type_name -> tunnel.v1.ResponseFormat
-	149, // 101: tunnel.v1.ChatRequest.extra:type_name -> tunnel.v1.ChatRequest.ExtraEntry
+	156, // 101: tunnel.v1.ChatRequest.extra:type_name -> tunnel.v1.ChatRequest.ExtraEntry
 	99,  // 102: tunnel.v1.ChatRequest.reasoning:type_name -> tunnel.v1.ReasoningConfig
 	104, // 103: tunnel.v1.ChatMessage.tool_calls:type_name -> tunnel.v1.ToolCall
 	100, // 104: tunnel.v1.ChatMessage.content_parts:type_name -> tunnel.v1.ContentPart
@@ -10911,20 +11535,20 @@ var file_api_proto_tunnel_v1_tunnel_proto_depIdxs = []int32{
 	109, // 111: tunnel.v1.ResponseFormat.json_schema:type_name -> tunnel.v1.JSONSchemaFormat
 	97,  // 112: tunnel.v1.ChatResponse.message:type_name -> tunnel.v1.ChatMessage
 	115, // 113: tunnel.v1.ChatResponse.usage:type_name -> tunnel.v1.Usage
-	152, // 114: tunnel.v1.ChatResponse.created_at:type_name -> google.protobuf.Timestamp
+	159, // 114: tunnel.v1.ChatResponse.created_at:type_name -> google.protobuf.Timestamp
 	112, // 115: tunnel.v1.ChatEvent.delta:type_name -> tunnel.v1.ChatMessageDelta
 	115, // 116: tunnel.v1.ChatEvent.usage:type_name -> tunnel.v1.Usage
 	113, // 117: tunnel.v1.ChatMessageDelta.tool_calls:type_name -> tunnel.v1.ToolCallDelta
 	98,  // 118: tunnel.v1.ChatMessageDelta.reasoning_block:type_name -> tunnel.v1.ReasoningBlock
 	114, // 119: tunnel.v1.ToolCallDelta.function:type_name -> tunnel.v1.FunctionCallDelta
-	150, // 120: tunnel.v1.Usage.details:type_name -> tunnel.v1.Usage.DetailsEntry
-	151, // 121: tunnel.v1.Usage.attributes:type_name -> tunnel.v1.Usage.AttributesEntry
+	157, // 120: tunnel.v1.Usage.details:type_name -> tunnel.v1.Usage.DetailsEntry
+	158, // 121: tunnel.v1.Usage.attributes:type_name -> tunnel.v1.Usage.AttributesEntry
 	118, // 122: tunnel.v1.EmbeddingResponse.data:type_name -> tunnel.v1.Embedding
 	115, // 123: tunnel.v1.EmbeddingResponse.usage:type_name -> tunnel.v1.Usage
-	152, // 124: tunnel.v1.WorkflowRun.submitted_at:type_name -> google.protobuf.Timestamp
-	152, // 125: tunnel.v1.WorkflowEvent.received_at:type_name -> google.protobuf.Timestamp
-	152, // 126: tunnel.v1.WorkflowStatus.started_at:type_name -> google.protobuf.Timestamp
-	152, // 127: tunnel.v1.WorkflowStatus.finished_at:type_name -> google.protobuf.Timestamp
+	159, // 124: tunnel.v1.WorkflowRun.submitted_at:type_name -> google.protobuf.Timestamp
+	159, // 125: tunnel.v1.WorkflowEvent.received_at:type_name -> google.protobuf.Timestamp
+	159, // 126: tunnel.v1.WorkflowStatus.started_at:type_name -> google.protobuf.Timestamp
+	159, // 127: tunnel.v1.WorkflowStatus.finished_at:type_name -> google.protobuf.Timestamp
 	124, // 128: tunnel.v1.ArtifactList.artifacts:type_name -> tunnel.v1.ArtifactRef
 	13,  // 129: tunnel.v1.AudioTranscriptionRequest.task:type_name -> tunnel.v1.AudioTask
 	132, // 130: tunnel.v1.RerankResponse.results:type_name -> tunnel.v1.RerankResult
@@ -10935,41 +11559,45 @@ var file_api_proto_tunnel_v1_tunnel_proto_depIdxs = []int32{
 	140, // 135: tunnel.v1.ImageGenerateEvent.meta:type_name -> tunnel.v1.ImageGenerateMeta
 	115, // 136: tunnel.v1.ImageGenerateMeta.usage:type_name -> tunnel.v1.Usage
 	46,  // 137: tunnel.v1.MessagesTokenCount.upstream_headers:type_name -> tunnel.v1.UpstreamHeader
-	93,  // 138: tunnel.v1.Discovery.CapabilitiesEntry.value:type_name -> tunnel.v1.CapabilityEvidence
-	93,  // 139: tunnel.v1.Model.CapabilitiesEntry.value:type_name -> tunnel.v1.CapabilityEvidence
-	57,  // 140: tunnel.v1.Tunnel.Control:input_type -> tunnel.v1.AgentControl
-	41,  // 141: tunnel.v1.Tunnel.Serve:input_type -> tunnel.v1.AgentFrame
-	17,  // 142: tunnel.v1.NodeIdentity.Register:input_type -> tunnel.v1.RegisterRequest
-	19,  // 143: tunnel.v1.NodeIdentity.RenewCertificate:input_type -> tunnel.v1.RenewRequest
-	70,  // 144: tunnel.v1.GatewayDirectory.Join:input_type -> tunnel.v1.JoinRequest
-	21,  // 145: tunnel.v1.TokenAdmin.MintToken:input_type -> tunnel.v1.MintTokenRequest
-	23,  // 146: tunnel.v1.TokenAdmin.RevokeToken:input_type -> tunnel.v1.RevokeTokenRequest
-	25,  // 147: tunnel.v1.TokenAdmin.DisableNode:input_type -> tunnel.v1.DisableNodeRequest
-	27,  // 148: tunnel.v1.TokenAdmin.EnableNode:input_type -> tunnel.v1.EnableNodeRequest
-	29,  // 149: tunnel.v1.TokenAdmin.DeleteNode:input_type -> tunnel.v1.DeleteNodeRequest
-	31,  // 150: tunnel.v1.TokenAdmin.ApproveNode:input_type -> tunnel.v1.ApproveNodeRequest
-	33,  // 151: tunnel.v1.TokenAdmin.SetMaintenance:input_type -> tunnel.v1.SetMaintenanceRequest
-	35,  // 152: tunnel.v1.TokenAdmin.ClearMaintenance:input_type -> tunnel.v1.ClearMaintenanceRequest
-	37,  // 153: tunnel.v1.TokenAdmin.ListNodeStates:input_type -> tunnel.v1.ListNodeStatesRequest
-	58,  // 154: tunnel.v1.Tunnel.Control:output_type -> tunnel.v1.GatewayControl
-	40,  // 155: tunnel.v1.Tunnel.Serve:output_type -> tunnel.v1.GatewayFrame
-	18,  // 156: tunnel.v1.NodeIdentity.Register:output_type -> tunnel.v1.RegisterResponse
-	20,  // 157: tunnel.v1.NodeIdentity.RenewCertificate:output_type -> tunnel.v1.RenewResponse
-	68,  // 158: tunnel.v1.GatewayDirectory.Join:output_type -> tunnel.v1.GatewayRoster
-	22,  // 159: tunnel.v1.TokenAdmin.MintToken:output_type -> tunnel.v1.MintTokenResponse
-	24,  // 160: tunnel.v1.TokenAdmin.RevokeToken:output_type -> tunnel.v1.RevokeTokenResponse
-	26,  // 161: tunnel.v1.TokenAdmin.DisableNode:output_type -> tunnel.v1.DisableNodeResponse
-	28,  // 162: tunnel.v1.TokenAdmin.EnableNode:output_type -> tunnel.v1.EnableNodeResponse
-	30,  // 163: tunnel.v1.TokenAdmin.DeleteNode:output_type -> tunnel.v1.DeleteNodeResponse
-	32,  // 164: tunnel.v1.TokenAdmin.ApproveNode:output_type -> tunnel.v1.ApproveNodeResponse
-	34,  // 165: tunnel.v1.TokenAdmin.SetMaintenance:output_type -> tunnel.v1.SetMaintenanceResponse
-	36,  // 166: tunnel.v1.TokenAdmin.ClearMaintenance:output_type -> tunnel.v1.ClearMaintenanceResponse
-	38,  // 167: tunnel.v1.TokenAdmin.ListNodeStates:output_type -> tunnel.v1.ListNodeStatesResponse
-	154, // [154:168] is the sub-list for method output_type
-	140, // [140:154] is the sub-list for method input_type
-	140, // [140:140] is the sub-list for extension type_name
-	140, // [140:140] is the sub-list for extension extendee
-	0,   // [0:140] is the sub-list for field type_name
+	146, // 138: tunnel.v1.AgentRunEvent.action:type_name -> tunnel.v1.AgentAction
+	115, // 139: tunnel.v1.AgentRunEvent.usage:type_name -> tunnel.v1.Usage
+	145, // 140: tunnel.v1.AgentRunEvent.done:type_name -> tunnel.v1.AgentRunDone
+	147, // 141: tunnel.v1.AgentAction.file:type_name -> tunnel.v1.AgentFile
+	93,  // 142: tunnel.v1.Discovery.CapabilitiesEntry.value:type_name -> tunnel.v1.CapabilityEvidence
+	93,  // 143: tunnel.v1.Model.CapabilitiesEntry.value:type_name -> tunnel.v1.CapabilityEvidence
+	57,  // 144: tunnel.v1.Tunnel.Control:input_type -> tunnel.v1.AgentControl
+	41,  // 145: tunnel.v1.Tunnel.Serve:input_type -> tunnel.v1.AgentFrame
+	17,  // 146: tunnel.v1.NodeIdentity.Register:input_type -> tunnel.v1.RegisterRequest
+	19,  // 147: tunnel.v1.NodeIdentity.RenewCertificate:input_type -> tunnel.v1.RenewRequest
+	70,  // 148: tunnel.v1.GatewayDirectory.Join:input_type -> tunnel.v1.JoinRequest
+	21,  // 149: tunnel.v1.TokenAdmin.MintToken:input_type -> tunnel.v1.MintTokenRequest
+	23,  // 150: tunnel.v1.TokenAdmin.RevokeToken:input_type -> tunnel.v1.RevokeTokenRequest
+	25,  // 151: tunnel.v1.TokenAdmin.DisableNode:input_type -> tunnel.v1.DisableNodeRequest
+	27,  // 152: tunnel.v1.TokenAdmin.EnableNode:input_type -> tunnel.v1.EnableNodeRequest
+	29,  // 153: tunnel.v1.TokenAdmin.DeleteNode:input_type -> tunnel.v1.DeleteNodeRequest
+	31,  // 154: tunnel.v1.TokenAdmin.ApproveNode:input_type -> tunnel.v1.ApproveNodeRequest
+	33,  // 155: tunnel.v1.TokenAdmin.SetMaintenance:input_type -> tunnel.v1.SetMaintenanceRequest
+	35,  // 156: tunnel.v1.TokenAdmin.ClearMaintenance:input_type -> tunnel.v1.ClearMaintenanceRequest
+	37,  // 157: tunnel.v1.TokenAdmin.ListNodeStates:input_type -> tunnel.v1.ListNodeStatesRequest
+	58,  // 158: tunnel.v1.Tunnel.Control:output_type -> tunnel.v1.GatewayControl
+	40,  // 159: tunnel.v1.Tunnel.Serve:output_type -> tunnel.v1.GatewayFrame
+	18,  // 160: tunnel.v1.NodeIdentity.Register:output_type -> tunnel.v1.RegisterResponse
+	20,  // 161: tunnel.v1.NodeIdentity.RenewCertificate:output_type -> tunnel.v1.RenewResponse
+	68,  // 162: tunnel.v1.GatewayDirectory.Join:output_type -> tunnel.v1.GatewayRoster
+	22,  // 163: tunnel.v1.TokenAdmin.MintToken:output_type -> tunnel.v1.MintTokenResponse
+	24,  // 164: tunnel.v1.TokenAdmin.RevokeToken:output_type -> tunnel.v1.RevokeTokenResponse
+	26,  // 165: tunnel.v1.TokenAdmin.DisableNode:output_type -> tunnel.v1.DisableNodeResponse
+	28,  // 166: tunnel.v1.TokenAdmin.EnableNode:output_type -> tunnel.v1.EnableNodeResponse
+	30,  // 167: tunnel.v1.TokenAdmin.DeleteNode:output_type -> tunnel.v1.DeleteNodeResponse
+	32,  // 168: tunnel.v1.TokenAdmin.ApproveNode:output_type -> tunnel.v1.ApproveNodeResponse
+	34,  // 169: tunnel.v1.TokenAdmin.SetMaintenance:output_type -> tunnel.v1.SetMaintenanceResponse
+	36,  // 170: tunnel.v1.TokenAdmin.ClearMaintenance:output_type -> tunnel.v1.ClearMaintenanceResponse
+	38,  // 171: tunnel.v1.TokenAdmin.ListNodeStates:output_type -> tunnel.v1.ListNodeStatesResponse
+	158, // [158:172] is the sub-list for method output_type
+	144, // [144:158] is the sub-list for method input_type
+	144, // [144:144] is the sub-list for extension type_name
+	144, // [144:144] is the sub-list for extension extendee
+	0,   // [0:144] is the sub-list for field type_name
 }
 
 func init() { file_api_proto_tunnel_v1_tunnel_proto_init() }
@@ -11030,13 +11658,19 @@ func file_api_proto_tunnel_v1_tunnel_proto_init() {
 		(*ImageGenerateEvent_Data)(nil),
 	}
 	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[124].OneofWrappers = []any{}
+	file_api_proto_tunnel_v1_tunnel_proto_msgTypes[127].OneofWrappers = []any{
+		(*AgentRunEvent_Text)(nil),
+		(*AgentRunEvent_Action)(nil),
+		(*AgentRunEvent_Usage)(nil),
+		(*AgentRunEvent_Done)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_proto_tunnel_v1_tunnel_proto_rawDesc), len(file_api_proto_tunnel_v1_tunnel_proto_rawDesc)),
 			NumEnums:      17,
-			NumMessages:   135,
+			NumMessages:   142,
 			NumExtensions: 0,
 			NumServices:   4,
 		},

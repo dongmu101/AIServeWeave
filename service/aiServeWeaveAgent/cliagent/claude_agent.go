@@ -63,20 +63,29 @@ func sandboxArgs(name string) []string {
 	return args
 }
 
-func discoverAgent(c *call, image string, ids []string) ([]string, error) {
+// discoverAgent checks that image runs Claude Code. workspace also reports
+// whether it can hold a collaboration workspace: git, and /workspace owned by
+// the sandbox user, whose ownership a new volume takes over.
+//
+// discoverAgent 检查镜像能运行 Claude Code。workspace 还报告它能否承载协作工作区：有
+// git，且 /workspace 属于沙箱用户，新建的卷会继承这一属主。
+func discoverAgent(c *call, image string, ids []string) (models []string, workspace bool, err error) {
 	name := "aisw-probe-" + randomHex()
 	args := append(sandboxArgs(name), "--entrypoint=node", image, "-e",
-		"require('node:child_process').execFileSync('claude',['--version'],{stdio:'inherit'})")
+		`const run=require('node:child_process').execFileSync
+run('claude',['--version'],{stdio:'inherit'})
+try{run('git',['--version']);if(require('node:fs').statSync('/workspace').uid===process.getuid())console.log('collab-workspace')}catch{}`)
 	found := false
-	_, err := c.run(args, nil, func(line []byte) (bool, error) {
+	_, err = c.run(args, nil, func(line []byte) (bool, error) {
 		found = found || bytes.Contains(line, []byte("Claude Code"))
+		workspace = workspace || string(bytes.TrimSpace(line)) == "collab-workspace"
 		return false, nil
 	})
 	if err != nil || !found {
 		cleanupSandbox(c, name)
-		return nil, ErrProcess
+		return nil, false, ErrProcess
 	}
-	return ids, nil
+	return ids, workspace, nil
 }
 
 func cleanupSandbox(c *call, name string) {
@@ -88,6 +97,9 @@ func cleanupSandbox(c *call, name string) {
 func (r *Runtime) runAgent(c *call, model string, input agentInput, emit func(runtime.ChatEvent) error) error {
 	name := "aisw-agent-" + randomHex()
 	args := append(sandboxArgs(name), "--interactive", "--entrypoint=node", r.cfg.AgentImage, "-e", agentRunner)
+	if input.room != nil {
+		name, args = input.room.container, input.room.args
+	}
 	cmd := exec.CommandContext(c.ctx, c.exe, args...)
 	cmd.Dir, cmd.Env, cmd.WaitDelay = c.dir, c.env, 2*time.Second
 	if cliprocess.Configure(cmd) != nil {
@@ -117,7 +129,11 @@ func (r *Runtime) runAgent(c *call, model string, input agentInput, emit func(ru
 // one model, within the call deadline. Its stdin carries response chunks, never upstream headers or keys.
 func (r *Runtime) agentExchange(c *call, model string, input agentInput, in io.Writer, out io.Reader, emit func(runtime.ChatEvent) error, abort func()) error {
 	enc := json.NewEncoder(in)
-	if enc.Encode(map[string]any{"model": model, "turns": r.cfg.AgentMaxTurns, "prompt": input.prompt, "images": input.images}) != nil {
+	start, maxTotal := map[string]any{"model": model, "turns": r.cfg.AgentMaxTurns, "prompt": input.prompt, "images": input.images}, 128<<20
+	if input.room != nil {
+		start["turns"], start["collab"], maxTotal = collabMaxTurns, input.room.start, collabMaxOutput
+	}
+	if enc.Encode(start) != nil {
 		return ErrProcess
 	}
 	scan := bufio.NewScanner(out)
@@ -146,6 +162,9 @@ func (r *Runtime) agentExchange(c *call, model string, input agentInput, in io.W
 		}
 		if err == nil {
 			rejected = nil
+			if input.room != nil {
+				return input.room.usage(usage)
+			}
 		}
 		return err
 	}
@@ -166,13 +185,15 @@ func (r *Runtime) agentExchange(c *call, model string, input agentInput, in io.W
 	for scan.Scan() {
 		c.touch()
 		total += len(scan.Bytes())
-		if total > 128<<20 {
+		if total > maxTotal {
 			return ErrProtocol
 		}
 		var frame struct {
 			Request map[string]json.RawMessage
 			Result  json.RawMessage
 			Text    string
+			Action  json.RawMessage
+			Failed  string
 		}
 		if json.Unmarshal(scan.Bytes(), &frame) != nil {
 			return ErrProtocol
@@ -190,6 +211,18 @@ func (r *Runtime) agentExchange(c *call, model string, input agentInput, in io.W
 				return err
 			}
 			continue
+		}
+		if frame.Action != nil {
+			if input.room == nil || calls == 0 {
+				return ErrProtocol
+			}
+			if err := input.room.action(frame.Action); err != nil {
+				return err
+			}
+			continue
+		}
+		if frame.Failed == "workspace_full" && input.room != nil {
+			return errWorkspaceFull
 		}
 		if err := join(); err != nil {
 			return err
@@ -216,11 +249,17 @@ func (r *Runtime) agentExchange(c *call, model string, input agentInput, in io.W
 		if calls == 0 || frame.Request != nil || str(result, "type") != "result" {
 			return ErrProtocol
 		}
+		if input.room != nil && str(result, "subtype") == "error_max_turns" {
+			return nil
+		}
 		if str(result, "subtype") != "success" || string(result["is_error"]) == "true" {
 			if rejected != nil {
 				return rejected
 			}
 			return ErrTurn
+		}
+		if input.room != nil {
+			return nil // its text was streamed, and may be empty 文本已流式发送，也可以为空
 		}
 		text := str(result, "result")
 		if text == "" || len(text) > maxTextBytes || usage.TotalTokens == 0 {

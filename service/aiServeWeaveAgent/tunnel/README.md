@@ -80,7 +80,7 @@
 - 独立 Tunnel Hub（副本数超过 10 或节点数超过 200 时才评估，见文末）。
 - 跨副本的精确并发协调（依靠本地 limiter 兜底，见「多副本额度分配」）。
 - 隧道上的通用 HTTP/WebSocket 透传。
-- Agent 自动升级、远程 Shell、文件系统访问等任何非推理能力。
+- Agent 自动升级、远程 Shell、文件系统访问等任何非推理能力。2026-12-29 起唯一的例外是[协作回合](#协作回合操作)：它只能在断网容器内、对成员自己的工作区执行，不能触及宿主机。
 - 断线后的请求续传（在途请求一律以明确错误结束，由 Gateway 决定是否换节点）。
 - 隧道流量计费与限速（Gateway 侧的配额层负责）。
 
@@ -246,6 +246,11 @@ enum Operation {
   OPERATION_MESSAGES           = 14;  // 原生 Anthropic Messages 推理语义与事件
   OPERATION_IMAGE_GENERATE     = 15;  // 一张生成图像：先一个元数据事件，再若干有界字节分块
   OPERATION_MESSAGES_COUNT_TOKENS = 16;  // Anthropic 上游输入 token 计数
+  OPERATION_IMAGE_STUDIO       = 17;  // 图片工程的高级生成，见 tunnel.proto
+  OPERATION_AGENT_RUN          = 18;  // 协作房间成员的一个回合
+  OPERATION_AGENT_FILE_PUT     = 19;  // 写入成员工作区的 inbox/
+  OPERATION_AGENT_FILE_OPEN    = 20;  // 读取成员在上一回合附带的文件
+  OPERATION_AGENT_WORKSPACE_DELETE = 21;  // 清除已删除房间的全部工作区
 }
 
 message ResponseHeaders {
@@ -1128,3 +1133,16 @@ go test -race ./service/aiServeWeaveAgent/...
 `OPERATION_IMAGE_GENERATE` 的请求是 `ImageGenerateRequest`：只有模型 ID、提示词，以及可选的 `tenant_id`/`key_id` 归属标识，没有任何 URL、路径或请求头字段，所以不能用它让 Agent 去读或去取未声明的东西。响应形状是 `ShapeStream`，但事件不是 token：第一个 `ImageGenerateEvent` 只带 `ImageGenerateMeta`（`content_type`、精确 `size`、`revised_prompt`、`usage`），之后每个事件只带一段字节，单段不超过 `runtime.MaxImageChunkBytes`（256 KiB），整张图不超过 `runtime.MaxImageBytes`（32 MiB）。两端都在 `common/tunnelwire` 里校验这些上限。
 
 这个操作跑在推理槽，不走批量槽。单张图有硬上限，而批量槽是给大小由调用方决定的文件准备的。Agent 侧复用 `forwardStream`，Gateway 侧复用 `newResponseStream`，同一时刻最多持有一个分块。后端没有实现 `runtime.ImageRuntime` 时，Agent 答 `ErrorCapability`（包装 `ErrCapabilityUnsupported`）。新增操作要求两端同步升级，旧 Agent 会把未知操作当作协议错误拒绝。
+
+## 协作回合操作
+
+四个操作供 [`common/runtime.AgentRunner`](../../../common/runtime/README.md#协作回合契约) 使用，编解码都在 `common/tunnelwire`。请求只含房间、成员和文件名，从不含路径、容器名或卷名，这些由 Agent 自行推导。
+
+| 操作 | 载荷 | 槽与准入 |
+| --- | --- | --- |
+| `AGENT_RUN` | `AgentRunRequest`，回以 `AgentRunEvent` 流：文本、动作、累计用量、结束标记 | 推理槽，计入 CLI 类准入。槽断开即取消回合 |
+| `AGENT_FILE_PUT` | `AgentFileRef` 加原始字节，Agent 核对大小与 SHA-256 后才让文件出现 | 批量槽 |
+| `AGENT_FILE_OPEN` | `AgentFileRef`，回以原始字节，至多 64 MiB，由 Gateway 核对哈希 | 批量槽 |
+| `AGENT_WORKSPACE_DELETE` | `AgentWorkspaceRef`（房间 ID） | 只删除带该房间标签的容器与卷，协作关闭后仍可用 |
+
+用量由 Agent 在上游中继处统计，不采信容器内的报告。没有收到结束标记的流视为回合未完成。新增操作要求 Gateway 与 Agent 同步升级；Gateway 只向上报 `agent_run` 的运行时派发，旧 Agent 不会收到这些操作。

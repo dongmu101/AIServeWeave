@@ -23,6 +23,7 @@ import {
 } from "@/lib/studio/flows";
 import { parseImageModels, parseVideoModels, parseWorkflowTemplates, type ImageModelCatalog, type VideoModelCatalog, type WorkflowTemplate } from "@/lib/studio/flow-catalog";
 import { parseGenerationPage, type GenerationPage, type MediaKind } from "@/lib/studio/media";
+import { parseRooms, parseRoomState, type Room, type RoomState } from "@/lib/studio/collab";
 import type { SessionPayload } from "@/lib/studio/session-payload";
 import { readSession } from "@/lib/server/session";
 import { callGateway } from "@/lib/server/upstream";
@@ -186,4 +187,35 @@ export function loadWorkflowTemplates(session: SessionPayload, returnTo: string)
  * kind. / loadGenerations 读取用户某一种类生成任务的第一页。 */
 export function loadGenerations(session: SessionPayload, kind: MediaKind, returnTo: string): Promise<Load<GenerationPage>> {
   return loadStudio(session, "/studio/v1/generations", returnTo, parseGenerationPage, `?kind=${kind}&limit=20`);
+}
+
+const ROOM_ID = /^crm_[A-Za-z0-9_-]{1,36}$/;
+
+/** loadCollab tells whether this deployment serves collaboration rooms. Any
+ * failure hides the entry rather than failing the page.
+ * loadCollab 说明本部署是否提供协作房间。任何失败都只隐藏入口，而不让页面失败。 */
+export async function loadCollab(session: SessionPayload): Promise<boolean> {
+  const result = await callGateway({ method: "GET", path: "/studio/v1/me", token: session.token });
+  if (result.kind !== "response" || result.status !== 200) return false;
+  try {
+    return (JSON.parse(result.text) as { collab?: unknown }).collab === true;
+  } catch {
+    return false;
+  }
+}
+
+/** loadCollabModels reads the models a room's member can use. / loadCollabModels 读取房间成员可用的模型。 */
+export function loadCollabModels(session: SessionPayload, returnTo: string): Promise<Load<StudioModel[]>> {
+  return loadStudio(session, "/studio/v1/collab/models", returnTo, parseModels);
+}
+
+/** loadRooms reads the user's rooms, latest first. / loadRooms 读取用户的房间，最近更新的在前。 */
+export function loadRooms(session: SessionPayload, returnTo: string): Promise<Load<Room[]>> {
+  return loadStudio(session, "/studio/v1/collab/rooms", returnTo, parseRooms);
+}
+
+/** loadRoom reads one room. / loadRoom 读取一个房间。 */
+export async function loadRoom(session: SessionPayload, id: string, returnTo: string): Promise<Load<RoomState>> {
+  if (!ROOM_ID.test(id)) return { kind: "not_found" };
+  return loadStudio(session, `/studio/v1/collab/rooms/${id}`, returnTo, parseRoomState);
 }

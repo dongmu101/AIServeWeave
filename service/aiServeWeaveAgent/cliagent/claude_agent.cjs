@@ -10,6 +10,7 @@ const send = frame => process.stdout.write(JSON.stringify(frame) + '\n')
 const input = createInterface({ input: process.stdin })
 let started = false
 let active
+let room
 const queue = []
 function next() {
   if (active || !queue.length) return
@@ -17,6 +18,18 @@ function next() {
   send({ request: active.request })
 }
 const server = http.createServer(async (req, res) => {
+  if (room && req.method === 'POST' && req.url === '/collab') {
+    try {
+      const parts = []
+      let bytes = 0
+      for await (const part of req) {
+        if ((bytes += part.length) > 1024 * 1024) throw new Error('the request is too large')
+        parts.push(part)
+      }
+      res.end(room.act(JSON.parse(Buffer.concat(parts))))
+    } catch (error) { res.writeHead(400).end(String(error.message)) }
+    return
+  }
   if (req.method !== 'POST' || req.url.split('?')[0] !== '/v1/messages') {
     res.writeHead(404).end()
     return
@@ -35,11 +48,17 @@ const server = http.createServer(async (req, res) => {
   } catch { fail() }
 })
 
-function start({ model, turns, prompt, images }) {
+function start({ model, turns, prompt, images, collab }) {
   const home = process.env.HOME
-  const cwd = home + '/project'
+  if (collab) {
+    // openRoom is defined in collab.cjs, which is loaded only for a room.
+    fs.mkdirSync(home, { recursive: true })
+    try { room = openRoom(collab) } catch { fail() }
+    setTimeout(fail, room.timeout).unref()
+  } else setTimeout(fail, 330000).unref()
+  const cwd = room ? room.cwd : home + '/project'
   fs.mkdirSync(cwd, { recursive: true })
-  if (fs.existsSync('/opt/aisw/project')) fs.cpSync('/opt/aisw/project', cwd, { recursive: true })
+  if (!room && fs.existsSync('/opt/aisw/project')) fs.cpSync('/opt/aisw/project', cwd, { recursive: true })
   if (fs.existsSync('/opt/aisw/profile')) fs.cpSync('/opt/aisw/profile', home + '/.claude', { recursive: true })
   // Subagents and step tracking. Newer CLI versions name these Agent and
   // TaskCreate/TaskGet/TaskList/TaskUpdate; older ones Task and TodoWrite.
@@ -58,13 +77,18 @@ function start({ model, turns, prompt, images }) {
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1',
     DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1'
   }
+  const allowed = room ? tools + ',' + room.tools.join(',') : tools
+  // A room's repository holds other members' code, so its settings and hooks
+  // are not loaded, and NOTES.md in the workspace takes the place of memory.
+  const settings = room ? { autoMemoryEnabled: false }
+    : { autoMemoryEnabled: true, autoMemoryDirectory: home + '/.claude/memory/' }
   const cli = spawn('claude', [
     '--print', '--model', model, '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     '--input-format', 'stream-json',
-    '--permission-mode', 'dontAsk', '--tools', tools, '--allowedTools', tools,
+    '--permission-mode', 'dontAsk', '--tools', tools, '--allowedTools', allowed,
     '--max-turns', String(turns), '--no-session-persistence',
-    '--setting-sources', 'user,project', '--strict-mcp-config',
-    '--settings', JSON.stringify({ autoMemoryEnabled: true, autoMemoryDirectory: home + '/.claude/memory/' })
+    '--setting-sources', room ? 'user' : 'user,project', '--strict-mcp-config',
+    '--settings', JSON.stringify(settings), ...(room ? room.args(server.address().port) : [])
   ], { cwd, env, stdio: ['pipe', 'pipe', 'ignore'] })
   cli.on('error', fail)
   cli.stdin.on('error', fail)
@@ -102,7 +126,11 @@ function start({ model, turns, prompt, images }) {
     }
   })
   cli.on('close', code => {
-    if (code !== 0 || !result) fail()
+    // A room's turn that used up its steps still counts: what it did stands,
+    // and the member carries on in its next turn.
+    const spent = room && result?.subtype === 'error_max_turns'
+    if ((code !== 0 && !spent) || !result) fail()
+    room?.snapshot()
     send({ result })
     input.close()
     server.close()
@@ -130,6 +158,7 @@ input.on('line', line => {
     next()
   } else fail()
 })
+// The Docker client or the Agent is gone. start also sets a deadline of its own
+// as an independent backstop.
 process.stdin.on('end', fail)
-// Independent backstop if the Docker client or the Agent dies mid-turn.
-setTimeout(fail, 330000).unref()
+setTimeout(() => { if (!started) fail() }, 60000).unref()

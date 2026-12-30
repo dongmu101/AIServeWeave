@@ -67,6 +67,7 @@ type Store struct {
 	studioConversations  map[string]model.StudioConversation
 	studioMessages       map[string][]model.StudioMessage
 	projects             map[string][]ip.Project
+	collabRooms          map[string]*collabRoom
 	studioFlows          map[string]model.StudioFlow
 	studioFlowVersions   map[string][]model.StudioFlowVersion // by flow id, oldest first
 	studioRuns           map[string]model.StudioFlowRun
