@@ -29,6 +29,10 @@ type slot struct {
 	id     string
 	class  tunnelv1.SlotClass
 	stream tunnelv1.Tunnel_ServeServer
+	// linkID is the link the Agent opened this slot with, empty for an Agent
+	// that does not name its links.
+	// linkID 是 Agent 打开该槽时所在的链路；不为链路命名的 Agent 为空。
+	linkID string
 	// encodings is what the first Ready declared this slot can decode. It
 	// never changes: a slot belongs to one Agent process for its whole life.
 	// encodings 是首个 Ready 声明的该槽可解码的编码。它不会变化：一个槽在整个生命周期里
@@ -41,10 +45,22 @@ type slot struct {
 	parked bool
 	dead   bool
 	cur    *call
+	// dispatched counts the requests bound to this slot over its life.
+	// dispatched 统计该槽一生中绑定过的请求数。
+	dispatched uint64
+	// retiring is set once the Agent said the slot's link takes no more
+	// requests; the slot then never parks again.
+	// retiring 在 Agent 声明该槽所在链路不再接收请求后置位，此后该槽不再停放。
+	retiring bool
 
 	closeOnce sync.Once
 	done      chan struct{}
 	closeErr  error
+	// evicted is closed when the slot ended here although its stream has not:
+	// the connection may be cut without this side having noticed.
+	// evicted 在槽于本端已结束、而其流尚未结束时关闭：连接可能已断，本端却还不知道。
+	evicted   chan struct{}
+	evictOnce sync.Once
 }
 
 // Serve implements tunnelv1.TunnelServer. Each call is one slot, living until
@@ -88,13 +104,15 @@ func (s *Server) Serve(stream tunnelv1.Tunnel_ServeServer) error {
 		id:        ready.GetSlotId(),
 		class:     ready.GetClass(),
 		stream:    stream,
+		linkID:    ready.GetLinkId(),
 		encodings: ready.GetPayloadEncodings(),
 		done:      make(chan struct{}),
+		evicted:   make(chan struct{}),
 	}
 
-	n.addLive(sl.class, 1)
+	n.addLive(sl, 1)
 	defer func() {
-		n.addLive(sl.class, -1)
+		n.addLive(sl, -1)
 		s.forget(n)
 	}()
 
@@ -103,14 +121,24 @@ func (s *Server) Serve(stream tunnelv1.Tunnel_ServeServer) error {
 	}
 	defer sl.close(io.EOF)
 
-	return sl.readLoop()
+	// gRPC cancels a pending Recv once the handler returns, which ends the
+	// read loop of an evicted slot.
+	// 处理函数返回后 gRPC 会取消未完成的 Recv，被清除的槽的读循环随之结束。
+	ended := make(chan error, 1)
+	go func() { ended <- sl.readLoop() }()
+	select {
+	case err := <-ended:
+		return err
+	case <-sl.evicted:
+		return nil
+	}
 }
 
 // park offers the slot to the node's idle set. It returns false when the node
 // will not take it, which is the Agent's signal to close the stream.
 func (s *slot) park() bool {
 	s.mu.Lock()
-	if s.dead {
+	if s.dead || s.retiring {
 		s.mu.Unlock()
 		return false
 	}
@@ -150,7 +178,31 @@ func (s *slot) begin(c *call) error {
 		return errors.New("tunnelserver: slot already has a request")
 	}
 	s.cur = c
+	s.dispatched++
 	return nil
+}
+
+// evict retires the slot after the Agent said its link takes no more requests.
+// received is how many the Agent accepted on it, known only when the Agent
+// still had the slot. The slot closes at once unless its current request may
+// have been accepted, in which case the answer is still awaited here. It
+// reports whether this call closed it.
+//
+// evict 在 Agent 声明该槽所在链路不再接收请求后让槽退役。received 是 Agent 在其上接受过的
+// 请求数，仅当 Agent 仍持有该槽时已知。除非当前请求可能已被接受（此时仍在这里等待应答），
+// 否则槽立即关闭。返回值报告是否由本次调用关闭。
+func (s *slot) evict(received uint64, known bool) bool {
+	s.mu.Lock()
+	s.retiring = true
+	waiting := s.cur != nil && (!known || s.dispatched <= received)
+	dead := s.dead
+	s.mu.Unlock()
+	if waiting {
+		return false
+	}
+	s.close(errSlotRetired)
+	s.evictOnce.Do(func() { close(s.evicted) })
+	return !dead
 }
 
 // finish clears the current call so the Agent's next Ready is legal.
@@ -231,7 +283,7 @@ func (s *slot) readLoop() error {
 				return s.fault(FaultReadyWhileInflight, "Ready arrived while a request was still in flight")
 			}
 			if !s.park() {
-				return status.Error(codes.Unavailable, "node is draining")
+				return status.Error(codes.Unavailable, "the slot is no longer in service")
 			}
 
 		case *tunnelv1.AgentFrame_Pong:

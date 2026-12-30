@@ -1,5 +1,13 @@
 # 项目状态
 
+## Gateway 与 Agent 通信优化（2026-12-30）
+
+- 对话请求只传与上一轮的差异。真实会话离线测量，169 轮的传输量由 133.67 MB 降到 1.20 MB。
+- 控制连接断开不再切断运行中的请求。
+- 重连后立即停用旧连接，未送达的请求自动重发。
+
+依次升级 Agent、Gateway、Console，无数据库变更。Agent 会在内存中保留近期对话请求，最多 10 分钟，公开的「数据安全」页已改写，部署前请确认；不接受时设置 Gateway 的 `-tunnel-request-delta=false`。见 [Agent](service/aiServeWeaveAgent/STATUS.md) 与 [Gateway](service/aiServeWeaveGateway/STATUS.md) 状态。默认测试与本机 mTLS 联调通过，未部署，真实链路待验收。
+
 ## 隧道自动返回默认路径（2026-12-30）
 
 启用[网络直连兜底](service/aiServeWeaveAgent/README.md#网络直连兜底)的节点切到直连后，默认路径恢复即自动返回，不中断请求。此前会停在直连，链路慢时请求可能耗时数分钟。仅需更新 Agent，Gateway 需为 v5.3.6 或更高版本。默认测试与本机真实 Gateway 联调通过，未部署，真实链路待验收。

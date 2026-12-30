@@ -1,5 +1,14 @@
 # aiserveweave-gateway
 
+## 隧道传输优化（2026-12-30）
+
+- **对话请求只传增量。** 同一调用方在同一节点上的后续轮次只发送差异。Gateway 只保存内容哈希（最多 32 MB），不保存原文。Agent 已不持有所引用的请求时自动整份重发。默认开启，`-tunnel-request-delta=false` 关闭。
+- **重连后立即清掉旧槽。** 节点重连时告知哪条链路已停用。空闲旧槽关闭，未送达的请求在新槽上重发，已被接受的请求继续等待。此前派到失效连接的请求要等 keepalive 超时。
+- **刚重连的节点最多等 15 秒首批槽**，不再立即返回 `node has no idle slot`。
+- **日志。** `tunnel dispatch completed` 增加 `payload_bytes`、`wire_bytes`、`payload_encoding`。`resending a request dropped by a retiring slot` 改为 `resending a request the node did not run`，带 `reason`（`slot_retired` 或 `payload_base_missing`）。
+
+前三项需要 Agent 同时升级，顺序不限，旧 Agent 行为不变。Agent 会在内存中保留近期请求，公开的「数据安全」页已同步说明。机制见[隧道 README](../aiServeWeaveAgent/tunnel/README.md#对话请求只传增量)。代码已交付，默认测试、`tunnelserver` 竞态检查和新旧版本混跑通过。未部署，真实跨境链路待验收。
+
 ## Studio 对话的思考强度（2026-12-29）
 
 - `POST /studio/v1/conversations/{id}/messages` 接受可选的 `reasoning_effort`，取值与 Chat Completions 相同，格式错误在写入消息前返回 400。它只作用于本轮，不存入对话。
@@ -260,7 +269,7 @@ Studio 规格用户故事 27。控制面见 [ControlPlane STATUS](../aiServeWeav
 
 默认测试已通过；真实网络断线下的表现尚未验收。
 
-**keepalive 超时 10s → 30s（2026-12-01）。** 隧道两端改用 `tunnelwire.KeepaliveInterval`（20s）与 `KeepaliveTimeout`（30s），Linux 上 `TCP_USER_TIMEOUT` 随之变为 30s。链路停顿 30s 以内不再断开，真正断掉的链路晚约 20s 被发现。两端取较短者生效，须 Gateway 与 Agent 都升级。说明见 [隧道 README「心跳」](../aiServeWeaveAgent/tunnel/README.md#心跳)。临时测试在 Linux 容器内用 iptables 丢包验证：10s 时 15s 与 22s 的停顿都会断开，30s 时均不断开，45s 以上仍会断开并在恢复后重连；真实跨境链路尚未验收。
+**keepalive 超时 10s → 30s（2026-12-01，此后改为间隔 60s、超时 120s）。** 隧道两端改用 `tunnelwire.KeepaliveInterval`（20s）与 `KeepaliveTimeout`（30s），Linux 上 `TCP_USER_TIMEOUT` 随之变为 30s。链路停顿 30s 以内不再断开，真正断掉的链路晚约 20s 被发现。两端取较短者生效，须 Gateway 与 Agent 都升级。说明见 [隧道 README「心跳」](../aiServeWeaveAgent/tunnel/README.md#心跳)。临时测试在 Linux 容器内用 iptables 丢包验证：10s 时 15s 与 22s 的停顿都会断开，30s 时均不断开，45s 以上仍会断开并在恢复后重连；真实跨境链路尚未验收。
 
 ## Gateway 本机 AI 服务清单
 

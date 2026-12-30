@@ -10,7 +10,7 @@ export function enUS(e: LegalEntity): TrustDocument {
     title: "Data security",
     headline: `How ${svc} handles your data`,
     summary:
-      "We record only the metadata needed to run the service, bill for it and troubleshoot it. The prompts and model replies you send through the API pass through memory while your request is processed. They are not written to a database or to logs, and they are never used to train models.",
+      "We record only the metadata needed to run the service, bill for it and troubleshoot it. The prompts and model replies you send through the API are handled in memory only. They are not written to a database or to logs, and they are never used to train models.",
     flow: {
       heading: "What a request passes through",
       steps: [
@@ -19,7 +19,7 @@ export function enUS(e: LegalEntity): TrustDocument {
         { id: "model", title: "Model", body: "The request goes over an encrypted channel to the upstream serving that model, and the reply streams back to you." },
         { id: "meter", title: "Metering", body: "Token counts, duration and status are recorded for billing. Content is not." },
       ],
-      note: "Along the whole path, request and response bodies are only relayed in memory. The only thing written to the database is the step 4 metadata.",
+      note: "Along the whole path, request and response bodies are only handled in memory. The only thing written to the database is the step 4 metadata.",
     },
     glance: {
       heading: "At a glance",
@@ -37,7 +37,8 @@ export function enUS(e: LegalEntity): TrustDocument {
         id: "data-handling",
         heading: "Request and response content",
         blocks: [
-          "Requests sent through the compatible APIs (OpenAI, Anthropic, Gemini and Ollama formats) are relayed to the upstream in memory while they are processed. Their content is not stored as a business record in the database and is not written to logs.",
+          "Requests sent through the compatible APIs (OpenAI, Anthropic, Gemini and Ollama formats) are relayed to the upstream in memory. Their content is not stored as a business record in the database and is not written to logs.",
+          "So that a conversation does not resend its whole history on every turn, the node serving it keeps recent conversation requests in memory. They are cleared within 10 minutes of their last use and are not written to disk.",
           "A request log entry holds only these fields: time, endpoint, model, status code, duration, request ID and the masked form of the API key used. A failed request also records an error code and error message for troubleshooting, never the request body.",
           "Content is stored only when you use one of these features:",
           [

@@ -20,6 +20,7 @@ import (
 	"AIServeWeave/common/agentupgradestatus"
 	"AIServeWeave/common/cliusagestatus"
 	"AIServeWeave/common/comfyuimanagedstatus"
+	"AIServeWeave/common/idgen"
 	"AIServeWeave/common/modelpullstatus"
 	"AIServeWeave/common/nodeload"
 	"AIServeWeave/common/remoteprovider"
@@ -548,12 +549,18 @@ type Client struct {
 	pool           *Pool
 	activeReplicas int
 	draining       bool
-	// retiring holds the pools of links the tunnel has moved off, until their
-	// last request has finished; retireWG tracks the goroutines closing them.
-	// retiring 保存隧道已迁离的链路的槽池，直到其最后一个请求完成；retireWG 跟踪关闭它们
+	// retiring holds the pools of links the tunnel has left, until their last
+	// request has finished; retireWG tracks the goroutines closing them.
+	// retiring 保存隧道已离开的链路的槽池，直到其最后一个请求完成；retireWG 跟踪关闭它们
 	// 的协程。
 	retiring []*Pool
 	retireWG sync.WaitGroup
+	// left holds what the replica is told about those links, and leftChanged
+	// carries one token when the current Control stream has something to send.
+	// left 保存要告知副本的关于这些链路的内容；当前 Control 流有内容要发时 leftChanged
+	// 持有一个令牌。
+	left        []leftLink
+	leftChanged chan struct{}
 
 	// cliUsageReported records that this tunnel has told its replica about a
 	// non-empty CLI quota. The replica keeps the last report across
@@ -589,6 +596,7 @@ func NewClient(cfg ClientConfig, transport Transport) (*Client, error) {
 		metrics:        newRecorder(cfg.Metrics, cfg.NodeID, ""),
 		state:          StateDisconnected,
 		activeReplicas: 1,
+		leftChanged:    make(chan struct{}, 1),
 	}, nil
 }
 
@@ -636,8 +644,7 @@ func (c *Client) Run(ctx context.Context) error {
 
 	for {
 		if ctx.Err() != nil {
-			c.setState(StateDisconnected)
-			return nil
+			return c.stopped()
 		}
 
 		c.setState(StateConnecting)
@@ -676,8 +683,7 @@ func (c *Client) Run(ctx context.Context) error {
 			c.setState(StateFailed)
 			return err
 		case ctx.Err() != nil:
-			c.setState(StateDisconnected)
-			return nil
+			return c.stopped()
 		}
 
 		c.recorder().Reconnect(reconnectReasonFor(err))
@@ -689,15 +695,28 @@ func (c *Client) Run(ctx context.Context) error {
 				slog.Duration("delay", delay),
 				slog.Duration("window", c.backoff.Window()),
 				slog.Int("attempt", c.backoff.Attempt()),
+				slog.Int("inflight", c.inFlight()),
 				timing.failure(ended),
 			}, disconnectAttrs(err)...)...)
 		backoffStart := c.clock.Now()
 		if !c.sleep(ctx, delay) {
-			c.setState(StateDisconnected)
-			return nil
+			return c.stopped()
 		}
 		backoffElapsed = c.clock.Now().Sub(backoffStart)
 	}
+}
+
+// stopped ends a run that the Agent cancelled while no link was up. Requests
+// still running on links the tunnel lost get the time a drain would give them.
+//
+// stopped 结束一次在没有链路时被 Agent 取消的运行。仍在丢失的链路上运行的请求，得到与排空
+// 相同的时间。
+func (c *Client) stopped() error {
+	if len(c.retiringPools()) > 0 {
+		c.waitInFlight(c.clock.Now().Add(c.cfg.StopDrainTimeout))
+	}
+	c.setState(StateDisconnected)
+	return nil
 }
 
 // link is one Control stream and the slot pool opened beside it. Everything on
@@ -705,6 +724,10 @@ func (c *Client) Run(ctx context.Context) error {
 //
 // link 是一条 Control 流及随它打开的槽池，其上的一切都挂在 ctx 上。
 type link struct {
+	// id names the link to the replica, which cannot tell slots of different
+	// links apart otherwise.
+	// id 向副本标明这条链路，否则副本无法区分不同链路的槽。
+	id     string
 	ctx    context.Context
 	cancel context.CancelFunc
 	stream ControlStream
@@ -718,7 +741,13 @@ type link struct {
 	// 关闭。
 	pool  *Pool
 	ready chan struct{}
+	// gone is closed once the tunnel has stopped using the link.
+	// gone 在隧道不再使用该链路后关闭。
+	gone     chan struct{}
+	goneOnce sync.Once
 }
+
+func (l *link) leave() { l.goneOnce.Do(func() { close(l.gone) }) }
 
 // close ends every stream of the link. Ordered so cancel unblocks the reader
 // before wait collects it: no goroutine outlives a link.
@@ -726,11 +755,13 @@ type link struct {
 // close 结束链路上的所有流。先 cancel 解除 reader 的阻塞，再由 wait 回收它：没有协程比
 // 链路活得更久。
 func (l *link) close() {
+	l.leave()
 	if l.pool != nil {
 		l.pool.Stop()
 	}
 	l.cancel()
 	l.reader.wait()
+	releasePath(l.stream)
 }
 
 // connectAndServe runs one connection attempt end to end: dial, handshake,
@@ -745,11 +776,10 @@ func (c *Client) connectAndServe(ctx, base context.Context, timing *connectTimin
 	c.backoff.Reset()
 	c.setState(StateConnected)
 
-	// The pool hangs off the link's context, not off ctx: when this
-	// connection ends, every slot it opened is void, which is exactly the
-	// README's rule that in-flight requests end with a definite error instead
-	// of silently resuming on a new connection. Cancelling ctx instead starts
-	// a drain, and the slots stay up for it.
+	// The pool hangs off the link's context, not off ctx: a slot never moves to
+	// another link, so a request either finishes where it started or ends with
+	// a definite error, as the README requires. Cancelling ctx instead starts a
+	// drain, and the slots stay up for it.
 	err = c.startPool(l)
 	for err == nil {
 		var next *defaultLink
@@ -763,6 +793,10 @@ func (c *Client) connectAndServe(ctx, base context.Context, timing *connectTimin
 		err = c.startPool(l)
 	}
 	timing.disconnectedAt = c.clock.Now()
+	if err != nil && !IsFatal(err) && !errors.Is(err, ErrShutdownRequested) && l.pool != nil {
+		c.lose(l)
+		return err
+	}
 	c.mu.Lock()
 	c.pool = nil
 	c.mu.Unlock()
@@ -786,14 +820,19 @@ func (c *Client) openLink(ctx, base context.Context, open func(context.Context) 
 	timing.endPhase(c.clock, controlStart)
 	if !stopDial() && err == nil {
 		err = ctx.Err()
+		releasePath(stream)
 	}
 	if err != nil {
 		cancel()
 		return nil, c.streamError("dial", err)
 	}
 
-	l := &link{ctx: streamCtx, cancel: cancel, stream: stream, reader: startControlReader(streamCtx, stream), ready: make(chan struct{})}
-	if l.ack, err = c.handshake(ctx, stream, l.reader, timing); err != nil {
+	l := &link{
+		id: idgen.New(), ctx: streamCtx, cancel: cancel,
+		stream: stream, reader: startControlReader(streamCtx, stream),
+		ready: make(chan struct{}), gone: make(chan struct{}),
+	}
+	if l.ack, err = c.handshake(ctx, l, timing); err != nil {
 		l.close()
 		return nil, err
 	}
@@ -823,16 +862,24 @@ func (c *Client) linked(l *link, timing *connectTiming) {
 // fatal would leave this replica's tunnel down until the roster changed, and
 // stop the whole Agent when it is the only replica. It returns neither an ack
 // nor an error when ctx ended first.
-func (c *Client) handshake(ctx context.Context, stream ControlStream, reader *controlReader, timing *connectTiming) (*tunnelv1.HelloAck, error) {
+func (c *Client) handshake(ctx context.Context, l *link, timing *connectTiming) (*tunnelv1.HelloAck, error) {
+	stream, reader := l.stream, l.reader
 	hello := &tunnelv1.AgentControl{Body: &tunnelv1.AgentControl_Hello{Hello: &tunnelv1.Hello{
 		NodeId:       c.cfg.NodeID,
 		AgentVersion: c.cfg.AgentVersion,
 		Resources:    c.cfg.Resources,
 		RuntimeIds:   c.helloRuntimeIDs(),
 		Labels:       c.cfg.Labels,
+		LinkId:       l.id,
 	}}}
 	sendStart := timing.startPhase(c.clock, "hello_send")
 	err := stream.Send(hello)
+	if err == nil {
+		// Without waiting for the ack: until the replica knows which links are
+		// gone, it keeps writing requests to slots nobody reads.
+		// 不等应答：副本得知哪些链路已离开之前，会一直把请求写到无人读取的槽上。
+		err = c.sendLeftLinks(stream)
+	}
 	timing.endPhase(c.clock, sendStart)
 	if err != nil {
 		return nil, c.streamError("send hello", err)
@@ -892,6 +939,7 @@ func (c *Client) startPool(l *link) error {
 	pool, err := NewPool(PoolConfig{
 		NodeID:         c.cfg.NodeID,
 		ReplicaID:      replicaID,
+		LinkID:         l.id,
 		Slots:          c.cfg.Slots,
 		Handler:        c.cfg.Handler,
 		ActiveReplicas: active,
@@ -907,6 +955,9 @@ func (c *Client) startPool(l *link) error {
 	// draining never warms a slot the replica will not use.
 	pool.SetDraining(draining)
 	pool.warm = l.ready
+	for _, p := range c.retiringPools() {
+		p.silence()
+	}
 	if err := pool.Start(l.ctx); err != nil {
 		return err
 	}
@@ -1110,11 +1161,17 @@ type grpcTransport struct {
 }
 
 // NewGRPCTransport dials one Gateway replica with the node identity. The
-// keepalive parameters default to tunnelwire's 20s interval and 30s timeout;
-// the interval is short enough to keep a home NAT's session table from
-// dropping an idle tunnel. The connection is lazy: failures surface on the first stream.
+// keepalive parameters default to tunnelwire's KeepaliveInterval and
+// KeepaliveTimeout; the interval is short enough to keep a home NAT's session
+// table from dropping an idle tunnel. The connection is lazy: failures surface
+// on the first stream. When the Control stream goes silent, the next one is
+// opened over new connections.
+//
+// NewGRPCTransport 用节点身份连接一个 Gateway 副本。keepalive 参数默认取 tunnelwire 的
+// KeepaliveInterval 与 KeepaliveTimeout；间隔足够短，家用 NAT 的会话表不会丢弃空闲隧道。连接
+// 是惰性的：失败在第一条流上暴露。Control 流无响应后，下一条流经新连接打开。
 func NewGRPCTransport(endpoint string, id *Identity, keepaliveInterval, keepaliveTimeout time.Duration) (Transport, error) {
-	return newGRPCTransport(endpoint, id, keepaliveInterval, keepaliveTimeout, nil)
+	return NewFallbackGRPCTransport(endpoint, id, keepaliveInterval, keepaliveTimeout, nil, slog.Default())
 }
 
 func newGRPCTransport(endpoint string, id *Identity, keepaliveInterval, keepaliveTimeout time.Duration, dial DirectDial) (Transport, error) {

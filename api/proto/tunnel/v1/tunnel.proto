@@ -328,6 +328,8 @@ message Ready {
   // old and a new process under one node_id, each slot still states exactly
   // what its own process accepts. Absent means identity only.
   repeated PayloadEncoding payload_encodings = 4;
+  // link_id is the Hello.link_id of the link this slot was opened with.
+  string link_id = 5;
 }
 
 // PayloadEncoding names how RequestHeaders.payload travels. Compression is
@@ -336,6 +338,23 @@ message Ready {
 enum PayloadEncoding {
   PAYLOAD_ENCODING_IDENTITY = 0;
   PAYLOAD_ENCODING_ZSTD = 1;            // a single zstd frame of the operation payload
+  PAYLOAD_ENCODING_ZSTD_DELTA = 2;      // a single zstd frame of a PayloadDelta against payload_base
+}
+
+// PayloadDelta is a payload written as its differences from an earlier one the
+// Agent still holds. A conversation turn resends everything before it, so
+// nearly all of a payload is usually already there. The payload is the
+// segments joined in order.
+message PayloadDelta {
+  repeated PayloadSegment segments = 1;
+}
+
+// PayloadSegment is length bytes of the base starting at offset, followed by
+// literal. Either part may be empty.
+message PayloadSegment {
+  uint32 offset = 1;
+  uint32 length = 2;
+  bytes literal = 3;
 }
 
 enum SlotClass {
@@ -357,6 +376,15 @@ message RequestHeaders {
   // payload_encoding is how payload is encoded. The Gateway only picks an
   // encoding the slot's Ready declared, so an older Agent always gets identity.
   PayloadEncoding payload_encoding = 6;
+  // payload_sha256 is the hash of the decoded payload. It is set when a later
+  // request may name this payload as its base, and asks the Agent to hold the
+  // payload in memory for a while. Absent means the Agent keeps nothing.
+  bytes payload_sha256 = 7;
+  // payload_base is the payload_sha256 of the payload a ZSTD_DELTA refers to.
+  // An Agent that no longer holds it answers with the cause
+  // ErrPayloadBaseMissing without running the request, and the Gateway sends
+  // the payload whole.
+  bytes payload_base = 8;
 }
 
 enum Operation {
@@ -523,6 +551,7 @@ message AgentControl {
     AgentUpgradeReport agent_upgrade = 8; // STATUS.md P2 Agent auto-upgrade subtask 1
     CLIUsageReport cli_usage = 9;       // credential-free CLI subscription quota snapshot
     RemoteProvidersReport remote_providers = 10; // outcome of the last RemoteProviders bundle
+    LinkRetirement link_retirement = 11; // an earlier link takes no more requests
   }
 }
 
@@ -559,6 +588,28 @@ message Hello {
   // They express a preference about where work should go, not permission to
   // receive it.
   map<string, string> labels = 5;
+  // link_id is a random name for this Control stream and the slots opened
+  // beside it. Slot IDs repeat from link to link and two Agent processes may
+  // share a node_id during an upgrade, so only this tells links apart.
+  string link_id = 6;
+}
+
+// LinkRetirement says that no slot of an earlier link accepts another request.
+// The replica may not have noticed that link end: a connection cut in the
+// middle stays open on its side until keepalive gives up on it, and a request
+// written to one of its slots would wait just as long. It is sent on the
+// current Control stream, may be repeated, and is ignored for unknown links.
+message LinkRetirement {
+  string link_id = 1;
+  repeated SlotProgress slots = 2;
+}
+
+// SlotProgress counts the requests a slot accepted over its life. A slot the
+// replica wrote more requests to never saw the last one, which can therefore
+// be sent again; with equal counts the last one ran or is still running.
+message SlotProgress {
+  string slot_id = 1;
+  uint64 received = 2;
 }
 
 message NodeResources {

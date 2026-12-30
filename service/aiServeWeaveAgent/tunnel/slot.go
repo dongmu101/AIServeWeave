@@ -125,6 +125,12 @@ type slot struct {
 	// retiring is set once the slot is to close and may take no request.
 	// retiring 在槽确定要关闭、不能再接请求时置位。
 	retiring bool
+	// received counts the requests accepted. It no longer changes once retiring
+	// is set, which is what lets the replica tell a request that never arrived
+	// from one that ran.
+	// received 统计已接受的请求数。retiring 置位后它不再变化，副本据此区分从未到达的请求与
+	// 已执行的请求。
+	received uint64
 
 	// poolParked, poolIdle, poolIdleSince and poolReaping are the pool's view
 	// of this slot. They are guarded by Pool.mu, not by mu, and must only be
@@ -139,6 +145,10 @@ type slot struct {
 	// would otherwise see it as an idle slot still available for reaping and
 	// close a second one, taking the pool below its floor.
 	poolReaping bool
+	// poolDetached marks a slot that was idle when its link was lost. It holds
+	// no work, and its replica may never end the stream.
+	// poolDetached 标记链路丢失时处于空闲的槽。它没有未完的工作，副本也可能永远不会结束该流。
+	poolDetached bool
 }
 
 // slotRequest is the request currently on a slot.
@@ -192,6 +202,9 @@ func (s *slot) run(ctx context.Context) {
 	defer cancel()
 
 	if err := s.park(); err != nil {
+		if errors.Is(err, errSlotRetired) {
+			return // Its link was retired while the stream was opening.
+		}
 		s.pool.metrics.SlotAcquireFailure(s.class)
 		s.pool.slotOpenFailed()
 		s.logger.Warn("cannot park a serve slot", slog.String("error", err.Error()))
@@ -283,6 +296,7 @@ func (s *slot) begin(ctx context.Context, handlers *sync.WaitGroup, id string, h
 	}
 	s.active = req
 	s.serving = true
+	s.received++
 	s.mu.Unlock()
 
 	s.pool.slotBusy(s)
@@ -341,10 +355,12 @@ func (s *slot) serve(req *slotRequest, headers *tunnelv1.RequestHeaders) {
 		s.retire(reason)
 		return
 	}
-	// Losing to a retire is not a failure: the slot is already closing in
-	// order, and aborting it here would cut that short.
-	// 输给一次 retire 不算失败：槽已在有序关闭，在此中止反而会打断它。
-	if err := s.park(); err != nil && !errors.Is(err, errSlotRetired) {
+	// Losing to a retire is not a failure: the slot closes in order, and
+	// aborting it here would cut that short.
+	// 输给一次 retire 不算失败：槽会有序关闭，在此中止反而会打断它。
+	if err := s.park(); errors.Is(err, errSlotRetired) {
+		s.retire("retired while serving")
+	} else if err != nil {
 		s.logger.Debug("cannot park a serve slot", slog.String("error", err.Error()))
 		s.abort(errSlotRetired)
 	}
@@ -471,13 +487,23 @@ func (s *slot) openStream(ctx context.Context) (ServeStream, error) {
 	return s.pool.transport.Serve(ctx)
 }
 
-// park sends Ready and hands the slot back to the pool's idle set.
+// park sends Ready and hands the slot back to the pool's idle set. A slot that
+// is to close does neither and returns errSlotRetired.
+//
+// park 发出 Ready 并把槽交还槽池的空闲集合。即将关闭的槽两者都不做，返回 errSlotRetired。
 func (s *slot) park() error {
+	s.mu.Lock()
+	retiring := s.retiring
+	s.mu.Unlock()
+	if retiring {
+		return errSlotRetired
+	}
 	if err := s.send(&tunnelv1.AgentFrame{Body: &tunnelv1.AgentFrame_Ready{Ready: &tunnelv1.Ready{
 		NodeId:           s.pool.cfg.NodeID,
 		SlotId:           s.id,
 		Class:            s.class,
 		PayloadEncodings: tunnelwire.SupportedPayloadEncodings(),
+		LinkId:           s.pool.cfg.LinkID,
 	}}}); err != nil {
 		return err
 	}
@@ -527,6 +553,17 @@ func (s *slot) fault(id, detail string) bool {
 	}
 	s.abort(errors.New(detail))
 	return false
+}
+
+// freeze makes the slot take no more requests and returns how many it took. A
+// running request finishes, and the slot closes after it.
+//
+// freeze 使槽不再接受请求，并返回它已接受的数量。运行中的请求会完成，随后槽关闭。
+func (s *slot) freeze() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.retiring = true
+	return s.received
 }
 
 // retire closes the slot deliberately and in order: rotation or idle reaping.

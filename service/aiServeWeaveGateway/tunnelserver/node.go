@@ -143,6 +143,19 @@ type node struct {
 	// live counts every open slot stream, parked or busy, so the node entry
 	// is not dropped while a request is still running on it.
 	live int
+	// slots holds the same open slots, so those of a retired link can be found
+	// whether parked or busy.
+	// slots 保存同一批已打开的槽，使已退役链路上的槽无论停放还是忙碌都能找到。
+	slots map[*slot]struct{}
+	// linkID is the link of the newest Control stream, and warming marks the
+	// classes that link has parked no slot of yet. A node that has just
+	// reconnected has no idle slot for a round trip or two, which says nothing
+	// about its load.
+	//
+	// linkID 是最新 Control 流的链路；warming 标记该链路尚未停放过槽的 class。刚重连的节点
+	// 会有一两个往返没有空闲槽，这不代表它忙。
+	linkID  string
+	warming map[tunnelv1.SlotClass]bool
 	// liveByClass is the same count split per class, which is what the slot
 	// occupancy gauge needs: busy is what is open minus what is parked, and
 	// that subtraction is only meaningful within one class.
@@ -246,6 +259,8 @@ func newNode(id string, srv *Server) *node {
 		modelPulls:     make(map[string]modelpullstatus.Status),
 		comfyUIManaged: make(map[string]comfyuimanagedstatus.Status),
 		idle:           make(map[tunnelv1.SlotClass][]*slot),
+		slots:          make(map[*slot]struct{}),
+		warming:        make(map[tunnelv1.SlotClass]bool),
 		liveByClass:    make(map[tunnelv1.SlotClass]int),
 		opened:         make(map[tunnelv1.SlotClass]bool),
 		waiters:        make(map[tunnelv1.SlotClass][]*slotWaiter),
@@ -730,6 +745,9 @@ func (n *node) park(s *slot) bool {
 	} else {
 		n.idle[s.class] = append(n.idle[s.class], s)
 	}
+	if s.linkID == n.linkID {
+		delete(n.warming, s.class)
+	}
 	idle, busy := n.occupancyLocked(s.class)
 	n.mu.Unlock()
 
@@ -851,6 +869,67 @@ func (n *node) releaseWaitersLocked() {
 	clear(n.waiters)
 }
 
+// linkedLocked records that the newest Control stream belongs to linkID. Every
+// class the node has offered then waits for its first slot on that link. The
+// caller holds n.mu.
+//
+// linkedLocked 记录最新的 Control 流属于 linkID；此后节点提供过的每个 class 都在等该链路上的
+// 第一个槽。调用方须持有 n.mu。
+func (n *node) linkedLocked(linkID string) {
+	n.linkID = linkID
+	clear(n.warming)
+	if linkID == "" {
+		return
+	}
+	for class := range n.opened {
+		n.warming[class] = true
+	}
+}
+
+// isWarming reports whether the node has just reconnected and its first slot of
+// a class is still on its way.
+//
+// isWarming 报告节点是否刚重连，且某 class 的第一个槽仍在途中。
+func (n *node) isWarming(class tunnelv1.SlotClass) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.warming[class] && !n.draining && !n.gone
+}
+
+// retireLink ends the slots of a link the Agent has left and returns how many.
+// Their stream may be on a connection that is cut without this side knowing, so
+// a request written to one would wait until keepalive notices.
+//
+// retireLink 结束 Agent 已离开的链路上的槽，并返回其数量。它们的流可能位于已断开、而本端
+// 尚不知情的连接上，写到其上的请求要等 keepalive 发现才会结束。
+func (n *node) retireLink(r *tunnelv1.LinkRetirement) int {
+	linkID := r.GetLinkId()
+	if linkID == "" {
+		return 0
+	}
+	received := make(map[string]uint64, len(r.GetSlots()))
+	for _, p := range r.GetSlots() {
+		received[p.GetSlotId()] = p.GetReceived()
+	}
+	n.mu.Lock()
+	var slots []*slot
+	for s := range n.slots {
+		if s.linkID == linkID {
+			slots = append(slots, s)
+		}
+	}
+	n.mu.Unlock()
+
+	ended := 0
+	for _, s := range slots {
+		count, known := received[s.id]
+		if s.evict(count, known) {
+			ended++
+		}
+	}
+	return ended
+}
+
 // retire marks the entry as dropped by the server and ends every wait on it.
 // retire 标记该条目已被服务端移除，并结束其上的所有等待。
 func (n *node) retire() {
@@ -906,9 +985,15 @@ func (n *node) unpark(s *slot) {
 // addLive 按 delta 调整已打开槽的计数，并重新发布该 class 的占用情况。槽流的到来
 // 与离开正是这样传到量表上的：打开一条流会改变「已打开」而不改变「已停放」，若只
 // 上报停放动作，busy 在该流的整个生命周期里都会偏高。
-func (n *node) addLive(class tunnelv1.SlotClass, delta int) {
+func (n *node) addLive(s *slot, delta int) {
+	class := s.class
 	n.mu.Lock()
 	n.live += delta
+	if delta > 0 {
+		n.slots[s] = struct{}{}
+	} else {
+		delete(n.slots, s)
+	}
 	n.liveByClass[class] += delta
 	if delta > 0 {
 		n.opened[class] = true

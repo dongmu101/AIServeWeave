@@ -83,6 +83,10 @@ type Dispatcher struct {
 	clock   runtime.Clock
 	logger  *slog.Logger
 	metrics *recorder
+	// payloads holds recent request payloads for later ones to refer to. It is
+	// shared by every replica's tunnel.
+	// payloads 保存近期的请求 payload 供后来者引用，由所有副本的隧道共享。
+	payloads *payloadStore
 
 	// mu guards limiters, the per-instance concurrency gates.
 	mu       sync.Mutex
@@ -123,6 +127,7 @@ func NewDispatcher(cfg DispatchConfig) (*Dispatcher, error) {
 		clock:    cfg.Clock,
 		logger:   cfg.Logger,
 		metrics:  newRecorder(cfg.Metrics, cfg.NodeID, ""),
+		payloads: newPayloadStore(),
 		limiters: map[string]*limiterEntry{},
 	}, nil
 }
@@ -132,6 +137,20 @@ func NewDispatcher(cfg DispatchConfig) (*Dispatcher, error) {
 func (d *Dispatcher) Handle(ctx context.Context, req *Request, sink ResponseSink) error {
 	headers := req.Headers
 	spec, err := tunnelwire.SpecFor(headers.GetOperation())
+	if err != nil {
+		return err
+	}
+
+	// The Gateway encodes large payloads only for slots whose Ready declared
+	// the encoding, so decoding here is the single place every operation below
+	// sees the original bytes. It comes before any refusal or wait: a payload
+	// may refer to one held in memory, and any answer tells the Gateway that
+	// this one arrived and can be referred to in turn.
+	//
+	// Gateway 只对 Ready 声明过该编码的槽编码大 payload，因此在这里解码，下面每个操作看到的都是
+	// 原始字节。它先于任何拒绝或等待：payload 可能引用内存中持有的另一个，而任何应答都会告诉
+	// Gateway 这一个已到达、可以被引用。
+	payload, err := d.payloads.decode(headers)
 	if err != nil {
 		return err
 	}
@@ -196,16 +215,16 @@ func (d *Dispatcher) Handle(ctx context.Context, req *Request, sink ResponseSink
 		defer admitted()
 	}
 
-	return d.run(ctx, rt, spec, req, sink)
+	return d.run(ctx, rt, spec, req, payload, sink)
 }
 
-// run performs one operation against rt. It logs one start and one finish
-// event keyed by req.ID, covering every operation through this single entry
-// point rather than one log call per case below.
+// run performs one operation against rt with the decoded reqPayload. It logs one
+// start and one finish event keyed by req.ID, covering every operation through
+// this single entry point rather than one log call per case below.
 //
-// run 对 rt 执行一次操作。它以 req.ID 为键记一条起始与一条结束事件，通过这一个
-// 统一入口覆盖全部操作，而不是在下面每个 case 里各写一次日志调用。
-func (d *Dispatcher) run(ctx context.Context, rt runtime.Runtime, spec tunnelwire.OperationSpec, req *Request, sink ResponseSink) (err error) {
+// run 以解码后的 reqPayload 对 rt 执行一次操作。它以 req.ID 为键记一条起始与一条结束事件，通过
+// 这一个统一入口覆盖全部操作，而不是在下面每个 case 里各写一次日志调用。
+func (d *Dispatcher) run(ctx context.Context, rt runtime.Runtime, spec tunnelwire.OperationSpec, req *Request, reqPayload []byte, sink ResponseSink) (err error) {
 	ctx = reqid.WithValue(ctx, req.ID)
 	started := d.clock.Now()
 	runtimeID := req.Headers.GetRuntimeId()
@@ -236,16 +255,6 @@ func (d *Dispatcher) run(ctx context.Context, rt runtime.Runtime, spec tunnelwir
 	}()
 
 	id := req.Headers.GetRuntimeId()
-	// The Gateway compresses large payloads only for slots whose Ready
-	// declared the encoding (tunnelwire.EncodePayload), so decoding here
-	// is the single place every operation below sees the original bytes.
-	// Gateway 只对 Ready 声明过该编码的槽压缩大 payload（tunnelwire.EncodePayload），
-	// 因此在这里解码，下面每个操作看到的都是原始字节。
-	reqPayload, err := tunnelwire.DecodePayload(req.Headers.GetPayload(), req.Headers.GetPayloadEncoding())
-	if err != nil {
-		return err
-	}
-
 	trace := req.Headers.GetTrace()
 	token, conversation := trace["chat_session"]
 	if !conversation {

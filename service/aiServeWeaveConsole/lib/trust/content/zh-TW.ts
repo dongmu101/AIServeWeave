@@ -8,7 +8,7 @@ export function zhTW(e: LegalEntity): TrustDocument {
     title: "資料安全",
     headline: `${svc} 如何處理你的資料`,
     summary:
-      "我們只記錄營運服務、計費與排查故障所需的中繼資料。你透過 API 傳送的提示詞與模型回覆只在處理請求時經過記憶體轉送，不寫入資料庫，不寫進日誌，也不會用來訓練模型。",
+      "我們只記錄營運服務、計費與排查故障所需的中繼資料。你透過 API 傳送的提示詞與模型回覆只在記憶體中處理，不寫入資料庫，不寫進日誌，也不會用來訓練模型。",
     flow: {
       heading: "一次請求經過哪些環節",
       steps: [
@@ -17,7 +17,7 @@ export function zhTW(e: LegalEntity): TrustDocument {
         { id: "model", title: "模型處理", body: "請求經加密通道轉送給提供該模型的上游，回覆以串流傳回給你。" },
         { id: "meter", title: "計量", body: "記錄 token 數、耗時與狀態碼以供計費，不記錄內容。" },
       ],
-      note: "整條鏈路中，請求與回覆的內文只在記憶體中轉送；寫入資料庫的只有第 4 步的中繼資料。",
+      note: "整條鏈路中，請求與回覆的內文只在記憶體中處理；寫入資料庫的只有第 4 步的中繼資料。",
     },
     glance: {
       heading: "一覽",
@@ -35,7 +35,8 @@ export function zhTW(e: LegalEntity): TrustDocument {
         id: "data-handling",
         heading: "請求與回覆內容",
         blocks: [
-          "透過相容 API（OpenAI、Anthropic、Gemini、Ollama 格式）傳送的請求，內容只在處理時經過記憶體轉送給上游，不作為業務紀錄寫入資料庫，也不寫進日誌。",
+          "透過相容 API（OpenAI、Anthropic、Gemini、Ollama 格式）傳送的請求，內容在記憶體中轉送給上游，不作為業務紀錄寫入資料庫，也不寫進日誌。",
+          "為了避免多輪對話每次都重傳全部歷史，處理請求的節點會在記憶體中保留最近的對話請求，最後一次用到後最多 10 分鐘清除，不寫入磁碟。",
           "請求日誌只有這些欄位：時間、端點、模型、狀態碼、耗時、請求 ID，以及所用 API Key 的遮罩。請求失敗時另外記錄錯誤碼與錯誤說明，用於排查，不包含請求內文。",
           "只有在你主動使用以下功能時，內容才會被保存：",
           [

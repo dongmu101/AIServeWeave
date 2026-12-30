@@ -19,6 +19,10 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Added
 
+- 隧道上的对话请求只传与上一轮的差异（`PAYLOAD_ENCODING_ZSTD_DELTA`，隧道字段只增不改）。新增 Gateway 参数 `-tunnel-request-delta`，默认开启。**行为变化**：Agent 在内存中保留近期对话请求，最多 64 MB，最后一次用到后 10 分钟内清除，不落盘；公开的「数据安全」页已同步改写。Gateway 与 Agent 都升级才生效，顺序不限；关闭参数后 Agent 不保留任何请求。见 [对话请求只传增量](service/aiServeWeaveAgent/tunnel/README.md#对话请求只传增量)。
+
+- Gateway 的 `tunnel dispatch completed` 日志增加 `payload_bytes`、`wire_bytes` 与 `payload_encoding`。
+
 - Studio 对话可选择思考强度，`claude_code_agent` 的 CLI 任务开始执行 `reasoning_effort`。**行为变化**：以往被忽略的档位现在会生效，可能改变耗时与用量；Claude 订阅在开启思考且未给输出上限时，`max_tokens` 改为思考预算加 4096。先升级 Agent 和 Gateway，再升级 Studio。见 [思考强度](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#思考强度)。
 
 - `kind: openai` 运行时支持 `gpt-image-2.5-flare`、`gpt-image-2.5-sunburst`（含 `-2026-09-08` 快照）、`gpt-image-2.6-flare` 与 `gpt-image-2.6-sunburst`，可用自定义尺寸、2K 与透明背景。**行为变化**：未设置 `models` 的运行时升级后会自动上报账号可见的这些型号。Gateway 与 Agent 都需升级。见 [Studio 使用 OpenAI 图片 API](docs/studio-openai-images.md)。
@@ -116,6 +120,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 - P06 Key 吊销通知：ControlPlane 以 Redis generation 长轮询唤醒 Gateway；健康链路 1 秒内清缓存，通知异常时 Gateway 立即停用正向缓存并逐请求校验。
 
 ### Changed
+
+- Agent 的控制连接断开时不再切断运行中的请求：它们在原连接上完成，隧道另建新连接接收新请求。Gateway 在节点重连后立即关闭旧连接上的空闲槽，并重发未送达的请求；刚重连的节点最多等 15 秒首批槽，不再立即报已满。**行为变化**：推理连接也已失效时，在途请求最长约 180 秒后才结束；Gateway 日志 `resending a request dropped by a retiring slot` 改为 `resending a request the node did not run`，带 `reason`。前一项只需升级 Agent，其余需两端都升级。见 [Control 断开时的在途请求](service/aiServeWeaveAgent/tunnel/README.md#control-断开时的在途请求)。
 
 - 开启 `gateway.direct_fallback` 的 Agent 切到直连后，会在默认路径恢复后自动返回，不再停在直连直到其失败或 Agent 重启。每分钟探测一次，连续成功 3 次后返回；返回后 30 分钟内再次失败则次数加倍，最多 24 次。运行中的请求在旧连接上完成，在途请求由 Gateway 重发。只需升级 Agent，配置不变；Gateway 需为 v5.3.6 或更高版本，否则返回时在途的请求会失败。见[返回默认路径](service/aiServeWeaveAgent/tunnel/README.md#返回默认路径)。
 

@@ -103,6 +103,10 @@ Gateway 在订阅 Claude 限流后结束本次派发。Agent 在启动或续接�
 
 每个 Gateway 副本最多用三条 mTLS TCP 连接，分别传输心跳与控制消息、推理请求、大文件。沿用现有端口和证书。每个副本的端点须让三条连接到达同一副本。拆分可以隔离单条连接上的重传等待，同一副本的推理请求仍共享推理连接。详见[隧道设计](tunnel/README.md)。
 
+控制连接断开时，运行中的请求在原连接上继续，隧道另建新连接接收新请求，见 [Control 断开时的在途请求](tunnel/README.md#control-断开时的在途请求)。
+
+对话请求默认只传与上一轮的差异。Agent 为此在内存中保留最近的请求，最多 64 MB，最后一次用到后 10 分钟内清除，不写入磁盘。可在 Gateway 用 `-tunnel-request-delta=false` 关闭，见[对话请求只传增量](tunnel/README.md#对话请求只传增量)。
+
 ## 网络直连兜底
 
 `gateway.direct_fallback` 默认关闭。开启后，Agent 首先使用默认网络路径。当前路径拨号不可用、gRPC 保活超时、等待 HelloAck 超时或连续心跳未获应答达到阈值时，Agent 在下一次重连尝试另一条路径。直连路径通过物理网卡连接，可能不经过系统代理，请按部署的网络要求启用。两条路径都使用相同的节点身份与 mTLS。
@@ -111,7 +115,7 @@ Gateway 在订阅 Claude 限流后结束本次派发。Agent 在启动或续接�
 
 返回不中断请求：Agent 先在默认路径上建好新连接，再停用直连上的空闲槽。运行中的请求在直连上完成，尚未到达 Agent 的请求由 Gateway 经新连接重发，需要 Gateway v5.3.6 或更高版本。细节见[返回默认路径](tunnel/README.md#返回默认路径)。
 
-切换按 Gateway 副本独立进行。路径失败时的切换沿用原有退避，旧连接上的推理请求不会由 Agent 自动重发。排查时按时间对照 [隧道重连日志](tunnel/README.md#重连分段耗时) 中的 `connect_timing.path`、`hello_ack` 和心跳错误。
+切换按 Gateway 副本独立进行。路径失败时的切换沿用原有退避，旧路径上运行中的请求不会被切断，也不会由 Agent 重发。排查时按时间对照 [隧道重连日志](tunnel/README.md#重连分段耗时) 中的 `connect_timing.path`、`hello_ack` 和心跳错误。
 
 ## Claude Code 订阅直连
 

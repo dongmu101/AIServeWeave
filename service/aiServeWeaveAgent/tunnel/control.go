@@ -84,6 +84,11 @@ func (c *Client) runControl(ctx, base context.Context, l *link) (*defaultLink, e
 		case next := <-back.links():
 			return next, nil
 
+		case <-c.leftChanged:
+			if err := c.sendLeftLinks(stream); err != nil {
+				return nil, c.streamError("link retirement", err)
+			}
+
 		case err := <-reader.errs:
 			return nil, c.streamError("recv", err)
 
@@ -291,7 +296,8 @@ func (s *controlSession) handle(ctx context.Context, frame *tunnelv1.GatewayCont
 // beat sends one heartbeat, or declares the replica dead once
 // HeartbeatFailureThreshold heartbeats have gone unanswered. Dying here is
 // what makes the Control stream the liveness verdict: the run loop reconnects
-// with backoff and the replica drops this node in the meantime.
+// with backoff and the replica drops this node in the meantime. Requests that
+// are running are left alone (Client.lose).
 func (s *controlSession) beat() error {
 	c := s.client
 	if s.unacked >= c.cfg.HeartbeatFailureThreshold {
@@ -387,6 +393,7 @@ func (s *controlSession) ack(ack *tunnelv1.HeartbeatAck) {
 		rec := c.metrics
 		c.mu.Unlock()
 		rec.HeartbeatRTT(rtt)
+		c.leftLinksRead(time.UnixMilli(sent))
 	}
 }
 

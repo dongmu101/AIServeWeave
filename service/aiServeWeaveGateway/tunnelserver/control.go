@@ -107,6 +107,7 @@ func (s *Server) Control(stream tunnelv1.Tunnel_ControlServer) (err error) {
 	// 同理，RTT 描述的是上一条流的路径，重连可能已经换了路径。
 	n.rtt, n.hasRTT = 0, false
 	n.lastHeartbeat = s.clock.Now()
+	n.linkedLocked(hello.GetLinkId())
 	n.publishStaticLocked()
 	streams := len(n.controls)
 	n.mu.Unlock()
@@ -358,6 +359,14 @@ func (s *Server) serveControl(n *node, session *controlSession) error {
 			s.logger.Info("node draining",
 				slog.String("node_id", n.id),
 				slog.String("reason", body.Draining.GetReason()))
+
+		case *tunnelv1.AgentControl_LinkRetirement:
+			if ended := n.retireLink(body.LinkRetirement); ended > 0 {
+				s.logger.Info("closed the slots of a link the node has left",
+					slog.String("node_id", n.id),
+					slog.String("link_id", body.LinkRetirement.GetLinkId()),
+					slog.Int("slots", ended))
+			}
 
 		case *tunnelv1.AgentControl_Pong:
 			s.observePong(n, session, body.Pong.GetSentUnixMs())

@@ -3,7 +3,6 @@ package tunnel
 import (
 	"context"
 	"log/slog"
-	"slices"
 
 	"AIServeWeave/common/runtime"
 )
@@ -35,13 +34,14 @@ type pathReturn struct {
 // defaultLink 是默认路径上的链路，可供隧道迁移。
 type defaultLink struct {
 	*link
-	transport Transport
-	timing    *connectTiming
+	over    *fallbackTransport
+	carrier *carrier
+	timing  *connectTiming
 }
 
 func (d *defaultLink) discard() {
 	d.link.close()
-	_ = d.transport.Close()
+	d.over.release(d.carrier)
 }
 
 // seekDefaultPath starts looking for a way back to the default path. It
@@ -108,19 +108,19 @@ func (r *pathReturn) stop() {
 // openDefaultLink 在当前链路之外经默认路径再打开一条链路。它必须到达同一副本：别的副本既
 // 不知道本隧道的槽，也不知道其上的请求。
 func (c *Client) openDefaultLink(ctx, base context.Context, fb *fallbackTransport) (*defaultLink, error) {
-	t, err := fb.open[0]()
+	carrier, err := carry(fb.open[0])
 	if err != nil {
 		return nil, err
 	}
 	timing := &connectTiming{started: c.clock.Now()}
 	l, err := c.openLink(ctx, base, func(ctx context.Context) (ControlStream, error) {
-		return fb.openControl(ctx, t)
+		return fb.openControl(ctx, carrier)
 	}, timing)
 	if err != nil {
-		_ = t.Close()
+		fb.release(carrier)
 		return nil, err
 	}
-	d := &defaultLink{link: l, transport: t, timing: timing}
+	d := &defaultLink{link: l, over: fb, carrier: carrier, timing: timing}
 	if l.ack == nil {
 		d.discard()
 		return nil, ctx.Err()
@@ -147,8 +147,7 @@ func (c *Client) openDefaultLink(ctx, base context.Context, fb *fallbackTranspor
 // 得知节点。旧槽在新链路停放满最低数量的槽之前继续服务，因为没有空闲槽时副本会立即拒绝
 // 请求；直连连接在其上最后一个请求完成后关闭。
 func (c *Client) moveTo(next *defaultLink, old *link) error {
-	direct, err := c.transport.(*fallbackTransport).adopt(next.transport)
-	if err != nil {
+	if err := next.over.adopt(next.carrier); err != nil {
 		next.discard()
 		return err
 	}
@@ -156,57 +155,19 @@ func (c *Client) moveTo(next *defaultLink, old *link) error {
 	c.logger.Info("the default network path has recovered; moved the tunnel back to it",
 		slog.Int("inflight", c.inFlight()))
 
-	if old.pool != nil {
-		c.mu.Lock()
-		c.retiring = append(c.retiring, old.pool)
-		c.mu.Unlock()
-	}
+	c.handOver(old)
 	_ = old.stream.CloseSend()
 	c.retireWG.Go(func() {
 		select {
 		case <-next.ready:
-		case <-next.ctx.Done():
+		case <-next.gone:
 		}
 		if old.pool != nil {
-			old.pool.supersede()
-			if pool := c.currentPool(); pool != nil {
-				pool.reportSlots()
-			}
+			c.announce(old, old.pool.retire(false))
 		}
 		c.waitControlEnd(old.ctx, old.reader, drainAckTimeout)
-		c.waitPool(old)
-		old.close()
-		_ = direct.Close()
-		c.mu.Lock()
-		c.retiring = slices.DeleteFunc(c.retiring, func(p *Pool) bool { return p == old.pool })
-		c.mu.Unlock()
+		c.finish(old)
 		c.logger.Debug("the direct network path is no longer in use")
 	})
 	return nil
-}
-
-// waitPool blocks until l's draining pool holds no work or l ends.
-// waitPool 阻塞到 l 排空中的槽池不再有工作，或 l 结束。
-func (c *Client) waitPool(l *link) {
-	for l.pool != nil && l.pool.InFlight() > 0 {
-		timer, stop := c.clock.NewTimer(c.cfg.StatusPollInterval)
-		select {
-		case <-l.pool.finished:
-		case <-timer:
-		case <-l.ctx.Done():
-			stop()
-			return
-		}
-		stop()
-	}
-}
-
-// retiringPools returns the pools of links the tunnel has moved off that may
-// still hold work.
-//
-// retiringPools 返回隧道已迁离、但可能仍有工作的链路的槽池。
-func (c *Client) retiringPools() []*Pool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return slices.Clone(c.retiring)
 }

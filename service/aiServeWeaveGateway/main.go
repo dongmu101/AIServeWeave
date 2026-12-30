@@ -129,6 +129,8 @@ func run() error {
 	certFile := flag.String("tls-cert", "", "PEM certificate this replica presents to Agents")
 	keyFile := flag.String("tls-key", "", "PEM private key for -tls-cert")
 	clientCAFile := flag.String("client-ca", "", "PEM CA bundle that node certificates must chain to")
+	requestDelta := flag.Bool("tunnel-request-delta", true,
+		"send a conversation request to an Agent as its differences from the previous turn; the Agent holds recent requests in memory for up to 10 minutes for this")
 	replicaID := flag.String("replica-id", "", "identity announced to Agents; defaults to the hostname")
 	registryAddr := flag.String("registry-addr", "", "Registry GatewayDirectory endpoint, host:port; empty leaves the roster to be set manually via SetRoster")
 	registryCA := flag.String("registry-ca", "", "PEM CA bundle verifying the Registry's server certificate")
@@ -362,7 +364,8 @@ func run() error {
 		// Measures each node's link RTT so the scheduler prefers the nearer
 		// of equally loaded nodes; one tiny frame per node every 15s.
 		// 测量每个节点的链路 RTT，使调度器在负载相同的节点中优先选近的；每节点每 15 秒一个小帧。
-		PingInterval: 15 * time.Second,
+		PingInterval:        15 * time.Second,
+		DisablePayloadDelta: !*requestDelta,
 		SlotHint: &tunnelv1.SlotHint{
 			MinSlots:  2,
 			MaxSlots:  8,

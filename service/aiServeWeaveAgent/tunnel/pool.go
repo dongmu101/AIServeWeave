@@ -127,6 +127,9 @@ type PoolConfig struct {
 	// ReplicaID names the replica in logs and metrics; it may be empty before
 	// the handshake has supplied it.
 	ReplicaID string
+	// LinkID names the link the slots belong to; it is echoed in every Ready.
+	// LinkID 是这些槽所属链路的名字，随每个 Ready 发出。
+	LinkID string
 	// Slots holds the watermarks and rotation limits.
 	Slots SlotConfig
 	// Handler executes the requests dispatched into the slots. It is
@@ -206,10 +209,13 @@ type Pool struct {
 	activeReplicas int
 	hint           *tunnelv1.SlotHint
 	draining       bool
-	superseded     bool
-	serving        bool
-	started        bool
-	stopped        bool
+	// lost and superseded are described by retire and silence.
+	// lost 与 superseded 见 retire 与 silence。
+	lost       bool
+	superseded bool
+	serving    bool
+	started    bool
+	stopped    bool
 	// warm, when set before Start, is closed once every class has its floor of
 	// slots parked for the first time.
 	// warm 若在 Start 之前设置，会在每一类首次停放满最低数量的槽后关闭。
@@ -298,21 +304,31 @@ func (p *Pool) Stop() {
 
 // InFlight reports how many slots still hold work across all classes: a
 // request running, or a closing stream the replica may not have read to its
-// end. While draining an idle slot is about to close, so it counts already.
-// Client uses it to decide when draining is done.
+// end. While draining an idle slot is about to close, so it counts already. The
+// idle slots of a lost link do not: nobody may be left to end them. Client uses
+// it to decide when draining is done.
 //
 // InFlight 报告各 class 中仍有未完工作的槽数：正在执行请求，或正在关闭、副本可能尚未读到
-// 结尾的流。排空期间空闲槽即将关闭，因此已计入。Client 据此判断排空是否完成。
+// 结尾的流。排空期间空闲槽即将关闭，因此已计入。丢失链路上的空闲槽不计入：可能已没有对端来
+// 结束它们。Client 据此判断排空是否完成。
 func (p *Pool) InFlight() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	n := 0
 	for _, s := range p.slots {
-		if s.poolParked && (!s.poolIdle || s.poolReaping || p.draining) {
+		if s.poolParked && !s.poolDetached && (!s.poolIdle || s.poolReaping || p.draining) {
 			n++
 		}
 	}
 	return n
+}
+
+// size counts the slots whose stream has not ended, whatever their state.
+// size 统计流尚未结束的槽，不论其状态。
+func (p *Pool) size() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.slots)
 }
 
 // Stats reports the pool's current occupancy.
@@ -355,17 +371,39 @@ func (p *Pool) SetDraining(draining bool) {
 	}
 }
 
-// supersede retires the pool for good because another pool of the same tunnel
-// has taken over. It drains, and leaves the occupancy gauges to its successor:
-// both pools would write the same series.
+// retire takes the pool out of service for good: it drains, and no slot accepts
+// another request from here on. It returns how many each slot accepted. lost
+// says that the replica may no longer be there to end the idle ones.
 //
-// supersede 让槽池永久退役，因为同一隧道的另一个槽池已接手。它开始排空，并把占用量表留给
-// 接手者：两个槽池会写同一组序列。
-func (p *Pool) supersede() {
+// retire 让槽池永久退役：它开始排空，此后没有槽再接受请求。返回每个槽已接受的请求数。lost
+// 表示副本可能已无法结束其中的空闲槽。
+func (p *Pool) retire(lost bool) []*tunnelv1.SlotProgress {
 	p.mu.Lock()
-	p.superseded = true
+	p.draining = true
+	p.lost = lost
+	slots := make([]*slot, 0, len(p.slots))
+	for _, s := range p.slots {
+		s.poolDetached = lost && s.poolIdle
+		slots = append(slots, s)
+	}
 	p.mu.Unlock()
-	p.SetDraining(true)
+
+	progress := make([]*tunnelv1.SlotProgress, 0, len(slots))
+	for _, s := range slots {
+		progress = append(progress, &tunnelv1.SlotProgress{SlotId: s.id, Received: s.freeze()})
+	}
+	p.poke()
+	return progress
+}
+
+// silence leaves the occupancy gauges to the pool that has taken over: both
+// would write the same series.
+//
+// silence 把占用量表留给已接手的槽池：两者会写同一组序列。
+func (p *Pool) silence() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.superseded = true
 }
 
 // isServing reports whether the pool has a live slot.
@@ -699,6 +737,9 @@ func (p *Pool) slotOpenFailed() {
 // slotIdle records that a slot has parked itself with Ready.
 func (p *Pool) slotIdle(s *slot) {
 	p.mu.Lock()
+	if p.lost && !s.poolParked {
+		s.poolDetached = true // Its link was lost as it opened.
+	}
 	s.poolParked = true
 	s.poolIdle = true
 	s.poolIdleSince = p.clock.Now()
@@ -719,6 +760,7 @@ func (p *Pool) slotIdle(s *slot) {
 func (p *Pool) slotBusy(s *slot) {
 	p.mu.Lock()
 	s.poolIdle = false
+	s.poolDetached = false
 	p.mu.Unlock()
 	// Taking a slot out of the idle set may drop the pool below its low
 	// watermark, which is exactly when a replacement must be opened — before

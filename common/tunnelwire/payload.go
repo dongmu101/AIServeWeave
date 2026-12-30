@@ -38,7 +38,10 @@ import (
 const PayloadCompressionMinBytes = 16 << 10
 
 // supportedPayloadEncodings is what this build decodes beyond identity.
-var supportedPayloadEncodings = []tunnelv1.PayloadEncoding{tunnelv1.PayloadEncoding_PAYLOAD_ENCODING_ZSTD}
+var supportedPayloadEncodings = []tunnelv1.PayloadEncoding{
+	tunnelv1.PayloadEncoding_PAYLOAD_ENCODING_ZSTD,
+	tunnelv1.PayloadEncoding_PAYLOAD_ENCODING_ZSTD_DELTA,
+}
 
 // SupportedPayloadEncodings returns the encodings an Agent built from this
 // code declares on Ready. The caller gets its own copy.
@@ -96,11 +99,12 @@ func EncodePayload(payload []byte, accepted []tunnelv1.PayloadEncoding) ([]byte,
 	return compressed, tunnelv1.PayloadEncoding_PAYLOAD_ENCODING_ZSTD
 }
 
-// DecodePayload undoes EncodePayload. An unknown encoding, a corrupt frame or
+// DecodePayload undoes EncodePayload; DecodePayloadDelta is for a payload that
+// refers to an earlier one. An unknown encoding, a corrupt frame or
 // one that expands past MaxTunnelMessageBytes is a protocol error.
 //
-// DecodePayload 还原 EncodePayload 的结果。未知编码、损坏的帧或膨胀超过
-// MaxTunnelMessageBytes 的帧都是协议错误。
+// DecodePayload 还原 EncodePayload 的结果；引用早先 payload 的由 DecodePayloadDelta 处理。未知
+// 编码、损坏的帧或膨胀超过 MaxTunnelMessageBytes 的帧都是协议错误。
 func DecodePayload(payload []byte, encoding tunnelv1.PayloadEncoding) ([]byte, error) {
 	switch encoding {
 	case tunnelv1.PayloadEncoding_PAYLOAD_ENCODING_IDENTITY:
