@@ -87,6 +87,14 @@ type Config struct {
 	// error rather than being buffered.
 	MaxFrameBytes int
 
+	// DisablePayloadDelta sends every conversation payload whole. By default a
+	// payload that repeats an earlier one travels as its differences from it,
+	// and the Agent holds the earlier one in memory for that.
+	//
+	// DisablePayloadDelta 使每个对话 payload 都整份发送。默认情况下，重复早先内容的 payload
+	// 以差异形式发送，Agent 为此在内存中持有早先的那个。
+	DisablePayloadDelta bool
+
 	// Metrics receives this replica's tunnel instruments, described by
 	// Descriptions. Nil discards them, which is what a Gateway with no
 	// metrics backend configured gets.
@@ -135,6 +143,9 @@ type Server struct {
 	logger  *slog.Logger
 	clock   runtime.Clock
 	metrics *recorder
+	// bases is nil when Config.DisablePayloadDelta is set.
+	// 设置了 Config.DisablePayloadDelta 时 bases 为 nil。
+	bases *payloadBases
 
 	mu    sync.RWMutex
 	nodes map[string]*node
@@ -204,13 +215,17 @@ func New(cfg Config) (*Server, error) {
 	if clock == nil {
 		clock = runtime.NewSystemClock()
 	}
-	return &Server{
+	s := &Server{
 		cfg:     cfg,
 		logger:  logger.With(slog.String("replica_id", cfg.ReplicaID)),
 		clock:   clock,
 		metrics: newRecorder(cfg.Metrics, cfg.ReplicaID),
 		nodes:   make(map[string]*node),
-	}, nil
+	}
+	if !cfg.DisablePayloadDelta {
+		s.bases = newPayloadBases(clock)
+	}
+	return s, nil
 }
 
 // ReplicaID reports the identity this replica announces in HelloAck.

@@ -22,15 +22,12 @@ func TestMessagesAdmissionDiagnostics(t *testing.T) {
 		version, beta               string
 		consumed                    bool
 	}{
-		// A changed history alone resumes in a new CLI; with another blocker its
-		// diff is logged beside the reason.
-		// 仅历史变化时在新 CLI 中恢复；另有阻止原因时随该原因记录历史差异。
+		// A changed history or tool list alone resumes in a new CLI; with another
+		// blocker the history diff is logged beside the reason.
+		// 仅历史或工具列表变化时在新 CLI 中恢复；另有阻止原因时随该原因记录历史差异。
 		{name: "history and system", reason: "continuation_config_mismatch", changed: "system", diff: "earlier:text", mutate: func(r *messagesRequest) {
 			r.Messages[0].Content = json.RawMessage(`"private-marker changed history"`)
 			r.System = json.RawMessage(`"private-marker system"`)
-		}},
-		{name: "tools", reason: "continuation_config_mismatch", changed: "tools", mutate: func(r *messagesRequest) {
-			r.Tools[0].Description = "private-marker changed tool"
 		}},
 		{name: "system", reason: "continuation_config_mismatch", changed: "system", mutate: func(r *messagesRequest) {
 			r.System = json.RawMessage(`"private-marker system"`)

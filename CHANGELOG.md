@@ -19,6 +19,12 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Added
 
+- 隧道上的对话请求只传与上一轮的差异（`PAYLOAD_ENCODING_ZSTD_DELTA`，隧道字段只增不改）。新增 Gateway 参数 `-tunnel-request-delta`，默认开启。**行为变化**：Agent 在内存中保留近期对话请求，最多 64 MB，最后一次用到后 10 分钟内清除，不落盘；公开的「数据安全」页已同步改写。Gateway 与 Agent 都升级才生效，顺序不限；关闭参数后 Agent 不保留任何请求。见 [对话请求只传增量](service/aiServeWeaveAgent/tunnel/README.md#对话请求只传增量)。
+
+- Gateway 的 `tunnel dispatch completed` 日志增加 `payload_bytes`、`wire_bytes` 与 `payload_encoding`。
+
+- Studio 对话可选择思考强度，`claude_code_agent` 的 CLI 任务开始执行 `reasoning_effort`。**行为变化**：以往被忽略的档位现在会生效，可能改变耗时与用量；Claude 订阅在开启思考且未给输出上限时，`max_tokens` 改为思考预算加 4096。先升级 Agent 和 Gateway，再升级 Studio。见 [思考强度](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#思考强度)。
+
 - 多 Agent 协作（协作房间），默认关闭：Studio 用户为 2–8 名成员分配角色和模型，成员由平台节点上 Docker 模式的 Claude Code 扮演，共用任务板，互发消息、传文件与代码并交接任务。新增 Gateway 参数 `-studio-collab` 与 `/studio/v1/collab/*` 接口，Agent 配置 `agent_collab`、`agent_max_workspaces`、`agent_workspace_mb`，控制面配置 `StudioCollabRetention`（默认 `720h`）。**数据库 schema 变更**：迁移 `studio/0014`–`0018`（MySQL 与 PostgreSQL，只新增表），`sql/init.sql` 已重新生成。**隧道协议变更**：新增操作 18–21，只发给上报 `agent_run` 的运行时。需要重新构建 Claude Code Agent 镜像（新增 `/workspace`）。依次升级控制面、Gateway、Agent 与镜像、Studio，最后打开开关。见[多 Agent 协作](docs/agent-collaboration.md)。
 
 - `kind: openai` 运行时支持 `gpt-image-2.5-flare`、`gpt-image-2.5-sunburst`（含 `-2026-09-08` 快照）、`gpt-image-2.6-flare` 与 `gpt-image-2.6-sunburst`，可用自定义尺寸、2K 与透明背景。**行为变化**：未设置 `models` 的运行时升级后会自动上报账号可见的这些型号。Gateway 与 Agent 都需升级。见 [Studio 使用 OpenAI 图片 API](docs/studio-openai-images.md)。
@@ -117,6 +123,14 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Changed
 
+- Agent 的控制连接断开时不再切断运行中的请求：它们在原连接上完成，隧道另建新连接接收新请求。Gateway 在节点重连后立即关闭旧连接上的空闲槽，并重发未送达的请求；刚重连的节点最多等 15 秒首批槽，不再立即报已满。**行为变化**：推理连接也已失效时，在途请求最长约 180 秒后才结束；Gateway 日志 `resending a request dropped by a retiring slot` 改为 `resending a request the node did not run`，带 `reason`。前一项只需升级 Agent，其余需两端都升级。见 [Control 断开时的在途请求](service/aiServeWeaveAgent/tunnel/README.md#control-断开时的在途请求)。
+
+- 开启 `gateway.direct_fallback` 的 Agent 切到直连后，会在默认路径恢复后自动返回，不再停在直连直到其失败或 Agent 重启。每分钟探测一次，连续成功 3 次后返回；返回后 30 分钟内再次失败则次数加倍，最多 24 次。运行中的请求在旧连接上完成，在途请求由 Gateway 重发。只需升级 Agent，配置不变；Gateway 需为 v5.3.6 或更高版本，否则返回时在途的请求会失败。见[返回默认路径](service/aiServeWeaveAgent/tunnel/README.md#返回默认路径)。
+
+- Claude 订阅桥接减少重复计入的输入 token：带工具的会话回答后保留 CLI 最多 15 分钟，追问交给同一进程；需要新开 CLI 时，历史按提问分块以便命中缓存。空闲进程占用内存，名额不足时立即回收。工具参数的等价写法（如 `1.0` 与 `1`）不再导致重开 CLI。日志新增 `bridge_*_tokens`、`bridge_reuse_miss`，`bridge_mode` 新增 `reused`。Chat 与 Responses 不受益。真实订阅下的命中率尚未验收。只需升级 Agent。见[追问复用 CLI](service/aiServeWeaveAgent/claudecode/README.md#追问复用-cli)。
+
+- 构建：`make images`、`make publish` 与 `make release` 每构建完一个镜像，就把构建缓存压到 `BUILD_CACHE_MAX`（默认 `10GB`）以内。此前早于 `deploy/buildkitd.toml` 创建的构建器没有这个上限，缓存会随发布不断增长。见 [RELEASING.md](RELEASING.md)。
+
 - 发布：GitHub Release 不再包含 Gateway、控制面、Registry 的 darwin 二进制（amd64 与 arm64），这三个服务只发布 linux 版，Agent 不变。`make release` 在 `deploy/agent/claude-code` 自上一个发布 tag 以来有改动时，另把 Claude Code Agent 镜像推到 Docker Hub 的 `docker.io/dongmu101/aisw-claude-code`（`:VERSION` 与 `:latest`，amd64 + arm64），`CLAUDE_CODE=1` 或 `0` 可强制推送或跳过。Agent 主机拉取后标为 `aisw-claude-code:local`。该镜像的 Dockerfile 改用 BuildKit 缓存挂载保存 apt 的索引与安装包，并新增构建参数 `APT_MIRROR`。见 [RELEASING.md](RELEASING.md)。
 
 - Docker 模式 Claude Code Agent 的镜像改为跟随 Claude Code 最新版。`agent_image` 为默认的 `aisw-claude-code:local` 时，Agent 启动时和之后每天向 npm 查询最新版，有新版就在后台构建并切换镜像，原镜像作为 `aisw-claude-code:base` 保留。示例 Dockerfile 默认安装 `latest`。**行为变化**：新版本不经回归测试就会生效，需要固定版本时请使用自定义 `agent_image`。构建时需要能访问 npm。只需升级 Agent。见 [Claude Code 自动更新](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#claude-code-自动更新)。
@@ -170,6 +184,14 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 - **行为变化**：Compose 部署的 MySQL 重新开启 binlog（`sync_binlog=1`），新增 `MYSQL_BINLOG_EXPIRE_SECONDS`（默认 604800，即 7 天）控制保留时长，可用 mysqldump 加其后的 binlog 做按时间点恢复，见 [database-recovery.md](deploy/database-recovery.md#按时间点恢复mysql-binlog)。每次提交多一次 fsync，数据卷按写入量多占 binlog 空间。升级时 mysql 容器会重建一次。同时修正 deploy/README.md 与 `.env.example` 中 MySQL 内存上限、buffer pool 与最大连接数的默认值，使其与 compose 一致（1024m、512M、256）。
 
 ### Fixed
+
+- 修复 Claude 订阅桥接丢失工具内容：工具说明超过 4096 字符被截断，工具结果超过 5 万字符被存成 Agent 本机文件而模型读不到，失败的工具结果超过 1 万字符被剪掉中段，历史中的工具名与实际注册名不同，以及以 `/compact`、`/help` 等开头的提问被 CLI 当作命令执行而返回 502。只需升级 Agent。见[传给模型的工具内容](service/aiServeWeaveAgent/claudecode/README.md#传给模型的工具内容)。
+
+- 修复 Claude 订阅桥接在工具调用与结果之间增减工具时返回 400（Agent 日志为 `continuation_config_mismatch`，`config_changes` 为 `tools`）。Agent 现在用当前工具列表重开 CLI，从调用方记录恢复，已执行的工具不会重复执行。该回合比直接续接多一次 CLI 启动。只需升级 Agent。见[生命周期与限额](service/aiServeWeaveAgent/claudecode/README.md#生命周期与限额)。
+
+- 修复第三方客户端（如 DeepSeek Harness）经 Claude 订阅桥接时，会话中途增减工具后返回 400 `native_content`：历史里调用过、本次请求不再声明的工具，以及 `system` 轮次里的 `tool_addition` / `tool_removal`，现在都能处理。其余无法桥接的内容改为返回细分原因。Gateway 与 Agent 都需升级，先升级 Agent。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#桥接接受工具变化后的历史2026-12-29)。
+
+- 修复请求偶发以 503 `the selected node is unavailable` 失败，而 Agent 日志里没有该请求：Agent 的槽到龄（默认 1 小时）或空闲退役时，正在路上的请求会被丢弃，Gateway 当作断线处理，订阅 Claude 又不因断线重试。Gateway 现在识别有序退役，在同一节点的另一个槽上重发从未执行的请求；真正的断线仍不重发。需升级 Gateway。Agent 丢弃此类请求时改记 INFO 日志。见 [Gateway STATUS](service/aiServeWeaveGateway/STATUS.md#槽退役时重发请求2026-12-29)。
 
 - Claude Code 从 VS Code 入口使用 auto mode 时，安全策略中的 `artifacts.session` 被误判为客户端会话标识，请求返回 400，客户端提示会话不符合服务端检查条件并退回自己的分类器请求。现在保留该对象，对象内仍检查客户端信息。Gateway 与 Agent 都需升级。见[客户端信息隔离](service/aiServeWeaveAgent/claudecode/README.md#客户端信息隔离)。
 

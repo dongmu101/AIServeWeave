@@ -120,7 +120,7 @@ sysctl net.ipv4.tcp_congestion_control   # 应输出 bbr
 
 **4. Gateway 放置。** 链路为 用户 → Gateway → Agent →（CLI 运行时的上游 API）。Gateway 应放在质量最差那一段的近端：用户或 Agent 在中国大陆而上游在海外时，带优质回程线路的香港、日本节点通常优于美国节点。
 
-**5. 隧道自身已做的优化。** 大于 16 KiB 的请求 payload 由 Gateway 以 zstd 压缩后经隧道发送（Agent 在 Hello 中声明支持，旧版 Agent 收到原文）；流式响应不压缩，避免攒帧拖慢首字。调度器在同等条件下优先选择隧道 RTT 更低的节点。BULK 槽（产物上传下载）使用独立 TCP 连接，丢包重传不阻塞推理流。
+**5. 隧道自身已做的优化。** 大于 16 KiB 的请求 payload 由 Gateway 以 zstd 压缩后经隧道发送，对话的后续轮次只发送与上一轮的差异（Agent 在 `Ready` 中声明支持，旧版 Agent 收到原文）；流式响应不压缩，避免攒帧拖慢首字。调度器在同等条件下优先选择隧道 RTT 更低的节点。BULK 槽（产物上传下载）使用独立 TCP 连接，丢包重传不阻塞推理流。
 
 ### 测量基线
 

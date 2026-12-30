@@ -125,7 +125,7 @@
 
 生产 Agent 对每个副本最多使用三条 mTLS TCP 连接。控制连接承载 `Control`、心跳和应答，推理连接承载推理槽，bulk 连接承载大文件槽。后两条按需建立。三条连接使用同一节点身份和端口，必须到达同一个 Gateway 副本。若入口有负载均衡，请为每个副本配置可独立寻址的端点。
 
-推理连接发生 TCP 重传时，心跳应答可以通过控制连接继续到达。三条连接仍共享物理带宽，整条链路中断时仍会触发原有重连流程。控制会话失效后旧槽会被回收。可用 `TestFaultInjectionInferenceDoesNotBlockControl` 验证单独暂停推理连接、恢复传输和后端执行次数。
+推理连接发生 TCP 重传时，心跳应答可以通过控制连接继续到达。三条连接仍共享物理带宽，整条链路中断时仍会触发重连。控制会话失效后旧槽不再接新请求，运行中的请求在原连接上继续，见[Control 断开时的在途请求](#control-断开时的在途请求)。可用 `TestFaultInjectionInferenceDoesNotBlockControl` 验证单独暂停推理连接、恢复传输和后端执行次数。
 
 一次流式推理的完整路径：
 
@@ -206,11 +206,13 @@ message Ready {
   string    slot_id  = 2;             // Agent 生成，便于两侧日志对齐
   SlotClass class    = 3;
   repeated PayloadEncoding payload_encodings = 4;  // 本槽可解码的 payload 编码（identity 之外），见「payload 压缩」
+  string    link_id  = 5;             // 本槽所属的链路，与该链路 Hello.link_id 相同
 }
 
 enum PayloadEncoding {
   PAYLOAD_ENCODING_IDENTITY = 0;
   PAYLOAD_ENCODING_ZSTD     = 1;
+  PAYLOAD_ENCODING_ZSTD_DELTA = 2;    // 与 payload_base 的差异，见「对话请求只传增量」
 }
 
 enum SlotClass {
@@ -226,6 +228,8 @@ message RequestHeaders {
   bytes       payload     = 4;        // 按 operation 反序列化为对应请求类型
   map<string, string> trace = 5;      // 只允许 request_id、tenant_id 等固定键
   PayloadEncoding payload_encoding = 6; // payload 的编码；只会是本槽 Ready 声明过的编码
+  bytes payload_sha256 = 7;           // 原文的摘要；存在时 Agent 在内存中保留原文供后续请求引用
+  bytes payload_base   = 8;           // ZSTD_DELTA 所引用的早先 payload 的摘要
 }
 
 enum Operation {
@@ -340,12 +344,31 @@ payload 统一使用 protobuf 消息，与 `runtime` 包的 Go 类型一一对�
 - **解码上限不是新限制。** Agent 解码输出上限为 `MaxTunnelMessageBytes`：原文 payload 本就过不了这个 gRPC 消息上限，以前能送达的现在仍能送达，恶意帧也无法膨胀成无界内存。损坏的帧或未知编码以 `protocol_error` 结束该请求。
 - **只压请求，不压响应。** 流式响应帧很小，压缩器攒块会拖慢首字；`DataChunk` 请求体（模板、上传文件、音频）也不压缩。
 
+### 对话请求只传增量
+
+对话每一轮都重发此前的全部内容，新增部分通常只有几 KB。Gateway 因此只发送与上一轮的差异（`ZSTD_DELTA`，2026-12-30），由 Agent 还原。实现在 `common/tunnelwire/payload_delta.go`、Gateway 的 `tunnelserver/payload_bases.go` 和 Agent 的 `payload_store.go`。
+
+用一份真实 Claude Code 会话（169 轮，原文共 300.8 MB）离线测量：
+
+| 方式 | 总量 | 单轮 p50 / p90 |
+| --- | --- | --- |
+| 整份 zstd | 133.67 MB | — |
+| 增量 | 1.20 MB | 5.6 KB / 12.2 KB |
+
+- **范围。** `CHAT`、`CHAT_STREAM`、`MESSAGES`、`MESSAGES_COUNT_TOKENS`，payload 在 16 KiB 到 16 MiB 之间，且至少一半内容与早先的请求相同。其余照旧整份发送。
+- **谁保存什么。** Agent 在内存中保留最近的请求原文，不落盘：最后一次用到后保留 10 分钟，被后一轮包含后保留 1 分钟，总量不超过 64 MB，超出时先丢最接近到期的。Gateway 不保存原文，只记住每约 1 KiB 内容的一个带密钥哈希，总量不超过 32 MB。
+- **隔离。** 只与同一节点上同一调用方（租户、API Key、会话标识）的请求比较。
+- **不影响正确性。** Agent 用 SHA-256 核对还原结果。它已不持有所引用的请求时（例如刚重启），Gateway 自动整份重发一次，调用方不会收到错误，只多一个往返。
+- **版本。** 两端都升级才生效，升级顺序不限。任一端为旧版时整份发送，Agent 也不保留任何请求。
+- **关闭。** Gateway 设置 `-tunnel-request-delta=false`，Agent 随之不再保留请求。
+- **排查。** Gateway 的 `tunnel dispatch completed` 日志带 `payload_bytes`（原文）、`wire_bytes`（实际发送）和 `payload_encoding`。整份重发时记录 `resending a request the node did not run`，`reason` 为 `payload_base_missing`。
+
 ### HTTP/2 流控窗口
 
 Agent 拨号时为 Gateway 发来的数据通告固定的 HTTP/2 窗口（`client.go` 的 `tunnelStreamWindow` / `tunnelConnWindow`）：每个流的窗口等于 `MaxTunnelMessageBytes`，连接窗口为 2 MiB（2026-12-28 前为流窗口的两倍），三类连接使用相同的窗口设置。gRPC 默认起始窗口只有 64 KiB，Gateway 每发完 64 KiB 就要等一个往返的 `WINDOW_UPDATE`，跨地域时大请求要多付好几个往返才能送到 Agent。
 
 - **实测（2026-11-27）。** 日本的 Agent 节点到 Gateway 往返约 350 ms，未压缩的请求 payload 超过 64 KiB 后，从 Gateway 派发到 Agent 开始处理的 p50 从 0.36 s 升到 0.8–1.0 s，2–4 MB 时到 1.7 s，4 MB 以上到 3.2 s，与连接是否空闲无关。在每个方向加 50 ms 延迟的回环链路上，默认窗口送达 1 MiB 要 7 个往返、4 MiB 要 13 个；固定窗口下 1 KiB 到 32 MiB 都在一个往返左右完成。
-- **连接窗口取小是为了慢链路保活（2026-12-28）。** Gateway 的 keepalive 只认自己读到的字节，它的 PING 又排在已写入内核的 payload 之后。连接窗口过大时，Agent 在整个传输期间不回传任何数据，慢链路上的大 payload 会拖过 ping 间隔加超时，连接被 Gateway 当作失联断开，客户端看到 `the selected node is unavailable`。gRPC 每收满连接窗口的四分之一就回一个 `WINDOW_UPDATE`，2 MiB 使 Gateway 每 512 KiB 就能读到一次数据；在 20s + 30s 的 keepalive 下，约 10 KB/s 以上的链路不会被误判。真正停住的链路仍按原时限断开。
+- **连接窗口取小是为了慢链路保活（2026-12-28）。** Gateway 的 keepalive 只认自己读到的字节，它的 PING 又排在已写入内核的 payload 之后。连接窗口过大时，Agent 在整个传输期间不回传任何数据，慢链路上的大 payload 会拖过 ping 间隔加超时，连接被 Gateway 当作失联断开，客户端看到 `the selected node is unavailable`。gRPC 每收满连接窗口的四分之一就回一个 `WINDOW_UPDATE`，2 MiB 使 Gateway 每 512 KiB 就能读到一次数据；在 60s + 120s 的 keepalive 下，约 3 KB/s 以上的链路不会被误判。真正停住的链路仍按原时限断开。
 - **代价。** 超过 2 MiB（压缩后）的 payload 在快而远的链路上多付往返：200 ms 往返的模拟链路上，4 MiB 由 0.21 s 变为 0.61 s，16 MiB 由 0.23 s 变为 2.24 s；1 MiB 不变。上面「1 KiB 到 32 MiB 都在一个往返左右」是旧连接窗口的结果。
 - **窗口是额度，不是缓冲。** 只有 Gateway 实际发来的字节才占内存，gRPC 本就要攒齐整条消息才交付，单条消息的内存峰值不变。固定窗口会关闭 gRPC 的 BDP 估算。
 - **只需升级 Agent。** 窗口由接收方通告，Gateway 与协议都不变；与 payload 压缩相互独立，两者可以叠加。
@@ -476,15 +499,35 @@ enum ReplicaState {
 
 - **Control 流是该副本判断节点存活的唯一判据。** 它断了，**该副本**立即把节点从自己的调度候选中摘除，不等数据槽超时；其他副本不受影响。
 - **单副本故障不触发全局降级。** 只要还有一个副本连着，节点就仍在服务；Agent 不因某条隧道失败而停止其他隧道。
-- **在途请求不续传。** 重连后该副本的旧槽全部作废，在途请求以 `ErrorConnection` 结束；是否换节点重试由该副本的调度器按 `Committed` 语义决定——已向用户发出首个 token 的流不得重试。Gateway 对尚无输出的 Chat 与 Messages 请求换一次节点，见 [Gateway STATUS](../../aiServeWeaveGateway/STATUS.md#隧道断开换节点与断线原因2026-12-01)。
+- **在途请求不迁移。** 请求始终留在派发它的那条连接上。Control 断开后旧槽不再接新请求，运行中的请求继续执行（见[下节](#control-断开时的在途请求)）；它所在的连接也断开时，以 `ErrorConnection` 结束。是否换节点重试由该副本的调度器按 `Committed` 语义决定——已向用户发出首个 token 的流不得重试。Gateway 对尚无输出的 Chat 与 Messages 请求换一次节点，见 [Gateway STATUS](../../aiServeWeaveGateway/STATUS.md#隧道断开换节点与断线原因2026-12-01)。
 - **证书无效对所有副本同时生效。** 证书过期或被吊销时所有隧道会一起进入 `failed`，这是正确的（身份是节点级的）；输出一条聚合日志而非每副本一条。
 - **退避带全抖动且按副本独立计算。** `sleep = rand(0, min(30s, 1s * 2^attempt))`。副本各自的 attempt 计数独立，防止某个副本重启后所有 Agent 同时回连，也防止一个副本的故障影响其他副本的重连节奏。
 - **重连日志带断线原因，但只用封闭词表。** `tunnel disconnected; reconnecting after backoff` 这一行附带 `cause`（`refused`、`timeout`、`reset`、`eof`、`tls`、`dns`、`unreachable`、`keepalive_timeout`、`too_many_pings`、`goaway`、`closed`、`canceled`、`other`）、`cause_stage`（`connect`、`tls_handshake`、`http2_preface`、`established`，认不出时省略）和 `grpc_code`（底层是 gRPC 状态时才有）。`Cause` 的原文可能未脱敏，不写入日志；没有 `Cause` 的错误不带这些字段。gRPC 把底层错误压平成文本，因此分类靠短语匹配，升级 gRPC 后若 `other` 增多应核对短语。
 - **`failed` 与 `retired` 的区别**：`failed` 是需要人工介入的错误终态；`retired` 是名册告知该副本已下线的正常终态，不产生告警。
 
+#### Control 断开时的在途请求
+
+Control、推理和大文件各用一条 TCP 连接，Control 断开不代表推理连接也断了。2026-12-30 起：
+
+1. **Agent 不再切断在途请求。** 旧槽停止接新请求，运行中的请求继续执行并在原连接上返回结果。隧道同时重连，新请求走新链路。只升级 Agent 即可生效。
+2. **重连一定使用新的 TCP 连接。** 心跳无应答而 gRPC 仍为 `READY` 时，此前会在同一条失效连接上反复重试，直到 keepalive 超时。
+3. **Gateway 立即清掉旧槽。** Agent 在新 Control 流的 Hello 之后发送 `LinkRetirement`，列出旧链路每个槽接受过的请求数。Gateway 据此判断：
+   - 空闲槽直接关闭，新请求不会再派到失效连接上；
+   - 请求写出了但 Agent 没有收到，在新链路上重发，不会重复执行；
+   - 请求已被 Agent 接受，继续等待结果。
+4. **刚重连的节点不算已满。** 首批新槽到达前，Gateway 最多等 15 秒，不再立即返回 `node has no idle slot`。
+
+第 3、4 项需要两端都升级，升级顺序不限。
+
+`LinkRetirement` 会在每条新 Control 流上重发，直到副本应答了之后的一次心跳，最长 5 分钟，最多保留最近 32 条链路。Gateway 忽略不认识的链路。
+
+**限制。** 推理连接也已失效时，在途请求要等 keepalive 超时才结束，最长约 180 秒（60s + 120s）。只有推理连接失效而 Control 正常时同样如此。
+
+断线日志 `tunnel disconnected; reconnecting after backoff` 的 `inflight` 是此刻仍在运行的请求数。Gateway 清槽时记录 `closed the slots of a link the node has left`。
+
 #### 重连分段耗时
 
-启用 `gateway.direct_fallback` 后，即使 gRPC 状态仍为 `READY`，等待 HelloAck 超时或连续心跳应答缺失达到阈值也会标记当前路径失效。旧槽退出后，下一次 Control 重连按原退避切换 `default` 和 `direct`。普通对端 EOF 不触发这项切换。未开启兜底时沿用原路径重连。
+启用 `gateway.direct_fallback` 后，即使 gRPC 状态仍为 `READY`，等待 HelloAck 超时或连续心跳应答缺失达到阈值也会标记当前路径失效。下一次 Control 重连按原退避切换 `default` 和 `direct`，不等旧槽退出。普通对端 EOF 不触发这项切换。未开启兜底时在原路径上新建连接。
 
 Agent 在 `tunnel connected` 和建连失败日志中记录 `connect_timing`。按 `endpoint` 筛选同一副本，JSON 日志的耗时单位为纳秒。
 
@@ -500,6 +543,21 @@ Agent 在 `tunnel connected` 和建连失败日志中记录 `connect_timing`。�
 TLS 和拨号字段取打开 Control 流期间最近完成的对应操作，并用 `tls_handshake_success` 和 `direct_dial_success` 标明结果。若复用已有连接或本次尚未完成相应操作，字段会省略。日志统计到 HelloAck 为止，Gateway 恢复调度还要等后续的运行时状态上报和空闲槽注册。
 
 已建立的 Control 流断开后，断线日志另记 `disconnect_cleanup`，表示 Agent 从结束控制循环到清理完旧流和槽池的耗时。
+
+#### 返回默认路径
+
+直连是兜底路径，可能比默认路径慢得多，因此走直连的隧道会寻找返回的机会。
+
+1. **探测。** 每分钟在默认路径上新建一条连接，10 秒内完成 mTLS 与 HTTP/2 握手才算成功。只看 TCP 不够，TUN 代理会自行接受任何 TCP 连接。连续成功 3 次后进入下一步，失败一次即重新计数。
+2. **建新链路。** 在默认路径上打开 Control 流并完成 Hello。Hello 被拒、超时或到达另一个副本时留在直连，重新计数，并记一条 WARN 日志。
+3. **交接。** 旧 Control 流半关闭，不发 `Draining`，节点因此始终可调度。旧槽在新槽池停满最低数量后才退役，并以 `LinkRetirement` 告知 Gateway。
+4. **收尾。** 直连上运行中的请求在原处完成，随后关闭直连连接。交接期间每个副本最多有六条连接。
+
+不采用「等空闲再重连」，是因为慢链路上的请求可能在途几分钟，Agent 此时看不到它，会误以为空闲。到达已退役槽的请求不会执行，由 Gateway（v5.3.6 起）在同一节点的新槽上重发。更早的 Gateway 会让这些请求失败。
+
+返回后 30 分钟内默认路径再次失败，下一次返回所需的成功次数加倍，最多 24 次，避免来回切换。Agent 停止或收到 Gateway 的 `Shutdown` 时先停止寻找，再开始排空。
+
+返回成功时记录 `the default network path has recovered; moved the tunnel back to it`，随附的 `tunnel connected` 日志中 `connect_timing.path` 为 `default`。
 
 ### 多副本连接管理
 
@@ -527,18 +585,18 @@ TLS 和拨号字段取打开 Control 流期间最近完成的对应操作，并�
 
 ### 心跳
 
-**实现文件：** `control.go`（应用层心跳）、`client.go`（`NewGRPCTransport` 里的传输层 keepalive）。
+**实现文件：** `control.go`（应用层心跳）、`client.go`（`newGRPCTransport` 里的传输层 keepalive）。
 
 两层，职责不同：
 
 | 层 | 机制 | 周期 | 作用 |
 | --- | --- | --- | --- |
-| 传输层 | gRPC keepalive（HTTP/2 PING） | 20s，超时 30s | 检测 TCP 假连接，穿透 NAT 会话表老化 |
+| 传输层 | gRPC keepalive（HTTP/2 PING） | 60s，超时 120s | 检测 TCP 假连接，穿透 NAT 会话表老化 |
 | 应用层 | `Control` 流 `Heartbeat` | 15s，连续 3 次无 `HeartbeatAck` 判死 | 检测服务端逻辑假死，携带轻量负载指标；`load`（`NodeLoad`，2026-11-14 新增字段 4）携带实时 CPU、内存、负载均值与准入判断，准入判断翻转时在下一次状态轮询（≤2s）补发一次不计入判死阈值的心跳。缺席表示「未上报」，绝不视为空闲 |
 
-NAT 设备的 UDP/TCP 会话老化时间常见为 30s 到 5min，20s 的传输层保活足以覆盖绝大多数家用路由器。`Serve` 数据槽长时间空闲也依赖所在 TCP 连接的 PING 保活，不需要各自心跳。
+NAT 设备的 TCP 会话老化时间通常为数分钟，60s 的传输层保活足以覆盖绝大多数家用路由器。`Serve` 数据槽长时间空闲也依赖所在 TCP 连接的 PING 保活，不需要各自心跳。
 
-**超时 30s，两端共用 `tunnelwire.KeepaliveInterval` / `KeepaliveTimeout`（2026-12-01，此前为 10s）。** ping 超过这个时间没有应答即判定连接已死；Linux 上 gRPC 还把 `TCP_USER_TIMEOUT` 设为同一个值，已发出的数据这么久没有确认也会断开。跨境链路时常停顿十几秒后自行恢复，10s 会把这样的停顿变成断线，其上的请求全部失败。代价是真正断掉的链路要晚约 20s 才被发现：在此期间派到该节点、尚未产出内容的请求晚 20s 换节点，`direct_fallback` 也晚约 20s 切换路径。两端取较短的一方生效，Agent 和 Gateway 都升级后才是 30s。
+**间隔 60s、超时 120s，两端共用 `tunnelwire.KeepaliveInterval` / `KeepaliveTimeout`。** ping 超过这个时间没有应答即判定连接已死；Linux 上 gRPC 还把 `TCP_USER_TIMEOUT` 设为同一个值，已发出的数据这么久没有确认也会断开。跨境链路时常停顿十几秒后自行恢复，过短的超时会把这样的停顿变成断线，其上的请求全部失败。代价是真正断掉的连接最长约 180s 才被发现。Control 不受此限：心跳连续 3 次无应答（约 45s）即重连，新请求随之离开旧连接。两端取较短的一方生效。
 
 **链路 RTT 由 Gateway 测量。** Gateway（`tunnelserver.Config.PingInterval`，`main.go` 设为 15s）连上节点后立即在 Control 流上发一个 `Ping`，之后每 15s 一次；Agent 一直以来都会回显 `Pong`，因此旧版 Agent 同样适用。只有回显本会话最近一次 `Ping` 时间戳的 `Pong` 才计量，Agent 无法声称更短的 RTT；超过 30s 的样本丢弃。首个样本原样采用，之后按 1/4 平滑，重连时清零。结果进入 `NodeInfo.RTT`、`SchedNode.RTT` 与指标 `tunnel_server_node_rtt_seconds`，调度器在负载相同的候选之间优先选 RTT 档位（20ms 一档）更低的节点。
 
@@ -622,7 +680,10 @@ per_replica_max = max(min_slots, ceil(node_total_slots / active_replica_count))
 | `client.go` | 单条隧道的总装：连接状态机、退避重连、优雅下线；`Transport` 与 gRPC 实现 | 已实现 |
 | `control.go` | Control 流：Hello、心跳、Snapshot 上报、配置下发应用、名册与槽位建议转发 | 已实现 |
 | `backoff.go` | 全抖动指数退避 | 已实现 |
-| `fallback.go` | 默认路径与直连路径的切换（隧道与 Registry），拨号实现在 `../internal/directdial` | 已实现 |
+| `fallback.go` | 默认路径与直连路径的切换（隧道与 Registry），Control 无响应后换用新连接，拨号实现在 `../internal/directdial` | 已实现 |
+| `path_return.go` | 走直连时探测默认路径，恢复后不中断地迁回 | 已实现 |
+| `retire.go` | 隧道离开的链路：等在途请求完成后关闭，并以 `LinkRetirement` 告知副本 | 已实现 |
+| `payload_store.go` | 在内存中保留近期请求原文，还原 `ZSTD_DELTA` | 已实现 |
 | `disconnect.go` | 断线原因的封闭词表分类，用于重连日志 | 已实现 |
 | `pool.go` | 单副本槽池水位管理、预热、空闲回收、分类配额、额度分摊 | 已实现 |
 | `slot.go` | 单槽状态机、帧读写循环、per-request context 与取消 | 已实现 |
@@ -669,8 +730,8 @@ tunnel:
     node_total: 32
 
   keepalive:
-    transport_interval: 20s
-    transport_timeout: 30s
+    transport_interval: 60s
+    transport_timeout: 120s
     heartbeat_interval: 15s
     heartbeat_failure_threshold: 3
 
@@ -897,7 +958,7 @@ go test -race ./service/aiServeWeaveAgent/...
 
 实现说明（正文只给了名字、没给定义的地方，以及为落地补的决定）：
 
-- **`Transport` 与 `ControlStream` 两个窄接口把 gRPC 挡在状态机之外。** 生产实现是 `NewGRPCTransport`（mTLS + 20s/30s keepalive，取自「心跳」一节），测试用 `internal/tunneltest.Gateway` 的内存实现——因此整个阶段没有监听端口、没有 TLS 握手、没有真实网络，却仍然逐帧驱动真实的收发逻辑。阶段 4 给 `Transport` 加 `Serve` 方法即可，状态机不动。
+- **`Transport` 与 `ControlStream` 两个窄接口把 gRPC 挡在状态机之外。** 生产实现是 `NewGRPCTransport`（mTLS + keepalive，参数见「心跳」一节），测试用 `internal/tunneltest.Gateway` 的内存实现——因此整个阶段没有监听端口、没有 TLS 握手、没有真实网络，却仍然逐帧驱动真实的收发逻辑。阶段 4 给 `Transport` 加 `Serve` 方法即可，状态机不动。
 - **`Run` 的三种返回语义。** `nil` 表示 ctx 取消后已优雅排空；`ErrShutdownRequested` 表示副本主动请我们离开（正常终态，是否重连交给阶段 6 的名册决定，Client 自己绝不重拨）；`IsFatal(err)` 为真表示身份/协议层面的死结，进 `failed`。其余错误一律不外露，内部退避重连。阶段 2 的 `ErrIdentityFatal` 与本阶段的连接级致命错误合并成同一个 `ErrFatal`/`IsFatal`——状态机只需要一个判据，两个哨兵只会让调用方漏判其一。
 - **取消 ctx 触发排空而不是切流。** 流挂在 `context.WithoutCancel(ctx)` 上，Client 自己在排空结束后取消它。否则 SIGTERM 会让 `Draining` 帧发不出去，在途请求以连接错误告终——正是「优雅下线」要避免的。
 - **排空要等副本读完才算结束（2026-12-01）。** 取消流会丢弃副本尚未读到的内容，所以 `drain` 半关闭后先等副本结束 Control 流（最多 5s，期间收到的帧丢弃）：副本读到 `Draining` 之后才会这么做，此后它不再派发，此前派发的都已计入在途。随后 `Pool.SetDraining` 归还槽位；排空期间空闲槽也计入 `InFlight`，直到副本读完最后一个响应并结束流。槽关闭会立即唤醒等待，`status_poll_interval` 轮询只作兜底。副本不应答时不归还槽位，只等请求本身。
@@ -938,9 +999,9 @@ go test -race ./service/aiServeWeaveAgent/...
 - **正在打开的槽计入水位。** 补槽判据是 `idle + opening < low_watermark` 而不是 `idle < low_watermark`：从「决定开槽」到「收到第一帧 Ready」之间会发生多次 reconcile，只看 idle 会让这段窗口里的每一次 reconcile 都再开一条流，压测下槽数不收敛。这正是验收条款「数量稳定收敛」要防的失败。
 - **槽的增删只发生在一个协程里。** `Pool` 的槽状态回调（`slotIdle`/`slotBusy`/`slotFinished`）只改计数并往 `wake` 投一个 token，真正的开槽与回收统一在维护协程的 `reconcile` 里做。这样不存在两个协程同时为同一条水位补槽的竞态，也不需要在锁里起协程。
 - **`BULK` 配额整份常驻。** 正文只说 `bulk_slots` 是配额。这里取 `floor = low = ceiling = bulk_slots`：物理隔离只有在产物请求到达时确实有一条 BULK 槽待命才成立，按需新建等于把建流延迟加回产物路径。`bulk_slots` 配成负数表示该节点不承接产物——0 无法与「未配置」区分，会被默认值覆盖。
-- **年龄轮换不受 `min_slots` 约束，请求数轮换在请求边界发生。** 空闲槽只要超过 `MaxSlotAge` 就在同一轮 reconcile 里换掉（同一轮就补回来），否则安静节点上的流会因为「已经在最低水位」而无限期存活；忙槽则在当前请求 `ResponseEnd` 之后才退，绝不打断在途请求。**退出槽只半关闭流（2026-11-30）**：轮换、空闲回收与 draining 都不再取消流，而是 `CloseSend` 后由副本读完已发出的帧再结束流，此前取消流会丢掉副本还没读到的响应尾部。关闭中的槽不再接请求（迟到的派发直接丢弃，流结束时副本令其失败）、不应答 Ping、不占槽位名额，但计入 `InFlight`，排空会等它；`Pool.Stop` 仍立即取消。
+- **年龄轮换不受 `min_slots` 约束，请求数轮换在请求边界发生。** 空闲槽只要超过 `MaxSlotAge` 就在同一轮 reconcile 里换掉（同一轮就补回来），否则安静节点上的流会因为「已经在最低水位」而无限期存活；忙槽则在当前请求 `ResponseEnd` 之后才退，绝不打断在途请求。**退出槽只半关闭流（2026-11-30）**：轮换、空闲回收与 draining 都不再取消流，而是 `CloseSend` 后由副本读完已发出的帧再结束流，此前取消流会丢掉副本还没读到的响应尾部。**半关闭只发生在槽上没有请求运行时**，Gateway 据此判定在途请求未执行并重发（2026-12-29），改动退役流程时必须保持这一点。关闭中的槽不再接请求（迟到的派发直接丢弃，流结束时副本令其失败）、不应答 Ping、不占槽位名额，但计入 `InFlight`，排空会等它；`Pool.Stop` 仍立即取消。
 - **`SlotHint` 只能在本地配置范围内调整。** `min` 可被抬高但不超过 `per_replica_max`，`max` 可被压低但不超过本地上限，`bulk` 只能调小。副本永远无法让 Agent 开出超过本地配置的流数，这与「名册是受信输入但仍需校验」是同一种防御姿态。
-- **槽池挂在连接的 context 上，不是 `Run` 的 ctx 上。** `Client.connectAndServe` 用 `streamCtx` 启动槽池：一次重连让旧槽全部作废、在途请求以明确错误结束，正是正文要求的「在途请求不续传」；而取消 `Run` 的 ctx 走的是排空路径，槽池活到排空结束。`Client.InFlight` 默认取槽池的忙槽数，因此 `drain` 无需额外接线就会等在途请求跑完。
+- **槽池挂在连接的 context 上，不是 `Run` 的 ctx 上。** `Client.connectAndServe` 用链路自己的 ctx 启动槽池：槽不会迁移到另一条链路，重连后旧槽池退役并等在途请求完成，正是正文要求的「在途请求不迁移」；而取消 `Run` 的 ctx 走的是排空路径，槽池活到排空结束。`Client.InFlight` 默认取槽池的忙槽数，因此 `drain` 无需额外接线就会等在途请求跑完。
 - **处理器 panic 只赔一个请求和一条槽。** 兜底 recover 把 panic 转成固定文案的 `ErrorUpstream`——panic 值可能引用请求内容，不上线；本地日志只记 stack，不记 panic 值本身。
 - **`OnServing` 承载 connected ⇄ serving 跳变。** 槽池拿到第一条已 park 的槽即报 serving，最后一条消失即回落，`Client` 据此改状态且不覆盖 `draining`/`failed` 等终态。
 
@@ -1074,7 +1135,7 @@ go test -race ./service/aiServeWeaveAgent/...
 - 流式响应逐条转发，隧道段 TTFT 有实测数据支撑，多副本未引入额外延迟。
 - 槽位软配额按副本分摊，limiter 硬配额兜底；无空闲槽时立即返回背压错误，不排队、不阻塞（产物读取与输入上传除外，见「快速失败优于排队」）。
 - 未注册的运行时 ID 一律拒绝。
-- 断线重连后该副本的旧槽全部作废，在途请求以明确错误结束，不产生重复推理。
+- 断线重连后该副本的旧槽不再接新请求；在途请求在原连接上完成，或以明确错误结束，不产生重复推理。
 - CA 私钥不在任何 Gateway 副本上；bootstrap token 的一次性校验无重放窗口。
 - 日志与指标带 `replica_id`，且不存在 API Key、Prompt、工作流 JSON 和产物内容。
 - `gofmt -l` 无输出，`go vet` 无告警，`go test -race ./service/aiServeWeaveAgent/...` 通过。

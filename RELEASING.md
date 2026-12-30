@@ -139,6 +139,8 @@ make release VERSION=v0.1.1 SERVER=root@host   # 另在服务器上 deploy/upgra
 
 Console 与 Studio 也不在 Docker 里编译：`make images`、`make publish` 与 `make release` 先在本机用 `scripts/build-web.sh`（`pnpm install --frozen-lockfile && pnpm build`）编译，镜像只拷贝 `.next/standalone`、`.next/static` 与 `public`。产物是纯 JavaScript，一次编译同时用于 amd64 与 arm64；脚本发现产物里有原生二进制（`*.node`，只适用于本机平台）时失败。因此构建机需要 Node.js 26 与 pnpm；`release.yml` 与服务器上的 `deploy/upgrade.sh --build` 同样先在 Docker 之外编译。
 
+`make images` 与 `make publish` 每构建完一个镜像，就把所用构建器的缓存压到 `BUILD_CACHE_MAX`（默认 `10GB`）以内，先删最久没用到的部分；构建期间可能暂时超出。`make images` 用当前构建器，通常是 Docker Desktop 自带的，它的缓存由本机所有项目共用，所以其他项目的旧缓存也可能被删；仍被本机镜像使用的层不会删除。设为空则不清理，如 `make images BUILD_CACHE_MAX=`。
+
 ## 校验和验证 / Verifying checksums
 
 ```bash

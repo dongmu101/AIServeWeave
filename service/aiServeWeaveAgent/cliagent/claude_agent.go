@@ -63,13 +63,73 @@ func sandboxArgs(name string) []string {
 	return args
 }
 
-// discoverAgent checks that image runs Claude Code. workspace also reports
-// whether it can hold a collaboration workspace: git, and /workspace owned by
-// the sandbox user, whose ownership a new volume takes over.
+// Probe, Health and Discover share one check per runtime. Image inspection
+// also tests daemon access without creating a container or a writable layer.
+// The bool result is verifyAgentImage's workspace, cached with the rest.
+// 同一运行时共用探测结果。检查镜像即可确认 Docker 可达，无需创建容器和可写层。
+// 返回的 bool 即 verifyAgentImage 的 workspace，与其余结果一同缓存。
+func newAgentDiscovery(clock runtime.Clock, image string, ids []string) func(*call) ([]string, bool, error) {
+	gate := make(chan struct{}, 1)
+	var lastID string
+	var nextCheck time.Time
+	var backoff time.Duration
+	var workspace bool
+
+	return func(c *call) ([]string, bool, error) {
+		select {
+		case gate <- struct{}{}:
+			defer func() { <-gate }()
+		case <-c.ctx.Done():
+			return nil, false, context.Cause(c.ctx)
+		}
+		if err := context.Cause(c.ctx); err != nil {
+			return nil, false, err
+		}
+		// An unavailable daemon or missing image backs off inspection itself.
+		// Docker 不可达或镜像缺失时，镜像检查本身也退避。
+		if lastID == "" && clock.Now().Before(nextCheck) {
+			return nil, false, ErrProcess
+		}
+		lines, err := docker(c, "image", "inspect", "--format", "{{.Id}}", image)
+		var id string
+		if err == nil && len(lines) == 1 && imageIDPattern.MatchString(lines[0]) {
+			id = lines[0]
+			if id == lastID && clock.Now().Before(nextCheck) {
+				if backoff > 0 {
+					return nil, false, ErrProcess
+				}
+				return ids, workspace, nil
+			}
+			// Pin the check to the inspected image even if an update moves the tag.
+			// 按 ID 验证，避免更新期间标签移动导致缓存与实际镜像不符。
+			workspace, err = verifyAgentImage(c, id)
+		} else {
+			err = ErrProcess
+		}
+		if cause := context.Cause(c.ctx); cause != nil {
+			return nil, false, cause
+		}
+		if id != lastID {
+			lastID, backoff = id, 0
+		}
+		if err != nil {
+			backoff = min(5*time.Minute, max(30*time.Second, 2*backoff))
+			nextCheck = clock.Now().Add(backoff)
+			return nil, false, err
+		}
+		backoff = 0
+		nextCheck = clock.Now().Add(time.Hour)
+		return ids, workspace, nil
+	}
+}
+
+// verifyAgentImage checks that image runs Claude Code. workspace reports
+// whether it can also hold a collaboration workspace: git, and /workspace
+// owned by the sandbox user, whose ownership a new volume takes over.
 //
-// discoverAgent 检查镜像能运行 Claude Code。workspace 还报告它能否承载协作工作区：有
+// verifyAgentImage 检查镜像能运行 Claude Code。workspace 报告它能否承载协作工作区：有
 // git，且 /workspace 属于沙箱用户，新建的卷会继承这一属主。
-func discoverAgent(c *call, image string, ids []string) (models []string, workspace bool, err error) {
+func verifyAgentImage(c *call, image string) (workspace bool, err error) {
 	name := "aisw-probe-" + randomHex()
 	args := append(sandboxArgs(name), "--entrypoint=node", image, "-e",
 		`const run=require('node:child_process').execFileSync
@@ -83,9 +143,9 @@ try{run('git',['--version']);if(require('node:fs').statSync('/workspace').uid===
 	})
 	if err != nil || !found {
 		cleanupSandbox(c, name)
-		return nil, false, ErrProcess
+		return false, ErrProcess
 	}
-	return ids, workspace, nil
+	return workspace, nil
 }
 
 func cleanupSandbox(c *call, name string) {
@@ -129,7 +189,7 @@ func (r *Runtime) runAgent(c *call, model string, input agentInput, emit func(ru
 // one model, within the call deadline. Its stdin carries response chunks, never upstream headers or keys.
 func (r *Runtime) agentExchange(c *call, model string, input agentInput, in io.Writer, out io.Reader, emit func(runtime.ChatEvent) error, abort func()) error {
 	enc := json.NewEncoder(in)
-	start, maxTotal := map[string]any{"model": model, "turns": r.cfg.AgentMaxTurns, "prompt": input.prompt, "images": input.images}, 128<<20
+	start, maxTotal := map[string]any{"model": model, "turns": r.cfg.AgentMaxTurns, "prompt": input.prompt, "images": input.images, "effort": input.effort}, 128<<20
 	if input.room != nil {
 		start["turns"], start["collab"], maxTotal = collabMaxTurns, input.room.start, collabMaxOutput
 	}

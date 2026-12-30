@@ -8,7 +8,7 @@ export function zhCN(e: LegalEntity): TrustDocument {
     title: "数据安全",
     headline: `${svc} 如何处理你的数据`,
     summary:
-      "我们只记录运行服务、计费和排查故障所需的元数据。你通过 API 发送的提示词和模型回复只在处理请求时经过内存转发，不写入数据库，不写进日志，也不会用来训练模型。",
+      "我们只记录运行服务、计费和排查故障所需的元数据。你通过 API 发送的提示词和模型回复只在内存中处理，不写入数据库，不写进日志，也不会用来训练模型。",
     flow: {
       heading: "一次请求经过哪些环节",
       steps: [
@@ -17,7 +17,7 @@ export function zhCN(e: LegalEntity): TrustDocument {
         { id: "model", title: "模型处理", body: "请求经加密通道转发给提供该模型的上游，回复流式返回给你。" },
         { id: "meter", title: "计量", body: "记录 token 数、耗时与状态码用于计费，不记录内容。" },
       ],
-      note: "整条链路中，请求和回复的正文只在内存中转发；写入数据库的只有第 4 步的元数据。",
+      note: "整条链路中，请求和回复的正文只在内存中处理；写入数据库的只有第 4 步的元数据。",
     },
     glance: {
       heading: "一览",
@@ -35,7 +35,8 @@ export function zhCN(e: LegalEntity): TrustDocument {
         id: "data-handling",
         heading: "请求与回复内容",
         blocks: [
-          "通过兼容 API（OpenAI、Anthropic、Gemini、Ollama 格式）发送的请求，内容只在处理时经过内存转发给上游，不作为业务记录写入数据库，也不写进日志。",
+          "通过兼容 API（OpenAI、Anthropic、Gemini、Ollama 格式）发送的请求，内容在内存中转发给上游，不作为业务记录写入数据库，也不写进日志。",
+          "为了避免多轮对话每次都重传全部历史，处理请求的节点会在内存中保留最近的对话请求，最后一次用到后最多 10 分钟清除，不写入磁盘。",
           "请求日志只有这些字段：时间、接口、模型、状态码、耗时、请求 ID，以及所用 API Key 的掩码。请求失败时另外记录错误码与错误说明，用于排查，不包含请求正文。",
           "只有在你主动使用以下功能时，内容才会被保存：",
           [

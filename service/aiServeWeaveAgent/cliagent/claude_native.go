@@ -162,6 +162,12 @@ func (r *Runtime) runNativeAgent(c *call, model string, input agentInput, emit f
 	go server.Serve(listener)
 	c.env = append(c.env, "ANTHROPIC_BASE_URL=http://"+listener.Addr().String(), "ANTHROPIC_AUTH_TOKEN="+relay.token,
 		"ANTHROPIC_MODEL="+model, "ANTHROPIC_MAX_RETRIES=0")
+	if input.effort != "" {
+		// Not --effort: a CLI too old to know the flag would exit, while an
+		// unknown variable is ignored, and effort is only a hint.
+		// 不用 --effort：旧版 CLI 遇到未知参数会退出，未知环境变量则被忽略，而思考强度只是提示。
+		c.env = append(c.env, "CLAUDE_CODE_EFFORT_LEVEL="+input.effort)
+	}
 	args := []string{"--print", "--model", model, "--output-format", "stream-json", "--input-format", "stream-json", "--verbose", "--include-partial-messages",
 		"--restricted", "--tools", "", "--disallowedTools", "*", "--permission-mode", "dontAsk", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`,
 		"--setting-sources", "", "--settings", `{"disableAllHooks":true,"autoMemoryEnabled":false}`,

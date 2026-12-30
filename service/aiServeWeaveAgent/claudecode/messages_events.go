@@ -2,6 +2,7 @@ package claudecode
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"io"
 	"time"
@@ -86,6 +87,11 @@ type cliEventReader struct {
 	// 而不是 CLI 故障。
 	refreshBusy bool
 	finished    bool
+	// retained keeps the CLI after an answer for the caller's next prompt, and
+	// turns counts the further prompts it has started on.
+	// retained 表示回答后保留 CLI 等待调用方的下一个提问；turns 统计它已开始处理的后续提问数。
+	retained bool
+	turns    int
 
 	active, blockActive bool
 	current             messageBlock
@@ -163,6 +169,12 @@ func bridgeEvents(reader io.Reader, s *messagesSession) (json.RawMessage, error)
 		}
 		return nil, errMissingResult
 	}
+	if r.retained {
+		if s.exitedIdle() {
+			return nil, context.Canceled
+		}
+		return nil, errMissingResult
+	}
 	return r.final, nil
 }
 
@@ -191,6 +203,7 @@ func newCLIEventReader(s *messagesSession) *cliEventReader {
 	r := &cliEventReader{
 		s:           s,
 		native:      native,
+		retained:    s.prompts != nil,
 		aliases:     aliases,
 		callerNames: s.request.nativeCallerNames(aliases),
 		// Native 5.6 responses can contain signature-only blocks even when
@@ -295,7 +308,10 @@ func (r *cliEventReader) line(line []byte) error {
 		return nil
 	}
 	if r.finished {
-		return r.protocolError("unexpected_trailing_event")
+		if !r.retained || !s.takePrompted() {
+			return r.protocolError("unexpected_trailing_event")
+		}
+		r.nextTurn()
 	}
 	switch envelope.Type {
 	case "system":
@@ -403,10 +419,22 @@ func (r *cliEventReader) result(line []byte, envelope *cliEnvelope) error {
 		}
 		return errCLIResult
 	}
-	if err := r.usage.reconcile(envelope.Usage, envelope.ModelUsage, s); err != nil {
+	modelUsage := envelope.ModelUsage
+	if r.turns > 0 {
+		modelUsage = nil // totals for the whole process, not this turn / 整个进程的合计，不是本回合的
+	}
+	if err := r.usage.reconcile(envelope.Usage, modelUsage, s); err != nil {
 		return err
 	}
 	r.finished = true
+	if r.retained {
+		// The process stays, so its exit cannot release the final event.
+		// 进程保留，因此不能等它退出后再发送最终事件。
+		s.mu.Lock()
+		s.answered = true
+		s.mu.Unlock()
+		return s.send(r.final, nil)
+	}
 	return nil
 }
 
@@ -481,6 +509,7 @@ func (r *cliEventReader) blockStart(event *cliStreamEvent) (bool, error) {
 	if r.stopped != "" && event.Block.Type == "tool_use" && !r.native {
 		// The API stops before this call; never register it.
 		// API 会在这次调用之前停止；绝不登记它。
+		s.noteUsage(usageCounts(r.sampled.current))
 		if err := s.send(stopSequenceDelta(r.stopped, nil), nil); err != nil {
 			return false, err
 		}
@@ -668,6 +697,7 @@ func (r *cliEventReader) messageDelta(event *cliStreamEvent) (bool, error) {
 			// Only hidden calls: the CLI answers them and samples
 			// again into the same public message.
 			// 只有被隐藏的调用：CLI 答复后再次采样，接续同一条公开消息。
+			s.noteUsage(usageCounts(r.sampled.current))
 			r.sampled.hide()
 			r.stopReason, r.continuing = "tool_use", true
 			return false, nil
@@ -713,6 +743,9 @@ func (r *cliEventReader) messageDelta(event *cliStreamEvent) (bool, error) {
 func (r *cliEventReader) messageStop(event *cliStreamEvent) (bool, error) {
 	if !r.active || r.blockActive || r.stopReason == "" {
 		return false, r.protocolError("unexpected_message_stop")
+	}
+	if !r.native && !r.continuing {
+		r.s.noteUsage(usageCounts(r.sampled.current))
 	}
 	if r.stopped != "" {
 		r.terminal = append(json.RawMessage(nil), event.raw...)

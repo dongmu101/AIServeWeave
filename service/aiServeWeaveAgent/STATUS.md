@@ -1,5 +1,48 @@
 # 7x-agent
 
+## 隧道传输优化（2026-12-30）
+
+1. [对话请求只传增量](tunnel/README.md#对话请求只传增量)。Agent 在内存中保留最近的请求，最多 64 MB、10 分钟，不落盘。两端都升级才生效。
+2. [Control 断开时不再切断在途请求](tunnel/README.md#control-断开时的在途请求)，并在新的 TCP 连接上重连。只升级 Agent 即可生效。
+3. 重连后告知 Gateway 旧链路已停用，由它立即清槽并重发未送达的请求。两端都升级才生效。
+
+代码已交付，默认测试、隧道包竞态检查与故障注入通过。临时端到端用例在回环 mTLS 上覆盖增量还原、Agent 重启、Control 断开或静默、整条链路静默、持续断线下的并发对话，以及与 `b2e7c31d` 构建的新旧混跑。未部署，真实跨境链路待验收。
+
+## 隧道自动返回默认路径（2026-12-30）
+
+开启 `gateway.direct_fallback` 的节点切到直连后，此前会一直停在直连，直到直连也失败或 Agent 重启。现在默认路径恢复约 3 到 4 分钟后自动返回，不中断请求，见[返回默认路径](tunnel/README.md#返回默认路径)。只需升级 Agent，配置不变。Gateway 需为 v5.3.6 或更高版本，否则返回时尚在途中的请求会失败。
+
+代码已交付，隧道包默认测试与竞态检查通过。临时测试用真实 Gateway、回环 mTLS、可切断的默认路径和限速直连验证：切换期间在途的 1.6 MB 请求与运行中的流都完成，后端没有重复执行，并发小请求没有失败。未部署，真实 TUN 代理与跨境链路待验收。
+
+## Claude Code Agent 思考强度（2026-12-29）
+
+`claude_code_agent` 的 CLI 任务此前忽略 Chat 的 `reasoning_effort` 和 Responses 的 `reasoning.effort`，现在会传给 Claude Code，两种运行模式都支持，见 [思考强度](cliagent/CLAUDE_AGENT.md#思考强度)。只需升级 Agent。已用真实 CLI 2.1.358 和本机模拟上游确认请求中的 `output_config.effort`，Docker 模式以宿主机进程代替容器运行 runner。未部署，真实容器与上游待验收。
+
+## Claude 桥接节省 token 与工具内容完整性（2026-12-29）
+
+代码已交付，默认测试通过。工具内容、请求前缀与追问复用已用真实 CLI 2.1.358 和本机模拟上游验证。真实订阅下的缓存命中率、额度节省和长时间运行尚未验收。只需升级 Agent。
+
+- 工具说明、较大的工具结果和较长的失败输出完整交给模型；历史中的工具名与 CLI 注册名一致。
+- 历史按用户提问分块，桥接 CLI 共用固定的空工作目录，追问可读取此前的缓存。
+- 带工具的会话回答后保留 CLI 最多 15 分钟，追问交给同一进程；需要名额时立即回收。每个保留的进程占用内存。
+- 工具参数的等价写法不再触发重开 CLI。以往 33 次重开都归类为 `tool_input`，当时没有记录具体差异，不能确认全部由此消除；日志现在记录差异类别。
+- 日志新增 `bridge_*_tokens`、`bridge_reuse_miss`。
+- Chat 与 Responses 由 Gateway 折叠历史，不受益于分块与复用。
+
+细节见 [claudecode README](claudecode/README.md#追问复用-cli)。
+
+## 工具回合中途改变工具列表（2026-12-29）
+
+[兼容桥接](claudecode/README.md#生命周期与限额)续接时，工具列表变化不再返回 400 `continuation_config_mismatch`，改为用当前列表开启新 CLI 并从调用方记录恢复，结果不投递给旧 CLI。恢复回合记录 `bridge_restore_reason=tools_changed`。生产日志中 2026-12-26 有两次此类拒绝。只需升级 Agent。默认测试通过，临时测试覆盖配置组合、并发、取消及真实 mTLS 隧道。未部署，真实 Harness 会话待验收。
+
+## 历史中未声明的工具（2026-12-29）
+
+兼容桥接不再因历史 `tool_use` 的工具未在本次 `tools` 中声明而返回 400，见[支持范围](claudecode/README.md#兼容桥接的支持范围)。Gateway 有配套修改，需先升级 Agent。默认测试与临时的续接、竞态检查通过。未部署，真实 Harness 会话待验收。
+
+## Claude Code Docker 探测（2026-12-29）
+
+Docker 模式的 `claude_code_agent` 按运行时和镜像 ID 复用[容器验证结果](cliagent/CLAUDE_AGENT.md#docker-健康检查)，失败后指数退避。只需更新 Agent。Agent 全包默认测试和 cliagent 竞态检查通过。本机 Docker 29.10.2 使用模拟版本输出的临时镜像验证，连续三次检查只创建一个容器，模拟一小时到期后再次创建。未部署，未在故障节点或真实 Claude 镜像上验收。
+
 ## 多 Agent 协作（2026-12-29，代码已交付，未部署，真实上游待验收）
 
 Docker 模式的 `claude_code_agent` 可承载[协作房间成员](cliagent/CLAUDE_AGENT.md#协作房间成员)：每名成员一个持久 Docker 卷、容器内 MCP 工具、代码快照与 git bundle 传递。实现在 `cliagent/collab.go`、`collab.cjs`、`collab_mcp.cjs`。`agent_collab` 默认关闭，镜像缺少 `/workspace` 时不上报 `agent_run`。本地设置页没有这三个配置项，保存时保留原值。工作区大小靠定期检查，不是磁盘配额。宿主机模式、订阅账号和 Codex 不支持。[验收状态](../../docs/agent-collaboration.md#验收状态)。
@@ -459,7 +502,7 @@ APIMart 运行时固定官方地址与模型，支持基础图像调用和 Studi
 
 ## 网络直连兜底（2026-12-01）
 
-新增默认关闭的 `gateway.direct_fallback`：默认路径（如经故障 TUN 代理）不通时绑定物理网卡并用该网卡解析域名直连，覆盖隧道与 Registry；`tunnel/fallback.go` 同刻仅维持一条路径。设置页不展示、保存时保留（[README](README.md#网络直连兜底)）。临时测试已在 macOS 与 Linux 容器绑定网卡完成真实 Gateway 握手；真实 TUN 代理切换未验收，Windows 仅验证编译。
+新增默认关闭的 `gateway.direct_fallback`：默认路径（如经故障 TUN 代理）不通时绑定物理网卡并用该网卡解析域名直连，覆盖隧道与 Registry；`tunnel/fallback.go` 的新流同一时刻只走一条路径（返回默认路径时的交接见[隧道自动返回默认路径](#隧道自动返回默认路径2026-12-30)）。设置页不展示、保存时保留（[README](README.md#网络直连兜底)）。临时测试已在 macOS 与 Linux 容器绑定网卡完成真实 Gateway 握手；真实 TUN 代理切换未验收，Windows 仅验证编译。
 
 ---
 

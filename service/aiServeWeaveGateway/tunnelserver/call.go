@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	tunnelv1 "AIServeWeave/api/proto/tunnel/v1"
@@ -54,6 +55,17 @@ type Response struct {
 	ctx  context.Context
 	call *call
 	slot *slot
+
+	// resend writes the request to another slot of the same node, logging why.
+	// Recv calls it when a retiring slot dropped the request unexecuted, or
+	// when the node lacked the payload base. It is nil when the request body
+	// cannot be replayed.
+	//
+	// resend 把请求写到同一节点的另一个槽，并记录原因。正在退役的槽丢弃了尚未执行的请求，或
+	// 节点缺少 payload 基准时，由 Recv 调用。请求体无法重放时为 nil。
+	resend  func(why string) (*slot, *call, error)
+	resends int
+	payload *outgoing
 
 	headers  *tunnelv1.ResponseHeaders
 	finished bool
@@ -105,6 +117,11 @@ type call struct {
 	abortOnce sync.Once
 	abortErr  error
 
+	// answered is set once the Agent sent any frame for this request, which
+	// proves it was accepted.
+	// answered 在 Agent 为本请求发出任何帧后置位，证明请求已被接受。
+	answered atomic.Bool
+
 	// maxFrame caps one DataChunk of this request's response. A Messages
 	// event is already bounded by the tunnelwire codec, so it may use the
 	// whole gRPC message; other operations keep Config.MaxFrameBytes.
@@ -140,6 +157,22 @@ func (c *call) abort(err error) {
 	})
 }
 
+// slotEndError is the error for a request whose slot ended with cause. Only a
+// retired slot that never answered proves the request did not run; any frame
+// before that leaves it as uncertain as a lost link.
+//
+// slotEndError 返回槽以 cause 结束时该请求的错误。只有从未应答的退役槽才能证明请求没有
+// 执行；此前收到过任何帧，结果就与断线一样不确定。
+func (c *call) slotEndError(cause error) error {
+	if !errors.Is(cause, errSlotRetired) {
+		return slotDeathError(cause)
+	}
+	if c.answered.Load() {
+		return slotDeathError(io.EOF)
+	}
+	return slotRetiredError()
+}
+
 func (c *call) release() {
 	c.doneOnce.Do(func() { close(c.done) })
 }
@@ -153,10 +186,12 @@ func (c *call) release() {
 // advance: a scheduler learns "this node is full" in microseconds and places
 // the request elsewhere, instead of queueing behind capacity this replica
 // cannot see the end of. The operations waitsForSlot names have no elsewhere
-// and wait for a busy slot until ctx ends.
+// and wait for a busy slot until ctx ends. A node that has just reconnected is
+// not full either: its first slots get up to resendSlotWait to arrive.
 //
 // 没有空闲槽时立即返回背压错误，使调度器换节点；waitsForSlot 所列的操作没有别的节点可去，
-// 会等忙碌的槽空出，直到 ctx 结束。
+// 会等忙碌的槽空出，直到 ctx 结束。刚重连的节点也不算已满：最多等 resendSlotWait 让它的
+// 首批槽到达。
 func (s *Server) Dispatch(ctx context.Context, req Request) (*Response, error) {
 	started := s.clock.Now()
 	rec := s.metrics.forNode(req.NodeID)
@@ -190,8 +225,14 @@ func (s *Server) Dispatch(ctx context.Context, req Request) (*Response, error) {
 		if sl, err = n.acquireWait(ctx, class); err != nil {
 			return nil, failed(err)
 		}
-	} else {
-		sl = n.acquire(class)
+	} else if sl = n.acquire(class); sl == nil && n.isWarming(class) {
+		// The node has just reconnected and its slots are a round trip away;
+		// refusing now would report a node that is merely late as full.
+		// 节点刚重连，它的槽只差一个往返；此刻拒绝，等于把只是晚到的节点当成已满。
+		var err error
+		if sl, err = s.acquireAfterRetire(ctx, n, class, req); err != nil {
+			return nil, failed(err)
+		}
 	}
 	if sl == nil {
 		return nil, failed(dispatchError(runtime.ErrorBackpressure, req, "node has no idle slot", true, ErrNoIdleSlot))
@@ -213,11 +254,6 @@ func (s *Server) Dispatch(ctx context.Context, req Request) (*Response, error) {
 	if req.Operation == tunnelv1.Operation_OPERATION_MESSAGES || req.Operation == tunnelv1.Operation_OPERATION_MESSAGES_COUNT_TOKENS {
 		maxFrame = max(maxFrame, tunnelwire.MaxTunnelMessageBytes)
 	}
-	c := newCall(requestID, maxFrame)
-	if err := sl.begin(c); err != nil {
-		sl.close(err)
-		return nil, failed(dispatchError(runtime.ErrorConnection, req, "slot closed before the request was written", true, errors.Join(runtime.ErrNotDelivered, err)))
-	}
 
 	deadline := req.Deadline
 	if ctxDeadline, ok := ctx.Deadline(); ok && (deadline.IsZero() || ctxDeadline.Before(deadline)) {
@@ -228,11 +264,6 @@ func (s *Server) Dispatch(ctx context.Context, req Request) (*Response, error) {
 		deadlineMs = deadline.UnixMilli()
 	}
 
-	// Large payloads travel compressed when the slot's Agent can decode them;
-	// across regions that saves whole round trips before the Agent can start.
-	// 槽所属的 Agent 能解码时，大 payload 压缩后发送；跨地域时这能省下 Agent 开始处理
-	// 之前的整轮往返。
-	payload, encoding := tunnelwire.EncodePayload(req.Payload, sl.encodings)
 	scope := runtime.ChatScopeFrom(ctx)
 	if scope.Digest != [32]byte{} && (req.Operation == tunnelv1.Operation_OPERATION_CHAT || req.Operation == tunnelv1.Operation_OPERATION_CHAT_STREAM) {
 		n.mu.Lock()
@@ -251,57 +282,41 @@ func (s *Server) Dispatch(ctx context.Context, req Request) (*Response, error) {
 			req.Trace = trace
 		}
 	}
-	headers := &tunnelv1.GatewayFrame{
-		RequestId: requestID,
-		Body: &tunnelv1.GatewayFrame_Headers{Headers: &tunnelv1.RequestHeaders{
-			RuntimeId:       req.RuntimeID,
-			Operation:       req.Operation,
-			DeadlineUnixMs:  deadlineMs,
-			Payload:         payload,
-			Trace:           req.Trace,
-			PayloadEncoding: encoding,
-		}},
+	payload := s.outgoing(ctx, req)
+	resend := func(why string) (*slot, *call, error) {
+		sl, err := s.acquireAfterRetire(ctx, n, class, req)
+		if err != nil {
+			return nil, nil, err
+		}
+		s.logger.Info("resending a request the node did not run",
+			slog.String("reason", why),
+			slog.String("request_id", requestID),
+			slog.String("node_id", req.NodeID),
+			slog.String("runtime_id", req.RuntimeID),
+			slog.String("operation", req.Operation.String()))
+		c, err := s.write(sl, req, payload, requestID, maxFrame, deadlineMs)
+		return sl, c, err
 	}
-	if err := sl.send(headers); err != nil {
-		sl.close(err)
-		return nil, failed(dispatchError(runtime.ErrorConnection, req, "writing the request failed", true, errors.Join(runtime.ErrNotDelivered, err)))
-	}
-
 	if req.Body != nil {
-		send := func(chunk []byte) error {
-			if len(chunk) > s.cfg.MaxFrameBytes {
-				return dispatchError(runtime.ErrorProtocol, req, "request chunk exceeds the frame limit", false, nil)
-			}
-			return sl.send(&tunnelv1.GatewayFrame{
-				RequestId: requestID,
-				Body:      &tunnelv1.GatewayFrame_Data{Data: &tunnelv1.DataChunk{Payload: chunk}},
-			})
-		}
-		if err := req.Body(send); err != nil {
-			sl.close(err)
-			return nil, failed(dispatchError(runtime.ErrorConnection, req, "writing the request body failed", true, errors.Join(runtime.ErrNotDelivered, err)))
-		}
+		resend = nil
 	}
-
-	// RequestEnd goes out for every operation, including those whose whole
-	// request fit in the headers, so the Agent has one uniform signal that
-	// no more input is coming. The Agent acts on a request only once End
-	// arrives, so every failure above is marked runtime.ErrNotDelivered; a
-	// failed End send is not — it may have arrived anyway.
-	// Agent 只在收到 End 后才处理请求，因此上面的每个失败都标记为 runtime.ErrNotDelivered；
-	// End 发送失败则不标记——它可能已经到达。
-	if err := sl.send(&tunnelv1.GatewayFrame{
-		RequestId: requestID,
-		Body:      &tunnelv1.GatewayFrame_End{End: &tunnelv1.RequestEnd{}},
-	}); err != nil {
-		sl.close(err)
-		return nil, failed(dispatchError(runtime.ErrorConnection, req, "closing the request failed", true, err))
+	c, err := s.write(sl, req, payload, requestID, maxFrame, deadlineMs)
+	resends := 0
+	for err != nil && resend != nil && resends < maxResends && errors.Is(err, errSlotRetired) {
+		resends++
+		sl, c, err = resend(resendRetired)
+	}
+	if err != nil {
+		return nil, failed(err)
 	}
 
 	return &Response{
 		ctx:       ctx,
 		call:      c,
 		slot:      sl,
+		resend:    resend,
+		resends:   resends,
+		payload:   payload,
 		metrics:   rec,
 		clock:     s.clock,
 		operation: req.Operation,
@@ -320,6 +335,126 @@ func (s *Server) Dispatch(ctx context.Context, req Request) (*Response, error) {
 		// 规则，两者也正因此可以对照。
 		progressive: progressiveResponse(req.Operation),
 	}, nil
+}
+
+// maxResends bounds how often one request follows retiring slots. Each resend
+// needs yet another slot to retire at that very moment, so more than one is
+// already unusual; the bound only stops a faulty Agent that closes every slot.
+//
+// maxResends 限制一个请求追随退役槽重发的次数。每次重发都要恰好再遇到一个正在退役的槽，
+// 超过一次已属罕见；该上限只用于制止每个槽都关闭的异常 Agent。
+const maxResends = 3
+
+// Reasons a request is sent again, for the log.
+// 重发请求的原因，供日志使用。
+const (
+	resendRetired     = "slot_retired"
+	resendMissingBase = "payload_base_missing"
+)
+
+// resendSlotWait bounds the wait for a slot that is on its way: the replacement
+// of a retired one, or the first one after a reconnect. The Agent opens either
+// at once, so it is normally a round trip or two away.
+//
+// resendSlotWait 限制等待在途槽的时间：退役槽的替补，或重连后的第一个槽。Agent 都会立即
+// 打开，通常只差一两个往返。
+const resendSlotWait = 15 * time.Second
+
+// acquireAfterRetire takes a slot for a request a retiring slot dropped. Unlike
+// a first dispatch it waits: slots opened together also age out together, so
+// the idle set is often empty until their replacements arrive.
+//
+// acquireAfterRetire 为被退役槽丢弃的请求取一个槽。与首次分发不同，它会等待：同时打开的槽
+// 也会同时到龄，替补到达之前空闲集合往往是空的。
+func (s *Server) acquireAfterRetire(ctx context.Context, n *node, class tunnelv1.SlotClass, req Request) (*slot, error) {
+	waitCtx, cancel := context.WithTimeout(ctx, resendSlotWait)
+	defer cancel()
+	sl, err := n.acquireWait(waitCtx, class)
+	switch {
+	case ctx.Err() != nil:
+		if sl != nil && !sl.park() {
+			sl.close(errors.New("node is draining"))
+		}
+		return nil, ctx.Err()
+	case err != nil:
+		return nil, dispatchError(runtime.ErrorBackpressure, req, "node has no idle slot", true, errors.Join(runtime.ErrNotDelivered, ErrNoIdleSlot))
+	case sl == nil:
+		return nil, dispatchError(runtime.ErrorConnection, req, "node is not connected to this replica", true, errors.Join(runtime.ErrNotDelivered, ErrNodeNotConnected))
+	}
+	return sl, nil
+}
+
+// write binds a new call to sl and sends the whole request on it. On failure
+// the slot is closed. An error matching errSlotRetired means the Agent closed
+// the slot in order and never ran the request.
+//
+// write 把一个新的 call 绑定到 sl 并在其上发出整个请求。失败时关闭该槽。与 errSlotRetired
+// 匹配的错误表示 Agent 有序关闭了该槽，从未执行该请求。
+func (s *Server) write(sl *slot, req Request, payload *outgoing, requestID string, maxFrame int, deadlineMs int64) (*call, error) {
+	c := newCall(requestID, maxFrame)
+	fail := func(err error) error {
+		if sl.retired() && !c.answered.Load() {
+			return slotRetiredError()
+		}
+		return err
+	}
+	if err := sl.begin(c); err != nil {
+		sl.close(err)
+		return nil, fail(dispatchError(runtime.ErrorConnection, req, "slot closed before the request was written", true, errors.Join(runtime.ErrNotDelivered, err)))
+	}
+
+	// Large payloads travel compressed, or as differences from an earlier one,
+	// when the slot's Agent can decode them; across regions that saves whole
+	// round trips before the Agent can start.
+	// 槽所属的 Agent 能解码时，大 payload 压缩后或以与早先某个之差的形式发送；跨地域时这能
+	// 省下 Agent 开始处理之前的整轮往返。
+	h := &tunnelv1.RequestHeaders{
+		RuntimeId:      req.RuntimeID,
+		Operation:      req.Operation,
+		DeadlineUnixMs: deadlineMs,
+		Trace:          req.Trace,
+	}
+	payload.fill(h, sl.encodings)
+	headers := &tunnelv1.GatewayFrame{
+		RequestId: requestID,
+		Body:      &tunnelv1.GatewayFrame_Headers{Headers: h},
+	}
+	if err := sl.send(headers); err != nil {
+		sl.close(err)
+		return nil, fail(dispatchError(runtime.ErrorConnection, req, "writing the request failed", true, errors.Join(runtime.ErrNotDelivered, err)))
+	}
+
+	if req.Body != nil {
+		send := func(chunk []byte) error {
+			if len(chunk) > s.cfg.MaxFrameBytes {
+				return dispatchError(runtime.ErrorProtocol, req, "request chunk exceeds the frame limit", false, nil)
+			}
+			return sl.send(&tunnelv1.GatewayFrame{
+				RequestId: requestID,
+				Body:      &tunnelv1.GatewayFrame_Data{Data: &tunnelv1.DataChunk{Payload: chunk}},
+			})
+		}
+		if err := req.Body(send); err != nil {
+			sl.close(err)
+			return nil, fail(dispatchError(runtime.ErrorConnection, req, "writing the request body failed", true, errors.Join(runtime.ErrNotDelivered, err)))
+		}
+	}
+
+	// RequestEnd goes out for every operation, including those whose whole
+	// request fit in the headers, so the Agent has one uniform signal that
+	// no more input is coming. The Agent acts on a request only once End
+	// arrives, so every failure above is marked runtime.ErrNotDelivered; a
+	// failed End send is not — it may have arrived anyway.
+	// Agent 只在收到 End 后才处理请求，因此上面的每个失败都标记为 runtime.ErrNotDelivered；
+	// End 发送失败则不标记——它可能已经到达。
+	if err := sl.send(&tunnelv1.GatewayFrame{
+		RequestId: requestID,
+		Body:      &tunnelv1.GatewayFrame_End{End: &tunnelv1.RequestEnd{}},
+	}); err != nil {
+		sl.close(err)
+		return nil, fail(dispatchError(runtime.ErrorConnection, req, "closing the request failed", true, err))
+	}
+	return c, nil
 }
 
 // progressiveResponse reports whether an operation's response arrives as more
@@ -353,6 +488,19 @@ func (r *Response) Recv() ([]byte, error) {
 		}
 		select {
 		case frame := <-r.call.frames:
+			// Whatever the Agent answers, it has the payload, unless it says
+			// that it could not rebuild it.
+			// 无论 Agent 应答什么，它都已得到 payload，除非它说自己无法重建。
+			if pb := frame.GetEnd().GetError(); pb != nil && r.resend != nil &&
+				errors.Is(tunnelwire.ErrorFromProto(pb), tunnelwire.ErrPayloadBaseMissing) && r.payload.refused() {
+				r.call.release()
+				if err := r.again(resendMissingBase); err != nil {
+					r.outcome = err
+					return nil, err
+				}
+				continue
+			}
+			r.payload.answered()
 			switch {
 			case frame.GetTiming() != nil:
 				elapsed := r.clock.Now().Sub(r.started)
@@ -389,12 +537,39 @@ func (r *Response) Recv() ([]byte, error) {
 				return frame.GetData().GetPayload(), nil
 			}
 		case <-r.call.aborted:
+			if r.resend != nil && r.resends < maxResends && errors.Is(r.call.abortErr, errSlotRetired) {
+				r.resends++
+				if err := r.again(resendRetired); err != nil {
+					r.outcome = err
+					return nil, err
+				}
+				continue
+			}
 			r.outcome = r.call.abortErr
 			return nil, r.call.abortErr
 		case <-r.ctx.Done():
 			r.outcome = r.ctx.Err()
 			return nil, r.ctx.Err()
 		}
+	}
+}
+
+// again sends the request once more and reads the answer to that from here on.
+// It follows further retiring slots within maxResends.
+//
+// again 再发送一次请求，此后读取的是它的应答。再遇到退役槽时，在 maxResends 之内继续重发。
+func (r *Response) again(why string) error {
+	for {
+		sl, c, err := r.resend(why)
+		if err == nil {
+			r.slot, r.call = sl, c
+			return nil
+		}
+		if r.resends >= maxResends || !errors.Is(err, errSlotRetired) {
+			return err
+		}
+		r.resends++
+		why = resendRetired
 	}
 }
 
@@ -444,6 +619,9 @@ func (r *Response) Close() error {
 			slog.String("runtime_id", r.runtimeID),
 			slog.String("operation", r.operation.String()),
 			slog.String("result", string(result)),
+			slog.Int("payload_bytes", len(r.payload.payload)),
+			slog.Int("wire_bytes", r.payload.wireBytes),
+			slog.String("payload_encoding", r.payload.encoding.String()),
 			slog.Duration("duration", d))
 	})
 	r.call.release()
@@ -511,6 +689,30 @@ func dispatchError(code runtime.ErrorCode, req Request, msg string, retryable bo
 // ErrSlotClosed 位于在途请求因槽的流先于响应结束而得到的错误的 Cause 中，调度器据此把隧道
 // 断开与 Agent 上报的错误区分开。
 var ErrSlotClosed = errors.New("tunnelserver: slot ended before the response did")
+
+// errSlotRetired is the cause of a slot the Agent closed in order. The Agent
+// half-closes a Serve stream only while no request runs on it: one that is
+// running gets its ResponseEnd first, and every failure cancels the stream
+// instead. A request that has seen no frame when the stream ends this way was
+// therefore dropped unexecuted, however long it was in transit.
+//
+// errSlotRetired 是 Agent 有序关闭的槽的关闭原因。Agent 只在槽上没有请求运行时才半关闭
+// Serve 流：运行中的请求会先得到 ResponseEnd，任何故障则会取消流。因此流以这种方式结束时
+// 尚未收到任何帧的请求，无论在途多久，都是未经执行就被丢弃的。
+var errSlotRetired = errors.New("tunnelserver: agent retired the slot")
+
+// slotRetiredError ends a request a retiring slot dropped. It is safe to send
+// again anywhere.
+// slotRetiredError 结束被退役槽丢弃的请求，可安全地重发到任何地方。
+func slotRetiredError() error {
+	return &runtime.RuntimeError{
+		Code:      runtime.ErrorConnection,
+		Operation: "tunnel_dispatch",
+		Message:   "the tunnel slot was retired before the request ran",
+		Retryable: true,
+		Cause:     errors.Join(runtime.ErrNotDelivered, ErrSlotClosed, errSlotRetired),
+	}
+}
 
 // slotDeathError is what an in-flight request is aborted with when its slot
 // dies. It is deliberately not retryable: this replica cannot know whether the

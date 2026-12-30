@@ -32,28 +32,38 @@ import (
 
 // runControl runs the Control stream until it breaks, the replica asks for
 // shutdown, or ctx is cancelled and the drain completes.
-func (c *Client) runControl(ctx context.Context, stream ControlStream, reader *controlReader) error {
-	sess := &controlSession{client: c, stream: stream, reader: reader, reported: map[string][]byte{}}
+//
+// On the direct path it also looks for a way back to the default one, and
+// returns the link opened there, with no error, when the tunnel should move to
+// it. l is then still up.
+//
+// 走直连时，它同时寻找返回默认路径的机会；隧道应当迁移时，返回在默认路径上打开的链路且无
+// 错误，此时 l 仍然可用。
+func (c *Client) runControl(ctx, base context.Context, l *link) (*defaultLink, error) {
+	stream, reader := l.stream, l.reader
+	back := c.seekDefaultPath(ctx, base)
+	defer back.stop()
+	sess := &controlSession{client: c, stream: stream, reader: reader, back: back, reported: map[string][]byte{}}
 
 	// The replica gets the full picture immediately rather than up to a
 	// minute later, so it can schedule to this node from the first heartbeat.
 	if err := sess.report(true); err != nil {
-		return c.streamError("initial status report", err)
+		return nil, c.streamError("initial status report", err)
 	}
 	if err := sess.forceReportModelPull(); err != nil {
-		return c.streamError("initial model pull report", err)
+		return nil, c.streamError("initial model pull report", err)
 	}
 	if err := sess.forceReportComfyUIManaged(); err != nil {
-		return c.streamError("initial comfyui managed report", err)
+		return nil, c.streamError("initial comfyui managed report", err)
 	}
 	if err := sess.forceReportAgentUpgrade(); err != nil {
-		return c.streamError("initial agent upgrade report", err)
+		return nil, c.streamError("initial agent upgrade report", err)
 	}
 	if err := sess.reportCLIUsage(true); err != nil {
-		return c.streamError("initial cli usage report", err)
+		return nil, c.streamError("initial cli usage report", err)
 	}
 	if err := sess.reportRemoteProviders(true); err != nil {
-		return c.streamError("initial remote providers report", err)
+		return nil, c.streamError("initial remote providers report", err)
 	}
 
 	heartbeat := newRearmingTimer(c.clock, c.cfg.HeartbeatInterval)
@@ -66,49 +76,60 @@ func (c *Client) runControl(ctx context.Context, stream ControlStream, reader *c
 	for {
 		select {
 		case <-ctx.Done():
-			return c.drain(stream, reader, "agent shutting down", c.cfg.StopDrainTimeout, nil)
+			// A Hello after Draining would put the node back in service.
+			// Draining 之后再到的 Hello 会让节点重新接活。
+			back.stop()
+			return nil, c.drain(stream, reader, "agent shutting down", c.cfg.StopDrainTimeout, nil)
+
+		case next := <-back.links():
+			return next, nil
+
+		case <-c.leftChanged:
+			if err := c.sendLeftLinks(stream); err != nil {
+				return nil, c.streamError("link retirement", err)
+			}
 
 		case err := <-reader.errs:
-			return c.streamError("recv", err)
+			return nil, c.streamError("recv", err)
 
 		case frame := <-reader.frames:
 			if err := sess.handle(ctx, frame); err != nil {
-				return err
+				return nil, err
 			}
 
 		case <-heartbeat.C():
 			if err := sess.beat(); err != nil {
-				return err
+				return nil, err
 			}
 			heartbeat.arm()
 
 		case <-statusPoll.C():
 			if err := sess.report(false); err != nil {
-				return c.streamError("status report", err)
+				return nil, c.streamError("status report", err)
 			}
 			if err := sess.reportModelPull(false); err != nil {
-				return c.streamError("model pull report", err)
+				return nil, c.streamError("model pull report", err)
 			}
 			if err := sess.reportComfyUIManaged(false); err != nil {
-				return c.streamError("comfyui managed report", err)
+				return nil, c.streamError("comfyui managed report", err)
 			}
 			if err := sess.reportAgentUpgrade(false); err != nil {
-				return c.streamError("agent upgrade report", err)
+				return nil, c.streamError("agent upgrade report", err)
 			}
 			if err := sess.reportCLIUsage(false); err != nil {
-				return c.streamError("cli usage report", err)
+				return nil, c.streamError("cli usage report", err)
 			}
 			if err := sess.reportRemoteProviders(false); err != nil {
-				return c.streamError("remote providers report", err)
+				return nil, c.streamError("remote providers report", err)
 			}
 			if err := sess.reportPressureChange(); err != nil {
-				return c.streamError("load report", err)
+				return nil, c.streamError("load report", err)
 			}
 			statusPoll.arm()
 
 		case <-statusFull.C():
 			if err := sess.report(true); err != nil {
-				return c.streamError("status report", err)
+				return nil, c.streamError("status report", err)
 			}
 			statusFull.arm()
 		}
@@ -120,6 +141,7 @@ type controlSession struct {
 	client *Client
 	stream ControlStream
 	reader *controlReader
+	back   *pathReturn
 
 	// unacked counts heartbeats sent since the last HeartbeatAck.
 	unacked int
@@ -254,6 +276,7 @@ func (s *controlSession) handle(ctx context.Context, frame *tunnelv1.GatewayCont
 		c.logger.Info("gateway requested shutdown; draining",
 			slog.String("reason", body.Shutdown.GetReason()),
 			slog.Duration("grace", grace))
+		s.back.stop()
 		return c.drain(s.stream, s.reader, body.Shutdown.GetReason(), grace, ErrShutdownRequested)
 
 	case *tunnelv1.GatewayControl_Ack:
@@ -273,7 +296,8 @@ func (s *controlSession) handle(ctx context.Context, frame *tunnelv1.GatewayCont
 // beat sends one heartbeat, or declares the replica dead once
 // HeartbeatFailureThreshold heartbeats have gone unanswered. Dying here is
 // what makes the Control stream the liveness verdict: the run loop reconnects
-// with backoff and the replica drops this node in the meantime.
+// with backoff and the replica drops this node in the meantime. Requests that
+// are running are left alone (Client.lose).
 func (s *controlSession) beat() error {
 	c := s.client
 	if s.unacked >= c.cfg.HeartbeatFailureThreshold {
@@ -369,6 +393,7 @@ func (s *controlSession) ack(ack *tunnelv1.HeartbeatAck) {
 		rec := c.metrics
 		c.mu.Unlock()
 		rec.HeartbeatRTT(rtt)
+		c.leftLinksRead(time.UnixMilli(sent))
 	}
 }
 
@@ -824,8 +849,11 @@ func (c *Client) drain(stream ControlStream, reader *controlReader, reason strin
 	// A replica that does not answer would never end the slots either, so
 	// only the requests themselves are waited for.
 	// 不应答的副本也不会结束槽位，此时只等请求本身。
-	if c.waitControlEnd(reader, min(drainAckTimeout, grace)) {
+	if c.waitControlEnd(context.Background(), reader, min(drainAckTimeout, grace)) {
 		if pool := c.currentPool(); pool != nil {
+			pool.SetDraining(true)
+		}
+		for _, pool := range c.retiringPools() {
 			pool.SetDraining(true)
 		}
 	}
@@ -836,11 +864,11 @@ func (c *Client) drain(stream ControlStream, reader *controlReader, reason strin
 }
 
 // waitControlEnd discards frames until the replica ends the Control stream,
-// and reports whether it did so cleanly within timeout.
+// and reports whether it did so cleanly within timeout and before ctx ended.
 //
-// waitControlEnd 丢弃收到的帧，直到副本结束 Control 流，并报告它是否在 timeout 内正常
-// 结束。
-func (c *Client) waitControlEnd(reader *controlReader, timeout time.Duration) bool {
+// waitControlEnd 丢弃收到的帧，直到副本结束 Control 流，并报告它是否在 timeout 内、且在
+// ctx 结束之前正常结束。
+func (c *Client) waitControlEnd(ctx context.Context, reader *controlReader, timeout time.Duration) bool {
 	timer, stop := c.clock.NewTimer(timeout)
 	defer stop()
 	for {
@@ -848,6 +876,8 @@ func (c *Client) waitControlEnd(reader *controlReader, timeout time.Duration) bo
 		case <-reader.frames:
 		case err := <-reader.errs:
 			return errors.Is(err, io.EOF)
+		case <-ctx.Done():
+			return false
 		case <-timer:
 			c.logger.Debug("the replica did not end the control stream in time")
 			return false
@@ -883,16 +913,20 @@ func (c *Client) waitInFlight(deadline time.Time) bool {
 	return true
 }
 
-// inFlight counts the requests running on this tunnel: the slot pool's own
+// inFlight counts the requests running on this tunnel: the slot pools' own
 // tally, unless the caller installed a counter of its own.
 func (c *Client) inFlight() int {
 	if c.cfg.InFlight != nil {
 		return c.cfg.InFlight()
 	}
+	n := 0
 	if pool := c.currentPool(); pool != nil {
-		return pool.InFlight()
+		n = pool.InFlight()
 	}
-	return 0
+	for _, pool := range c.retiringPools() {
+		n += pool.InFlight()
+	}
+	return n
 }
 
 // resolveSecret turns an api_key_ref into a credential. Neither the reference

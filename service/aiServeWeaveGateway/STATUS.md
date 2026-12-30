@@ -1,5 +1,43 @@
 # aiserveweave-gateway
 
+## 隧道传输优化（2026-12-30）
+
+- **对话请求只传增量。** 同一调用方在同一节点上的后续轮次只发送差异。Gateway 只保存内容哈希（最多 32 MB），不保存原文。Agent 已不持有所引用的请求时自动整份重发。默认开启，`-tunnel-request-delta=false` 关闭。
+- **重连后立即清掉旧槽。** 节点重连时告知哪条链路已停用。空闲旧槽关闭，未送达的请求在新槽上重发，已被接受的请求继续等待。此前派到失效连接的请求要等 keepalive 超时。
+- **刚重连的节点最多等 15 秒首批槽**，不再立即返回 `node has no idle slot`。
+- **日志。** `tunnel dispatch completed` 增加 `payload_bytes`、`wire_bytes`、`payload_encoding`。`resending a request dropped by a retiring slot` 改为 `resending a request the node did not run`，带 `reason`（`slot_retired` 或 `payload_base_missing`）。
+
+前三项需要 Agent 同时升级，顺序不限，旧 Agent 行为不变。Agent 会在内存中保留近期请求，公开的「数据安全」页已同步说明。机制见[隧道 README](../aiServeWeaveAgent/tunnel/README.md#对话请求只传增量)。代码已交付，默认测试、`tunnelserver` 竞态检查和新旧版本混跑通过。未部署，真实跨境链路待验收。
+
+## Studio 对话的思考强度（2026-12-29）
+
+- `POST /studio/v1/conversations/{id}/messages` 接受可选的 `reasoning_effort`，取值与 Chat Completions 相同，格式错误在写入消息前返回 400。它只作用于本轮，不存入对话。
+- 带思考强度的发送被 Chat 入口以 400 拒绝且历史没有图片时，错误码为 `generation_unsupported`。
+- Claude 订阅的 Chat、Responses 与 Gemini 入口：调用方开启思考而没给输出上限时，`max_tokens` 取思考预算加 4096，与托管 Anthropic 一致。此前固定 4096，`high` 及以上几乎不给正文留空间。显式上限不变。
+
+默认测试通过，一次性用例（已删）覆盖取值、重新生成、非法值不写入、错误码与输出上限。未部署，真实上游待验收。
+
+## 桥接接受工具变化后的历史（2026-12-29）
+
+DeepSeek Harness 会在会话中途增减工具。此前只要历史里有一次调用的工具不在本次 `tools` 中，第三方 Messages 请求就在选路时返回 400 `native_content`，同一会话之后每次重试都会失败。现在：
+
+- **历史工具调用**不要求在本次声明，请求不带 `tools` 时也可以。桥接把历史渲染为文本，不需要工具定义。模型本轮发起的调用仍只能使用已声明的工具。
+- **`system` 轮次**按整形规则判断，接受 `tool_addition` 与 `tool_removal`。内联定义的工具与 `tools` 中的工具适用同样的限制。
+- **拒绝原因**细分，见 [README](README.md#claude-cli-订阅的执行路径)。
+
+工具回合进行中改变工具列表时，由新版 Agent 用当前列表[重开 CLI 恢复](../aiServeWeaveAgent/claudecode/README.md#生命周期与限额)。
+
+需先升级 Agent，再升级 Gateway。旧 Agent 仍会以 400 拒绝未声明的历史工具。临时测试经真实 mTLS 隧道和模拟 CLI 覆盖 JSON 与 SSE，旧代码均返回上述 400，新代码均成功。未部署，真实 Harness 会话待验收。
+
+## 槽退役时重发请求（2026-12-29）
+
+Agent 会半关闭到龄或多余的空闲槽。Gateway 得知之前派发到该槽的请求会被 Agent 丢弃，慢链路上的大请求在途可达数十秒，更容易遇到。`tunnelserver` 现在区分两种结束：
+
+- **流正常结束，且该请求没有收到过任何帧**：请求一定没有执行。在同一节点等一个新槽（最多 15s）后重发，最多 3 次。带流式请求体的操作不重放，错误带 `runtime.ErrNotDelivered`，由调度器决定是否改派。
+- **其他断开**：结果未知，规则不变，订阅 Claude 不重试。
+
+临时测试用真实 Agent 槽池经 40 ms 延迟代理复现：120 个请求中旧实现丢失 21 个，新实现丢失 0 个，没有重复执行。未部署，尚未在真实跨境链路验收。
+
 ## 多 Agent 协作（2026-12-29，代码已交付，未部署，真实上游待验收）
 
 `-studio-collab`（默认关闭，须同时开启 `-studio`）提供 `/studio/v1/collab/*`，见 [OpenAPI](openapi.yaml) 与[使用说明](../../docs/agent-collaboration.md)。
@@ -224,7 +262,7 @@ Studio 规格用户故事 27。控制面见 [ControlPlane STATUS](../aiServeWeav
 
 ## 隧道断开：换节点与断线原因（2026-12-01）
 
-**换节点。** 槽在响应结束前断开时，`tunnelserver` 仍以不带 `Retryable` 的 `connection_failed` 结束在途请求，因为它不知道调用方收到过什么；错误的 `Cause` 中带 `tunnelserver.ErrSlotClosed`，由调度器判断。订阅 Claude 的在途请求不因断线换节点。其他运行时的 `Chat`、`ChatStream` 与 `MessagesStart` 在首个事件（非流式为响应）之前遇到它时换下一个候选，首个事件之后照旧报错。
+**换节点。** 槽在响应结束前断开时（有序退役除外，见 [槽退役时重发请求](#槽退役时重发请求2026-12-29)），`tunnelserver` 仍以不带 `Retryable` 的 `connection_failed` 结束在途请求，因为它不知道调用方收到过什么；错误的 `Cause` 中带 `tunnelserver.ErrSlotClosed`，由调度器判断。订阅 Claude 的在途请求不因断线换节点。其他运行时的 `Chat`、`ChatStream` 与 `MessagesStart` 在首个事件（非流式为响应）之前遇到它时换下一个候选，首个事件之后照旧报错。
 
 - 每轮派发只为断线换一次：会让 Agent 崩溃的请求不能依次打到整个机群。调用方已离开时不换。
 - 断开的节点可能已开始生成，换节点会多消耗一次上游额度。
@@ -243,7 +281,7 @@ Studio 规格用户故事 27。控制面见 [ControlPlane STATUS](../aiServeWeav
 
 默认测试已通过；真实网络断线下的表现尚未验收。
 
-**keepalive 超时 10s → 30s（2026-12-01）。** 隧道两端改用 `tunnelwire.KeepaliveInterval`（20s）与 `KeepaliveTimeout`（30s），Linux 上 `TCP_USER_TIMEOUT` 随之变为 30s。链路停顿 30s 以内不再断开，真正断掉的链路晚约 20s 被发现。两端取较短者生效，须 Gateway 与 Agent 都升级。说明见 [隧道 README「心跳」](../aiServeWeaveAgent/tunnel/README.md#心跳)。临时测试在 Linux 容器内用 iptables 丢包验证：10s 时 15s 与 22s 的停顿都会断开，30s 时均不断开，45s 以上仍会断开并在恢复后重连；真实跨境链路尚未验收。
+**keepalive 超时 10s → 30s（2026-12-01，此后改为间隔 60s、超时 120s）。** 隧道两端改用 `tunnelwire.KeepaliveInterval`（20s）与 `KeepaliveTimeout`（30s），Linux 上 `TCP_USER_TIMEOUT` 随之变为 30s。链路停顿 30s 以内不再断开，真正断掉的链路晚约 20s 被发现。两端取较短者生效，须 Gateway 与 Agent 都升级。说明见 [隧道 README「心跳」](../aiServeWeaveAgent/tunnel/README.md#心跳)。临时测试在 Linux 容器内用 iptables 丢包验证：10s 时 15s 与 22s 的停顿都会断开，30s 时均不断开，45s 以上仍会断开并在恢复后重连；真实跨境链路尚未验收。
 
 ## Gateway 本机 AI 服务清单
 

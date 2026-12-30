@@ -129,6 +129,23 @@ const bridgeToolPrefix = "mcp__aisw_bridge__"
 
 func (a toolAliases) mcpName(name string) string { return bridgeToolPrefix + a.name(name) }
 
+// transcriptNames maps each declared tool to the name the CLI registers it
+// under. A transcript showing any other name teaches the model to call a tool
+// that does not exist; a tool no longer declared keeps the name it had.
+// transcriptNames 把每个已声明工具映射为 CLI 注册它时使用的名称。文本记录若写成别的名称，
+// 会让模型照着调用不存在的工具；不再声明的工具保留原名。
+func (r messagesRequest) transcriptNames() toolAliases {
+	aliases := r.toolAliases()
+	names := make(toolAliases, len(r.Tools)+len(aliases))
+	for _, official := range aliases {
+		names[official] = bridgeToolPrefix + official
+	}
+	for _, t := range r.Tools {
+		names[t.Name] = aliases.mcpName(t.Name)
+	}
+	return names
+}
+
 // undeclaredTool classifies a refused upstream tool call for the round
 // failure log: a fixed kind, and whether the request's history called the
 // same tool. The name itself is model output and is never logged.

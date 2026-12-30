@@ -61,7 +61,7 @@ runtimes:
 1. 在部署 Agent 的主机上准备可运行 Linux 容器的 Docker，确保 **Agent 服务账户**能访问本机 Docker 引擎。Docker 管理权限很高，建议用专用节点或独立的 rootless 引擎。运行时不自动安装 Docker。
 2. 准备镜像。[示例镜像](../../../deploy/agent/claude-code/Dockerfile)基于 Node.js 26，预装 Go、C/C++、Python 3、git 等离线工具链（见[工具、技能和记忆](#docker-模式的工具技能和记忆)），安装构建时的 Claude Code 最新版，之后由 Agent [每天更新](#claude-code-自动更新)。
 
-   - **自动拉取（默认）**：本地没有 `agent_image` 时，Agent 在运行时启动后于后台拉取。默认的 `aisw-claude-code:local` 从 Docker Hub 拉取 `docker.io/dongmu101/aisw-claude-code:latest` 并在本地标为 `:local`；自定义 `agent_image` 按原名拉取。镜像有数百 MB，拉取完成前运行时探测失败，完成后下一次健康检查恢复。拉取失败时 5 分钟后重试，之后每天检查一次镜像是否仍在。需要 Agent 主机能访问镜像仓库；私有仓库请先以服务账户执行 `docker login`。也可手动预拉：
+   - **自动拉取（默认）**：本地没有 `agent_image` 时，Agent 在运行时启动后于后台拉取。默认的 `aisw-claude-code:local` 从 Docker Hub 拉取 `docker.io/dongmu101/aisw-claude-code:latest` 并在本地标为 `:local`。自定义 `agent_image` 按原名拉取。镜像有数百 MB，拉取完成前探测会失败。拉取完成后，运行时在[探测退避期](#docker-健康检查)结束并验证成功后恢复。拉取失败时 5 分钟后重试，之后每天检查一次镜像是否仍在。需要 Agent 主机能访问镜像仓库。私有仓库请先以服务账户执行 `docker login`。也可手动预拉：
 
      ```sh
      docker pull dongmu101/aisw-claude-code:latest
@@ -100,6 +100,18 @@ runtimes:
 配置与备份文件包含明文 Key，请将权限设为 `0600`。
 
 `base_url` 和 `agent_image` 使用默认值，`agent_image` 省略即为 `aisw-claude-code:local`。示例把 `agent_max_turns` 从默认的 12 调到 64。它限制单次 CLI 任务中主会话的 Claude Code 回合数，可设为 1–64。子代理的回合另计，直连请求不受此项影响。文档转换限制见[附件可选配置](#附件可选配置)。
+
+### 思考强度
+
+CLI 任务按 Chat 的 `reasoning_effort` 或 Responses 的 `reasoning.effort` 设置 Claude Code 的思考强度，由 CLI 写入上游请求的 `output_config.effort`。`low`、`medium`、`high`、`xhigh`、`max` 原样使用，`minimal` 按 `low`，`ultra` 按 `max`。没给档位或传 `none` 时沿用 CLI 默认值，`none` 不会关闭思考。
+
+Agent 通过环境变量 `CLAUDE_CODE_EFFORT_LEVEL` 传递，不识别它的旧版 CLI 会忽略。上游是否支持各档位由提供方决定。`deepseek.thinking: disabled` 优先，会移除思考强度。
+
+### Docker 健康检查
+
+每个 Docker 运行时的启动探测、健康检查和模型发现共用一份内存记录。常规检查用 `docker image inspect` 确认 Docker 可达并读取本地镜像 ID。首次检查、镜像 ID 变化或距离上次验证成功已满一小时，才按该 ID 启动临时容器执行 `claude --version`。相同镜像的并发检查共用验证结果。实际推理仍使用独立容器。
+
+镜像检查失败时，运行时返回探测错误，等待 30 秒后再检查，连续失败时等待时间翻倍，最长 5 分钟。若只有容器验证失败，退避期间仍检查镜像 ID，发现新 ID 后立即验证。调用方取消不会记录为探测失败。镜像自动更新在切换标签前仍会独立验证新镜像。
 
 ### Claude Code 自动更新
 

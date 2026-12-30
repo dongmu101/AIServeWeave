@@ -36,7 +36,7 @@ export function NewConversation({ models, modelsError }: { models: StudioModel[]
   const router = useRouter();
   const composer = React.useRef<ComposerHandle>(null);
 
-  async function start(text: string, model: string, files: File[]): Promise<boolean> {
+  async function start(text: string, model: string, files: File[], effort: string): Promise<boolean> {
     let response: Response;
     try {
       response = await fetch("/api/studio/conversations", {
@@ -77,7 +77,7 @@ export function NewConversation({ models, modelsError }: { models: StudioModel[]
         return false;
       }
     }
-    holdFirstMessage(id, { text, model, files: parts });
+    holdFirstMessage(id, { text, model, effort, files: parts });
     router.push(`/c/${id}`);
     return true;
   }

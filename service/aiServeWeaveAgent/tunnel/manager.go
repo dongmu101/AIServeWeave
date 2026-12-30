@@ -132,10 +132,7 @@ func (c *ManagerConfig) validate() error {
 	}
 	if c.TransportFactory == nil {
 		c.TransportFactory = func(endpoint string, id *Identity) (Transport, error) {
-			if c.DirectDial != nil {
-				return NewFallbackGRPCTransport(endpoint, id, 0, 0, c.DirectDial, c.Logger)
-			}
-			return NewGRPCTransport(endpoint, id, 0, 0)
+			return NewFallbackGRPCTransport(endpoint, id, 0, 0, c.DirectDial, c.Logger)
 		}
 	}
 

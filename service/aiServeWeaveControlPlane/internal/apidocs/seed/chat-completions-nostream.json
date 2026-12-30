@@ -225,7 +225,7 @@
         "name": "max_tokens",
         "type": "integer",
         "required": false,
-        "description": "最多生成的 token 数。省略时由模型决定；Claude 系列模型默认 4096，不得小于 1。 部分后端只接收而不强制执行输出上限，此时响应头 X-Gateway-Ignored-Parameters 会列出被忽略的参数名，并附带 Warning 头。"
+        "description": "最多生成的 token 数。省略时由模型决定；Claude 系列模型默认 4096（开启思考时另加思考预算），不得小于 1。 部分后端只接收而不强制执行输出上限，此时响应头 X-Gateway-Ignored-Parameters 会列出被忽略的参数名，并附带 Warning 头。"
       },
       {
         "name": "max_completion_tokens",

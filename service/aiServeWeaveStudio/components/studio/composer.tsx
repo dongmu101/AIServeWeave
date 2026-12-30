@@ -15,7 +15,9 @@ import {
 import { ACCEPT, admit, checkAttachment, displayName, formatSize } from "@/lib/studio/attachments";
 import type { StudioModel } from "@/lib/studio/contract";
 import { chooseModel, MODEL_PREFERENCE_KEY } from "@/lib/studio/model-preference";
+import { effortPreferenceKey, readEffort } from "@/lib/studio/reasoning-effort";
 import { MAX_MESSAGE_CHARS } from "@/lib/studio/send-request";
+import { EffortPicker } from "@/components/studio/effort-picker";
 import { ModelPicker } from "@/components/studio/model-picker";
 import { useStoredValue } from "@/components/studio/use-stored-value";
 
@@ -48,8 +50,8 @@ function ImageThumb({ file }: { file: File }) {
 }
 
 /** ComposerHandle lets the page put a refused message back for editing,
- * fill in an example, and read the chosen model.
- * ComposerHandle 让页面把被拒绝的消息放回输入框以便修改、填入示例，并读取所选模型。 */
+ * fill in an example, and read the chosen model and effort.
+ * ComposerHandle 让页面把被拒绝的消息放回输入框以便修改、填入示例，并读取所选模型与思考强度。 */
 export interface ComposerHandle {
   /** restore puts a refused message's text, and its files, back when the input is empty. / restore 在输入框为空时放回被拒绝消息的文字及其文件。 */
   restore(text: string, files?: File[]): void;
@@ -57,13 +59,15 @@ export interface ComposerHandle {
   fill(text: string): void;
   /** model is the model the picker shows. / model 是选择器当前显示的模型。 */
   model(): string;
+  /** effort is the thinking effort chosen for that model, "" for its default. / effort 是为该模型所选的思考强度，"" 即模型默认。 */
+  effort(): string;
 }
 
 export interface ComposerProps {
   models: StudioModel[];
   modelsError: string;
   /** onSubmit sends the text and files; returning true clears the input. / onSubmit 发送文字与文件；返回 true 时清空输入框。 */
-  onSubmit: (text: string, model: string, files: File[]) => boolean | Promise<boolean>;
+  onSubmit: (text: string, model: string, files: File[], effort: string) => boolean | Promise<boolean>;
   /** The conversation's own model, preferred over the stored choice. / 对话自身的模型，优先于已存的选择。 */
   conversationModel?: string;
   /** While a reply streams, the send button becomes stop. / 回复流式进行时，发送按钮变为停止。 */
@@ -77,10 +81,10 @@ export interface ComposerProps {
 
 /**
  * Composer is the message input: text, attachments, the "+" menu and the
- * model picker. Attachments are checked when added and handed to onSubmit,
+ * model and effort pickers. Attachments are checked when added and handed to onSubmit,
  * which uploads them; a message may be files alone.
  *
- * Composer 是消息输入区：文本、附件、「+」菜单与模型选择器。附件在加入时校验，并交给
+ * Composer 是消息输入区：文本、附件、「+」菜单、模型与思考强度选择器。附件在加入时校验，并交给
  * onSubmit 上传；一条消息可以只有文件。
  */
 export function Composer({ models, modelsError, onSubmit, conversationModel, streaming = false, onStop, placeholder = "今天我能为您做些什么？", menuSide = "bottom", ref }: ComposerProps) {
@@ -90,6 +94,8 @@ export function Composer({ models, modelsError, onSubmit, conversationModel, str
   const [picked, setPicked] = React.useState<string | null>(null);
   const [sending, setSending] = React.useState(false);
   const model = chooseModel(models, picked, conversationModel, stored);
+  const [storedEffort, storeEffort] = useStoredValue(effortPreferenceKey(model));
+  const effort = readEffort(storedEffort);
 
   const [dragging, setDragging] = React.useState(false);
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
@@ -115,7 +121,8 @@ export function Composer({ models, modelsError, onSubmit, conversationModel, str
       });
     },
     model: () => model,
-  }), [model]);
+    effort: () => effort,
+  }), [model, effort]);
 
   React.useEffect(() => {
     inputRef.current?.focus();
@@ -157,7 +164,7 @@ export function Composer({ models, modelsError, onSubmit, conversationModel, str
     }
     setSending(true);
     try {
-      if (await onSubmit(text, model, attachments.map((attachment) => attachment.file))) {
+      if (await onSubmit(text, model, attachments.map((attachment) => attachment.file), effort)) {
         setText("");
         setAttachments([]);
       }
@@ -275,13 +282,16 @@ export function Composer({ models, modelsError, onSubmit, conversationModel, str
         </div>
       </div>
 
-      <div className="mt-3 flex items-center justify-end px-3 text-sm">
+      <div className="mt-3 flex items-center justify-end gap-1 px-3 text-sm">
         {modelsError ? (
           <span className="text-destructive">模型列表加载失败：{modelsError}</span>
         ) : models.length === 0 ? (
           <span className="text-muted-foreground">当前没有可用的模型</span>
         ) : (
-          <ModelPicker models={models} value={model} onChange={selectModel} side={menuSide} />
+          <>
+            <EffortPicker value={effort} onChange={storeEffort} side={menuSide} />
+            <ModelPicker models={models} value={model} onChange={selectModel} side={menuSide} />
+          </>
         )}
       </div>
     </div>

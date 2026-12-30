@@ -674,6 +674,7 @@ var sentinelWireNames = []struct {
 	{"ErrConcurrencyLimit", runtime.ErrConcurrencyLimit},
 	{"ErrRuntimeClosed", runtime.ErrRuntimeClosed},
 	{"ErrNotDelivered", runtime.ErrNotDelivered},
+	{"ErrPayloadBaseMissing", ErrPayloadBaseMissing},
 	{"ErrContextCanceled", context.Canceled},
 	{"ErrContextDeadlineExceeded", context.DeadlineExceeded},
 }

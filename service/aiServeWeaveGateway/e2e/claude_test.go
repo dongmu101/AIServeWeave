@@ -92,9 +92,6 @@ func claudeProcessFixture() {
 					prompt = append(prompt, block.Text...)
 				}
 			}
-			if !imageInput && !documentInput && !convertedInput {
-				os.Exit(3)
-			}
 		} else {
 			_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"type": "control_response", "response": map[string]any{
 				"subtype": "success", "request_id": request.RequestID, "response": map[string]any{"models": []any{

@@ -1,5 +1,21 @@
 # 项目状态
 
+## Gateway 与 Agent 通信优化（2026-12-30）
+
+- 对话请求只传与上一轮的差异。真实会话离线测量，169 轮的传输量由 133.67 MB 降到 1.20 MB。
+- 控制连接断开不再切断运行中的请求。
+- 重连后立即停用旧连接，未送达的请求自动重发。
+
+依次升级 Agent、Gateway、Console，无数据库变更。Agent 会在内存中保留近期对话请求，最多 10 分钟，公开的「数据安全」页已改写，部署前请确认；不接受时设置 Gateway 的 `-tunnel-request-delta=false`。见 [Agent](service/aiServeWeaveAgent/STATUS.md) 与 [Gateway](service/aiServeWeaveGateway/STATUS.md) 状态。默认测试与本机 mTLS 联调通过，未部署，真实链路待验收。
+
+## 隧道自动返回默认路径（2026-12-30）
+
+启用[网络直连兜底](service/aiServeWeaveAgent/README.md#网络直连兜底)的节点切到直连后，默认路径恢复即自动返回，不中断请求。此前会停在直连，链路慢时请求可能耗时数分钟。仅需更新 Agent，Gateway 需为 v5.3.6 或更高版本。默认测试与本机真实 Gateway 联调通过，未部署，真实链路待验收。
+
+## Studio 思考强度（2026-12-29）
+
+[Studio](service/aiServeWeaveStudio/STATUS.md#对话的思考强度2026-12-29代码已交付未部署) 对话可按模型选择思考强度，[Claude Code Agent](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#思考强度) 会执行它。依次升级 Agent、Gateway、Studio，无数据库变更。默认测试与浏览器模拟验证通过，未部署，真实上游待验收。
+
 ## 多 Agent 协作（2026-12-29，代码已交付，未部署，真实上游待验收）
 
 [协作房间](docs/agent-collaboration.md)让平台节点上的多个 Claude Code 担任不同角色，共用任务板、传文件和代码、交接任务。涉及 `common/collab`、控制面五张新表、Gateway 调度、四个隧道操作、Agent 持久工作区和 Studio 协作页，两端开关默认关闭。已验证的范围与未验收项见[验收状态](docs/agent-collaboration.md#验收状态)。默认镜像需重新发布后才能启用。

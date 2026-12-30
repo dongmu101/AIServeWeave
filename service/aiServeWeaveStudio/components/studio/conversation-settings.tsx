@@ -195,7 +195,7 @@ export function ConversationSettings({
                 className="h-9 rounded-lg border bg-transparent px-3 text-sm outline-none focus:border-foreground/25 aria-invalid:border-destructive"
               />
               <span id="settings-max-tokens-hint" className={cn("text-xs", fieldError?.field === "maxTokens" ? "text-destructive" : "text-muted-foreground")}>
-                {fieldError?.field === "maxTokens" ? fieldError.reason : "单条回复最多生成的 token 数；Claude 未设置时为 4096。"}
+                {fieldError?.field === "maxTokens" ? fieldError.reason : "单条回复最多生成的 token 数；Claude 未设置时为 4096，选了思考强度时另加思考预算。"}
               </span>
             </label>
           </div>

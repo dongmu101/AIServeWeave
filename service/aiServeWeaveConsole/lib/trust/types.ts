@@ -90,6 +90,9 @@ export interface TrustDocument {
  *   24 hours; Studio conversations are not swept by default.
  * - Agent CLIs run with --no-session-persistence / --no-session, or as an
  *   ephemeral Codex thread, each in a temporary directory removed afterwards.
+ * - The Agent holds recent conversation requests in memory for
+ *   tunnelwire.PayloadBaseTTL (10 minutes) after their last use, unless the
+ *   Gateway runs with -tunnel-request-delta=false; the Gateway keeps only hashes.
  * - tenant_storage and ark_credentials hold secrets as master-key ciphertext.
  *
  * TRUST_UPDATED 是页面正文最后修订的日期，修改正文时一并更新。截至该日期，正文依据的事实：
@@ -102,6 +105,8 @@ export interface TrustDocument {
  *   默认不清理。
  * - Agent 以 --no-session-persistence / --no-session 或 Codex ephemeral thread 启动 CLI，
  *   每次使用事后删除的临时目录。
+ * - Agent 在内存中保留近期对话请求，最后一次用到后保留 tunnelwire.PayloadBaseTTL
+ *   （10 分钟）；Gateway 以 -tunnel-request-delta=false 运行时不保留。Gateway 只保存哈希。
  * - tenant_storage 与 ark_credentials 以主密钥密文保存凭据。
  */
-export const TRUST_UPDATED = "2026-12-09";
+export const TRUST_UPDATED = "2026-12-30";

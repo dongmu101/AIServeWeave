@@ -32,8 +32,8 @@ func TestAttachmentPreparationKeepsOriginalHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	input, structured := sessionInput(prepared)
-	if !structured || !strings.Contains(input, `"type":"document"`) || !strings.Contains(input, block.Source.Data) {
+	input, err := newBridgeInput(sessionContent(prepared), false)
+	if err != nil || !input.structured || !strings.Contains(input.prompt, `"type":"document"`) || !strings.Contains(input.prompt, block.Source.Data) {
 		t.Fatal("PDF was not sent as a native document")
 	}
 	if historyHash(req.Messages) != before {
@@ -70,8 +70,8 @@ func TestOrphanedDocumentResultRestoresNativePDF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	input, structured := sessionInput(prepared)
-	if !structured || !strings.Contains(input, "Do not repeat those tool calls") || !strings.Contains(input, pdfTestBlock().Source.Data) {
+	input, err := newBridgeInput(sessionContent(prepared), false)
+	if err != nil || !input.structured || !strings.Contains(input.prompt, "Do not repeat those tool calls") || !strings.Contains(input.prompt, pdfTestBlock().Source.Data) {
 		t.Fatal("orphaned document was not restored with tool context")
 	}
 }

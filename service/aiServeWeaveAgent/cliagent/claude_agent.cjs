@@ -48,7 +48,7 @@ const server = http.createServer(async (req, res) => {
   } catch { fail() }
 })
 
-function start({ model, turns, prompt, images, collab }) {
+function start({ model, turns, prompt, images, effort, collab }) {
   const home = process.env.HOME
   if (collab) {
     // openRoom is defined in collab.cjs, which is loaded only for a room.
@@ -77,6 +77,8 @@ function start({ model, turns, prompt, images, collab }) {
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1',
     DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1'
   }
+  // A variable, not --effort: an older CLI ignores it instead of exiting.
+  if (effort) env.CLAUDE_CODE_EFFORT_LEVEL = effort
   const allowed = room ? tools + ',' + room.tools.join(',') : tools
   // A room's repository holds other members' code, so its settings and hooks
   // are not loaded, and NOTES.md in the workspace takes the place of memory.
