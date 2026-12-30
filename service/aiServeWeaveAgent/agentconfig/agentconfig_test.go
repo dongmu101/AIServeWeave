@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAttachmentConfigRoundTrip(t *testing.T) {
@@ -156,7 +157,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 		},
 		Runtimes: []RuntimeConfig{
 			{ID: "ollama-local", Kind: "ollama", BaseURL: "http://127.0.0.1:11434"},
-			{ID: "sandbox", Kind: "claude_code_agent", APIKey: "fixture", Models: "deepseek-flash", AgentImage: "custom:1", AgentMaxTurns: 5},
+			{ID: "sandbox", Kind: "claude_code_agent", APIKey: "fixture", Models: "deepseek-flash", AgentImage: "custom:1", AgentMaxTurns: 5, RequestTimeout: "20m"},
 		},
 		AutoDiscover: &autoDiscover,
 		MetricsAddr:  &metricsAddr,
@@ -185,6 +186,30 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	}
 	if got.MetricsAddr == nil || *got.MetricsAddr != "127.0.0.1:9091" {
 		t.Errorf("MetricsAddr = %v, want pointer to 127.0.0.1:9091", got.MetricsAddr)
+	}
+}
+
+func TestRequestTimeout(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agent.yaml")
+	for value, want := range map[string]time.Duration{
+		"": 0, "90s": 90 * time.Second, "30m": MaxRequestTimeout,
+		"30m1s": -1, "0s": -1, "-5m": -1, "20": -1, "soon": -1,
+	} {
+		if err := os.WriteFile(path, []byte("runtimes:\n  - id: ds\n    kind: claude_code_agent\n    request_timeout: \""+value+"\"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(path)
+		if want < 0 {
+			if err == nil || !strings.Contains(err.Error(), "request_timeout") {
+				t.Errorf("%q: %v", value, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%q: %v", value, err)
+		} else if got, err := cfg.Runtimes[0].RequestTimeoutDuration(); got != want || err != nil {
+			t.Errorf("%q: %s %v", value, got, err)
+		}
 	}
 }
 

@@ -207,9 +207,11 @@ func applyConfig(cfg *agentconfig.Config, explicit map[string]bool, opts *tunnel
 // codex 或 claude 运行时的 account_dir 原样传下去，开头的 "~/" 会被展开；之后由
 // runtime.Config.Validate 要求结果是绝对路径。
 //
-// probe_timeout becomes ProbeTimeout; empty leaves the kind's default.
+// probe_timeout becomes ProbeTimeout and request_timeout RequestTimeout; empty
+// leaves the kind's default.
 //
-// probe_timeout 转为 ProbeTimeout；留空则使用该种类的默认值。
+// probe_timeout 转为 ProbeTimeout，request_timeout 转为 RequestTimeout；留空则使用该
+// 种类的默认值。
 func runtimesFromConfig(declared []agentconfig.RuntimeConfig) []runtime.Config {
 	if len(declared) == 0 {
 		return nil
@@ -226,6 +228,7 @@ func runtimesFromConfig(declared []agentconfig.RuntimeConfig) []runtime.Config {
 		// agentconfig.Load has already rejected an invalid value.
 		// agentconfig.Load 已拒绝非法值。
 		out[i].ProbeTimeout, _ = rc.ProbeTimeoutDuration()
+		out[i].RequestTimeout, _ = rc.RequestTimeoutDuration()
 		if !out[i].Kind.UsesProviderKey() {
 			continue
 		}

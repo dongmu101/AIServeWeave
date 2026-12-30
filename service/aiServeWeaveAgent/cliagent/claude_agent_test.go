@@ -97,7 +97,7 @@ func TestAgentRelayRejectsRedirect(t *testing.T) {
 		}
 		http.Redirect(w, req, "/target", 307)
 	})
-	err := r.relayMessages(&call{ctx: t.Context()}, "deepseek-flash", map[string]json.RawMessage{}, json.NewEncoder(io.Discard), &runtime.Usage{})
+	err := r.relayMessages(&call{ctx: t.Context()}, "deepseek-flash", map[string]json.RawMessage{}, json.NewEncoder(io.Discard), &runtime.Usage{}, nil)
 	if !errors.Is(err, ErrTurn) {
 		t.Fatalf("unexpected error %v", err)
 	}

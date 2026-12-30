@@ -512,10 +512,10 @@ func TestAPIMartRegistryDiscovery(t *testing.T) {
 
 func TestClaudeCodeAgentLocalPolicy(t *testing.T) {
 	local := runtimesFromConfig([]agentconfig.RuntimeConfig{{
-		ID: "local-agent", Kind: "claude_code_agent", APIKey: "fake-local-key", Models: "deepseek-flash", ModelAliases: map[string][]string{"deepseek-flash": {"7x-ops-Flash"}}, AgentImage: "custom:local", AgentMaxTurns: 4,
+		ID: "local-agent", Kind: "claude_code_agent", APIKey: "fake-local-key", Models: "deepseek-flash", ModelAliases: map[string][]string{"deepseek-flash": {"7x-ops-Flash"}}, AgentImage: "custom:local", AgentMaxTurns: 4, RequestTimeout: "20m",
 	}})
 	cfg := local[0].Normalize()
-	if !slices.Equal(cfg.ModelAliases["deepseek-flash"], []string{"7x-ops-Flash"}) || cfg.BaseURL != "https://api.deepseek.com/anthropic" || cfg.APIKey != "fake-local-key" || cfg.AgentMaxTurns != 4 || cfg.AgentImage != "custom:local" || cfg.MaxConcurrent != 8 || cfg.Validate() != nil {
+	if !slices.Equal(cfg.ModelAliases["deepseek-flash"], []string{"7x-ops-Flash"}) || cfg.BaseURL != "https://api.deepseek.com/anthropic" || cfg.APIKey != "fake-local-key" || cfg.AgentMaxTurns != 4 || cfg.RequestTimeout != 20*time.Minute || cfg.AgentImage != "custom:local" || cfg.MaxConcurrent != 8 || cfg.Validate() != nil {
 		t.Fatal("invalid local defaults")
 	}
 	deps := newDependencies(slog.New(slog.DiscardHandler), metrics.New())

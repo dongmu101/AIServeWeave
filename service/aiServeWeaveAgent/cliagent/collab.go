@@ -43,11 +43,7 @@ const (
 	// that reaches it ends normally and the member continues in its next one.
 	// collabMaxTurns 限制一个回合中主 Agent 的模型调用次数。达到后回合正常结束，成员在
 	// 下一回合继续。
-	collabMaxTurns = 200
-	// collabMaxOutput bounds a whole turn's stdout, most of which is the
-	// conversation sent again with every model call.
-	// collabMaxOutput 限制整个回合的 stdout，其中大部分是每次模型调用都会重发的对话。
-	collabMaxOutput = 2 << 30
+	collabMaxTurns  = 200
 	collabFileLimit = 2 * time.Minute
 
 	// Every volume and container of a room carries these labels, and only
@@ -200,6 +196,7 @@ func (r *Runtime) RunAgent(parent context.Context, req runtime.AgentRunRequest) 
 		}
 		return nil, r.notStarted(operation, "the member's workspace could not be prepared", err)
 	}
+	deadline := r.deps.Clock.Now().Add(timeout)
 	stream, err := startCLIStreamFor(r, parent, operation, model, timeout, 0, func(ctx context.Context, touch func(), s *chatStream[runtime.AgentEvent]) error {
 		defer r.letGo(volume)
 		emit := func(e runtime.AgentEvent) error {
@@ -234,7 +231,7 @@ func (r *Runtime) RunAgent(parent context.Context, req runtime.AgentRunRequest) 
 			},
 		}
 		err := withHome(r.spec, r.executable, r.env, func(c *call) error {
-			c.ctx, c.touch = ctx, touch
+			c.ctx, c.touch, c.deadline = ctx, touch, deadline
 			return r.runAgent(c, model, agentInput{prompt: req.Prompt, live: true, room: room}, func(e runtime.ChatEvent) error {
 				if e.Delta.Content == "" {
 					return nil

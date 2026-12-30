@@ -96,6 +96,7 @@ func TestAgentTaskUpstreamLimit(t *testing.T) {
 	for _, calls := range []int{0, 1} {
 		t.Run(fmt.Sprintf("container after %d calls", calls), func(t *testing.T) {
 			r := agentRuntime(t, limitedUpstream(calls, http.StatusTooManyRequests))
+			useWaitClock(r)
 			err := runLimitedTask(t, r, calls+1, agentInput{prompt: "p"})
 			wantFailure(t, r.wrap("chat_stream", err), runtime.ErrorRateLimited, http.StatusTooManyRequests, 7*time.Second, calls == 0)
 		})
@@ -117,6 +118,7 @@ func TestAgentTaskUpstreamLimit(t *testing.T) {
 // Studio 会告诉房间 rate_limited 的回合稍后自动开始，而已经开始的回合不会。
 func TestAgentRoomUpstreamLimit(t *testing.T) {
 	r := agentRuntime(t, limitedUpstream(0, http.StatusTooManyRequests))
+	useWaitClock(r)
 	room := &roomTurn{usage: func(runtime.Usage) error { return nil }}
 	err := runLimitedTask(t, r, 1, agentInput{prompt: "p", room: room})
 	wantFailure(t, r.wrap(agentRunOperation, err), runtime.ErrorUpstream, http.StatusTooManyRequests, 0, false)

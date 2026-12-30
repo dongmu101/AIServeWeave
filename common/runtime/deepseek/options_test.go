@@ -37,6 +37,28 @@ func TestProviderScopeAndThinking(t *testing.T) {
 	}
 }
 
+func TestApplyOutput(t *testing.T) {
+	for _, tc := range []struct {
+		body, effort   string
+		limited        bool
+		limit, options string
+	}{
+		{`{"max_tokens":4096}`, "", false, "65536", ""},
+		{`{"max_tokens":20480}`, "high", false, "65536", `{"effort":"high"}`},
+		{`{"max_tokens":36864}`, "max", false, "131072", `{"effort":"max"}`},
+		{`{"max_tokens":512}`, "max", true, "512", `{"effort":"max"}`},
+		{`{"max_tokens":200000}`, "", false, "200000", ""},
+		{`{"max_tokens":4096,"output_config":{"effort":"low"}}`, "high", false, "65536", `{"effort":"low"}`},
+		{`{"max_tokens":4096,"output_config":{"format":"x"}}`, "high", false, "65536", `{"effort":"high","format":"x"}`},
+	} {
+		doc := parse(json.RawMessage(tc.body))
+		ApplyOutput(doc, tc.effort, tc.limited)
+		if string(doc["max_tokens"]) != tc.limit || string(doc["output_config"]) != tc.options {
+			t.Errorf("%s effort=%q: max_tokens=%s output_config=%s", tc.body, tc.effort, doc["max_tokens"], doc["output_config"])
+		}
+	}
+}
+
 func TestPrivateToolContinuation(t *testing.T) {
 	c := new(Continuity)
 	defer c.Close()

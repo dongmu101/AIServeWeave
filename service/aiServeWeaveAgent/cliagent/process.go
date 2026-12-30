@@ -175,14 +175,17 @@ func register(s *cliSpec) { specs[s.Kind] = s }
 // call bundles one isolated run's context and lets a cliSpec start processes.
 // call 汇集一次隔离运行的上下文，并让 cliSpec 启动进程。
 type call struct {
-	round  *cliphase.Round
-	ctx    context.Context
-	touch  func()
-	spec   *cliSpec
-	exe    string
-	env    []string
-	dir    string
-	source []string
+	round *cliphase.Round
+	ctx   context.Context
+	touch func()
+	// deadline is when ctx ends by itself, or zero when unknown.
+	// deadline 是 ctx 到期自行结束的时刻，未知时为零值。
+	deadline time.Time
+	spec     *cliSpec
+	exe      string
+	env      []string
+	dir      string
+	source   []string
 }
 
 // run starts the CLI with args and closes stdin after writing it, see runCLI.

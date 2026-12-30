@@ -96,17 +96,45 @@ runtimes:
     api_key: sk-xxxxxxxxxxxx
     base_url: https://api.deepseek.com/anthropic
     agent_max_turns: 64
+    request_timeout: 30m
 ```
 
 配置与备份文件包含明文 Key，请将权限设为 `0600`。
 
-`base_url` 和 `agent_image` 使用默认值，`agent_image` 省略即为 `aisw-claude-code:local`。示例把 `agent_max_turns` 从默认的 12 调到 64。它限制单次 CLI 任务中主会话的 Claude Code 回合数，可设为 1–64。子代理的回合另计，直连请求不受此项影响。文档转换限制见[附件可选配置](#附件可选配置)。
+`base_url` 和 `agent_image` 使用默认值，`agent_image` 省略即为 `aisw-claude-code:local`。示例把 `agent_max_turns` 从默认的 12 调到 64。它限制单次 CLI 任务中主会话的 Claude Code 回合数，可设为 1–64。子代理的回合另计，直连请求不受此项影响。回合数调高后，默认的 5 分钟往往不够，因此同时设置 [`request_timeout`](#请求时限)。文档转换限制见[附件可选配置](#附件可选配置)。
+
+### 请求时限
+
+`request_timeout` 限制一次请求从开始到结束的总时长，默认 `5m`，最长 `30m`（隧道对单个请求的上限）。写成 `20m`、`90s` 这样的时长，与 `agent_max_turns` 同级。超出范围时 Agent 拒绝加载配置。修改后[热重载](../README.md#运行时热重载)即可生效。
+
+- 两种运行模式的 CLI 任务和直连请求都受它限制。CLI 任务的时长包含所有回合、工具运行、子代理和[等待上游](#上游限流与过载)的时间。协作房间的回合固定为 30 分钟。
+- 上游响应中途 60 秒没有数据，或容器启动后 60 秒没有发出首次请求时，任务提前结束。Docker 任务运行工具和等待限流期间不计入这 60 秒，因此可以执行耗时较长的编译和测试。
+- 任务运行期间一直占用一个并发名额，Docker 模式还占用一个容器。调大时限前请确认节点内存足够。
+- 建议长任务使用 `stream: true`。工具运行时流中没有数据，Gateway 前的反向代理要允许足够长的静默，[Nginx 示例](../../../deploy/nginx.example.conf)的 API 站点为 3600 秒。
+- Studio 另有限制：对话单次回复 15 分钟，工作流的模型节点 5 分钟。
 
 ### 思考强度
 
 CLI 任务按 Chat 的 `reasoning_effort` 或 Responses 的 `reasoning.effort` 设置 Claude Code 的思考强度，由 CLI 写入上游请求的 `output_config.effort`。`low`、`medium`、`high`、`xhigh`、`max` 原样使用，`minimal` 按 `low`，`ultra` 按 `max`。没给档位或传 `none` 时沿用 CLI 默认值，`none` 不会关闭思考。
 
 Agent 通过环境变量 `CLAUDE_CODE_EFFORT_LEVEL` 传递，不识别它的旧版 CLI 会忽略。上游是否支持各档位由提供方决定。`deepseek.thinking: disabled` 优先，会移除思考强度。
+
+#### 带调用方工具时的思考强度与输出上限
+
+调用方自带工具的 Chat、Responses 等请求由 Agent 直连上游。`base_url` 为 DeepSeek 官方地址 `https://api.deepseek.com/anthropic` 时：
+
+| 调用方设置 | 发给 DeepSeek |
+| --- | --- |
+| 思考强度 | 写入 `output_config.effort`，档位对应关系与 CLI 任务相同。DeepSeek 不读取 `thinking.budget_tokens` |
+| 只给思考预算（Gemini 接口的 `thinkingBudget`） | 换算成预算不低于它的最低档位，最高 `xhigh` |
+| 思考强度 `none` | 关闭思考 |
+| 没给思考强度 | 不写入，由 DeepSeek 决定，目前默认开启思考，强度为 `high` |
+| 没给输出上限 | `max_tokens` 为 65536，思考强度为 `max` 时为 131072 |
+| `max_tokens` 或 `max_output_tokens` | 原样使用 |
+
+DeepSeek 的 `max_tokens` 包含思考。上限过小时，思考可能用完额度，返回空内容或不完整的工具调用，结束原因为 `length`。需要控制单次费用或耗时，请显式设置上限。较长的输出仍受[请求时限](#请求时限)约束，超时按错误结束。
+
+其他上游不做这些调整，因为它们的输出上限可能更小，或不接受 `output_config.effort`。没给输出上限时从 4096 起，建议调用方显式设置。原生 `/v1/messages` 始终使用请求中的 `max_tokens` 和 `output_config`。
 
 ### Docker 健康检查
 
@@ -188,6 +216,8 @@ Docker 工作区任务和声明了可用工具的直连请求默认加入固定�
 Agent 不截断历史，也不调用摘要模型。压缩由 Claude Code 执行：
 
 - **Docker 与宿主机 CLI 任务**：上游返回 400、413 或 422 时，Agent 把状态码和原始错误文档交给本轮 CLI，不再立即中止任务。CLI 可以在任务内主动压缩，也可以在上游报告超长后压缩并重试。压缩请求同样经过 Agent 并计入用量。Docker 模式不按次数限制上游调用，宿主机模式计入单次任务 `agent_max_turns + 4` 次的上游调用上限。CLI 最终仍失败时，调用方收到 400 `invalid_config`，不再是 502，Gateway 不会换节点重试。只有一条消息的请求无法压缩，宿主机模式的每个请求都属于这种情况，此时应由调用方缩短历史或附件。
+  - 使用 DeepSeek 官方地址时，Agent 按 [DeepSeek 的 Claude Code 指南](https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code)声明 1M 上下文，约在 75 万 token 时压缩（`CLAUDE_CODE_AUTO_COMPACT_WINDOW=786432`）。CLI 自身的压缩点约为 97 万，摘要请求可能放不下，被上游拒绝后 CLI 会丢弃最早的消息，其中包括任务本身。
+  - 其他上游的窗口由 CLI 判断。Claude Code 2.1.323 起把不认识的模型按 1M 处理，此前为 200K。上游实际窗口更小时，只能在它报告超长后压缩。
 - **原生 `/v1/messages`**：上游报告输入超出上下文窗口时，Agent 返回固定的 Anthropic 错误 `prompt is too long`（能识别到时附带 `N tokens > M maximum`），状态码与上游一致，经 Gateway 原样返回。Claude Code 客户端据此压缩对话后重试。不透传上游原文和响应头。其他 400、422 仍返回通用的 `invalid_request_error`。
 - 带调用方工具的 Chat 和 Responses 行为不变。
 
@@ -202,8 +232,10 @@ Agent 不截断历史，也不调用摘要模型。压缩由 Claude Code 执行�
 | 402、其他 5xx | 502 | 不换候选，计入熔断 |
 
 - 没有其他候选时，暂停期间对该模型的请求由 Gateway 直接返回 429，不再到达上游。上游的限流很短且不带 `Retry-After` 时，可调低 `-rate-limit-cooldown`。
-- Docker 与宿主机 CLI 任务会多次调用上游。任务中途被限流或遇到过载时整个任务失败，Agent 不在任务内重试。此前的调用已产生用量时，Gateway 也不换节点重跑，避免重复计费。
-- 协作房间的回合开始后遇到限流，记为失败，由用户重试。
+- 上表针对直连请求和 CLI 任务的首次上游调用，此时还没有产生用量，可以换节点。
+- Docker 任务中途收到 429、503 或 529 时，Agent 等待后重发同一次调用，已完成的工作保留。等待时间取 `Retry-After`，没有时从 2 秒起逐次加倍，最长约 1 分钟。单次调用累计等待超过 5 分钟，或会超过[请求时限](#请求时限)时，任务失败并返回上表的状态码。已产生用量的任务不换节点重跑，避免重复计费。协作房间的回合从首次调用起就会等待，仍失败时由用户重试。
+- 等待时 Agent 日志出现 `Claude Code Agent upstream is busy, waiting`，带上运行时、状态码和等待时长。被拒绝的调用不计用量。
+- 已开始返回内容的响应中途出错时不重试。宿主机 CLI 任务中途被限流时仍直接失败。
 - 上游的错误正文不返回给调用方。暂停派发时，Gateway 日志会出现 `candidate rate limited; cooling down until its quota resets`，并带上节点、运行时和时长。
 
 **服务端安全检查**默认关闭。先升级 Gateway，再升级 Agent。确认目标上游和该运行时的所有模型均接受 `dangerous_tool_use` 并返回 `safeguard_results` 后，在 `agent.yaml` 对应的 `kind: claude_code_agent` 条目中加入 `supports_safeguards: true`，与 `models` 同级。重新加载运行时后，在模型详情确认 `anthropic_messages_safeguards` 已上报。更换上游需重新确认支持情况。不同模型支持情况不同时，请拆分运行时。
@@ -292,7 +324,7 @@ runtimes:
 - 子代理在同一容器内运行，可以并行启动，输出不转发给调用方，结果交回主会话汇总。子代理的上游调用同样经 Agent 中继并计入用量，按到达顺序逐个转发。Agent 不按次数截断上游调用，单次任务由主会话回合数和请求时限约束。2026-12-18 用模拟上游实测：Claude Code 2.1.352 下主会话并行启动 5 个子代理，每个在容器内运行 `go test`，共 18 次上游调用，结果全部回到主会话。
 - 示例镜像预装 Go（与仓库相同的主版本）、gcc/g++/make、Python 3、git、jq、ripgrep、sqlite3 等，只能使用标准库和镜像内已有的依赖。Go 设置了 `GOPROXY=off` 和 `GOTOOLCHAIN=local`，需要下载模块时会立即报错，不会等待网络超时。已有部署需要按[构建步骤](#docker-模式默认)重新构建 `:local`，自动更新只叠加新版 Claude Code，不会加入这些工具链。
 - 容器使用非 root 用户、只读根文件系统、512 MiB 可执行临时目录（编译产物和测试二进制需要执行）、2 CPU、1536 MiB 内存、128 个进程上限。没有宿主机挂载、Docker 套接字或外部网络。Agent 从宿主机的 `/etc/localtime` 链接或 `/etc/timezone` 识别时区，通过 `TZ` 传入合法时区名。无法识别时沿用容器系统时区。不会从请求或 SSH 会话读取时区。容器内 HTTP 请求通过标准输入输出中继，只有 Agent 负责添加真实 Key、固定目标模型和访问上游。
-- 每个运行时默认 **8 个并发请求**，所有接口共享，另受整机准入与资源限制。每次请求默认 5 分钟，空闲 60 秒。主会话回合数可设 1–64。使用子代理的长任务更容易用满 5 分钟。容器模式沿用[其他 CLI 的文本和采样限制](README.md)，`max_tokens` 仅作提示。直连模式会把输出上限交给上游。
+- 每个运行时默认 **8 个并发请求**，所有接口共享，另受整机准入与资源限制。每次请求默认 5 分钟，可用 [`request_timeout`](#请求时限) 调到最长 30 分钟。主会话回合数可设 1–64。使用子代理的长任务耗时更长。容器模式沿用[其他 CLI 的文本和采样限制](README.md)，`max_tokens` 仅作提示。直连模式会把输出上限交给上游，没给时见[默认值](#带调用方工具时的思考强度与输出上限)。
 - 成功请求汇总多次上游 Messages 响应的用量，包含上游报告的缓存明细。失败或取消前的请求仍可能产生上游费用。请为本运行时单独设定供应商预算。
 
 ## 协作房间成员
@@ -303,7 +335,7 @@ Docker 模式可承载[协作房间](../../../docs/agent-collaboration.md)的成
 
 - 工作区跨回合保留。每个成员使用一个 Docker 卷，挂在 `/workspace`：`repo/` 为代码，`inbox/` 为收到的文件。镜像 `project/` 目录不会复制进去，用户级技能、Hooks 和预置 Memory 照常可用。
 - 启用一个容器内的 stdio MCP 服务，提供 `send`、`add_task`、`take`、`handoff`、`done`、`drop`、`attach`、`ask_human`。仍不接入外部 MCP。
-- 单回合最长 30 分钟，主会话至多 200 次模型调用，不受 `agent_max_turns` 和普通请求 5 分钟期限约束。与其他请求共用并发名额。
+- 单回合最长 30 分钟，主会话至多 200 次模型调用，不受 `agent_max_turns` 和 `request_timeout` 约束。与其他请求共用并发名额。
 - 容器与卷带标签 `ai.aiserveweave.collab`，Agent 只删除带该标签且房间已删除的卷。离线期间错过的清理会在重新连接后补上，已删除的房间最多等待节点 30 天，之后需手动清理：
 
   ```bash

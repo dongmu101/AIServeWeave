@@ -8,11 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"AIServeWeave/common/runtime"
@@ -189,9 +191,11 @@ func (r *Runtime) runAgent(c *call, model string, input agentInput, emit func(ru
 // one model, within the call deadline. Its stdin carries response chunks, never upstream headers or keys.
 func (r *Runtime) agentExchange(c *call, model string, input agentInput, in io.Writer, out io.Reader, emit func(runtime.ChatEvent) error, abort func()) error {
 	enc := json.NewEncoder(in)
-	start, maxTotal := map[string]any{"model": model, "turns": r.cfg.AgentMaxTurns, "prompt": input.prompt, "images": input.images, "effort": input.effort}, 128<<20
+	// The container stops itself shortly after the task's own deadline.
+	// 容器在任务自身期限稍后自行停止。
+	start := map[string]any{"model": model, "turns": r.cfg.AgentMaxTurns, "timeout": (r.cfg.RequestTimeout + 30*time.Second).Milliseconds(), "prompt": input.prompt, "images": input.images, "effort": input.effort, "env": r.provider.cliEnv}
 	if input.room != nil {
-		start["turns"], start["collab"], maxTotal = collabMaxTurns, input.room.start, collabMaxOutput
+		start["turns"], start["collab"] = collabMaxTurns, input.room.start
 	}
 	if enc.Encode(start) != nil {
 		return ErrProcess
@@ -205,6 +209,13 @@ func (r *Runtime) agentExchange(c *call, model string, input agentInput, in io.W
 	relay := *c
 	relay.ctx = ctx
 	var pending chan error
+	// quiet is set while the CLI runs its own tools or a busy upstream is
+	// waited for. Nothing is expected to arrive then, so the idle limit, which
+	// is there for a container or an upstream that hangs, must not end the task.
+	// quiet 在 CLI 运行自己的工具或等待繁忙上游期间置位。此时本就没有数据到达，而空闲时限
+	// 针对的是卡住的容器或上游，不应结束任务。
+	var quiet atomic.Bool
+	go r.keepAwake(ctx, &quiet, c.touch)
 	// rejected remembers an upstream refusal the CLI could not recover from
 	// by compacting, so the task fails as a rejected request.
 	// rejected 记录 CLI 未能靠压缩恢复的上游拒绝，使任务按请求被拒失败。
@@ -249,7 +260,7 @@ func (r *Runtime) agentExchange(c *call, model string, input agentInput, in io.W
 	for scan.Scan() {
 		c.touch()
 		total += len(scan.Bytes())
-		if total > maxTotal {
+		if total > agentMaxOutput {
 			return ErrProtocol
 		}
 		var frame struct {
@@ -299,12 +310,21 @@ func (r *Runtime) agentExchange(c *call, model string, input agentInput, in io.W
 			// --max-turns 与调用时限约束，中继不按次数截断。
 			calls++
 			pending = make(chan error, 1)
+			// Once calls were paid for or a room's turn has begun, the task
+			// cannot start over elsewhere, so it waits for a busy upstream.
+			// 已有调用产生费用或协作回合已开始时，任务不能换处重来，因此等待繁忙的上游。
+			var patient *atomic.Bool
+			if usage.TotalTokens > 0 || input.room != nil {
+				patient = &quiet
+			}
+			quiet.Store(false)
 			go func(done chan error) {
-				err := r.relayMessages(&relay, model, frame.Request, enc, &usage)
+				err := r.relayMessages(&relay, model, frame.Request, enc, &usage, patient)
 				var rejection *upstreamRejection
 				if err != nil && !errors.As(err, &rejection) {
 					abort()
 				}
+				quiet.Store(true)
 				done <- err
 			}(pending)
 			continue
@@ -354,8 +374,89 @@ func (r *Runtime) agentExchange(c *call, model string, input agentInput, in io.W
 	return ErrTurn
 }
 
-func (r *Runtime) relayMessages(c *call, model string, body map[string]json.RawMessage, enc *json.Encoder, total *runtime.Usage) error {
-	resp, err := r.postAgentMessages(c.ctx, model, body)
+// keepAwake resets the idle limit for as long as quiet is set.
+// keepAwake 在 quiet 置位期间持续重置空闲时限。
+func (r *Runtime) keepAwake(ctx context.Context, quiet *atomic.Bool, touch func()) {
+	for {
+		tick, stop := r.deps.Clock.NewTimer(r.cfg.StreamIdleTimeout / 3)
+		select {
+		case <-ctx.Done():
+			stop()
+			return
+		case <-tick:
+			if quiet.Load() {
+				touch()
+			}
+		}
+	}
+}
+
+const (
+	// agentMaxOutput bounds a whole task's stdout, most of which is the
+	// conversation, images included, sent again with every model call.
+	// agentMaxOutput 限制整个任务的 stdout，其中大部分是每次模型调用都会重发的对话（含图片）。
+	agentMaxOutput = 2 << 30
+
+	// busyPatience bounds how long one call waits for a busy upstream. The CLI
+	// gives up on a call after ten minutes.
+	// busyPatience 限制单次调用等待繁忙上游的总时长。CLI 单次调用的期限是十分钟。
+	busyPatience  = 5 * time.Minute
+	busyFirstWait = 2 * time.Second
+	busyMaxWait   = time.Minute
+)
+
+// postPatiently is postAgentMessages for a task that cannot start over: while
+// the upstream is busy it asks again, after Retry-After or a growing pause. It
+// gives up once the wait would pass busyPatience or the task's deadline, so
+// the caller learns of the rate limit rather than of a timeout.
+//
+// postPatiently 是用于不能重来的任务的 postAgentMessages：上游繁忙时按 Retry-After 或
+// 逐次加长的间隔重新请求。等待将超过 busyPatience 或任务期限时放弃，使调用方得知的是限流
+// 而不是超时。
+func (r *Runtime) postPatiently(c *call, model string, body map[string]json.RawMessage, quiet *atomic.Bool) (*http.Response, error) {
+	r.prepareAgentMessages(body)
+	var waited time.Duration
+	for pause := busyFirstWait; ; pause = min(2*pause, busyMaxWait) {
+		resp, err := r.postMessages(c.ctx, model, body, runtime.MessagesRequest{})
+		var failure *upstreamFailure
+		if !errors.As(err, &failure) || !failure.busy() {
+			return resp, err
+		}
+		// Tasks refused together must not all come back together.
+		// 同时被拒绝的任务不应同时重试。
+		wait := max(failure.retryAfter, pause) + rand.N(pause/4)
+		waited += wait
+		if waited > busyPatience || !c.deadline.IsZero() && r.deps.Clock.Now().Add(wait).After(c.deadline) {
+			return nil, err
+		}
+		if r.deps.Logger != nil {
+			r.deps.Logger.Warn("Claude Code Agent upstream is busy, waiting / Claude Code Agent 上游繁忙，等待后重试",
+				"runtime_id", r.cfg.ID, "status", failure.status, "wait", wait.Round(time.Millisecond))
+		}
+		quiet.Store(true)
+		ready, stop := r.deps.Clock.NewTimer(wait)
+		select {
+		case <-c.ctx.Done():
+			stop()
+			return nil, context.Cause(c.ctx)
+		case <-ready:
+		}
+		c.touch()
+		quiet.Store(false)
+	}
+}
+
+// relayMessages runs one upstream call of the container. A non-nil quiet lets
+// it wait for a busy upstream, see postPatiently.
+// relayMessages 执行容器的一次上游调用。quiet 非 nil 时可以等待繁忙的上游，见 postPatiently。
+func (r *Runtime) relayMessages(c *call, model string, body map[string]json.RawMessage, enc *json.Encoder, total *runtime.Usage, quiet *atomic.Bool) error {
+	var resp *http.Response
+	var err error
+	if quiet != nil {
+		resp, err = r.postPatiently(c, model, body, quiet)
+	} else {
+		resp, err = r.postAgentMessages(c.ctx, model, body)
+	}
 	var rejection *upstreamRejection
 	if errors.As(err, &rejection) {
 		// The CLI may compact its conversation and retry. Nothing is metered.
@@ -471,13 +572,17 @@ func agentUsage(r io.Reader, sse bool) (*runtime.Usage, error) {
 }
 
 func (r *Runtime) postAgentMessages(ctx context.Context, model string, body map[string]json.RawMessage) (*http.Response, error) {
+	r.prepareAgentMessages(body)
+	return r.postMessages(ctx, model, body, runtime.MessagesRequest{})
+}
+
+func (r *Runtime) prepareAgentMessages(body map[string]json.RawMessage) {
 	if r.provider.prepare != nil {
 		r.provider.prepare(body)
 	}
 	if r.provider.afterReplay != nil {
 		r.provider.afterReplay(body)
 	}
-	return r.postMessages(ctx, model, body, runtime.MessagesRequest{})
 }
 
 func (r *Runtime) postMessages(ctx context.Context, model string, body map[string]json.RawMessage, protocol runtime.MessagesRequest) (*http.Response, error) {

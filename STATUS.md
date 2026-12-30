@@ -1,5 +1,17 @@
 # 项目状态
 
+## Claude Code Agent 的上下文窗口与压缩点（2026-12-30）
+
+使用 DeepSeek 时，CLI 任务明确按 1M 上下文运行，并在约 75 万 token 时压缩，避免压缩请求超限后丢失任务。只需升级 Agent。默认测试与真实 CLI 配合模拟上游的测试通过，未部署，真实 DeepSeek 待验收。见 [Agent 状态](service/aiServeWeaveAgent/STATUS.md)。
+
+## Claude Code Agent 长任务的时限与限流等待（2026-12-30）
+
+Docker 模式的任务时限可用 `request_timeout` 配置，默认 5 分钟，最长 30 分钟。工具静默运行超过 1 分钟不再导致任务终止，任务中途遇到限流会等待后继续。只需升级 Agent，放宽时限需修改节点配置。默认测试与本机真实容器配合模拟上游的测试通过，未部署，真实上游待验收。见 [Agent 状态](service/aiServeWeaveAgent/STATUS.md)。
+
+## Claude Code Agent 带工具请求的输出上限与思考强度（2026-12-30）
+
+使用 DeepSeek 且带调用方工具的 Chat 与 Responses，默认输出上限由 4096 提高到 65536，所选思考强度开始生效。没设置上限的请求用量可能增加。只需升级 Agent。默认测试与模拟上游的隧道测试通过，未部署，真实 DeepSeek 待验收。见 [Agent 状态](service/aiServeWeaveAgent/STATUS.md)。
+
 ## Claude Code Agent 上游限流分类（2026-12-30）
 
 上游限流不再被当成后端故障：调用方收到 429 和等待时间，Gateway 改用其他候选。只需升级 Agent。默认测试与模拟上游的隧道测试通过，未部署，真实上游待验收。行为变化见 [Agent 状态](service/aiServeWeaveAgent/STATUS.md)。

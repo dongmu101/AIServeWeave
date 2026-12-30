@@ -335,6 +335,18 @@ type RuntimeConfig struct {
 	// 较慢时（例如其 sessions 目录变得很大）调大它；取值须在 (0, MaxProbeTimeout] 内。
 	// 设置页面没有这个字段；从页面保存时保留文件里已有的值。
 	ProbeTimeout string `yaml:"probe_timeout,omitempty"`
+	// RequestTimeout overrides runtime.Config.RequestTimeout, the deadline of
+	// one request from start to end, as a Go duration such as "30m". For a
+	// claude_code_agent that is a whole CLI task. Empty keeps the kind's
+	// default; it must lie in (0, MaxRequestTimeout]. The claude and
+	// claude_vscode kinds have limits of their own and ignore it. The setup
+	// page has no field for it; a save from the page keeps the file's value.
+	//
+	// RequestTimeout 覆盖 runtime.Config.RequestTimeout，即一次请求从开始到结束的期限，
+	// 写成 Go duration，如 "30m"。对 claude_code_agent 而言就是整个 CLI 任务。留空使用该
+	// 种类的默认值；取值须在 (0, MaxRequestTimeout] 内。claude 与 claude_vscode 有自己的
+	// 限制，忽略此项。设置页面没有这个字段；从页面保存时保留文件里已有的值。
+	RequestTimeout string `yaml:"request_timeout,omitempty"`
 	// Deprecated: preserve both options when rewriting legacy files. The
 	// subscription CLI now owns its connections and startup requests.
 	ShareUpstreamConnections *bool `yaml:"share_upstream_connections,omitempty"`
@@ -355,6 +367,21 @@ type RuntimeConfig struct {
 // 检查循环，不设上限会让卡住的 CLI 始终不被发现；十分钟足以覆盖任何合理的冷启动。
 const MaxProbeTimeout = 10 * time.Minute
 
+// MaxRequestTimeout caps RuntimeConfig.RequestTimeout. The tunnel ends every
+// request after this long, so a longer value would never take effect.
+//
+// MaxRequestTimeout 是 RuntimeConfig.RequestTimeout 的上限。隧道会在这么久之后结束任何
+// 请求，更大的值不会生效。
+const MaxRequestTimeout = 30 * time.Minute
+
+// RequestTimeoutDuration parses RequestTimeout as ProbeTimeoutDuration does
+// ProbeTimeout.
+//
+// RequestTimeoutDuration 解析 RequestTimeout，规则与 ProbeTimeoutDuration 相同。
+func (rc RuntimeConfig) RequestTimeoutDuration() (time.Duration, error) {
+	return rc.duration("request_timeout", rc.RequestTimeout, "30m", MaxRequestTimeout)
+}
+
 // ProbeTimeoutDuration parses ProbeTimeout. It returns 0 for an empty value,
 // meaning the kind's default, and an error for anything outside
 // (0, MaxProbeTimeout] or not a Go duration.
@@ -362,13 +389,17 @@ const MaxProbeTimeout = 10 * time.Minute
 // ProbeTimeoutDuration 解析 ProbeTimeout。空值返回 0（即使用该种类的默认值）；
 // 不是 Go duration 或不在 (0, MaxProbeTimeout] 内时返回错误。
 func (rc RuntimeConfig) ProbeTimeoutDuration() (time.Duration, error) {
-	value := strings.TrimSpace(rc.ProbeTimeout)
+	return rc.duration("probe_timeout", rc.ProbeTimeout, "45s", MaxProbeTimeout)
+}
+
+func (rc RuntimeConfig) duration(key, value, example string, limit time.Duration) (time.Duration, error) {
+	value = strings.TrimSpace(value)
 	if value == "" {
 		return 0, nil
 	}
 	d, err := time.ParseDuration(value)
-	if err != nil || d <= 0 || d > MaxProbeTimeout {
-		return 0, fmt.Errorf("runtime %q: probe_timeout must be a duration such as 45s, greater than 0 and at most %s", rc.ID, MaxProbeTimeout)
+	if err != nil || d <= 0 || d > limit {
+		return 0, fmt.Errorf("runtime %q: %s must be a duration such as %s, greater than 0 and at most %s", rc.ID, key, example, limit)
 	}
 	return d, nil
 }
@@ -507,6 +538,9 @@ func Load(path string) (*Config, error) {
 		if _, err := rc.ProbeTimeoutDuration(); err != nil {
 			return nil, fmt.Errorf("agentconfig: %s: %w", path, err)
 		}
+		if _, err := rc.RequestTimeoutDuration(); err != nil {
+			return nil, fmt.Errorf("agentconfig: %s: %w", path, err)
+		}
 	}
 	return &cfg, nil
 }
@@ -613,6 +647,9 @@ func Save(path string, cfg *Config) error {
 		}
 		if rc.ProbeTimeout != "" {
 			entry["probe_timeout"] = rc.ProbeTimeout
+		}
+		if rc.RequestTimeout != "" {
+			entry["request_timeout"] = rc.RequestTimeout
 		}
 		if rc.ShareUpstreamConnections != nil {
 			entry["share_upstream_connections"] = *rc.ShareUpstreamConnections

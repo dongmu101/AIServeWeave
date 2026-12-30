@@ -657,6 +657,7 @@ func (r *Runtime) chatStream(parent context.Context, req runtime.ChatRequest, li
 	if agent && req.PublicModel != "" {
 		responseModel = req.PublicModel
 	}
+	deadline := r.deps.Clock.Now().Add(r.cfg.RequestTimeout)
 	return startCLIStream(r, parent, "chat_stream", model, func(ctx context.Context, touch func(), s *chatStream[runtime.ChatEvent]) error {
 		var round *cliphase.Round
 		if r.spec.Kind == runtime.KindAntigravity {
@@ -700,7 +701,7 @@ func (r *Runtime) chatStream(parent context.Context, req runtime.ChatRequest, li
 			}
 		}
 		return withHome(r.spec, r.executable, r.env, func(c *call) error {
-			c.ctx, c.touch = ctx, touch
+			c.ctx, c.touch, c.deadline = ctx, touch, deadline
 			if r.spec.Kind == runtime.KindClaudeCodeAgent {
 				if r.cfg.AgentMode == runtime.AgentModeNative {
 					return r.runNativeAgent(c, model, input, emit)

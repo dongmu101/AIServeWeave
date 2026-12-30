@@ -439,7 +439,7 @@ func keepFileOnlyGatewayFields(next *agentconfig.GatewayConfig, saved agentconfi
 }
 
 // keepFileOnlyRuntimeFields copies the runtime fields the form cannot show
-// (ReasoningParser, ProbeTimeout, ShareUpstreamConnections,
+// (ReasoningParser, ProbeTimeout, RequestTimeout, ShareUpstreamConnections,
 // CacheStartupRequests, CLITelemetry, APIKey) from the saved file onto the matching
 // runtimes, matched by id and kind, so saving from the page never silently
 // drops them. APIKey is kept only while base_url is unchanged too: a
@@ -447,7 +447,7 @@ func keepFileOnlyGatewayFields(next *agentconfig.GatewayConfig, saved agentconfi
 // endpoint needs the key entered again.
 //
 // keepFileOnlyRuntimeFields 把表单无法展示的运行时字段（ReasoningParser、
-// ProbeTimeout、ShareUpstreamConnections、CacheStartupRequests、CLITelemetry、APIKey）从已保存的文件复制到按 id 与 kind 匹配的运行时上，使从页面保存永远不会
+// ProbeTimeout、RequestTimeout、ShareUpstreamConnections、CacheStartupRequests、CLITelemetry、APIKey）从已保存的文件复制到按 id 与 kind 匹配的运行时上，使从页面保存永远不会
 // 悄悄丢掉它们。APIKey 还要求 base_url 未变才保留：已保存的 Key 从不跟随运行时
 // 换到另一个端点，换端点需要重新填写 Key。
 func keepFileOnlyRuntimeFields(next, saved []agentconfig.RuntimeConfig) {
@@ -468,6 +468,7 @@ func keepFileOnlyRuntimeFields(next, saved []agentconfig.RuntimeConfig) {
 				}
 				next[i].ReasoningParser = old.ReasoningParser
 				next[i].ProbeTimeout = old.ProbeTimeout
+				next[i].RequestTimeout = old.RequestTimeout
 				next[i].ShareUpstreamConnections = old.ShareUpstreamConnections
 				next[i].CacheStartupRequests = old.CacheStartupRequests
 				next[i].CLITelemetry = old.CLITelemetry

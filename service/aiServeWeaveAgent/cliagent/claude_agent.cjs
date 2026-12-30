@@ -48,14 +48,14 @@ const server = http.createServer(async (req, res) => {
   } catch { fail() }
 })
 
-function start({ model, turns, prompt, images, effort, collab }) {
+function start({ model, turns, timeout, prompt, images, effort, env: provider, collab }) {
   const home = process.env.HOME
   if (collab) {
     // openRoom is defined in collab.cjs, which is loaded only for a room.
     fs.mkdirSync(home, { recursive: true })
     try { room = openRoom(collab) } catch { fail() }
     setTimeout(fail, room.timeout).unref()
-  } else setTimeout(fail, 330000).unref()
+  } else setTimeout(fail, timeout).unref()
   const cwd = room ? room.cwd : home + '/project'
   fs.mkdirSync(cwd, { recursive: true })
   if (!room && fs.existsSync('/opt/aisw/project')) fs.cpSync('/opt/aisw/project', cwd, { recursive: true })
@@ -75,7 +75,8 @@ function start({ model, turns, prompt, images, effort, collab }) {
     ANTHROPIC_DEFAULT_SONNET_MODEL: model, ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
     CLAUDE_CODE_SUBAGENT_MODEL: model,
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1',
-    DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1'
+    DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1',
+    ...provider
   }
   // A variable, not --effort: an older CLI ignores it instead of exiting.
   if (effort) env.CLAUDE_CODE_EFFORT_LEVEL = effort

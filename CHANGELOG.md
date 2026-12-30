@@ -19,6 +19,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Added
 
+- Agent 运行时配置新增 `request_timeout`，设置单次请求的总时限，最长 `30m`，默认值不变（`claude_code_agent` 为 5 分钟）。`claude` 与 `claude_vscode` 有自己的限制，忽略此项。**行为变化**：以前写在运行时条目里的 `request_timeout` 会被忽略，现在生效，超出范围时 Agent 拒绝加载配置。只需升级 Agent。见[请求时限](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#请求时限)。
+
 - 隧道上的对话请求只传与上一轮的差异（`PAYLOAD_ENCODING_ZSTD_DELTA`，隧道字段只增不改）。新增 Gateway 参数 `-tunnel-request-delta`，默认开启。**行为变化**：Agent 在内存中保留近期对话请求，最多 64 MB，最后一次用到后 10 分钟内清除，不落盘；公开的「数据安全」页已同步改写。Gateway 与 Agent 都升级才生效，顺序不限；关闭参数后 Agent 不保留任何请求。见 [对话请求只传增量](service/aiServeWeaveAgent/tunnel/README.md#对话请求只传增量)。
 
 - Gateway 的 `tunnel dispatch completed` 日志增加 `payload_bytes`、`wire_bytes` 与 `payload_encoding`。
@@ -184,6 +186,12 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 - **行为变化**：Compose 部署的 MySQL 重新开启 binlog（`sync_binlog=1`），新增 `MYSQL_BINLOG_EXPIRE_SECONDS`（默认 604800，即 7 天）控制保留时长，可用 mysqldump 加其后的 binlog 做按时间点恢复，见 [database-recovery.md](deploy/database-recovery.md#按时间点恢复mysql-binlog)。每次提交多一次 fsync，数据卷按写入量多占 binlog 空间。升级时 mysql 容器会重建一次。同时修正 deploy/README.md 与 `.env.example` 中 MySQL 内存上限、buffer pool 与最大连接数的默认值，使其与 compose 一致（1024m、512M、256）。
 
 ### Fixed
+
+- 修复 `claude_code_agent` 在 DeepSeek 上的超长 CLI 任务可能丢失任务内容：Claude Code 自身约在 97 万 token 时压缩，摘要请求超限被拒后会丢弃最早的消息。Agent 现在声明 1M 上下文，并在约 75 万 token 时压缩。2.1.323 之前的 CLI 也不再按 200K 过早压缩。只需升级 Agent，不必重建镜像。见[上下文超长与压缩](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#上下文超长与压缩)。
+
+- 修复 Docker 模式 `claude_code_agent` 的长任务中途失败：工具静默运行超过 60 秒不再被当作卡住而终止；任务中途收到 429、503 或 529 时等待后重发该次调用，单次调用最多等 5 分钟；容器输出上限由 128 MiB 提高到 2 GiB。协作房间的回合同样会等待限流。**行为变化**：限流时任务占用并发名额等待，不再立即返回 429。只需升级 Agent，不必重建镜像。见[上游限流与过载](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#上游限流与过载)。
+
+- 修复 `claude_code_agent` 带调用方工具的 Chat 与 Responses 在 DeepSeek 上输出上限过低、思考强度不生效。没设置上限时，首次工具调用之后的每轮只有 4096（含思考），可能返回空内容或不完整的工具调用。现在默认 65536，思考强度为 `max` 时 131072，思考强度写入 `output_config.effort`。**行为变化**：没设置上限的请求可能输出更长，耗时和用量随之增加，显式设置的上限不变。其他上游不受影响。只需升级 Agent。见[思考强度与输出上限](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#带调用方工具时的思考强度与输出上限)。
 
 - 修复 `claude_code_agent` 把上游 429 当成后端故障而返回 502、不换节点并计入熔断。现在返回 429 和 `Retry-After`，上游 503、529 也允许换节点。已产生用量的 CLI 任务不会换节点重跑。**行为变化**：上游返回 429 后，Gateway 按 `Retry-After` 暂停向该节点的这个模型派发，没有时用 `-rate-limit-cooldown`（默认 30 秒）。只需升级 Agent。见[上游限流与过载](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#上游限流与过载)。
 

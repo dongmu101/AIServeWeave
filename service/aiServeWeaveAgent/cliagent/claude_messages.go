@@ -96,6 +96,9 @@ func (r *Runtime) callerChat(ctx context.Context, model string, req runtime.Chat
 	if err != nil {
 		return ErrRequest
 	}
+	if r.provider.output != nil {
+		r.provider.output(doc, claudeEffort(req.Reasoning), req.MaxTokens != nil)
+	}
 	r.addDirectInstructions(doc, localModel, req.PublicModel)
 	resp, err := r.postAgentMessages(ctx, model, doc)
 	if err != nil {

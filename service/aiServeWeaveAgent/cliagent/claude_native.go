@@ -166,6 +166,9 @@ func (r *Runtime) runNativeAgent(c *call, model string, input agentInput, emit f
 	go server.Serve(listener)
 	c.env = append(c.env, "ANTHROPIC_BASE_URL=http://"+listener.Addr().String(), "ANTHROPIC_AUTH_TOKEN="+relay.token,
 		"ANTHROPIC_MODEL="+model, "ANTHROPIC_MAX_RETRIES=0")
+	for key, value := range r.provider.cliEnv {
+		c.env = append(c.env, key+"="+value)
+	}
 	if input.effort != "" {
 		// Not --effort: a CLI too old to know the flag would exit, while an
 		// unknown variable is ignored, and effort is only a hint.
