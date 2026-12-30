@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
@@ -283,6 +284,8 @@ func (r *Runtime) wrap(operation string, err error) error {
 	}
 	code := runtime.ErrorProtocol
 	status := 0
+	var retryable bool
+	var retryAfter time.Duration
 
 	switch {
 	case errors.Is(err, cliprocess.ErrRequestTooLarge):
@@ -316,6 +319,16 @@ func (r *Runtime) wrap(operation string, err error) error {
 	case errors.Is(err, ErrTurn), errors.Is(err, ErrRPC):
 		code = runtime.ErrorUpstream
 	}
+	var upstream *upstreamFailure
+	if errors.As(err, &upstream) {
+		status, retryable = upstream.status, upstream.busy() && !upstream.spent
+		// A room says rate_limited of a turn that will start by itself. One
+		// that has begun never does, so it keeps the general category.
+		// 协作房间用 rate_limited 表示回合稍后会自动开始。已开始的回合不会，因此保留通用类别。
+		if status == http.StatusTooManyRequests && operation != agentRunOperation {
+			code, retryAfter = runtime.ErrorRateLimited, upstream.retryAfter
+		}
+	}
 	message := r.spec.Label + " CLI operation failed: " + string(code)
 	if operation == "discover" && code == runtime.ErrorConnection && r.cfg.Kind == runtime.KindClaudeCodeAgent {
 		if r.cfg.AgentMode == runtime.AgentModeNative {
@@ -324,7 +337,7 @@ func (r *Runtime) wrap(operation string, err error) error {
 			message = "Docker Claude Code probe failed; check Docker access and the image, which the Agent pulls when missing, or set agent_mode: native for a host CLI"
 		}
 	}
-	failure := &runtime.RuntimeError{Code: code, StatusCode: status, RuntimeID: r.cfg.ID, Kind: r.spec.Kind, Operation: operation, Message: message, Cause: err}
+	failure := &runtime.RuntimeError{Code: code, StatusCode: status, RuntimeID: r.cfg.ID, Kind: r.spec.Kind, Operation: operation, Message: message, Retryable: retryable, RetryAfter: retryAfter, Cause: err}
 	// Gateway passes this fixed document through, so a Claude client compacts.
 	// Gateway 原样透传这份固定文档，Claude 客户端据此压缩。
 	var rejection *upstreamRejection

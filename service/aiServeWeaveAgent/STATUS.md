@@ -1,5 +1,11 @@
 # 7x-agent
 
+## Claude Code Agent 上游限流分类（2026-12-30）
+
+`claude_code_agent` 的上游返回 429 时，此前与后端故障一样报 502，也不换节点，连续 5 次会触发熔断。现在报 429 并带上等待时间，503、529 保留状态码并允许换节点，见[上游限流与过载](cliagent/CLAUDE_AGENT.md#上游限流与过载)。**行为变化**：429 之后 Gateway 会暂停向该节点的这个模型派发，上游没给等待时间时为 30 秒。只需升级 Agent，配置不变。
+
+代码已交付，Agent 与 Gateway 端到端默认测试通过。新增用例经 mTLS 隧道覆盖 Messages 与 Chat 的流式和非流式请求。未部署，真实上游限流待验收。
+
 ## 隧道传输优化（2026-12-30）
 
 1. [对话请求只传增量](tunnel/README.md#对话请求只传增量)。Agent 在内存中保留最近的请求，最多 64 MB、10 分钟，不落盘。两端都升级才生效。
@@ -109,7 +115,7 @@ Docker 模式的 `claude_code_agent` 在运行时启动后于后台检查 `agent
 
 ## Claude Code Agent 子代理、任务清单与离线工具链（2026-12-18）
 
-Docker 模式的 `claude_code_agent` 放行子代理（`Agent`/`Task`）和任务清单工具（`TaskCreate` 等/`TodoWrite`）。中继不再按 `agent_max_turns + 4` 截断上游调用，runner 也不再在排队请求达到 4 个时退出，单次任务由主会话回合数和请求时限约束，宿主机模式不变。容器 `/tmp` 改为可执行，编译产物和 `go test` 才能运行。示例镜像预装 Go、gcc/g++/make、Python 3、git、jq、ripgrep、sqlite3，新增 `verify-code`、`deliver-patch` 技能，并改写项目说明。文档新增[选择用法](cliagent/CLAUDE_AGENT.md#选择用法)，推荐在真实仓库中编程时用本机 Claude Code 连接 Gateway。见 [Docker 模式的工具、技能和记忆](cliagent/CLAUDE_AGENT.md#docker-模式的工具技能和记忆)。已有部署需升级 Agent 并重新构建 `:local` 镜像。本机 Docker 用模拟上游实测：Claude Code 2.1.352 并行启动 5 个子代理，均在容器内通过 `go test`，18 次上游调用全部成功；原有容器测试与回合上限测试通过。未用真实 DeepSeek 验证模型实际使用子代理和任务清单的效果，本机 Claude Code 连接 Gateway 的用法也未实机验收。生产节点未部署。
+Docker 模式的 `claude_code_agent` 放行子代理（`Agent`/`Task`）和任务清单工具（`TaskCreate` 等/`TodoWrite`）。中继不再按 `agent_max_turns + 4` 截断上游调用，runner 也不再在排队请求达到 4 个时退出，单次任务由主会话回合数和请求时限约束，宿主机模式不变。容器 `/tmp` 改为可执行，编译产物和 `go test` 才能运行。示例镜像预装 Go、gcc/g++/make、Python 3、git、jq、ripgrep、sqlite3，新增 `verify-code`、`deliver-patch` 技能，并改写项目说明。文档新增[选择用法](cliagent/CLAUDE_AGENT.md#选择用法)，推荐在真实仓库中编程时用本机 Claude Code 连接 Gateway。见 [Docker 模式的工具、技能和记忆](cliagent/CLAUDE_AGENT.md#docker-模式的工具技能和记忆)。已有部署需升级 Agent 并重新构建 `:local` 镜像。本机 Docker 用模拟上游实测：Claude Code 2.1.352 并行启动 5 个子代理，均在容器内通过 `go test`，18 次上游调用全部成功；原有容器测试与回合上限测试通过。未用真实 DeepSeek 验证模型实际使用子代理和任务清单的效果，本机 Claude Code 连接 Gateway 的用法已在 [2026-12-17](../../docs/acceptance/claude-code-agent-deepseek-2026-12-17/README.md#结果) 通过基本工具链验收，未覆盖子代理。生产节点未部署。
 
 ## Claude Code Agent 镜像自动更新（2026-12-18）
 

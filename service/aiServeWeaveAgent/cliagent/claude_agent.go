@@ -220,6 +220,10 @@ func (r *Runtime) agentExchange(c *call, model string, input agentInput, in io.W
 			rejected = ErrRequest
 			return nil
 		}
+		var failure *upstreamFailure
+		if errors.As(err, &failure) {
+			failure.spent = usage.TotalTokens > 0 || input.room != nil
+		}
 		if err == nil {
 			rejected = nil
 			if input.room != nil {
@@ -518,7 +522,7 @@ func (r *Runtime) postMessages(ctx context.Context, model string, body map[strin
 		case rejectedStatus(resp.StatusCode):
 			return nil, readRejection(resp, protocol.Native)
 		}
-		return nil, ErrTurn
+		return nil, &upstreamFailure{status: resp.StatusCode, retryAfter: runtime.ParseRetryAfter(resp.Header.Get("Retry-After"))}
 	}
 	return resp, nil
 }

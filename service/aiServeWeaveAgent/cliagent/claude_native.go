@@ -114,6 +114,10 @@ func (h *nativeRelay) forward(w *nativeResponse, req *http.Request) error {
 		_, _ = w.Write(rejection.body)
 		return nil
 	}
+	var failure *upstreamFailure
+	if errors.As(err, &failure) {
+		failure.spent = h.usage.TotalTokens > 0
+	}
 	if err != nil {
 		return err
 	}

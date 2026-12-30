@@ -26,6 +26,10 @@ var (
 	collabTools string
 )
 
+// agentRunOperation names a room's turn in errors.
+// agentRunOperation 是协作回合在错误中的操作名。
+const agentRunOperation = "agent_run"
+
 // errWorkspaceFull means a turn was stopped because its workspace outgrew the
 // configured size.
 // errWorkspaceFull 表示回合因工作区超过配置的大小而被停止。
@@ -163,7 +167,7 @@ func (r *Runtime) letGo(volume string) {
 // RunAgent 实现 runtime.AgentRunner。一切可能拒绝回合的检查都在返回之前完成；一旦返回流，
 // 回合即已开始。
 func (r *Runtime) RunAgent(parent context.Context, req runtime.AgentRunRequest) (runtime.Stream[runtime.AgentEvent], error) {
-	const operation = "agent_run"
+	const operation = agentRunOperation
 	if err := r.collabEnabled(operation); err != nil {
 		return nil, err
 	}

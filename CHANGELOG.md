@@ -185,6 +185,8 @@ before upgrading; do not assume a `0.x` bump is safe by default.
 
 ### Fixed
 
+- 修复 `claude_code_agent` 把上游 429 当成后端故障而返回 502、不换节点并计入熔断。现在返回 429 和 `Retry-After`，上游 503、529 也允许换节点。已产生用量的 CLI 任务不会换节点重跑。**行为变化**：上游返回 429 后，Gateway 按 `Retry-After` 暂停向该节点的这个模型派发，没有时用 `-rate-limit-cooldown`（默认 30 秒）。只需升级 Agent。见[上游限流与过载](service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#上游限流与过载)。
+
 - 修复 Claude 订阅桥接丢失工具内容：工具说明超过 4096 字符被截断，工具结果超过 5 万字符被存成 Agent 本机文件而模型读不到，失败的工具结果超过 1 万字符被剪掉中段，历史中的工具名与实际注册名不同，以及以 `/compact`、`/help` 等开头的提问被 CLI 当作命令执行而返回 502。只需升级 Agent。见[传给模型的工具内容](service/aiServeWeaveAgent/claudecode/README.md#传给模型的工具内容)。
 
 - 修复 Claude 订阅桥接在工具调用与结果之间增减工具时返回 400（Agent 日志为 `continuation_config_mismatch`，`config_changes` 为 `tools`）。Agent 现在用当前工具列表重开 CLI，从调用方记录恢复，已执行的工具不会重复执行。该回合比直接续接多一次 CLI 启动。只需升级 Agent。见[生命周期与限额](service/aiServeWeaveAgent/claudecode/README.md#生命周期与限额)。

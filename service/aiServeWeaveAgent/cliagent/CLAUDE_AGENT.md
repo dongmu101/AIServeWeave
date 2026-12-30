@@ -32,7 +32,8 @@ claude
 - 工具在客户端本机执行，权限由客户端的权限模式管理。Gateway 和 Agent 不代为执行工具。
 - 本机同时使用 Claude 订阅登录时，用独立的 `CLAUDE_CONFIG_DIR` 隔离客户端配置，避免与 Gateway Key 混用。
 - 上游报告上下文超长时，Agent 返回 `prompt is too long`，客户端据此压缩后重试，见[上下文超长与压缩](#上下文超长与压缩)。
-- 该用法按原生 Messages 的协议路径实现，尚未用原版客户端经真实 Gateway 做实机验收。
+- 上游限流时客户端收到 429，见[上游限流与过载](#上游限流与过载)。
+- 2026-12-17 已用原版 Claude Code 2.1.351 经生产 Gateway 验收，在本机依次执行 Bash、Bash、Read，4 轮完成，见[验收记录](../../../docs/acceptance/claude-code-agent-deepseek-2026-12-17/README.md#结果)。子代理、MCP 和 Hooks 未覆盖。
 
 ## 启用
 
@@ -148,7 +149,7 @@ curl "$GATEWAY_URL/v1/chat/completions" \
 
 ### 思考内容与响应头
 
-`claude_code_agent` 的 Chat、Responses 和原生 Messages 不返回上游的 `reasoning_content`、思考块或签名增量。Messages 保留可见内容块的相对顺序，索引从 0 连续编号，跳过未知事件，过滤已知的上游模型和提供方元数据。上游 HTTP 响应头（包括请求 ID 和限流信息）不透传。排查请求时使用 Gateway 的请求 ID。
+`claude_code_agent` 的 Chat、Responses 和原生 Messages 不返回上游的 `reasoning_content`、思考块或签名增量。Messages 保留可见内容块的相对顺序，索引从 0 连续编号，跳过未知事件，过滤已知的上游模型和提供方元数据。上游 HTTP 响应头（包括请求 ID 和限流信息）不透传，只有限流时的 `Retry-After` 秒数会用于[计算等待时间](#上游限流与过载)。排查请求时使用 Gateway 的请求 ID。
 
 如果上游要求工具续接时回传签名思考块，调用方无法从过滤后的响应重建这些块。DeepSeek 官方端点可显式开启 [原生 Messages 私有工具续接](../../../docs/claude-agent-usage.md)，由同一运行时短暂保留并按会话匹配。可通过 [deepseek.cache](../../../docs/claude-agent-usage.md#提高前缀复用率) 单独启用前缀诊断与各项优化。上线前请用目标上游验证开启思考后的多轮工具调用。
 
@@ -191,6 +192,19 @@ Agent 不截断历史，也不调用摘要模型。压缩由 Claude Code 执行�
 - 带调用方工具的 Chat 和 Responses 行为不变。
 
 2026-12-18 用 Claude Code 2.1.351 对回环模拟上游实测：Anthropic 的 `prompt is too long` 和 OpenAI 风格的 `maximum context length` 都能触发 CLI 压缩。本机 node 运行容器 runner 时，任务在一次工具调用后遇到超长，压缩后重试成功。同日在本机 Docker 中，用自动更新后的 2.1.352 镜像复验了这一流程。没有用真实 DeepSeek 超长请求验证。
+
+### 上游限流与过载
+
+| 上游状态码 | 调用方收到 | Gateway 的处理 |
+| --- | --- | --- |
+| 429 | 429。上游给出 `Retry-After` 秒数时一并返回 | 改用其他候选，并暂停向该节点的这个模型派发。时长取 `Retry-After`，没有时用 `-rate-limit-cooldown`（默认 30 秒）。不计入熔断 |
+| 503、529 | 502 | 改用其他候选，计入熔断 |
+| 402、其他 5xx | 502 | 不换候选，计入熔断 |
+
+- 没有其他候选时，暂停期间对该模型的请求由 Gateway 直接返回 429，不再到达上游。上游的限流很短且不带 `Retry-After` 时，可调低 `-rate-limit-cooldown`。
+- Docker 与宿主机 CLI 任务会多次调用上游。任务中途被限流或遇到过载时整个任务失败，Agent 不在任务内重试。此前的调用已产生用量时，Gateway 也不换节点重跑，避免重复计费。
+- 协作房间的回合开始后遇到限流，记为失败，由用户重试。
+- 上游的错误正文不返回给调用方。暂停派发时，Gateway 日志会出现 `candidate rate limited; cooling down until its quota resets`，并带上节点、运行时和时长。
 
 **服务端安全检查**默认关闭。先升级 Gateway，再升级 Agent。确认目标上游和该运行时的所有模型均接受 `dangerous_tool_use` 并返回 `safeguard_results` 后，在 `agent.yaml` 对应的 `kind: claude_code_agent` 条目中加入 `supports_safeguards: true`，与 `models` 同级。重新加载运行时后，在模型详情确认 `anthropic_messages_safeguards` 已上报。更换上游需重新确认支持情况。不同模型支持情况不同时，请拆分运行时。
 

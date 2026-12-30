@@ -5,7 +5,9 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"AIServeWeave/common/runtime"
 )
@@ -26,6 +28,33 @@ type upstreamRejection struct {
 	// public 是直连原生调用方可收到的文档，没有时为 nil。
 	public *runtime.UpstreamResponse
 	cause  error
+}
+
+// upstreamFailure is any other refusal by the configured upstream. It is an
+// ErrTurn that keeps the status, so wrap can tell a rate limit or an overload
+// from a broken backend. The upstream's document is dropped.
+//
+// upstreamFailure 是配置的上游的其他拒绝。它仍是 ErrTurn，但保留状态码，使 wrap 能把限流、
+// 过载与后端故障区分开。上游的错误文档被丢弃。
+type upstreamFailure struct {
+	status     int
+	retryAfter time.Duration
+	// spent reports that the task must not be run again elsewhere: earlier
+	// upstream calls were already paid for, or a room's turn has begun.
+	// spent 表示任务不能换处重跑：此前的上游调用已产生费用，或协作回合已经开始。
+	spent bool
+}
+
+func (e *upstreamFailure) Error() string {
+	return "cliagent: upstream answered " + strconv.Itoa(e.status)
+}
+func (e *upstreamFailure) Unwrap() error { return ErrTurn }
+
+// busy reports a refusal that says nothing about the request or the node:
+// the upstream did no work and may accept the same request elsewhere.
+// busy 报告与请求和节点都无关的拒绝：上游没有执行，同一请求换一处可能成功。
+func (e *upstreamFailure) busy() bool {
+	return e.status == http.StatusTooManyRequests || e.status == http.StatusServiceUnavailable || e.status == 529
 }
 
 func (e *upstreamRejection) Error() string { return "cliagent: upstream rejected the request" }
