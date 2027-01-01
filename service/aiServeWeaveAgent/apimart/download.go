@@ -3,41 +3,23 @@ package apimart
 import (
 	"context"
 	"io"
-	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"time"
 
+	"AIServeWeave/common/mediafetch"
 	"AIServeWeave/common/runtime"
 )
 
-// No proxy, cookies, redirects or API authorization on temporary result links.
-// Validate the actual address used to connect, including after DNS resolution.
+// downloadClient is the shared guarded client with this adapter's own overall
+// download limit.
+// downloadClient 是共用的受保护客户端，加上本适配器自己的整体下载时限。
 func downloadClient() *http.Client {
-	t := &http.Transport{DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-		host, port, err := net.SplitHostPort(address)
-		if err != nil || port != "443" {
-			return nil, fail(runtime.ErrorProtocol)
-		}
-		ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-		if err != nil {
-			return nil, err
-		}
-		for _, ip := range ips {
-			ip = ip.Unmap()
-			if !ip.IsGlobalUnicast() || ip.IsPrivate() || netip.MustParsePrefix("100.64.0.0/10").Contains(ip) || netip.MustParsePrefix("64:ff9b::/96").Contains(ip) {
-				continue
-			}
-			conn, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
-			if err == nil {
-				return conn, nil
-			}
-		}
-		return nil, fail(runtime.ErrorConnection)
-	}, IdleConnTimeout: 30 * time.Second}
-	return &http.Client{Transport: t, Timeout: 2 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := mediafetch.NewClient()
+	client.Timeout = 2 * time.Minute
+	return client
 }
+
 func (a *adapter) send(ctx context.Context, u string, svg, advanced bool, out *runtime.ChanStream[runtime.ImageEvent]) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil || req.URL.Scheme != "https" || req.URL.User != nil || req.URL.Hostname() == "" {

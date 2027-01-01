@@ -1370,6 +1370,9 @@ message WorkflowStatus {
   google.protobuf.Timestamp finished_at = 4;
   string error_summary = 5;             // already sanitized
   bool out_of_memory = 6;               // only ever true alongside state == "failed"
+  // usage is what a provider that charges per run metered for it, present once
+  // the run has finished. Absent from backends that charge nothing.
+  Usage usage = 7;
 }
 
 message ArtifactRef {
@@ -1464,6 +1467,9 @@ message RerankRequest {
 message RerankResponse {
   string model = 1;
   repeated RerankResult results = 2;
+  // usage is what the backend metered for the whole request; absent when it
+  // reported none.
+  Usage usage = 3;
 }
 
 // RerankResult scores one document from the request's documents list.

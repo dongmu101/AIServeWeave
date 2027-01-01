@@ -8652,6 +8652,9 @@ type WorkflowStatus struct {
 	FinishedAt    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=finished_at,json=finishedAt,proto3" json:"finished_at,omitempty"`
 	ErrorSummary  string                 `protobuf:"bytes,5,opt,name=error_summary,json=errorSummary,proto3" json:"error_summary,omitempty"` // already sanitized
 	OutOfMemory   bool                   `protobuf:"varint,6,opt,name=out_of_memory,json=outOfMemory,proto3" json:"out_of_memory,omitempty"` // only ever true alongside state == "failed"
+	// usage is what a provider that charges per run metered for it, present once
+	// the run has finished. Absent from backends that charge nothing.
+	Usage         *Usage `protobuf:"bytes,7,opt,name=usage,proto3" json:"usage,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8726,6 +8729,13 @@ func (x *WorkflowStatus) GetOutOfMemory() bool {
 		return x.OutOfMemory
 	}
 	return false
+}
+
+func (x *WorkflowStatus) GetUsage() *Usage {
+	if x != nil {
+		return x.Usage
+	}
+	return nil
 }
 
 type ArtifactRef struct {
@@ -9209,9 +9219,12 @@ func (x *RerankRequest) GetTopN() int64 {
 }
 
 type RerankResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Model         string                 `protobuf:"bytes,1,opt,name=model,proto3" json:"model,omitempty"`
-	Results       []*RerankResult        `protobuf:"bytes,2,rep,name=results,proto3" json:"results,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Model   string                 `protobuf:"bytes,1,opt,name=model,proto3" json:"model,omitempty"`
+	Results []*RerankResult        `protobuf:"bytes,2,rep,name=results,proto3" json:"results,omitempty"`
+	// usage is what the backend metered for the whole request; absent when it
+	// reported none.
+	Usage         *Usage `protobuf:"bytes,3,opt,name=usage,proto3" json:"usage,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -9256,6 +9269,13 @@ func (x *RerankResponse) GetModel() string {
 func (x *RerankResponse) GetResults() []*RerankResult {
 	if x != nil {
 		return x.Results
+	}
+	return nil
+}
+
+func (x *RerankResponse) GetUsage() *Usage {
+	if x != nil {
+		return x.Usage
 	}
 	return nil
 }
@@ -11246,7 +11266,7 @@ const file_api_proto_tunnel_v1_tunnel_proto_rawDesc = "" +
 	"\anode_id\x18\x03 \x01(\tR\x06nodeId\x12\x10\n" +
 	"\x03raw\x18\x04 \x01(\fR\x03raw\x12;\n" +
 	"\vreceived_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"receivedAt\"\x8e\x02\n" +
+	"receivedAt\"\xb6\x02\n" +
 	"\x0eWorkflowStatus\x12\x14\n" +
 	"\x05state\x18\x01 \x01(\tR\x05state\x12%\n" +
 	"\x0equeue_position\x18\x02 \x01(\x03R\rqueuePosition\x129\n" +
@@ -11255,7 +11275,8 @@ const file_api_proto_tunnel_v1_tunnel_proto_rawDesc = "" +
 	"\vfinished_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"finishedAt\x12#\n" +
 	"\rerror_summary\x18\x05 \x01(\tR\ferrorSummary\x12\"\n" +
-	"\rout_of_memory\x18\x06 \x01(\bR\voutOfMemory\"r\n" +
+	"\rout_of_memory\x18\x06 \x01(\bR\voutOfMemory\x12&\n" +
+	"\x05usage\x18\a \x01(\v2\x10.tunnel.v1.UsageR\x05usage\"r\n" +
 	"\vArtifactRef\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1a\n" +
 	"\bfilename\x18\x02 \x01(\tR\bfilename\x12\x1c\n" +
@@ -11291,10 +11312,11 @@ const file_api_proto_tunnel_v1_tunnel_proto_rawDesc = "" +
 	"\x05query\x18\x02 \x01(\tR\x05query\x12\x1c\n" +
 	"\tdocuments\x18\x03 \x03(\tR\tdocuments\x12\x18\n" +
 	"\x05top_n\x18\x04 \x01(\x03H\x00R\x04topN\x88\x01\x01B\b\n" +
-	"\x06_top_n\"Y\n" +
+	"\x06_top_n\"\x81\x01\n" +
 	"\x0eRerankResponse\x12\x14\n" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x121\n" +
-	"\aresults\x18\x02 \x03(\v2\x17.tunnel.v1.RerankResultR\aresults\":\n" +
+	"\aresults\x18\x02 \x03(\v2\x17.tunnel.v1.RerankResultR\aresults\x12&\n" +
+	"\x05usage\x18\x03 \x01(\v2\x10.tunnel.v1.UsageR\x05usage\":\n" +
 	"\fRerankResult\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\x03R\x05index\x12\x14\n" +
 	"\x05score\x18\x02 \x01(\x01R\x05score\"C\n" +
@@ -11858,55 +11880,57 @@ var file_api_proto_tunnel_v1_tunnel_proto_depIdxs = []int32{
 	163, // 128: tunnel.v1.WorkflowEvent.received_at:type_name -> google.protobuf.Timestamp
 	163, // 129: tunnel.v1.WorkflowStatus.started_at:type_name -> google.protobuf.Timestamp
 	163, // 130: tunnel.v1.WorkflowStatus.finished_at:type_name -> google.protobuf.Timestamp
-	128, // 131: tunnel.v1.ArtifactList.artifacts:type_name -> tunnel.v1.ArtifactRef
-	13,  // 132: tunnel.v1.AudioTranscriptionRequest.task:type_name -> tunnel.v1.AudioTask
-	136, // 133: tunnel.v1.RerankResponse.results:type_name -> tunnel.v1.RerankResult
-	14,  // 134: tunnel.v1.RemoteProvidersReport.outcome:type_name -> tunnel.v1.RemoteProvidersOutcome
-	139, // 135: tunnel.v1.RemoteProvidersReport.runtimes:type_name -> tunnel.v1.RemoteRuntimeResult
-	15,  // 136: tunnel.v1.RemoteRuntimeResult.state:type_name -> tunnel.v1.RemoteRuntimeState
-	142, // 137: tunnel.v1.ImageGenerateRequest.images:type_name -> tunnel.v1.ImageGenerateInput
-	144, // 138: tunnel.v1.ImageGenerateEvent.meta:type_name -> tunnel.v1.ImageGenerateMeta
-	119, // 139: tunnel.v1.ImageGenerateMeta.usage:type_name -> tunnel.v1.Usage
-	48,  // 140: tunnel.v1.MessagesTokenCount.upstream_headers:type_name -> tunnel.v1.UpstreamHeader
-	150, // 141: tunnel.v1.AgentRunEvent.action:type_name -> tunnel.v1.AgentAction
-	119, // 142: tunnel.v1.AgentRunEvent.usage:type_name -> tunnel.v1.Usage
-	149, // 143: tunnel.v1.AgentRunEvent.done:type_name -> tunnel.v1.AgentRunDone
-	151, // 144: tunnel.v1.AgentAction.file:type_name -> tunnel.v1.AgentFile
-	97,  // 145: tunnel.v1.Discovery.CapabilitiesEntry.value:type_name -> tunnel.v1.CapabilityEvidence
-	97,  // 146: tunnel.v1.Model.CapabilitiesEntry.value:type_name -> tunnel.v1.CapabilityEvidence
-	59,  // 147: tunnel.v1.Tunnel.Control:input_type -> tunnel.v1.AgentControl
-	41,  // 148: tunnel.v1.Tunnel.Serve:input_type -> tunnel.v1.AgentFrame
-	17,  // 149: tunnel.v1.NodeIdentity.Register:input_type -> tunnel.v1.RegisterRequest
-	19,  // 150: tunnel.v1.NodeIdentity.RenewCertificate:input_type -> tunnel.v1.RenewRequest
-	74,  // 151: tunnel.v1.GatewayDirectory.Join:input_type -> tunnel.v1.JoinRequest
-	21,  // 152: tunnel.v1.TokenAdmin.MintToken:input_type -> tunnel.v1.MintTokenRequest
-	23,  // 153: tunnel.v1.TokenAdmin.RevokeToken:input_type -> tunnel.v1.RevokeTokenRequest
-	25,  // 154: tunnel.v1.TokenAdmin.DisableNode:input_type -> tunnel.v1.DisableNodeRequest
-	27,  // 155: tunnel.v1.TokenAdmin.EnableNode:input_type -> tunnel.v1.EnableNodeRequest
-	29,  // 156: tunnel.v1.TokenAdmin.DeleteNode:input_type -> tunnel.v1.DeleteNodeRequest
-	31,  // 157: tunnel.v1.TokenAdmin.ApproveNode:input_type -> tunnel.v1.ApproveNodeRequest
-	33,  // 158: tunnel.v1.TokenAdmin.SetMaintenance:input_type -> tunnel.v1.SetMaintenanceRequest
-	35,  // 159: tunnel.v1.TokenAdmin.ClearMaintenance:input_type -> tunnel.v1.ClearMaintenanceRequest
-	37,  // 160: tunnel.v1.TokenAdmin.ListNodeStates:input_type -> tunnel.v1.ListNodeStatesRequest
-	60,  // 161: tunnel.v1.Tunnel.Control:output_type -> tunnel.v1.GatewayControl
-	40,  // 162: tunnel.v1.Tunnel.Serve:output_type -> tunnel.v1.GatewayFrame
-	18,  // 163: tunnel.v1.NodeIdentity.Register:output_type -> tunnel.v1.RegisterResponse
-	20,  // 164: tunnel.v1.NodeIdentity.RenewCertificate:output_type -> tunnel.v1.RenewResponse
-	72,  // 165: tunnel.v1.GatewayDirectory.Join:output_type -> tunnel.v1.GatewayRoster
-	22,  // 166: tunnel.v1.TokenAdmin.MintToken:output_type -> tunnel.v1.MintTokenResponse
-	24,  // 167: tunnel.v1.TokenAdmin.RevokeToken:output_type -> tunnel.v1.RevokeTokenResponse
-	26,  // 168: tunnel.v1.TokenAdmin.DisableNode:output_type -> tunnel.v1.DisableNodeResponse
-	28,  // 169: tunnel.v1.TokenAdmin.EnableNode:output_type -> tunnel.v1.EnableNodeResponse
-	30,  // 170: tunnel.v1.TokenAdmin.DeleteNode:output_type -> tunnel.v1.DeleteNodeResponse
-	32,  // 171: tunnel.v1.TokenAdmin.ApproveNode:output_type -> tunnel.v1.ApproveNodeResponse
-	34,  // 172: tunnel.v1.TokenAdmin.SetMaintenance:output_type -> tunnel.v1.SetMaintenanceResponse
-	36,  // 173: tunnel.v1.TokenAdmin.ClearMaintenance:output_type -> tunnel.v1.ClearMaintenanceResponse
-	38,  // 174: tunnel.v1.TokenAdmin.ListNodeStates:output_type -> tunnel.v1.ListNodeStatesResponse
-	161, // [161:175] is the sub-list for method output_type
-	147, // [147:161] is the sub-list for method input_type
-	147, // [147:147] is the sub-list for extension type_name
-	147, // [147:147] is the sub-list for extension extendee
-	0,   // [0:147] is the sub-list for field type_name
+	119, // 131: tunnel.v1.WorkflowStatus.usage:type_name -> tunnel.v1.Usage
+	128, // 132: tunnel.v1.ArtifactList.artifacts:type_name -> tunnel.v1.ArtifactRef
+	13,  // 133: tunnel.v1.AudioTranscriptionRequest.task:type_name -> tunnel.v1.AudioTask
+	136, // 134: tunnel.v1.RerankResponse.results:type_name -> tunnel.v1.RerankResult
+	119, // 135: tunnel.v1.RerankResponse.usage:type_name -> tunnel.v1.Usage
+	14,  // 136: tunnel.v1.RemoteProvidersReport.outcome:type_name -> tunnel.v1.RemoteProvidersOutcome
+	139, // 137: tunnel.v1.RemoteProvidersReport.runtimes:type_name -> tunnel.v1.RemoteRuntimeResult
+	15,  // 138: tunnel.v1.RemoteRuntimeResult.state:type_name -> tunnel.v1.RemoteRuntimeState
+	142, // 139: tunnel.v1.ImageGenerateRequest.images:type_name -> tunnel.v1.ImageGenerateInput
+	144, // 140: tunnel.v1.ImageGenerateEvent.meta:type_name -> tunnel.v1.ImageGenerateMeta
+	119, // 141: tunnel.v1.ImageGenerateMeta.usage:type_name -> tunnel.v1.Usage
+	48,  // 142: tunnel.v1.MessagesTokenCount.upstream_headers:type_name -> tunnel.v1.UpstreamHeader
+	150, // 143: tunnel.v1.AgentRunEvent.action:type_name -> tunnel.v1.AgentAction
+	119, // 144: tunnel.v1.AgentRunEvent.usage:type_name -> tunnel.v1.Usage
+	149, // 145: tunnel.v1.AgentRunEvent.done:type_name -> tunnel.v1.AgentRunDone
+	151, // 146: tunnel.v1.AgentAction.file:type_name -> tunnel.v1.AgentFile
+	97,  // 147: tunnel.v1.Discovery.CapabilitiesEntry.value:type_name -> tunnel.v1.CapabilityEvidence
+	97,  // 148: tunnel.v1.Model.CapabilitiesEntry.value:type_name -> tunnel.v1.CapabilityEvidence
+	59,  // 149: tunnel.v1.Tunnel.Control:input_type -> tunnel.v1.AgentControl
+	41,  // 150: tunnel.v1.Tunnel.Serve:input_type -> tunnel.v1.AgentFrame
+	17,  // 151: tunnel.v1.NodeIdentity.Register:input_type -> tunnel.v1.RegisterRequest
+	19,  // 152: tunnel.v1.NodeIdentity.RenewCertificate:input_type -> tunnel.v1.RenewRequest
+	74,  // 153: tunnel.v1.GatewayDirectory.Join:input_type -> tunnel.v1.JoinRequest
+	21,  // 154: tunnel.v1.TokenAdmin.MintToken:input_type -> tunnel.v1.MintTokenRequest
+	23,  // 155: tunnel.v1.TokenAdmin.RevokeToken:input_type -> tunnel.v1.RevokeTokenRequest
+	25,  // 156: tunnel.v1.TokenAdmin.DisableNode:input_type -> tunnel.v1.DisableNodeRequest
+	27,  // 157: tunnel.v1.TokenAdmin.EnableNode:input_type -> tunnel.v1.EnableNodeRequest
+	29,  // 158: tunnel.v1.TokenAdmin.DeleteNode:input_type -> tunnel.v1.DeleteNodeRequest
+	31,  // 159: tunnel.v1.TokenAdmin.ApproveNode:input_type -> tunnel.v1.ApproveNodeRequest
+	33,  // 160: tunnel.v1.TokenAdmin.SetMaintenance:input_type -> tunnel.v1.SetMaintenanceRequest
+	35,  // 161: tunnel.v1.TokenAdmin.ClearMaintenance:input_type -> tunnel.v1.ClearMaintenanceRequest
+	37,  // 162: tunnel.v1.TokenAdmin.ListNodeStates:input_type -> tunnel.v1.ListNodeStatesRequest
+	60,  // 163: tunnel.v1.Tunnel.Control:output_type -> tunnel.v1.GatewayControl
+	40,  // 164: tunnel.v1.Tunnel.Serve:output_type -> tunnel.v1.GatewayFrame
+	18,  // 165: tunnel.v1.NodeIdentity.Register:output_type -> tunnel.v1.RegisterResponse
+	20,  // 166: tunnel.v1.NodeIdentity.RenewCertificate:output_type -> tunnel.v1.RenewResponse
+	72,  // 167: tunnel.v1.GatewayDirectory.Join:output_type -> tunnel.v1.GatewayRoster
+	22,  // 168: tunnel.v1.TokenAdmin.MintToken:output_type -> tunnel.v1.MintTokenResponse
+	24,  // 169: tunnel.v1.TokenAdmin.RevokeToken:output_type -> tunnel.v1.RevokeTokenResponse
+	26,  // 170: tunnel.v1.TokenAdmin.DisableNode:output_type -> tunnel.v1.DisableNodeResponse
+	28,  // 171: tunnel.v1.TokenAdmin.EnableNode:output_type -> tunnel.v1.EnableNodeResponse
+	30,  // 172: tunnel.v1.TokenAdmin.DeleteNode:output_type -> tunnel.v1.DeleteNodeResponse
+	32,  // 173: tunnel.v1.TokenAdmin.ApproveNode:output_type -> tunnel.v1.ApproveNodeResponse
+	34,  // 174: tunnel.v1.TokenAdmin.SetMaintenance:output_type -> tunnel.v1.SetMaintenanceResponse
+	36,  // 175: tunnel.v1.TokenAdmin.ClearMaintenance:output_type -> tunnel.v1.ClearMaintenanceResponse
+	38,  // 176: tunnel.v1.TokenAdmin.ListNodeStates:output_type -> tunnel.v1.ListNodeStatesResponse
+	163, // [163:177] is the sub-list for method output_type
+	149, // [149:163] is the sub-list for method input_type
+	149, // [149:149] is the sub-list for extension type_name
+	149, // [149:149] is the sub-list for extension extendee
+	0,   // [0:149] is the sub-list for field type_name
 }
 
 func init() { file_api_proto_tunnel_v1_tunnel_proto_init() }

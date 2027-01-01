@@ -17,6 +17,7 @@ import type {
   TemplateConfig,
   VideoConfig,
 } from "./flows.ts";
+import { videoProblem, type VideoUse } from "./video-profile.ts";
 import { isFileInput, VIDEO_OUTPUT_FORMATS, VIDEO_RATIOS, VIDEO_RESOLUTIONS } from "./flows.ts";
 
 /**
@@ -573,28 +574,46 @@ export function unavailableModels(def: FlowDefinition, models: string[]): FlowIs
     .map((n) => ({ node: n.id, field: "config.model", code: "model_unavailable" }));
 }
 
+/** nodeVideoUse reads a video node's config as the settings videoProblem
+ * checks; a frame or reference counts once it names an image.
+ * nodeVideoUse 把视频节点的配置读作 videoProblem 检查的设置；首尾帧或参考图在指名图片后
+ * 才算数。 */
+export function nodeVideoUse(config: VideoConfig): VideoUse {
+  const set = (value: string | undefined) => (value ?? "").trim() !== "";
+  return {
+    resolution: config.resolution, ratio: config.ratio, duration: config.duration, generateAudio: config.generate_audio, outputFormat: config.output_format,
+    firstFrame: set(config.first_frame), lastFrame: set(config.last_frame), images: (config.reference_images ?? []).filter(set).length,
+    imageLinks: config.reference_image_urls ?? [], videoLinks: config.reference_video_urls ?? [], audioLinks: config.reference_audio_urls ?? [],
+  };
+}
+
 /** catalogWarnings flags image_generation and comfyui_template nodes that
  * cannot run against what the catalogs offer now, as issues located on the
  * nodes: an image model that is gone (or no model while the deployment has
  * no default), a workflow template that is not offered, an input the
  * template lacks, a required input left unset, a file input bound to
- * anything but one file, or a text input bound to a file. A catalog that
- * failed to load flags nothing. Reference images on an image node whose
+ * anything but one file, or a text input bound to a file. A video node's
+ * setting its model does not take is flagged as well. A catalog that failed
+ * to load flags nothing. Reference images on an image node whose
  * model does not take them (or with no model) are flagged too.
  *
  * catalogWarnings 把按目录当前内容无法运行的 image_generation 与 comfyui_template 节点标出
  * 来，作为定位到这些节点的问题：图像模型已不存在（或未指定模型而部署没有默认生图）、
  * 工作流模板不在可用列表中、模板没有的输入、必填却未设置的输入、文件型输入绑定了文件以外的
- * 内容，以及文本型输入绑定了文件。加载失败的目录不标记任何东西。图像节点设置了参考图而所选
+ * 内容，以及文本型输入绑定了文件。视频节点上模型不接受的设置也会标出。加载失败的目录不标记任何东西。图像节点设置了参考图而所选
  * 模型不接受（或未指定模型）时也会标出。 */
 export function catalogWarnings(def: FlowDefinition, catalog: FlowCatalog): FlowIssue[] {
   const out: FlowIssue[] = [];
   for (const node of def.nodes) {
     if (node.type === "video_generation" && catalog.videoModels) {
-      const { model } = videoConfig(node);
+      const config = videoConfig(node);
+      const { model } = config;
       const videos = catalog.videoModels;
+      const profile = videos.models.find((m) => m.id === model)?.profile;
+      const problem = profile ? videoProblem(profile, nodeVideoUse(config)) : null;
       if (!videos.available) out.push({ node: node.id, field: "config.model", code: "video_generation_unavailable" });
       else if (model !== "" && !videos.freeForm && !videos.models.some((m) => m.id === model)) out.push({ node: node.id, field: "config.model", code: "model_unavailable" });
+      else if (problem) out.push({ node: node.id, field: `config.${problem.field}`, code: problem.missing ? "required" : "invalid_input" });
     }
     if (node.type === "image_generation" && catalog.imageModels) {
       const { model, reference_images: refs } = imageConfig(node);

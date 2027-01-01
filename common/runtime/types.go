@@ -880,6 +880,9 @@ type RerankRequest struct {
 type RerankResponse struct {
 	Model   string
 	Results []RerankResult
+	// Usage is what the provider billed, when it reports it.
+	// Usage 是供应商计费的用量，供应商报告时才有值。
+	Usage Usage
 }
 
 // RerankResult scores one document from the original RerankRequest.Documents
@@ -988,6 +991,11 @@ type WorkflowStatus struct {
 	// 从不在 State 非 WorkflowFailed 时被置位；取值为 false 既可能是成功，也
 	// 可能是适配器无法归因到内存耗尽的失败——不是「确认不是内存问题」的证明。
 	OutOfMemory bool
+	// Usage is what a provider billed for a succeeded run, when it reports
+	// it (video generation does). Nil for a run on the node's own hardware.
+	// Usage 是供应商为一次成功运行计费的用量，供应商报告时才有值（视频生成会报告）。
+	// 在节点自有硬件上的运行为 nil。
+	Usage *Usage
 }
 
 // ArtifactRef identifies a single output artifact produced by a workflow

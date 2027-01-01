@@ -1,5 +1,16 @@
 # aiserveweave-gateway
 
+## 阿里云百炼的图像、视频与重排（2027-01-01）
+
+- **自有账号优先。** 租户自有节点上的 `qwen` 能提供某个模型时，只用自有节点，失败也不转到平台节点。自有节点离线时按平台模型处理。规则只用于 `qwen`。
+- **图像**：派发失败不换节点重试，以免重复付费。图像生成后即记账，端点 `image_generation`。
+- **视频**：Studio 的视频模型由节点提供时在该节点运行，否则仍走火山方舟。一次运行固定在提交它的节点，每 15 秒查询一次，成功后按计费秒数记账并转存到对象存储。不支持的参数在创建任务前以 `invalid_input` 拒绝。
+- **重排**：后端上报用量时记账，端点 `rerank`。自建后端不上报，仍不记账。
+- **接口**：`GET /studio/v1/video-models` 合并两个来源，每个模型带 `source`、`unit`、按分辨率的单价 `second_micro_per_m` 与支持的参数 `profile`。`GET /studio/v1/image-models` 的每个模型带 `billed` 与 `image_micro_per_m`，顶层 `billed` 不再恒为 `false`。
+- **隧道**：`WorkflowStatus` 与 `RerankResponse` 新增 `usage`，旧 Agent 不发送，不受影响。
+
+先升级控制面，再升级 Gateway，最后升级 Agent。代码已交付，默认测试、竞态检查与模拟百炼的端到端测试通过。未部署，真实 Key 待验收。
+
 ## 隧道传输优化（2026-12-30）
 
 - **对话请求只传增量。** 同一调用方在同一节点上的后续轮次只发送差异。Gateway 只保存内容哈希（最多 32 MB），不保存原文。Agent 已不持有所引用的请求时自动整份重发。默认开启，`-tunnel-request-delta=false` 关闭。
@@ -412,7 +423,7 @@ go run ./service/aiServeWeaveGateway -comfyui-managed-addr 127.0.0.1:8093 ...
 
 - `POST /studio/v1/generations`：`{kind, params, inputs?}`，JSON 或 multipart。合成一份「输入 → 生成节点 → 输出」的定义（图像 `count` 1–4 张时为并行的多个节点），交给编排的执行器运行；运行的读取、事件流、取消、产物、计费与上限都沿用编排运行。提示词作为输入值传入，花括号不会被当作引用。参数问题定位到 `params.<参数>`，图片问题定位到 `inputs.<图片名>`。
 - `GET /studio/v1/generations?kind=`：本人的生成记录，带输入、输出与定义，供页面重现参数。
-- `GET /studio/v1/video-models` 的模型新增 `output_micro_per_m`（只在使用平台 Key 时，读不到价格不影响列表）；`GET /studio/v1/image-models` 新增 `billed`，恒为 `false`：Studio 生图目前不记账。
+- `GET /studio/v1/video-models` 的模型新增 `output_micro_per_m`（只在使用平台 Key 时，读不到价格不影响列表）；`GET /studio/v1/image-models` 新增 `billed`，当时恒为 `false`；2027-01-01 起平台节点上的百炼图像模型为 `true`。
 - 2026-12-05：图像生成在指定图像模型时也接受 `params.size`（作为提示，见「Studio 编排的产物节点」）；参考图是名为 `ref_1`…`ref_16` 的 image 输入，与视频的参考图一样上传或复用，每个图像节点使用同一组参考图。模型不接受参考图（包括部署默认）时启动前 400 `image_reference_unsupported`，问题定位到 `params.model`。`GET /studio/v1/image-models` 的每个模型新增 `reference_images`（是否有实例以 `image_edit` 发布它）。
 - 运行 JSON 新增 `kind`；生成运行没有 `flow_id`。
 
@@ -727,8 +738,8 @@ Gateway 进程的 JSON 日志输出到标准输出。Compose 将容器输出同�
 
 `httpapi/usageledger.go`、`httpapi/usageledgerpush.go` 与 `httpapi/ratelimit.go` 的 `recordUsage`/`ledgerUsage`，是 Gateway 一侧对 STATUS.md「按租户/模型的持久化用量账本」的实现：取代 `gateway_tokens_total`（每次副本重启即归零、且不带模型维度）成为供结算流程读取的依据。
 
-1. **单一入账点。** 各协议前门（OpenAI Chat、Embeddings、Responses、Anthropic Messages、Ollama 原生 chat/generate/embeddings、Gemini 原生 generate/embed，账本取值 `gemini_generate`、`gemini_embed`）在得知一次请求的 `runtime.Usage` 后，都调用同一个 `h.recordUsage(ctx, usage, elapsed, endpoint, model)`——与它已经承担的「记指标、扣配额」职责相同的那一个函数，新增的 `endpoint`/`model` 只流向账本，从不进入 Prometheus 标签（原因见 `metrics.go` 关于模型基数的说明）。`model` 从不是客户端自由文本：这两个参数只在派发成功路径上被传入，此时调度器早已把请求解析到一个 `modelroute` 别名上。音频转录与 rerank 不按 token 计量，从不调用 `recordUsage`，因此账本里没有它们的 `endpoint` 取值。
-2. **两个条件跳过入账，而不是写入一条空记录。** 全零用量（部分后端在中间 chunk 上不上报用量）与没有解析出租户身份的请求（未启用鉴权的部署没有可记账的租户）都直接返回，不占用推送缓冲。
+1. **单一入账点。** 各协议前门（OpenAI Chat、Embeddings、Responses、Anthropic Messages、Ollama 原生 chat/generate/embeddings、Gemini 原生 generate/embed，账本取值 `gemini_generate`、`gemini_embed`）在得知一次请求的 `runtime.Usage` 后，都调用同一个 `h.recordUsage(ctx, usage, elapsed, endpoint, model)`——与它已经承担的「记指标、扣配额」职责相同的那一个函数，新增的 `endpoint`/`model` 只流向账本，从不进入 Prometheus 标签（原因见 `metrics.go` 关于模型基数的说明）。`model` 从不是客户端自由文本：这两个参数只在派发成功路径上被传入，此时调度器早已把请求解析到一个 `modelroute` 别名上。音频转录不计量，账本里没有它的 `endpoint` 取值。rerank 与图像生成（`rerank`、`image_generation`）只在后端上报用量时记账，目前只有百炼。
+2. **两个条件跳过入账，而不是写入一条空记录。** 既没有 token 也没有图像张数、视频秒数的用量（部分后端在中间 chunk 上不上报用量）与没有解析出租户身份的请求（未启用鉴权的部署没有可记账的租户）都直接返回，不占用推送缓冲。
 3. **Redis 持久暂存与补报。** 同时配置控制面与 `-redis-addr` 时，Gateway 最多等待 250 毫秒将完成的用量写入 Redis Stream `aisw:{usage-ledger}:pending`。使用 Redis 6.2+ 并开启持久化，Compose 已配置 AOF `appendfsync always`。任一副本可领走超过一分钟未确认的记录，控制面成功处理后才确认并删除。临时推送失败按退避重试，不因重试次数丢弃已暂存的记录。控制面持续拒绝的单条记录移入 `aisw:{usage-ledger}:rejected`（最多 5000 条），其余记录继续入账。
    - 待推送 Stream 最多保留 10 万条，已入列的记录不淘汰。Redis 写入失败或队列满时退回原有有界内存推送器，并增加 `gateway_usage_outbox_stage_failed_total`。内存最多接收 10,000 条，另有最多同量级等待重试，失败有界重试。无 Redis 配置时直接使用该内存路径。
    - `gateway_usage_ledger_push_failed_total` 统计控制面推送失败，`gateway_usage_ledger_dropped_total` 统计隔离或丢失导致未入账的记录。Prometheus 可加载 [用量账本告警规则](../../deploy/usage-ledger-alerts.yml)。

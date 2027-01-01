@@ -300,6 +300,10 @@ func generationIssues(def flowdef.Definition, issues []flowdef.Issue) []flowdef.
 		field, ok := strings.CutPrefix(is.Field, "config.")
 		switch {
 		case !ok:
+		case field == "first_frame" && video.FirstFrame == "":
+			// A model that needs one was given none.
+			// 模型需要首帧而没有提供。
+			is.Field = "inputs." + genFirstFrame
 		case field == "first_frame":
 			is.Field = "inputs." + slot(video.FirstFrame)
 		case field == "last_frame":
@@ -354,6 +358,10 @@ func (s *studioFlows) startGeneration(w http.ResponseWriter, r *http.Request) {
 		code := codeModelUnavailable
 		if issues[0].Code == codeImagesUnavailable || issues[0].Code == codeVideoUnavailable || issues[0].Code == codeImageReferenceUnsupported {
 			code = string(issues[0].Code)
+		} else if issues[0].Code == codeInvalidInput {
+			// The model is there; it cannot take these settings.
+			// 模型可用，只是不接受这些设置。
+			code = "invalid_params"
 		}
 		writeStudioIssues(w, code, "the generation cannot run with what is available now", generationIssues(def, issues), false)
 		return

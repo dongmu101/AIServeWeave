@@ -41,7 +41,8 @@ func (h *handlers) rerank(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, _, err := h.sched.Rerank(r.Context(), runtime.RerankRequest{
+	started := h.clock.Now()
+	resp, candidate, err := h.sched.Rerank(r.Context(), runtime.RerankRequest{
 		Model:     req.Model,
 		Query:     req.Query,
 		Documents: req.Documents,
@@ -51,6 +52,8 @@ func (h *handlers) rerank(w http.ResponseWriter, r *http.Request) {
 		handleDispatchError(w, h.logger, err)
 		return
 	}
+
+	h.recordUsageOn(r.Context(), candidate, resp.Usage, h.clock.Now().Sub(started), UsageEndpointRerank, req.Model)
 
 	results := make([]rerankResultJSON, len(resp.Results))
 	for i, res := range resp.Results {

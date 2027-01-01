@@ -6,12 +6,11 @@
 - `kind: gemini`
 - `kind: deepseek`
 - `kind: kimi`
-- `kind: qwen`
 - `kind: zhipu`
 - `kind: minimax`
 - `kind: openai_compatible`
 
-这些供应商都提供 OpenAI 兼容的 `chat/completions`，因此共用 `internal/oaibase` 的客户端、并发上限、能力门禁和流式转换。本包只补充每家供应商的差异。Claude 官方 API 走 Messages 协议，见 [anthropic](../anthropic/README.md)。
+这些供应商都提供 OpenAI 兼容的 `chat/completions`，因此共用 `internal/oaibase` 的客户端、并发上限、能力门禁和流式转换。本包只补充每家供应商的差异。Claude 官方 API 走 Messages 协议，见 [anthropic](../anthropic/README.md)。阿里云百炼（`kind: qwen`）使用官方 SDK 并支持图像与视频，见 [qwen](../qwen/README.md)；本文的声明、Key 与远程下发规则同样适用于它。
 
 dbx 界面上的「Custom」对应 `openai_compatible`；如果端点是 Messages 协议，对应 `anthropic_compatible`。
 
@@ -25,7 +24,6 @@ dbx 界面上的「Custom」对应 `openai_compatible`；如果端点是 Message
 | `gemini` | `https://generativelanguage.googleapis.com/v1beta/openai` | 使用 Google 的 OpenAI 兼容端点（dbx 用的是原生 API）；模型 ID 去掉 `models/` 前缀 |
 | `deepseek` | `https://api.deepseek.com/v1` | |
 | `kimi` | `https://api.moonshot.cn/v1` | 国际站可改为 `https://api.moonshot.ai/v1` |
-| `qwen` | `https://dashscope.aliyuncs.com/compatible-mode/v1` | |
 | `zhipu` | `https://open.bigmodel.cn/api/paas/v4` | 国际站可改为 `https://api.z.ai/api/paas/v4` |
 | `minimax` | `https://api.minimaxi.com/v1` | 国际站可改为 `https://api.minimax.io/v1`；输出上限以 `max_completion_tokens` 发送 |
 | `openai_compatible` | 无，必填 | |
@@ -95,8 +93,7 @@ Agent 把解开的打包保存为节点密钥目录下的 `remote-providers.json
 - 去掉重复项；
 - 按 dbx 的规则去掉非聊天模型：
   - OpenAI：嵌入、未支持的图像模型、语音、审核、实时等，另外去掉只支持 Responses 接口的 `-pro`、`codex`、`deep-research` 模型；
-  - Gemini：嵌入、图像、Live、TTS 等；
-  - Qwen：语音、图像、OCR、重排等。
+  - Gemini：嵌入、图像、Live、TTS 等。
 
 声明了 `models` 时，以声明为准。端点没有模型列表路由（404/405）时也接受声明，Probe 会以 `IdentityVerified=false` 标出这一点；没有声明时报上游错误，并提示声明 `models`。认证失败（401/403）从不被掩盖。
 

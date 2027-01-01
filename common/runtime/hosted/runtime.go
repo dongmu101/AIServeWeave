@@ -1,6 +1,7 @@
 // Package hosted adapts hosted OpenAI-compatible API providers (OpenAI,
-// Gemini, DeepSeek, Kimi, Qwen, Zhipu, MiniMax and any OpenAI-compatible
-// endpoint) to the runtime.InferenceRuntime contract.
+// Gemini, DeepSeek, Kimi, Zhipu, MiniMax and any OpenAI-compatible endpoint)
+// to the runtime.InferenceRuntime contract. Alibaba Cloud Model Studio has
+// its own adapter in common/runtime/qwen.
 //
 // For chat the adapter uses two endpoints: GET {root}/models to prove
 // the key works and list models, and POST {root}/chat/completions to serve
@@ -10,8 +11,8 @@
 // segment. Redirects are refused, so the key never leaves the declared host.
 //
 // Package hosted 把托管的 OpenAI 兼容 API 供应商（OpenAI、Gemini、DeepSeek、
-// Kimi、Qwen、智谱、MiniMax 以及任意 OpenAI 兼容端点）适配为
-// runtime.InferenceRuntime 契约。
+// Kimi、智谱、MiniMax 以及任意 OpenAI 兼容端点）适配为 runtime.InferenceRuntime
+// 契约。阿里云百炼在 common/runtime/qwen 有自己的适配器。
 //
 // 聊天路径使用两个端点，GET {root}/models 用于证明密钥可用并列出模型，
 // POST {root}/chat/completions 用于服务请求。嵌入、转录与重排只有在运维声明了
@@ -49,7 +50,6 @@ var providers = map[runtime.Kind]provider{
 	runtime.KindGemini:           {label: "Gemini", nonChat: geminiNonChat},
 	runtime.KindDeepSeek:         {label: "DeepSeek"},
 	runtime.KindKimi:             {label: "Kimi"},
-	runtime.KindQwen:             {label: "Qwen", nonChat: qwenNonChat},
 	runtime.KindZhipu:            {label: "Zhipu"},
 	runtime.KindMiniMax:          {label: "MiniMax", maxCompletionTokens: true},
 	runtime.KindOpenAICompatible: {label: "OpenAI-compatible"},

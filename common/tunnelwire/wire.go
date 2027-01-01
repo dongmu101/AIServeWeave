@@ -1340,7 +1340,7 @@ func RerankRequestFromProto(pb *tunnelv1.RerankRequest) runtime.RerankRequest {
 
 // RerankResponseToProto mirrors a rerank result onto the wire.
 func RerankResponseToProto(resp runtime.RerankResponse) *tunnelv1.RerankResponse {
-	pb := &tunnelv1.RerankResponse{Model: resp.Model}
+	pb := &tunnelv1.RerankResponse{Model: resp.Model, Usage: usageToProto(&resp.Usage)}
 	if len(resp.Results) > 0 {
 		pb.Results = make([]*tunnelv1.RerankResult, len(resp.Results))
 		for i, r := range resp.Results {
@@ -1356,6 +1356,9 @@ func RerankResponseFromProto(pb *tunnelv1.RerankResponse) runtime.RerankResponse
 		return runtime.RerankResponse{}
 	}
 	resp := runtime.RerankResponse{Model: pb.GetModel()}
+	if usage := usageFromProto(pb.GetUsage()); usage != nil {
+		resp.Usage = *usage
+	}
 	if results := pb.GetResults(); len(results) > 0 {
 		resp.Results = make([]runtime.RerankResult, len(results))
 		for i, r := range results {
@@ -1527,6 +1530,7 @@ func WorkflowStatusToProto(status runtime.WorkflowStatus) *tunnelv1.WorkflowStat
 		FinishedAt:    timePtrToProto(status.FinishedAt),
 		ErrorSummary:  status.ErrorSummary,
 		OutOfMemory:   status.OutOfMemory,
+		Usage:         usageToProto(status.Usage),
 	}
 }
 
@@ -1542,6 +1546,7 @@ func WorkflowStatusFromProto(pb *tunnelv1.WorkflowStatus) runtime.WorkflowStatus
 		FinishedAt:    timePtrFromProto(pb.GetFinishedAt()),
 		ErrorSummary:  pb.GetErrorSummary(),
 		OutOfMemory:   pb.GetOutOfMemory(),
+		Usage:         usageFromProto(pb.GetUsage()),
 	}
 }
 

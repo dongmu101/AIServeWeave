@@ -5,11 +5,10 @@ import * as React from "react";
 import { useI18n } from "@/components/i18n/provider";
 import { BillingDisabled } from "@/components/console/billing-tables";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/states";
-import { meterLabel } from "@/components/console/usage-labels";
+import { meterLabel, meterPrice } from "@/components/console/usage-labels";
 import { useResource } from "@/components/console/use-resource";
 import { ModelPriceSection, ModelPriceTable } from "@/components/pricing/model-price-table";
-import { formatCredits } from "@/lib/console/billing";
-import { baseTierPrices, MODEL_PRICE_METERS } from "@/lib/console/model-prices";
+import { baseTierPrices, isUnitMeter, MODEL_PRICE_METERS } from "@/lib/console/model-prices";
 import { parseTenantPrices, priceTiers, type PriceTier, type TenantPrice } from "@/lib/console/tenant-prices";
 import { formatRate } from "@/lib/console/usage-records";
 
@@ -50,7 +49,7 @@ export function TenantPrices({ optional = false }: { optional?: boolean }) {
 
 function hasDetails(price: TenantPrice) {
   return price.ratePpm !== 1_000_000 || price.items.some(item =>
-    item.variant !== "" || item.aboveInputTokens > 0 || !MODEL_PRICE_METERS.some(meter => meter === item.meter)
+    item.variant !== "" || item.aboveInputTokens > 0 || (!isUnitMeter(item.meter) && !MODEL_PRICE_METERS.some(meter => meter === item.meter))
   );
 }
 
@@ -82,7 +81,7 @@ function TierList({ tier }: { tier: PriceTier }) {
         {tier.items.map((item) => (
           <React.Fragment key={item.meter}>
             <dt className="text-muted-foreground">{meterLabel(item.meter, t)}</dt>
-            <dd className="text-right font-mono">{formatCredits(item.saleMicroPerM, locale)}</dd>
+            <dd className="text-right font-mono">{meterPrice(item.meter, item.saleMicroPerM, t, locale)}</dd>
           </React.Fragment>
         ))}
       </dl>

@@ -1,5 +1,18 @@
 # 7x-agent
 
+## 阿里云百炼的图像、视频与重排（2027-01-01）
+
+`kind: qwen` 改由新包 [common/runtime/qwen](../../common/runtime/qwen/README.md) 提供，旧配置不用改。
+
+- 对话、向量与模型列表使用 OpenAI 官方 Go SDK，重排、图像与视频调用百炼原生接口。
+- 向量与重排模型默认开放。图像与视频模型必须写进 `models` 才开放，此时列表要包含节点提供的全部模型。
+- 视频沿用现有的工作流操作，运行 ID 是百炼的任务 ID，Agent 重启不影响已提交的任务。创建任务从不重试。
+- 结果文件的下载防护从 `apimart` 抽到 [common/mediafetch](../../common/mediafetch/mediafetch.go) 共用：只连公网 https 地址，拒绝重定向，不携带 Key。
+
+**行为变化**：`qwen-mt-*`、语音与 OCR 等模型仍不列出；`text-embedding-*` 与重排模型升级后自动开放，重排开始计费。
+
+代码已交付，默认测试、竞态检查与模拟百炼的端到端测试通过。未部署，真实 Key 待验收。
+
 ## Claude Code Agent 的上下文窗口与压缩点（2026-12-30）
 
 使用 DeepSeek 官方端点时，CLI 任务与协作房间的回合现在声明 1M 上下文，并在约 75 万 token 时压缩，见[上下文超长与压缩](cliagent/CLAUDE_AGENT.md#上下文超长与压缩)。解决两个问题：

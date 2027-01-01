@@ -1,6 +1,8 @@
 import type { MessageKey } from "@/lib/i18n/messages";
 import type { Translator } from "@/lib/i18n/translate";
 import type { KnownMeter, RecordPricing } from "@/lib/console/usage-records";
+import { formatCredits } from "@/lib/console/billing";
+import { displayPrice, isUnitMeter } from "@/lib/console/model-prices";
 import { isKnownMeter } from "@/lib/console/usage-records";
 
 /**
@@ -21,11 +23,26 @@ const METER_KEYS: Record<KnownMeter, MessageKey> = {
   "input.cache_write.12h": "tenant.meterCacheWrite12h",
   output: "tenant.meterOutput",
   "output.reasoning": "tenant.meterReasoning",
+  image: "tenant.meterImage",
+  video_second: "tenant.meterVideoSecond",
+  "video_second.720p": "tenant.meterVideoSecond720p",
+  "video_second.1080p": "tenant.meterVideoSecond1080p",
 };
 
 /** meterLabel names a meter. 为计量项命名。 */
 export function meterLabel(meter: string, t: Translator): string {
   return isKnownMeter(meter) ? t(METER_KEYS[meter]) : meter;
+}
+
+/** meterPrice writes a stored unit price for reading: credits per million
+ * tokens, or "0.03 / image" and "0.1 / second" for media.
+ *
+ * meterPrice 把存储的单价写成便于阅读的形式：token 为每百万的点数，图像与视频为
+ * 「0.03 / 张」「0.1 / 秒」。 */
+export function meterPrice(meter: string, microPerM: number, t: Translator, locale: string): string {
+  const price = formatCredits(displayPrice(meter, microPerM), locale);
+  if (!isUnitMeter(meter)) return price;
+  return t(meter.startsWith("image") ? "pricing.perImage" : "pricing.perSecond", { price });
 }
 
 const SOURCE_KEYS: Record<string, MessageKey> = {

@@ -46,6 +46,16 @@ const (
 	// MeterReasoning is the part of MeterOutput the model spent reasoning.
 	// MeterReasoning 是 MeterOutput 中模型用于推理的那部分。
 	MeterReasoning = "output.reasoning"
+	// MeterImage is generated images, one each. A price on it is per million
+	// images, like every price per million units.
+	// MeterImage 是生成的图像张数。其单价与所有单价一样按每百万单位计，即每百万张。
+	MeterImage = "image"
+	// MeterVideoSecond is the seconds of video a provider billed. Its
+	// children name the resolution ("video_second.1080p"), since providers
+	// price each one separately; a child without a price uses this one.
+	// MeterVideoSecond 是供应商计费的视频秒数。供应商按分辨率分别定价，因此其子项以
+	// 分辨率命名（"video_second.1080p"）；没有单价的子项使用本项单价。
+	MeterVideoSecond = "video_second"
 )
 
 // MaxMeterNameLen bounds a meter name, in bytes.

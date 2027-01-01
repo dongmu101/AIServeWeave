@@ -22,9 +22,15 @@ import (
 	"AIServeWeave/service/aiServeWeaveGateway/scheduler"
 )
 
-// The Studio video_generation node calls Volcengine Ark's video generation
-// tasks directly from the Gateway, with the Ark key the control plane hands
-// out for the tenant: its own when it saved one, the platform's otherwise.
+// A Studio video_generation node whose model a connected node publishes runs
+// there (studio_video_node.go). Any other model goes to Volcengine Ark.
+//
+// Studio 的 video_generation 节点所选模型若由某个已连接的节点发布，就在那里运行
+// （studio_video_node.go）；其他模型走火山方舟。
+
+// For Ark the Gateway calls its video generation tasks directly, with the
+// Ark key the control plane hands out for the tenant: its own when it saved
+// one, the platform's otherwise.
 // The node creates a task, asks after it until it ends, and copies the video
 // (and its last frame) into the tenant's object storage, since the URLs Ark
 // returns expire after about a day. A node that is stopped cancels its task,
@@ -34,8 +40,7 @@ import (
 // model id, with the attribute credential=tenant|platform: the control plane
 // prices both, and charges only the platform key's.
 //
-// Studio 的 video_generation 节点从 Gateway 直接调用火山方舟的视频生成任务，所用 Key 由
-// 控制面为该租户给出：租户保存了自己的就用它，否则用平台的。节点创建任务、持续询问直到它
+// 走方舟时，Gateway 直接调用其视频生成任务，所用 Key 由控制面为该租户给出：租户保存了自己的就用它，否则用平台的。节点创建任务、持续询问直到它
 // 结束，然后把视频（及其尾帧）复制进租户的对象存储，因为方舟返回的地址大约一天后就失效。
 // 被停止的节点会取消它的任务，方舟只在任务仍在排队时允许取消。
 //
@@ -78,6 +83,12 @@ const (
 // GenerateVideo 实现 flow.Dispatcher。
 func (d studioFlowDispatcher) GenerateVideo(ctx context.Context, call flow.VideoCall) (flow.MediaReply, error) {
 	ctx = reqid.WithValue(ctx, reqid.New())
+	if !utf8.ValidString(call.Prompt) {
+		return flow.MediaReply{}, &flow.Error{Code: codeInvalidInput}
+	}
+	if candidates := d.h.sched.VideoCandidates(ctx, call.Model); len(candidates) > 0 {
+		return d.nodeVideo(ctx, call, candidates)
+	}
 	identity, _ := IdentityFrom(ctx)
 	cred, err := d.h.ark.credential(ctx, identity.TenantID)
 	if err != nil {
@@ -91,9 +102,6 @@ func (d studioFlowDispatcher) GenerateVideo(ctx context.Context, call flow.Video
 	}
 	if !cred.allows(call.Model) {
 		return flow.MediaReply{}, &flow.Error{Code: codeModelUnavailable}
-	}
-	if !utf8.ValidString(call.Prompt) {
-		return flow.MediaReply{}, &flow.Error{Code: codeInvalidInput}
 	}
 	// The result has to be kept somewhere before anything is paid for.
 	// 在为任何东西付费之前，先确认结果有地方存放。
@@ -194,6 +202,12 @@ func (d studioFlowDispatcher) imageDataURL(ctx context.Context, tenantID, id str
 		}
 		return "", &flow.Error{Code: codeArtifactStorage}
 	}
+	return imageDataURL(data)
+}
+
+// imageDataURL returns an image as a data: URL.
+// imageDataURL 以 data: URL 返回一张图片。
+func imageDataURL(data []byte) (string, error) {
 	contentType := http.DetectContentType(data)
 	if !strings.HasPrefix(contentType, "image/") || contentType == "image/svg+xml" {
 		return "", &flow.Error{Code: codeInvalidInput}
@@ -284,7 +298,6 @@ func (d studioFlowDispatcher) ledgerVideo(ctx context.Context, cred ArkCredentia
 //
 // storeVideoResult 把一个结果地址流式复制进 target，作为本次运行的产物。
 func (d studioFlowDispatcher) storeVideoResult(ctx context.Context, target fileTarget, url, kind string) (flow.Artifact, error) {
-	identity, _ := IdentityFrom(ctx)
 	body, size, contentType, err := arkvideo.Fetch(ctx, d.h.ark.fetch, url)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -297,6 +310,13 @@ func (d studioFlowDispatcher) storeVideoResult(ctx context.Context, target fileT
 		return flow.Artifact{}, &flow.Error{Code: flow.CodeUpstream}
 	}
 	defer body.Close()
+	return d.storeVideoBody(ctx, target, body, size, contentType, kind)
+}
+
+// storeVideoBody streams one result into target as an artifact of the run.
+// storeVideoBody 把一个结果流式写入 target，作为本次运行的产物。
+func (d studioFlowDispatcher) storeVideoBody(ctx context.Context, target fileTarget, body io.Reader, size int64, contentType, kind string) (flow.Artifact, error) {
+	identity, _ := IdentityFrom(ctx)
 	head := make([]byte, uploadSniffPeekBytes)
 	n, _ := io.ReadFull(body, head)
 	head = head[:n]
@@ -367,11 +387,13 @@ func arkFailure(ctx context.Context, err error) error {
 }
 
 // studioVideoModelsJSON answers GET /studio/v1/video-models. Available is
-// false when no Ark key is configured for the tenant; FreeForm is true when
-// the tenant's own key is used and any model id may be typed.
+// false when the tenant has neither an Ark key nor a node with a video
+// model. Source and FreeForm are about the Ark key only: FreeForm is true
+// when the tenant's own is used and any model id may be typed.
 //
-// studioVideoModelsJSON 是 GET /studio/v1/video-models 的答复。租户没有可用的方舟 Key 时
-// Available 为 false；使用租户自己的 Key 时 FreeForm 为 true，可以填写任意模型 id。
+// studioVideoModelsJSON 是 GET /studio/v1/video-models 的答复。租户既没有可用的方舟 Key、
+// 也没有提供视频模型的节点时 Available 为 false。Source 与 FreeForm 只针对方舟 Key：使用
+// 租户自己的 Key 时 FreeForm 为 true，可以填写任意模型 id。
 type studioVideoModelsJSON struct {
 	Data      []studioVideoModelJSON `json:"data"`
 	Available bool                   `json:"available"`
@@ -379,58 +401,128 @@ type studioVideoModelsJSON struct {
 	FreeForm  bool                   `json:"free_form"`
 }
 
-// studioVideoModelJSON is one video model. OutputMicroPerM is what the
-// tenant pays per million output tokens, which is how a video is billed; it
-// is left out when the tenant's own key is used (nothing is charged) or no
-// price could be read.
+// studioVideoModelJSON is one video model. Source says whose provider
+// account pays: with "tenant" nothing is charged and no price is given.
 //
-// studioVideoModelJSON 是一个视频模型。OutputMicroPerM 是租户每百万输出 token 支付的
-// 微美元，视频就按它计费；使用租户自己的 Key（不扣费）或读不到单价时省略。
+// An Ark model is billed by output tokens: OutputMicroPerM is what the
+// tenant pays per million. A node's model is billed by the second:
+// SecondMicroPerM is what the tenant pays per million seconds at each
+// resolution, and Profile what the model accepts. A price that is not set,
+// or could not be read, is left out.
+//
+// studioVideoModelJSON 是一个视频模型。Source 说明由谁的供应商账号付费：为 "tenant" 时
+// 不扣费，也不给出单价。
+//
+// 方舟的模型按输出 token 计费：OutputMicroPerM 是租户每百万 token 支付的微美元。节点的
+// 模型按秒计费：SecondMicroPerM 是租户在每种分辨率下每百万秒支付的微美元，Profile 是模型
+// 接受的内容。未设置或读不到的单价省略。
 type studioVideoModelJSON struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	OutputMicroPerM *int64 `json:"output_micro_per_m,omitempty"`
+	ID              string                `json:"id"`
+	Name            string                `json:"name"`
+	Source          string                `json:"source"`
+	Unit            string                `json:"unit"`
+	OutputMicroPerM *int64                `json:"output_micro_per_m,omitempty"`
+	SecondMicroPerM map[string]int64      `json:"second_micro_per_m,omitempty"`
+	Profile         *runtime.VideoProfile `json:"profile,omitempty"`
 }
 
-// outputPrice is the base-tier output sale price among items.
-// outputPrice 是 items 中基础档的输出售价。
-func outputPrice(items []StudioPriceItem) (int64, bool) {
-	for _, it := range items {
-		if it.Meter == pricing.MeterOutput && it.Variant == "" && it.AboveInputTokens == 0 {
-			return it.SaleMicroPerM, true
-		}
-	}
-	return 0, false
-}
+// Units a video model is billed by. / 视频模型的计费单位。
+const (
+	videoUnitToken  = "token"
+	videoUnitSecond = "second"
+)
 
-// videoModels implements GET /studio/v1/video-models.
+// videoModels implements GET /studio/v1/video-models: the models connected
+// nodes publish, then those of the tenant's Ark key.
 //
-// videoModels 实现 GET /studio/v1/video-models。
+// videoModels 实现 GET /studio/v1/video-models：先列已连接节点发布的模型，再列租户的方舟
+// Key 可用的模型。
 func (s *studioFlows) videoModels(w http.ResponseWriter, r *http.Request) {
-	identity, _ := IdentityFrom(r.Context())
-	cred, err := s.h.ark.credential(r.Context(), identity.TenantID)
-	if err != nil {
-		writeStudioError(w, http.StatusServiceUnavailable, "unavailable", "the video models could not be read")
-		return
-	}
+	ctx := r.Context()
+	identity, _ := IdentityFrom(ctx)
 	out := studioVideoModelsJSON{Data: []studioVideoModelJSON{}}
-	if cred.Configured {
-		out.Available, out.Source, out.FreeForm = true, cred.Source, cred.Source == ArkSourceTenant
-		var prices map[string][]StudioPriceItem
-		if cred.Source == ArkSourcePlatform && len(cred.Models) > 0 {
-			// Prices only inform an estimate; the list stands without them.
-			// 单价只用于估算；读不到时列表照常返回。
-			if prices, err = s.store.ModelPrices(r.Context(), studioOwnerOf(r), cred.Models); err != nil {
-				s.logger.Warn("reading studio video model prices failed", slog.Any("error", err))
-			}
+	priced := []string{}
+	listed := map[string]bool{}
+	for _, m := range s.h.sched.VideoModels(ctx) {
+		candidates := s.h.sched.VideoCandidates(ctx, m.ID)
+		profile, ok := nodeVideoProfile(candidates)
+		if !ok {
+			continue
 		}
+		item := studioVideoModelJSON{ID: m.ID, Name: m.DisplayName, Source: ArkSourcePlatform, Unit: videoUnitSecond, Profile: &profile}
+		if item.Name == "" {
+			item.Name = m.ID
+		}
+		if ownNode(ctx, candidates[0].NodeID) {
+			item.Source = ArkSourceTenant
+		} else {
+			priced = append(priced, m.ID)
+		}
+		listed[m.ID] = true
+		out.Data = append(out.Data, item)
+	}
+	cred, err := s.h.ark.credential(ctx, identity.TenantID)
+	if err != nil {
+		if len(out.Data) == 0 {
+			writeStudioError(w, http.StatusServiceUnavailable, "unavailable", "the video models could not be read")
+			return
+		}
+		cred = ArkCredential{}
+	}
+	if cred.Configured {
+		out.Source, out.FreeForm = cred.Source, cred.Source == ArkSourceTenant
 		for _, m := range cred.Models {
-			item := studioVideoModelJSON{ID: m, Name: m}
-			if price, ok := outputPrice(prices[m]); ok {
+			if listed[m] {
+				// GenerateVideo prefers the node, so the entry is the node's.
+				// GenerateVideo 优先使用节点，因此保留节点的那一项。
+				continue
+			}
+			if cred.Source == ArkSourcePlatform {
+				priced = append(priced, m)
+			}
+			out.Data = append(out.Data, studioVideoModelJSON{ID: m, Name: m, Source: cred.Source, Unit: videoUnitToken})
+		}
+	}
+	out.Available = cred.Configured || len(out.Data) > 0
+	// Prices only inform an estimate; the list stands without them.
+	// 单价只用于估算；读不到时列表照常返回。
+	prices := s.modelPrices(r, priced)
+	for i := range out.Data {
+		item := &out.Data[i]
+		items := prices[item.ID]
+		if len(items) == 0 {
+			continue
+		}
+		if item.Unit == videoUnitToken {
+			if price, ok := unitPrice(items, pricing.MeterOutput); ok {
 				item.OutputMicroPerM = &price
 			}
-			out.Data = append(out.Data, item)
+			continue
+		}
+		for _, resolution := range item.Profile.Resolutions {
+			if price, ok := unitPrice(items, runtime.VideoMeter(resolution)); ok {
+				if item.SecondMicroPerM == nil {
+					item.SecondMicroPerM = map[string]int64{}
+				}
+				item.SecondMicroPerM[resolution] = price
+			}
 		}
 	}
 	writeStudioJSON(w, http.StatusOK, out)
+}
+
+// modelPrices reads what r's tenant pays for models, or nothing when it
+// cannot.
+//
+// modelPrices 读取 r 的租户为 models 支付的单价；读不到时为空。
+func (s *studioFlows) modelPrices(r *http.Request, models []string) map[string][]StudioPriceItem {
+	if len(models) == 0 {
+		return nil
+	}
+	prices, err := s.store.ModelPrices(r.Context(), studioOwnerOf(r), models)
+	if err != nil {
+		s.logger.Warn("reading studio media model prices failed", slog.Any("error", err))
+		return nil
+	}
+	return prices
 }

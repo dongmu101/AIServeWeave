@@ -12,7 +12,7 @@ import { parseModelCatalog } from "@/lib/console/fleet";
 export function useOperatorModelNames() {
   const catalog = useResource({ method: "GET", surface: "operator", path: "/operator/v1/models", parse: parseModelCatalog });
   const names = React.useMemo(() => catalog.data?.models.map(model => model.id) ?? [], [catalog.data]);
-  return { names, loading: catalog.loading };
+  return { names, catalog: catalog.data, loading: catalog.loading };
 }
 
 type ModelOptions = { label?: string; names: readonly string[] };

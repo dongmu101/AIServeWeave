@@ -34,7 +34,7 @@ const site = {
   "site.title": "Plateforme d’API de modèles d’IA",
   "pricing.accountsHint": "Usage exclusif d’une capacité Claude Code ou Codex dédiée pendant un mois civil (UTC). Les forfaits ne se renouvellent pas automatiquement.",
   "pricing.packagesHint": "Les crédits sont ajoutés à votre solde une fois le paiement confirmé, puis déduits au token selon les prix des modèles ci-dessous.",
-  "pricing.pricesHint": "Tarifs du palier de base en dollars américains par million de jetons.",
+  "pricing.pricesHint": "Tarifs du palier de base en dollars américains par million de jetons. Les images sont tarifées à l’unité et la vidéo à la seconde.",
   "pricing.catalogLoadFailed": "Impossible de charger le catalogue des tarifs. Réessayez dans quelques instants.",
   "pricing.noModelPrices": "Aucun tarif de modèle n’est encore publié.",
 } as const;

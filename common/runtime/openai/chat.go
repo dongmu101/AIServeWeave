@@ -194,8 +194,6 @@ type chatCompletionRequest struct {
 	// 思考开关；applyReasoning 只设置后端种类所用的那几个。
 	ReasoningEffort    *string            `json:"reasoning_effort,omitempty"`
 	ChatTemplateKwargs map[string]bool    `json:"chat_template_kwargs,omitempty"`
-	EnableThinking     *bool              `json:"enable_thinking,omitempty"`
-	ThinkingBudget     *int               `json:"thinking_budget,omitempty"`
 	Thinking           *thinkingSwitchDTO `json:"thinking,omitempty"`
 }
 
@@ -231,6 +229,14 @@ var modeledChatFields = map[string]bool{
 	"reasoning_effort": true, "chat_template_kwargs": true, "enable_thinking": true,
 	"thinking_budget": true, "thinking": true,
 }
+
+// ModeledChatField reports whether name is a request field
+// runtime.ChatRequest already models, which ChatRequest.Extra must not name.
+// Adapters that build their own request use it to keep that rule identical.
+//
+// ModeledChatField 报告 name 是否为 runtime.ChatRequest 已建模的请求字段，
+// ChatRequest.Extra 不得使用这些名称。自行构造请求的适配器用它保持同一条规则。
+func ModeledChatField(name string) bool { return modeledChatFields[name] }
 
 type chatChoiceDTO struct {
 	Message      chatMessageDTO `json:"message"`

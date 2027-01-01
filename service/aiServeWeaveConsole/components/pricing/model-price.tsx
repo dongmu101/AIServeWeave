@@ -3,11 +3,12 @@
 import { ChevronDown } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import { meterLabel } from "@/components/console/usage-labels";
+import { meterLabel, meterPrice } from "@/components/console/usage-labels";
 import { useI18n } from "@/components/i18n/provider";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DEFAULT_PRICE_MODEL, formatCredits } from "@/lib/console/billing";
-import { MODEL_PRICE_METERS, type BaseTierPrices, type ModelPriceMeter } from "@/lib/console/model-prices";
+import { displayPrice, MODEL_PRICE_METERS, UNIT_PRICE_METERS, type BaseTierPrices, type ModelPriceMeter } from "@/lib/console/model-prices";
+import type { Translator } from "@/lib/i18n/translate";
 
 export type ModelPrice = {
   model: string;
@@ -18,7 +19,11 @@ export type ModelPrice = {
 };
 
 /** All price grids keep the same six columns. Extra information opens below the row.
- * 所有价格表使用相同的六列，附加信息在行下展开。 */
+ * A model priced per image or per second has no token prices, so its prices
+ * span the price columns.
+ *
+ * 所有价格表使用相同的六列，附加信息在行下展开。按张或按秒计价的模型没有 token 单价，
+ * 其单价横跨各价格列。 */
 export function ModelPriceGrid({ prices, label }: { prices: readonly ModelPrice[]; label?: string }) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -51,6 +56,19 @@ export function ModelPriceGrid({ prices, label }: { prices: readonly ModelPrice[
   );
 }
 
+/** unitPriceList is a model's prices per image and per second.
+ * unitPriceList 是一个模型的每张与每秒单价。 */
+function unitPriceList(prices: BaseTierPrices, t: Translator, locale: string): string[] {
+  return UNIT_PRICE_METERS.flatMap(meter => {
+    const value = prices[meter];
+    if (value === undefined) return [];
+    const resolution = meter.startsWith("video_second.") ? meter.slice("video_second.".length) : "";
+    return resolution
+      ? t("pricing.perSecondAt", { price: formatCredits(displayPrice(meter, value), locale), resolution })
+      : meterPrice(meter, value, t, locale);
+  });
+}
+
 function PriceRow({ price, expanded, onToggle }: {
   price: ModelPrice;
   expanded: boolean;
@@ -60,6 +78,8 @@ function PriceRow({ price, expanded, onToggle }: {
   const { model, baseTierPrices, annotation, actions, details } = price;
   const name = model === DEFAULT_PRICE_MODEL ? t("pricing.defaultModel") : model;
   const action = expanded ? details?.hide : details?.show;
+  const unitPrices = unitPriceList(baseTierPrices, t, locale);
+  const tokenPriced = MODEL_PRICE_METERS.some(meter => baseTierPrices[meter] !== undefined);
   return (
     <>
       <TableRow>
@@ -78,8 +98,13 @@ function PriceRow({ price, expanded, onToggle }: {
             {actions}
           </div>
           {annotation}
+          {tokenPriced && unitPrices.length > 0 && <p className="font-mono text-xs tabular-nums text-muted-foreground">{unitPrices.join(" · ")}</p>}
         </TableCell>
-        {MODEL_PRICE_METERS.map(meter => {
+        {!tokenPriced && unitPrices.length > 0 ? (
+          <TableCell colSpan={MODEL_PRICE_METERS.length} className="pr-4 text-right font-mono tabular-nums whitespace-normal">
+            {unitPrices.join(" · ")}
+          </TableCell>
+        ) : MODEL_PRICE_METERS.map(meter => {
           const value = baseTierPrices[meter];
           return (
             <TableCell key={meter} className="text-right font-mono tabular-nums last:pr-4">

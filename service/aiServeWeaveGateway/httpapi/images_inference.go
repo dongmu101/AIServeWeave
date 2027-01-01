@@ -142,6 +142,9 @@ func (h *handlers) answerInferenceImage(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	defer stream.Close()
+	// The provider billed the image once it exists, whatever becomes of it.
+	// 图像一经生成供应商即计费，无论之后如何。
+	h.ledgerImage(r.Context(), candidate, meta.Usage, model)
 	if meta.Size <= 0 || meta.Size > MaxImageResponseBytes {
 		h.logger.Error("image metadata is out of bounds", slog.String("model", model), slog.Int64("size", meta.Size))
 		writeOpenAIError(w, http.StatusBadGateway, "api_error", "response_too_large", "the generated image exceeds this gateway's size limit")

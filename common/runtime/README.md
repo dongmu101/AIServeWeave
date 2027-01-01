@@ -254,7 +254,7 @@ const (
 	KindPi        Kind = "pi"
 	KindAntigravity Kind = "antigravity"
 
-	// 托管供应商（hosted 与 anthropic 包）
+	// 托管供应商（hosted、qwen 与 anthropic 包）
 	KindOpenAI              Kind = "openai"
 	KindGemini              Kind = "gemini"
 	KindDeepSeek            Kind = "deepseek"
@@ -542,7 +542,7 @@ runtimes:
 
 - `id` 非空且在单个 Agent 内唯一。
 - `kind` 只能是已注册值之一：本地服务（vllm、sglang、trtllm、tokenspeed、ollama、comfyui、claude_vscode）、本地 CLI（codex、claude、claude_code_agent、grok、opencode、cursor、codebuddy、qoder、pi、antigravity、gemini-cli）或托管供应商（openai、gemini、deepseek、kimi、qwen、zhipu、minimax、openai_compatible、anthropic、anthropic_compatible）。
-- HTTP 后端的 `base_url` 只允许 `http` 或 `https`，拒绝 URL userinfo、query 和 fragment。[Claude Code Agent](../../service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md) 使用本地声明的 HTTPS 端点、Key 和模型。其余本地 CLI 种类的 `base_url`、API Key、Headers 和 TLS 均必须为空，默认探测期限为 60 秒；实现分别位于 `service/aiServeWeaveAgent/codexcli`、`service/aiServeWeaveAgent/claudecode`、`service/aiServeWeaveAgent/cliagent` 和 `service/aiServeWeaveAgent/geminicli`，不会链入 Gateway。托管供应商（`Kind.IsHosted`）的 `base_url` 留空时取 `DefaultBaseURL`（两种 compatible 必填），默认探测期限为 10 秒；实现位于 `runtime/hosted` 与 `runtime/anthropic`，只由 Agent 注册，且 ID 必须在 Agent 本地声明、下发配置的 `base_url` 必须与本地声明一致（Agent 始终使用本地的端点、Key、Headers 与 TLS），否则拒绝创建。
+- HTTP 后端的 `base_url` 只允许 `http` 或 `https`，拒绝 URL userinfo、query 和 fragment。[Claude Code Agent](../../service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md) 使用本地声明的 HTTPS 端点、Key 和模型。其余本地 CLI 种类的 `base_url`、API Key、Headers 和 TLS 均必须为空，默认探测期限为 60 秒；实现分别位于 `service/aiServeWeaveAgent/codexcli`、`service/aiServeWeaveAgent/claudecode`、`service/aiServeWeaveAgent/cliagent` 和 `service/aiServeWeaveAgent/geminicli`，不会链入 Gateway。托管供应商（`Kind.IsHosted`）的 `base_url` 留空时取 `DefaultBaseURL`（两种 compatible 必填），默认探测期限为 10 秒；实现位于 `runtime/hosted`、`runtime/qwen` 与 `runtime/anthropic`，只由 Agent 注册，且 ID 必须在 Agent 本地声明、下发配置的 `base_url` 必须与本地声明一致（Agent 始终使用本地的端点、Key、Headers 与 TLS），否则拒绝创建。
 - `claude_code_agent` 的 `agent_mode` 默认为 `docker`，`native` 直接启动宿主机 CLI 并禁用本机工具。模式只取 Agent 本地声明。默认并发 8，Chat、调用方工具和原生 Messages 共用名额。本机 [`model_aliases`](../../service/aiServeWeaveAgent/cliagent/CLAUDE_AGENT.md#模型别名) 可为每个上游指定一个字符串或一组公开 ID。Go 字段 `Config.ModelAliases` 使用 `map[string][]string`。未映射项仍追加 `-agent`，展开后最多 256 个公开 ID。
 - `claude_code_agent` 的 `agent_collab`（默认 `false`，仅 Docker 模式）、`agent_max_workspaces`（默认 20，1–1000）与 `agent_workspace_mb`（默认 2048，64–1048576）控制[协作房间](#协作回合契约)，只取 Agent 本地声明。
 - [`claude_vscode`](../../service/aiServeWeaveAgent/README.md#claude-code-官方-vs-code-扩展) 仅限本机声明。默认地址 `http://127.0.0.1:18081`，并发默认 2，允许 1 或 2。必须提供本机池密钥和一个模型 ID。目录探测失败或模型不匹配时不发布。
@@ -826,7 +826,7 @@ registering
 
 `ChatRequest.Reasoning`（`*ReasoningConfig{Enabled, Effort, BudgetTokens}`）是协议无关的思考开关，nil 表示调用方没要求。它是**提示**：`oaibase` 在发现结果明确报告模型 `reasoning` 为 `unsupported` 时去掉它（Ollama 会拒绝发给非思考模型的开关），`unknown` 时照发，从不因此拒绝请求——vLLM 等后端的思考能力取决于模型与 chat template，几乎总是 `unknown`。档位由低到高为 `minimal`、`low`、`medium`、`high`、`xhigh`、`max`、`ultra`（后两档 2026-11-19 起，对应 Codex 为 gpt-6.2 等模型提供的档位）。档位与预算互相换算：`minimal` 1024、`low` 2048、`medium` 8192、`high` 16384、`xhigh` 32768 token，`max` 与 `ultra` 沿用 `xhigh` 的 32768，预算也从不反推为这两档；两者都没给时取 `medium`。
 
-`openai` 层按后端种类映射（`reasoning.go`），以下字段都已建模，`Extra` 不能再写：
+`openai` 层按后端种类映射（`reasoning.go`；qwen 一行由 `runtime/qwen` 实现），以下字段都已建模，`Extra` 不能再写：
 
 | 种类 | 开启 | 关闭 |
 | --- | --- | --- |

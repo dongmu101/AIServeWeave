@@ -29,6 +29,15 @@
 
 保留显式配置的 LibreOffice、Poppler 兼容路径。视频与语音仍调用 FFprobe、FFmpeg、whisper.cpp 和本地模型。程序及模型路径只取 Agent 本地配置，运行时不自动下载安装。进程组、取消、临时目录和输出限制见[附件说明](../../service/aiServeWeaveAgent/attachments/README.md)。
 
+### 阿里云百炼的 OpenAI SDK
+
+仅 [common/runtime/qwen](../../common/runtime/qwen/README.md) 使用 `github.com/openai/openai-go/v3`，用于对话、向量与模型列表，只由 Agent 注册。这是团队明确要求的选择，也是阿里云为 Go 给出的官方方式。标准库能完成同样的调用，其他 OpenAI 兼容供应商仍走仓库自有的客户端，不因此改用 SDK。
+
+- 阿里云没有 Go 版 DashScope SDK，因此重排、图像与视频用 `net/http` 调用原生接口。
+- 只用 `NewChatCompletionService` 等单项服务，不用 `openai.NewClient`：后者会读取 `OPENAI_*` 环境变量，可能把别的 Key 发给阿里云。SDK 自带的重试必须关闭。
+- 编译进 Agent 的模块新增 5 个：SDK 本身与 tidwall 的 gjson、sjson、match、pretty。SDK 的 Azure 与 AWS Bedrock 适配在独立子包中，没有引入，也不会链接；它们的模块仍会出现在依赖图里，并影响 AWS SDK 等模块选定的版本。
+- Gateway、Registry 与控制面的二进制不链接它。
+
 ### Agent 本地 YAML 配置例外
 
 `service/aiServeWeaveAgent/agentconfig/` 使用 `github.com/spf13/viper` 读写本地 YAML，并直接使用 `github.com/go-viper/mapstructure/v2` 配置 YAML 标签和模型列表解码钩子。

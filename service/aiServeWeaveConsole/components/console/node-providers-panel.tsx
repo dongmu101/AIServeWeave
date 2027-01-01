@@ -24,6 +24,7 @@ import {
   LOCAL_CLI_KINDS,
   LOCAL_SERVER_KINDS,
   MAX_NODE_PROVIDERS,
+  QWEN_REGIONS,
   REMOTE_ID_PREFIX,
   checkProviderDraft,
   isRemoteId,
@@ -32,6 +33,7 @@ import {
   deleteNodeProviderRequest,
   nodeProvidersRequest,
   putNodeProviderRequest,
+  qwenRegion,
   type KindClass,
   type NodeProvider,
   type NodeProviders,
@@ -40,6 +42,7 @@ import {
   type ProviderOutcome,
   type ProviderProblem,
   type ProviderState,
+  type QwenRegion,
 } from "@/lib/console/node-providers";
 import type { Locale } from "@/lib/i18n/locale";
 import type { MessageKey } from "@/lib/i18n/messages";
@@ -103,6 +106,16 @@ const KIND_GROUPS: { label: MessageKey; kinds: readonly string[] }[] = [
   { label: CLASS_LABEL.hosted, kinds: HOSTED_KINDS },
 ];
 
+const SELECT_CLASS = "h-8 w-full min-w-0 rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50";
+
+const QWEN_REGION_LABEL: Record<QwenRegion, MessageKey> = {
+  beijing: "tenant.providerQwenBeijing",
+  singapore: "tenant.providerQwenSingapore",
+  us: "tenant.providerQwenUs",
+  hongkong: "tenant.providerQwenHongKong",
+  workspace: "tenant.providerQwenWorkspace",
+};
+
 const APIMART_BASE_URL = "https://api.apimart.ai";
 const APIMART_MODEL = "gemini-nano-banana-3";
 /** MODEL_PREVIEW caps the model chips a card shows. / MODEL_PREVIEW 限制卡片上显示的模型标签数。 */
@@ -121,11 +134,12 @@ function suggestId(kind: string, taken: readonly string[]): string {
   for (let n = 2; ; n++) if (!taken.includes(`${base}-${n}`)) return `${base}-${n}`;
 }
 
-/** kindPatch is what switching to kind resets: the key always, the APIMart presets in and out. / kindPatch 是切换到某个种类时要重置的字段：Key 总会清空，APIMart 的预设随之填入或清除。 */
+/** kindPatch is what switching to kind resets: the key always, a Model Studio region on leaving qwen, the APIMart presets in and out. / kindPatch 是切换到某个种类时要重置的字段：Key 总会清空，离开 qwen 时清除百炼地域，APIMart 的预设随之填入或清除。 */
 function kindPatch(draft: ProviderDraft, kind: string): Partial<ProviderDraft> {
   const apimart = kind === "apimart";
   return {
     kind, apiKey: "",
+    ...(draft.kind === "qwen" && kind !== "qwen" ? { baseUrl: "" } : {}),
     ...(apimart || draft.kind === "apimart" ? { baseUrl: apimart ? APIMART_BASE_URL : "", models: apimart ? APIMART_MODEL : "" } : {}),
   };
 }
@@ -358,6 +372,7 @@ function ProviderForm({ surface, nodeId, editing, pending, error, onChange, onKi
   const problem = typeof error === "string" && error in PROBLEM_FIELD ? error as ProviderProblem : null;
   const bad = problem ? PROBLEM_FIELD[problem] : null;
   const apimart = draft.kind === "apimart";
+  const region = qwenRegion(draft.baseUrl);
 
   /** hint renders a field's hint, or its problem when the draft was refused there. / hint 渲染字段提示；草稿在该字段被拒时改为渲染问题。 */
   function hint(name: ProblemField, text: MessageKey | null) {
@@ -375,7 +390,7 @@ function ProviderForm({ surface, nodeId, editing, pending, error, onChange, onKi
     <div className="grid gap-4 sm:grid-cols-2">
       <label className="grid content-start gap-1.5 text-sm" htmlFor={field("kind")}>
         <span className="font-medium"><Message id="tenant.providerKind" /></span>
-        <select id={field("kind")} {...described("kind")} className="h-8 w-full min-w-0 rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
+        <select id={field("kind")} {...described("kind")} className={SELECT_CLASS}
           value={draft.kind} disabled={pending} onChange={(e) => onKind(e.target.value)}>
           {KIND_GROUPS.map((group) => <optgroup key={group.label} label={t(group.label)}>
             {group.kinds.filter((kind) => kind !== "apimart" || surface === "operator").map((kind) => <option key={kind} value={kind}>{kind === "apimart" ? "APIMart · Gemini Nano Banana 3" : kind}</option>)}
@@ -400,6 +415,16 @@ function ProviderForm({ surface, nodeId, editing, pending, error, onChange, onKi
       {hint("dir", "tenant.providerAccountDirHint")}
     </label> : null}
 
+    {draft.kind === "qwen" ? <label className="grid gap-1.5 text-sm" htmlFor={field("region")}>
+      <span className="font-medium"><Message id="tenant.providerQwenRegion" /></span>
+      <select id={field("region")} className={SELECT_CLASS} value={region} disabled={pending} aria-describedby={region === "workspace" ? `${field("region")}-hint` : undefined}
+        onChange={(e) => { if (e.target.value in QWEN_REGIONS) onChange({ baseUrl: QWEN_REGIONS[e.target.value as QwenRegion] }); }}>
+        {(Object.keys(QWEN_REGIONS) as QwenRegion[]).map((name) => <option key={name} value={name}>{t(QWEN_REGION_LABEL[name])}</option>)}
+        {region === "custom" ? <option value="custom">{t("tenant.providerQwenCustom")}</option> : null}
+      </select>
+      {region === "workspace" ? <span id={`${field("region")}-hint`} className="text-xs text-muted-foreground"><Message id="tenant.providerQwenWorkspaceHint" values={{ id: "{WorkspaceId}" }} /></span> : null}
+    </label> : null}
+
     {cls !== "cli" ? <label className="grid gap-1.5 text-sm" htmlFor={field("base")}>
       <span className="font-medium"><Message id="tenant.providerBaseUrl" /></span>
       <Input id={field("base")} {...described("base")} className="font-mono" type="url" inputMode="url" spellCheck={false} readOnly={apimart} value={draft.baseUrl}
@@ -413,6 +438,8 @@ function ProviderForm({ surface, nodeId, editing, pending, error, onChange, onKi
         placeholder={saved?.hasKey ? t("tenant.providerApiKeyKeep") : ""} onChange={(e) => onChange({ apiKey: e.target.value })} />
       {hint("key", "tenant.providerApiKeyHint")}
     </label> : null}
+
+    {draft.kind === "qwen" ? <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground"><Message id="tenant.providerQwenHint" /></p> : null}
 
     {cls === "hosted" ? <label className="grid gap-1.5 text-sm" htmlFor={field("models")}>
       <span className="font-medium"><Message id="tenant.providerModels" /></span>

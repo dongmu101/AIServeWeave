@@ -7,7 +7,7 @@ import { Message } from "@/components/i18n/message";
 import { useI18n } from "@/components/i18n/provider";
 import { Pager } from "@/components/console/pager";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/states";
-import { meterLabel, priceSourceLabel, pricingNoteKey } from "@/components/console/usage-labels";
+import { meterLabel, meterPrice, priceSourceLabel, pricingNoteKey } from "@/components/console/usage-labels";
 import { usePagedResource } from "@/components/console/use-paged-resource";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -182,7 +182,7 @@ function RecordDetail({ record: r }: { record: UsageRecord }) {
               <TableCell className="text-right tabular-nums">{line.quantity.toLocaleString(locale)}</TableCell>
               {priced ? <>
                 <TableCell className="text-right tabular-nums">{line.billed.toLocaleString(locale)}</TableCell>
-                <TableCell className="text-right font-mono">{line.priceMicroPerM !== null ? formatCredits(line.priceMicroPerM, locale) : "—"}</TableCell>
+                <TableCell className="text-right font-mono">{line.priceMicroPerM !== null ? meterPrice(line.meter, line.priceMicroPerM, t, locale) : "—"}</TableCell>
                 <TableCell className="text-right font-mono">{line.costMicro !== null ? formatCredits(line.costMicro, locale) : "—"}</TableCell>
               </> : null}
             </TableRow>

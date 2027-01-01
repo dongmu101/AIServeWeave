@@ -85,23 +85,25 @@ func (h *handlers) recordUsageOn(ctx context.Context, candidate scheduler.Candid
 
 // ledgerUsage enqueues usage into the durable usage ledger, when one is
 // configured and there is something to record. Two conditions skip the
-// enqueue rather than writing a record: an all-zero usage (some backends
-// omit it on intermediate chunks; there is nothing to bill) and a request
+// enqueue rather than writing a record: a usage with neither tokens nor a
+// counted meter such as images or video seconds (some backends omit it on
+// intermediate chunks; there is nothing to bill) and a request
 // with no resolved tenant identity (an unauthenticated deployment has no
 // tenant to ledger against — the same no-op rateLimit already applies).
 // nodeID reaches the record so the control plane can leave a tenant's own
 // node, or a platform node an operator made free, unbilled.
 //
 // ledgerUsage 在配置了账本、且确有内容可记时，把用量入队进持久化用量账本。
-// 两种情形会跳过入队而不是写入一条记录：全零用量（部分后端在中间 chunk 上
-// 不上报用量；此时无可计费之物）与没有解析出租户身份的请求（未启用鉴权的
+// 两种情形会跳过入队而不是写入一条记录：既没有 token、也没有图像张数或视频秒数等
+// 数量计量项的用量（部分后端在中间 chunk 上不上报用量；此时无可计费之物），与没有
+// 解析出租户身份的请求（未启用鉴权的
 // 部署没有可记账的租户——与 rateLimit 已经采用的同一种空操作）。
 // nodeID 写入记录，使控制面不对商户自有节点或运维设为免费的平台节点计费。
 func (h *handlers) ledgerUsage(ctx context.Context, candidate scheduler.Candidate, usage runtime.Usage, endpoint, model string) {
 	if h.usageLedger == nil {
 		return
 	}
-	if usage.PromptTokens == 0 && usage.CompletionTokens == 0 && usage.TotalTokens == 0 {
+	if usage.PromptTokens == 0 && usage.CompletionTokens == 0 && usage.TotalTokens == 0 && !countsUnits(usage) {
 		return
 	}
 	identity, ok := IdentityFrom(ctx)
@@ -132,6 +134,30 @@ func (h *handlers) ledgerUsage(ctx context.Context, candidate scheduler.Candidat
 	if !accepted {
 		h.metrics.UsageLedgerDropped()
 	}
+}
+
+// countsUnits reports whether usage counts something other than tokens.
+// countsUnits 报告 usage 是否计量了 token 之外的数量。
+func countsUnits(usage runtime.Usage) bool {
+	for meter, n := range usage.Details {
+		if n > 0 && !pricing.IsTokenMeter(meter) {
+			return true
+		}
+	}
+	return false
+}
+
+// ledgerImage records what a provider billed for one image request, when it
+// bills by the image. Other image backends report tokens or nothing, and are
+// not charged for.
+//
+// ledgerImage 在供应商按张计费时，记录它为一次图像请求计费的数量。其他图像后端上报 token
+// 或不上报，不收费。
+func (h *handlers) ledgerImage(ctx context.Context, candidate scheduler.Candidate, usage *runtime.Usage, model string) {
+	if usage == nil || usage.Details[pricing.MeterImage] <= 0 {
+		return
+	}
+	h.ledgerUsage(ctx, candidate, runtime.Usage{Details: map[string]int64{pricing.MeterImage: usage.Details[pricing.MeterImage]}}, UsageEndpointImageGeneration, model)
 }
 
 // usageDetails returns the details and attributes a ledger record carries:

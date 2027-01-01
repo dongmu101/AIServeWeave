@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"AIServeWeave/common/nodeaccess"
+	"AIServeWeave/common/runtime"
 )
 
 // ErrNodeNotAllowed is returned when a dispatch names a node the caller's
@@ -63,4 +64,29 @@ func nodeAllowed(ctx context.Context, nodeID string) bool {
 		return owned && owner != "" && owner == access.tenantID
 	}
 	return nodeaccess.CanConsider(access.tenantID, access.policy, nodeID)
+}
+
+// callerOwns reports whether nodeID is ctx's tenant's own node.
+//
+// callerOwns 报告 nodeID 是否为 ctx 上租户的自有节点。
+func callerOwns(ctx context.Context, nodeID string) bool {
+	access, ok := ctx.Value(nodeAccessKey{}).(nodeAccess)
+	if !ok || access.tenantID == "" {
+		return false
+	}
+	owner, owned := nodeaccess.OwnerOf(nodeID)
+	return owned && owner == access.tenantID
+}
+
+// ownAccount reports whether a runtime is ctx's tenant's own account with a
+// provider the platform also resells. The tenant pays that provider itself,
+// so while the account serves a model, the platform's nodes must not: a
+// request they took would be charged to the tenant a second way. Only Alibaba
+// Model Studio (KindQwen) has both kinds of node today.
+//
+// ownAccount 报告一个 runtime 是否为 ctx 上租户在平台同时转售的供应商处的自有账号。租户
+// 自己向该供应商付费，因此该账号能服务某模型时，平台节点就不应服务它：被平台节点接走的
+// 请求会让租户以另一种方式付费。目前只有阿里云百炼（KindQwen）同时存在这两类节点。
+func ownAccount(ctx context.Context, nodeID string, kind runtime.Kind) bool {
+	return kind == runtime.KindQwen && callerOwns(ctx, nodeID)
 }

@@ -455,3 +455,22 @@ test("a size on an image model is a hint, and reference images need a model that
   assert.deepEqual(catalogWarnings(byDefault, takes).filter((w) => w.node === "image_generation_1"), unsupported);
   assert.deepEqual(catalogWarnings(refs, { imageModels: null, templates: null, videoModels: null }), []);
 });
+
+test("a video node's setting outside what its model takes is flagged", () => {
+  const limits = { resolutions: ["720p", "1080p"], ratios: ["16:9"], minDuration: 2, maxDuration: 15, defaultDuration: 5, lastFrame: false, maxReferences: 0, maxReferenceVideoDuration: 0, maxAudios: 0 };
+  const videoModels: FlowCatalog["videoModels"] = { available: true, source: "", freeForm: false, models: [
+    { id: "t2v", name: "t2v", source: "platform", unit: "second", profile: { ...limits, firstFrame: "" } },
+    { id: "i2v", name: "i2v", source: "platform", unit: "second", profile: { ...limits, firstFrame: "required" } },
+    { id: "ark", name: "ark", source: "platform", unit: "token" },
+  ] };
+  const warn = (config: Record<string, unknown>) => {
+    const added = addNode({ ...newDefinition(), edges: [] }, "video_generation", { x: 0, y: 0 });
+    const def = { ...added.def, nodes: added.def.nodes.map((n) => (n.type === "video_generation" ? { ...n, config: { prompt: "rain", ...config } } : n)) };
+    return catalogWarnings(def, catalog({ videoModels })).map((w) => [w.field, w.code]);
+  };
+  assert.deepEqual(warn({ model: "t2v", resolution: "720p", duration: 5 }), []);
+  assert.deepEqual(warn({ model: "t2v", duration: 30 }), [["config.duration", "invalid_input"]]);
+  assert.deepEqual(warn({ model: "i2v" }), [["config.first_frame", "required"]]);
+  assert.deepEqual(warn({ model: "i2v", first_frame: "{{inputs.photo}}" }), []);
+  assert.deepEqual(warn({ model: "ark", resolution: "4k", duration: 30 }), []);
+});

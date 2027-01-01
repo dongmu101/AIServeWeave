@@ -175,6 +175,10 @@ export const KNOWN_METERS = [
   "input.cache_write.12h",
   "output",
   "output.reasoning",
+  "image",
+  "video_second",
+  "video_second.720p",
+  "video_second.1080p",
 ] as const;
 export type KnownMeter = (typeof KNOWN_METERS)[number];
 

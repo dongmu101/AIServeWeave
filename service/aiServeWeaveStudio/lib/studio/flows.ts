@@ -486,6 +486,10 @@ export function parseIssues(value: unknown): FlowIssue[] {
   return out;
 }
 
+/** VIDEO_UNAVAILABLE_TEXT says no video model can run.
+ * VIDEO_UNAVAILABLE_TEXT 说明没有可以运行的视频模型。 */
+export const VIDEO_UNAVAILABLE_TEXT = "还没有可用的视频模型：请租户管理员在控制台填写火山方舟 Key 或在自有节点接入阿里云百炼，或联系平台运维。";
+
 const ISSUE_TEXT: Record<string, string> = {
   too_large: "编排太大，请删减内容。",
   invalid_json: "编排数据格式不正确。",
@@ -520,7 +524,7 @@ const ISSUE_TEXT: Record<string, string> = {
   image_reference_required: "这里只能选一张图片：图片输入，或上游节点生成的图片、尾帧。",
   image_reference_unsupported: "这个图像模型不支持参考图，请换一个模型或去掉参考图。",
   image_reference_too_large: "参考图太大或格式不支持：最多 16 张 PNG/JPEG/WebP/GIF，合计不超过 24 MiB。",
-  video_generation_unavailable: "还没有可用的火山方舟 Key：请租户管理员在控制台配置，或联系运维配置平台 Key。",
+  video_generation_unavailable: VIDEO_UNAVAILABLE_TEXT,
   // Debug runs (POST …/runs with partial). / 调试运行（带 partial 的 POST …/runs）。
   missing_value: "调试需要这个取值：先运行一次上游，或手工填写。",
   value_truncated: "上次运行保存的这个取值被截断过，不能沿用：请重跑上游节点，或手工填写。",
@@ -552,6 +556,8 @@ const FIELD_TEXT: Record<string, string> = {
   "config.resolution": "分辨率",
   "config.ratio": "画面比例",
   "config.duration": "时长",
+  "config.generate_audio": "生成音频",
+  "config.output_format": "输出格式",
   config: "配置",
   edges: "连线",
   label: "显示名称",
@@ -563,7 +569,12 @@ const FIELD_TEXT: Record<string, string> = {
 /** issueText is the Chinese wording of an issue, naming the field it is about.
  * issueText 是一个问题的中文表述，并指明所涉及的字段。 */
 export function issueText(issue: FlowIssue): string {
-  const message = ISSUE_TEXT[issue.code] ?? "这里有问题，请检查。";
+  // Outside a template's inputs, this is a setting the chosen video model
+  // does not take.
+  // 不在模板输入上时，它表示所选视频模型不接受的设置。
+  const message = issue.code === "invalid_input" && issue.field.startsWith("config.") && !issue.field.startsWith("config.inputs")
+    ? "所选视频模型不接受这个设置，请按模型支持的范围调整。"
+    : ISSUE_TEXT[issue.code] ?? "这里有问题，请检查。";
   const field = FIELD_TEXT[issue.field] ?? fieldPath(issue.field);
   return field ? `${field}：${message}` : message;
 }
@@ -618,7 +629,7 @@ const RUN_ERROR_TEXT: Record<string, string> = {
   image_generation_unavailable: "部署没有默认的图像生成，请在图像生成节点里选择一个图像模型。",
   template_unavailable: "工作流模板当前不可用（未发布或对你不可见）。",
   size_unsupported: "指定图像模型时不能设置尺寸，请清空尺寸后重试。",
-  invalid_input: "填入的值不符合模板输入的要求：类型或范围不对、文本输入绑了文件、文件输入绑了文本、必填的文件没有选，或模板没有这个输入。",
+  invalid_input: "填入的值不符合模板输入的要求：类型或范围不对、文本输入绑了文件、文件输入绑了文本、必填的文件没有选，或模板没有这个输入。视频节点则是所选模型不接受某项设置。",
   // Older runs may still carry this code; the Gateway no longer produces it.
   // 历史运行里可能还有这个码；Gateway 已不再产生。
   unsupported_input: "模板需要文件输入，编排暂时无法提供。",
@@ -630,7 +641,7 @@ const RUN_ERROR_TEXT: Record<string, string> = {
   job_cancelled: "生成任务被取消了。",
   artifact_storage_unavailable: "产物存储暂不可用，请稍后重试。",
   no_video_produced: "没有生成视频。",
-  video_generation_unavailable: "没有可用的火山方舟 Key，或 Key 不能使用这个模型。",
+  video_generation_unavailable: "没有可用的视频供应商 Key，或 Key 不能使用这个模型。",
   video_generation_failed: "视频生成失败。",
   content_rejected: "提示词、图片或生成的视频没有通过内容审核。",
   video_task_expired: "视频任务过期了，或生成的视频已无法下载。",

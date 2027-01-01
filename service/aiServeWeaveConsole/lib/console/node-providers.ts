@@ -196,6 +196,30 @@ export interface ProviderDraft {
   accountDir: string;
 }
 
+/** QWEN_REGIONS are the Alibaba Cloud Model Studio endpoints the form offers
+ * for kind qwen. Beijing is the adapter's default, kept as an empty base URL.
+ * The last one is a workspace's own domain, whose ID the user fills in.
+ *
+ * QWEN_REGIONS 是 qwen 种类在表单中提供的阿里云百炼地址。北京是适配器的默认值，保存为空
+ * base URL。最后一项是业务空间的专属域名，其 ID 由用户填写。 */
+export const QWEN_REGIONS = {
+  beijing: "",
+  singapore: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+  us: "https://dashscope-us.aliyuncs.com/compatible-mode/v1",
+  hongkong: "https://cn-hongkong.dashscope.aliyuncs.com/compatible-mode/v1",
+  workspace: "https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+} as const;
+export type QwenRegion = keyof typeof QWEN_REGIONS;
+
+/** qwenRegion names the region a base URL belongs to, or "custom".
+ * qwenRegion 给出 base URL 所属的地域；无法识别时为 "custom"。 */
+export function qwenRegion(baseUrl: string): QwenRegion | "custom" {
+  const url = baseUrl.trim().replace(/\/+$/, "");
+  if (url === "https://dashscope.aliyuncs.com/compatible-mode/v1") return "beijing";
+  for (const region of Object.keys(QWEN_REGIONS) as QwenRegion[]) if (QWEN_REGIONS[region] === url) return region;
+  return /^https:\/\/[^/]+\.maas\.aliyuncs\.com\//.test(url) ? "workspace" : "custom";
+}
+
 /** ProviderProblem names why a draft cannot be sent. / ProviderProblem 说明草稿为何不能发送。 */
 export type ProviderProblem = "id" | "kind" | "base_url" | "key" | "key_required" | "models" | "account_dir";
 
@@ -276,7 +300,7 @@ export function checkProviderDraft(draft: ProviderDraft, saved: NodeProvider | n
   } else {
     let url: URL;
     try { url = new URL(base); } catch { return "base_url"; }
-    if (url.protocol !== "https:" || url.hostname === "" || url.username !== "" || url.password !== "" || utf8.encode(base).length > MAX_URL_BYTES || privateHost(url.hostname)) return "base_url";
+    if (url.protocol !== "https:" || url.hostname === "" || url.username !== "" || url.password !== "" || utf8.encode(base).length > MAX_URL_BYTES || privateHost(url.hostname) || /[{}]/.test(base)) return "base_url";
   }
   const key = draft.apiKey;
   if (key === "") {

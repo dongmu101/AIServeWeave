@@ -507,7 +507,10 @@ func (s *Service) StudioModelPrices(ctx context.Context, owner store.StudioOwner
 	if len(models) == 0 || !s.billingEnabled() {
 		return []EffectivePrice{}, nil
 	}
-	all, err := s.TenantPrices(ctx, Actor{TenantID: owner.TenantID, UserID: owner.UserID}, nil)
+	// Models a node serves under their own names have no route, so they are
+	// named here; the tenant's model policy still applies to them.
+	// 节点以自身名称提供的模型没有路由，因此在此指名；租户的模型策略对它们仍然有效。
+	all, err := s.tenantPrices(ctx, Actor{TenantID: owner.TenantID, UserID: owner.UserID}, models, true)
 	if err != nil {
 		return nil, err
 	}

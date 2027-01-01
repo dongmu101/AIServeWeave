@@ -42,10 +42,3 @@ func geminiNonChat(id string) bool {
 		[]string{"computer-use", "deep-research", "embedding", "-image", "gemini-omni", "image-generation", "-live", "live-",
 			"native-audio", "robotics", "-tts"})
 }
-
-func qwenNonChat(id string) bool {
-	return matches(id,
-		[]string{"ccai-", "cosyvoice", "flux-", "fun-asr", "paraformer", "qwen-image", "qwen-mt-", "qwen-tts", "qwen3-tts", "sambert",
-			"sensevoice", "speech-", "stable-diffusion", "tongyi-tingwu", "wan", "wanx", "z-image"},
-		[]string{"-asr", "-captioner", "embedding", "livetranslate", "moderation", "-ocr", "realtime", "rerank", "-s2s"})
-}

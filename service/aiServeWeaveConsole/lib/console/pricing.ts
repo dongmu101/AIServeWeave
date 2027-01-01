@@ -14,7 +14,8 @@
 import { boolean, count, integer, list, MAX_PRICE_MICRO_PER_MTOK, page, parseScaled, formatScaled, record, required, text, timestamp } from "./billing.ts";
 import type { Page } from "./contract.ts";
 import { ApiError } from "./errors.ts";
-import type { ModelPriceItem } from "./model-prices.ts";
+import type { ModelCatalog } from "./fleet.ts";
+import { isUnitMeter, type ModelPriceItem } from "./model-prices.ts";
 
 /** RATE_ONE is a 1x rate in parts per million.
  *
@@ -26,17 +27,31 @@ export const RATE_ONE = 1_000_000;
  * MAX_RATE 镜像 pricing.MaxRate：100 倍。 */
 export const MAX_RATE = 100 * RATE_ONE;
 
+/** TOKEN_METERS are the token meters the price forms edit, typed in credits
+ * per million tokens.
+ *
+ * TOKEN_METERS 是价格表单编辑的 token 计量项，以「点 / 百万 token」输入。 */
+export const TOKEN_METERS = ["input", "output", "input.cache_read", "input.cache_write", "input.cache_write.1h"] as const;
+
+/** UNIT_METERS are the image and video meters the price forms edit, typed in
+ * credits per image or per second.
+ *
+ * UNIT_METERS 是价格表单编辑的图像与视频计量项，以每张或每秒的点数输入。 */
+export const UNIT_METERS = ["image", "video_second.720p", "video_second.1080p"] as const;
+
 /** EDITED_METERS are the meters the price forms edit, in display order; any
  * other meter in a list is kept as it is.
  *
  * EDITED_METERS 是价格表单编辑的计量项（按显示顺序）；单价表中的其他计量项原样保留。 */
-export const EDITED_METERS = ["input", "output", "input.cache_read", "input.cache_write", "input.cache_write.1h"] as const;
+export const EDITED_METERS = [...TOKEN_METERS, ...UNIT_METERS] as const;
 export type EditedMeter = (typeof EDITED_METERS)[number];
 
 /** REQUIRED_METERS must be priced in an override, default or fixed price:
- * without them a request's root meters would be free.
+ * without them a request's root meters would be free. A list that prices only
+ * images or seconds of video is exempt: such a model reports no tokens.
  *
- * REQUIRED_METERS 必须出现在覆盖价、默认价与固定售价中：缺少它们，请求的根计量项会免费。 */
+ * REQUIRED_METERS 必须出现在覆盖价、默认价与固定售价中：缺少它们，请求的根计量项会免费。
+ * 只为图像或视频秒数定价的单价表除外：这类模型不上报 token。 */
 export const REQUIRED_METERS: readonly EditedMeter[] = ["input", "output"];
 
 /** PriceItem mirrors pricing.PriceItem.
@@ -489,13 +504,25 @@ export function parseRateInput(raw: string): number | null {
   return value === null || value > MAX_RATE ? null : value;
 }
 
-/** parsePriceInput reads a unit price typed in credits per million tokens and
- * returns micro-credits per million, or null.
+/** priceDigits is how many decimal places a meter's typed price is scaled by
+ * to become micro-credits per million units: 6 from credits per million
+ * tokens, 12 from credits per image or second.
  *
- * parsePriceInput 读取以「点 / 百万 token」输入的单价，返回「micro 点 / 百万」，无效时
- * 返回 null。 */
-export function parsePriceInput(raw: string): number | null {
-  const value = parseScaled(raw, 6);
+ * priceDigits 是某计量项的输入单价换算为「micro 点 / 百万单位」时放大的小数位数：由
+ * 「点 / 百万 token」换算为 6 位，由每张或每秒的点数换算为 12 位。 */
+function priceDigits(meter: string): number {
+  return isUnitMeter(meter) ? 12 : 6;
+}
+
+/** parsePriceInput reads a price typed in credits per million tokens, or per
+ * image or second for a unit meter, and returns micro-credits per million
+ * units, or null. The control plane's ceiling allows at most one credit per
+ * image or second.
+ *
+ * parsePriceInput 读取以「点 / 百万 token」（按张或按秒的计量项则为每张或每秒）输入的
+ * 单价，返回「micro 点 / 百万单位」，无效时返回 null。控制面的上限使每张或每秒最多 1 点。 */
+export function parsePriceInput(raw: string, meter: string): number | null {
+  const value = parseScaled(raw, priceDigits(meter));
   return value === null || value > MAX_PRICE_MICRO_PER_MTOK ? null : value;
 }
 
@@ -528,7 +555,10 @@ export type PriceDraft = Record<EditedMeter, string>;
  *
  * emptyPriceDraft 是没有任何单价的表单。 */
 export function emptyPriceDraft(): PriceDraft {
-  return { input: "", output: "", "input.cache_read": "", "input.cache_write": "", "input.cache_write.1h": "" };
+  return {
+    input: "", output: "", "input.cache_read": "", "input.cache_write": "", "input.cache_write.1h": "",
+    image: "", "video_second.720p": "", "video_second.1080p": "",
+  };
 }
 
 /** priceDraft fills a form from a list's base-tier, default-variant prices.
@@ -538,7 +568,7 @@ export function priceDraft(items: readonly PriceItem[]): PriceDraft {
   const draft = emptyPriceDraft();
   for (const item of items) {
     if (isBaseItem(item) && (EDITED_METERS as readonly string[]).includes(item.meter)) {
-      draft[item.meter as EditedMeter] = formatScaled(item.priceMicroPerM, 6);
+      draft[item.meter as EditedMeter] = formatScaled(item.priceMicroPerM, priceDigits(item.meter));
     }
   }
   return draft;
@@ -559,13 +589,16 @@ export type PriceListProblem = { kind: "invalid" | "missing"; meter: EditedMeter
 export function priceListFromDraft(draft: PriceDraft, kept: readonly PriceItem[] = []):
   { prices: PriceItem[]; problem: null } | { prices: null; problem: PriceListProblem } {
   const prices: PriceItem[] = kept.filter((item) => !(isBaseItem(item) && (EDITED_METERS as readonly string[]).includes(item.meter)));
+  const filled = (meter: EditedMeter) => draft[meter].trim() !== "";
+  const unitOnly = !TOKEN_METERS.some(filled) && !prices.some((item) => !isUnitMeter(item.meter))
+    && (UNIT_METERS.some(filled) || prices.length > 0);
   for (const meter of EDITED_METERS) {
     const raw = draft[meter].trim();
     if (raw === "") {
-      if (REQUIRED_METERS.includes(meter)) return { prices: null, problem: { kind: "missing", meter } };
+      if (!unitOnly && REQUIRED_METERS.includes(meter)) return { prices: null, problem: { kind: "missing", meter } };
       continue;
     }
-    const value = parsePriceInput(raw);
+    const value = parsePriceInput(raw, meter);
     if (value === null) return { prices: null, problem: { kind: "invalid", meter } };
     prices.push({ meter, variant: "", aboveInputTokens: 0, priceMicroPerM: value });
   }
@@ -729,6 +762,29 @@ export function planRequest(draft: PlanDraft): { body: PlanRequestBody; problem:
     models.push({ model, prices: priceItemsBody(built.prices) });
   }
   return { body: { name, default_rate_ppm: defaultRate, models }, problem: null };
+}
+
+/** unpricedMediaModels names the image and video models platform nodes serve
+ * that have no price per image or second, sorted. Nothing else shows them:
+ * they have no route, so the unpriced aliases leave them out. Only Alibaba
+ * Cloud Model Studio's media are metered; a tenant's own nodes are never
+ * charged.
+ *
+ * unpricedMediaModels 列出平台节点提供、但没有每张或每秒单价的图像与视频模型，已排序。
+ * 它们没有路由，不在未定价别名之列，因此别处看不到。只有阿里云百炼的图像与视频计量；
+ * 租户自有节点从不扣费。 */
+export function unpricedMediaModels(catalog: Pick<ModelCatalog, "models">, view: Pick<EffectivePrices, "items">, defaultPrices: readonly PriceItem[]): string[] {
+  const resolved = new Map(view.items.map((item) => [item.model, item.items]));
+  const out: string[] = [];
+  for (const { id, deployments } of catalog.models) {
+    const platform = deployments.filter((item) => item.backend === "qwen" && !item.nodeId.startsWith("tnode."));
+    const offers = (...names: string[]) => platform.some((item) => names.some((name) => item.capabilities[name] === "supported"));
+    const meters = new Set((resolved.get(id) ?? defaultPrices).filter(isBaseItem).map((item) => item.meter));
+    const image = !offers("image_generation", "image_edit") || meters.has("image");
+    const video = !offers("video_generation") || meters.has("video_second") || UNIT_METERS.every((meter) => meter === "image" || meters.has(meter));
+    if (!image || !video) out.push(id);
+  }
+  return out.sort();
 }
 
 /** isConflict reports whether a write failed because the configuration

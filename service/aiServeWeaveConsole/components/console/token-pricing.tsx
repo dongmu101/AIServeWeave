@@ -11,6 +11,7 @@ import { OperatorModelPicker, useOperatorModelNames } from "@/components/console
 import { EmptyState, ErrorState, FormError, LoadingState } from "@/components/console/states";
 import { SubmitButton } from "@/components/console/submit-button";
 import { Pager } from "@/components/console/pager";
+import { meterPrice } from "@/components/console/usage-labels";
 import { useConsoleRequest } from "@/components/console/use-console-request";
 import { usePagedResource } from "@/components/console/use-paged-resource";
 import { useResource } from "@/components/console/use-resource";
@@ -29,11 +30,10 @@ import { formatCredits } from "@/lib/console/billing";
 import { CATALOG_HISTORY_ACTIONS, parseCatalogHistoryDetail, type CatalogHistoryAction } from "@/lib/console/catalog-history";
 import { parseAuditEntries, parsePlatformOperators, type AuditEntry } from "@/lib/console/contract";
 import { formatDateTime } from "@/lib/console/format";
-import { baseTierPrices } from "@/lib/console/model-prices";
+import { baseTierPrices, isUnitMeter } from "@/lib/console/model-prices";
 import {
   CATALOG_APPROVE_ALL_PATH,
   catalogItems,
-  EDITED_METERS,
   emptyPlanDraft,
   emptyPlanTerm,
   emptyPriceDraft,
@@ -59,6 +59,9 @@ import {
   priceItemsBody,
   priceListFromDraft,
   RATE_ONE,
+  TOKEN_METERS,
+  UNIT_METERS,
+  unpricedMediaModels,
   type CatalogPage,
   type CatalogPending,
   type EditedMeter,
@@ -84,6 +87,9 @@ const METER_LABELS: Record<EditedMeter, MessageKey> = {
   "input.cache_read": "operator.meterCacheRead",
   "input.cache_write": "operator.meterCacheWrite",
   "input.cache_write.1h": "operator.meterCacheWrite1h",
+  image: "operator.meterImage",
+  "video_second.720p": "operator.meterVideoSecond720p",
+  "video_second.1080p": "operator.meterVideoSecond1080p",
 };
 
 const SOURCE_LABELS: Record<PriceSource, MessageKey> = {
@@ -107,6 +113,7 @@ const CATALOG_PENDING_LIMIT = 200;
 const REFERENCE_CHOICES = 50;
 
 function meterLabel(meter: string, t: Translator): string {
+  if (meter === "video_second") return t("operator.meterVideoSecond");
   return meter in METER_LABELS ? t(METER_LABELS[meter as EditedMeter]) : meter;
 }
 
@@ -116,7 +123,8 @@ function tierLabel(tier: number, t: Translator, locale: string): string {
 
 function priceListProblem(problem: PriceListProblem, t: Translator): React.ReactNode {
   const meter = meterLabel(problem.meter, t);
-  return problem.kind === "missing" ? t("operator.pricingProblemMissing", { meter }) : t("operator.pricingProblemInvalid", { meter });
+  if (problem.kind === "missing") return t("operator.pricingProblemMissing", { meter });
+  return t(isUnitMeter(problem.meter) ? "operator.pricingProblemUnitInvalid" : "operator.pricingProblemInvalid", { meter });
 }
 
 /** writeFailure renders a failed pricing write: a 409 means the
@@ -183,6 +191,7 @@ export function PricingSection() {
   const prices = useResource<EffectivePrices>({ method: "GET", surface: "operator", path: "/operator/v1/billing/effective-prices", parse: parseEffectivePrices });
   const [editing, setEditing] = React.useState<{ alias: string | null; nonce: number } | null>(null);
   const [editingDefault, setEditingDefault] = React.useState(false);
+  const { catalog } = useOperatorModelNames();
 
   const reload = React.useCallback(() => {
     config.reload();
@@ -206,7 +215,7 @@ export function PricingSection() {
   }));
 
   return <div className="grid min-w-0 grid-cols-1 gap-4">
-    <UnpricedBanner prices={view} />
+    <UnpricedBanner prices={view} media={catalog ? unpricedMediaModels(catalog, view, cfg.defaultPrices) : []} />
     <CatalogStatus onSynced={reload} />
     <ModelPriceSection actions={
       <Button size="sm" onClick={() => setEditing({ alias: null, nonce: Date.now() })}><Message id="operator.pricingAddModel" /></Button>
@@ -291,22 +300,27 @@ function PriceSummary({ items, sale }: { items: readonly { meter: string; varian
     <TableBody>{rows.map((item) => <TableRow key={`${item.aboveInputTokens}/${item.meter}`}>
       <TableCell className="whitespace-nowrap text-xs">{tierLabel(item.aboveInputTokens, t, locale)}</TableCell>
       <TableCell className="text-xs">{meterLabel(item.meter, t)}</TableCell>
-      <TableCell className="text-right font-mono">{formatCredits(item.baseMicroPerM, locale)}</TableCell>
-      {sale ? <TableCell className="text-right font-mono">{formatCredits(item.saleMicroPerM, locale)}</TableCell> : null}
+      <TableCell className="text-right font-mono">{meterPrice(item.meter, item.baseMicroPerM, t, locale)}</TableCell>
+      {sale ? <TableCell className="text-right font-mono">{meterPrice(item.meter, item.saleMicroPerM, t, locale)}</TableCell> : null}
     </TableRow>)}</TableBody>
   </Table>;
 }
 
-/** UnpricedBanner warns that some aliases are being charged nothing.
+/** UnpricedBanner warns that some aliases, or image and video models on
+ * platform nodes, are being charged nothing.
  *
- * UnpricedBanner 警告有别名正在以 0 价计费。 */
-function UnpricedBanner({ prices }: { prices: EffectivePrices }) {
+ * UnpricedBanner 警告有别名，或平台节点上的图像、视频模型，正在以 0 价计费。 */
+function UnpricedBanner({ prices, media }: { prices: EffectivePrices; media: readonly string[] }) {
   const { t } = useI18n();
   const aliases = prices.unpricedAliases;
-  if (aliases.length === 0 && prices.unpricedRequests24h === 0) return null;
+  const priced = aliases.length === 0 && prices.unpricedRequests24h === 0;
+  if (priced && media.length === 0) return null;
   return <div role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
-    <p className="font-medium">{t("operator.pricingUnpriced", { count: aliases.length })}</p>
-    <p className="break-all text-muted-foreground">{t("operator.pricingUnpricedDescription", { aliases: aliases.length > 0 ? aliases.join(", ") : "—", requests: prices.unpricedRequests24h })}</p>
+    {priced ? null : <>
+      <p className="font-medium">{t("operator.pricingUnpriced", { count: aliases.length })}</p>
+      <p className="break-all text-muted-foreground">{t("operator.pricingUnpricedDescription", { aliases: aliases.length > 0 ? aliases.join(", ") : "—", requests: prices.unpricedRequests24h })}</p>
+    </>}
+    {media.length > 0 ? <p className="wrap-anywhere">{t("operator.pricingUnpricedMedia", { models: media.join(", ") })}</p> : null}
   </div>;
 }
 
@@ -352,16 +366,24 @@ function CatalogStatus({ onSynced }: { onSynced: () => void }) {
   </Card>;
 }
 
-/** PriceFields edits a price form, one field per edited meter.
+/** PriceFields edits a price form, one field per edited meter: the token
+ * prices, then the prices per image and per second of video.
  *
- * PriceFields 编辑价格表单，每个被编辑的计量项一个字段。 */
+ * PriceFields 编辑价格表单，每个被编辑的计量项一个字段：先是 token 单价，再是每张图像与
+ * 每秒视频的单价。 */
 function PriceFields({ id, draft, onChange, disabled }: { id: string; draft: PriceDraft; onChange: (next: PriceDraft) => void; disabled: boolean }) {
   const { t } = useI18n();
-  return <div className="grid gap-3 sm:grid-cols-2">
-    {EDITED_METERS.map((meter) => <div key={meter} className="grid gap-1">
-      <label htmlFor={`${id}-${meter}`} className="text-sm font-medium">{t("operator.pricingPriceField", { meter: meterLabel(meter, t) })}</label>
-      <Input id={`${id}-${meter}`} inputMode="decimal" value={draft[meter]} disabled={disabled} onChange={(e) => onChange({ ...draft, [meter]: e.target.value })} />
-    </div>)}
+  const field = (meter: EditedMeter, label: MessageKey) => <div key={meter} className="grid content-end gap-1">
+    <label htmlFor={`${id}-${meter}`} className="text-sm font-medium">{t(label, { meter: meterLabel(meter, t) })}</label>
+    <Input id={`${id}-${meter}`} inputMode="decimal" value={draft[meter]} disabled={disabled} onChange={(e) => onChange({ ...draft, [meter]: e.target.value })} />
+  </div>;
+  return <div className="grid gap-4">
+    <div className="grid gap-3 sm:grid-cols-2">{TOKEN_METERS.map((meter) => field(meter, "operator.pricingPriceField"))}</div>
+    <fieldset className="grid gap-3 sm:grid-cols-2" aria-describedby={`${id}-unit-hint`}>
+      <legend className="text-sm font-medium">{t("operator.pricingUnitPrices")}</legend>
+      <p id={`${id}-unit-hint`} className="text-xs text-muted-foreground sm:col-span-2">{t("operator.pricingUnitPricesHint")}</p>
+      {UNIT_METERS.map((meter) => field(meter, "operator.pricingUnitPriceField"))}
+    </fieldset>
   </div>;
 }
 
@@ -636,8 +658,8 @@ export function CatalogReviewSection({ pending }: { pending: ReturnType<typeof u
               <TableBody>{rows.map((row) => <TableRow key={`${row.variant}/${row.aboveInputTokens}/${row.meter}`}>
                 <TableCell className="whitespace-nowrap text-xs">{tierLabel(row.aboveInputTokens, t, locale)}{row.variant ? ` · ${row.variant}` : ""}</TableCell>
                 <TableCell className="text-xs">{meterLabel(row.meter, t)}</TableCell>
-                <TableCell className="text-right font-mono">{row.before === null ? "—" : formatCredits(row.before, locale)}</TableCell>
-                <TableCell className="text-right font-mono">{row.after === null ? "—" : formatCredits(row.after, locale)}</TableCell>
+                <TableCell className="text-right font-mono">{row.before === null ? "—" : meterPrice(row.meter, row.before, t, locale)}</TableCell>
+                <TableCell className="text-right font-mono">{row.after === null ? "—" : meterPrice(row.meter, row.after, t, locale)}</TableCell>
                 <TableCell className="text-right font-mono">{row.changeBP === null ? "—" : `${row.changeBP > 0 ? "+" : ""}${formatMaxChange(row.changeBP)}`}</TableCell>
               </TableRow>)}</TableBody>
             </Table>}

@@ -1,3 +1,11 @@
+## 阿里云百炼的图像、视频与重排（2027-01-01）
+
+- 计价支持按张的 `image` 与按秒的 `video_second`、`video_second.720p`、`video_second.1080p`。端点新增 `image_generation` 与 `rerank`。
+- 租户自有节点的记录照常计价，但不扣费。
+- Studio 查询单价时，也返回没有路由别名的节点直连模型的单价。此前这些模型会被误显示为未定价。
+
+无数据库迁移，须先于 Gateway 升级。规则见[计价说明](../../docs/billing-token-pricing.md#图像与视频)。代码已交付，默认测试、竞态检查与模拟百炼的端到端测试（内存存储）通过。未部署，未在真实数据库上验收。
+
 ## 多 Agent 协作（2026-12-29，代码已交付，未部署，真实上游待验收）
 
 迁移 `studio/0014`–`0018` 在 MySQL 与 PostgreSQL 上新增 `collab_rooms`、`collab_members`、`collab_tasks`、`collab_events`、`collab_turns`，`sql/init.sql` 已同步。只新增表。
@@ -1166,7 +1174,7 @@ CREATE INDEX idx_request_logs_tenant_outcome_created ON request_logs (tenant_id,
 
 ## 用量账本（STATUS.md 的 P2）
 
-`usage_records` 保存 Gateway 已派发成功的、按 token 计量的每一次请求（chat/embeddings/responses/anthropic_messages/ollama_chat/ollama_generate/ollama_embeddings/gemini_generate/gemini_embed 九个取值），供按租户/模型的结算查询使用，取代此前只能靠 `gateway_tokens_total`（副本重启即归零、无模型维度）估算用量的做法。与 `request_logs`/`response_turns` 同一先例，走 PostgreSQL/MySQL 双支持的固定版本 SQL 迁移（`gormstore/usagerecordmigrate.go`）。
+`usage_records` 保存 Gateway 已派发成功的、计量的每一次请求（chat/embeddings/responses/anthropic_messages/ollama_chat/ollama_generate/ollama_embeddings/gemini_generate/gemini_embed，以及 rerank/image_generation/video_generation/studio_collab），供按租户/模型的结算查询使用，取代此前只能靠 `gateway_tokens_total`（副本重启即归零、无模型维度）估算用量的做法。与 `request_logs`/`response_turns` 同一先例，走 PostgreSQL/MySQL 双支持的固定版本 SQL 迁移（`gormstore/usagerecordmigrate.go`）。
 
 ```sql
 usage_records(

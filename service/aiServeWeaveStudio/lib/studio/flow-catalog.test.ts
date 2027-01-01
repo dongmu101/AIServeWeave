@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { ContractError } from "./contract.ts";
-import { imageCharge, parseImageModels, parseWorkflowTemplates } from "./flow-catalog.ts";
+import { imageCharge, imageReferenceLimit, parseImageModels, parseVideoModels, parseWorkflowTemplates, videoSecondPrices } from "./flow-catalog.ts";
 
 test("parseImageModels reads the models and whether the deployment default can run", () => {
   assert.deepEqual(parseImageModels({ data: [{ id: "flux", name: "Flux" }, { id: "sd" }], default_available: true }), {
@@ -100,4 +100,35 @@ test("image provider billing follows aliases and does not confuse Codex with Ope
   assert.deepEqual(result.models.map(m => imageCharge(m, "不扣费")), [
     "OpenAI API 按用量计费", "不扣费", "APIMart 按用量计费", "上游可能按用量计费",
   ]);
+});
+
+test("a charged image model shows its price per image, or that it has none", () => {
+  const { models, billed } = parseImageModels({ billed: true, data: [
+    { id: "qwen-image-2.0", billed: true, image_micro_per_m: 30_000_000_000 },
+    { id: "wan2.7-image", billed: true },
+    { id: "own", billed: false },
+  ] });
+  assert.equal(billed, true);
+  assert.deepEqual(models.map((m) => imageCharge(m, "不扣费")), ["0.03 点/张", "未定价", "不扣费"]);
+  assert.equal(imageCharge(models[0], "不扣费", 3), "≈ 0.09 点");
+  assert.deepEqual(["qwen-image-2.0", "wan2.7-image-pro", "flux"].map((id) => imageReferenceLimit({ id })), [3, 9, 16]);
+});
+
+const profile = { resolutions: ["720p", "1080p"], ratios: ["16:9"], min_duration: 2, max_duration: 15, default_duration: 5 };
+
+test("parseVideoModels reads who pays, the unit, the prices and the profile", () => {
+  const { models } = parseVideoModels({ available: true, source: "tenant", free_form: true, data: [
+    { id: "wan2.7-t2v", source: "platform", unit: "second", second_micro_per_m: { "720p": 100_000_000_000 }, profile },
+    { id: "wan2.7-i2v", source: "tenant", unit: "second", profile },
+    { id: "seedance", source: "tenant", unit: "token" },
+  ] });
+  assert.deepEqual(models.map((m) => [m.id, m.source, m.unit, m.profile?.maxDuration]), [["wan2.7-t2v", "platform", "second", 15], ["wan2.7-i2v", "tenant", "second", 15], ["seedance", "tenant", "token", undefined]]);
+  assert.deepEqual(models.map(videoSecondPrices), ["720p 0.1 点/秒，1080p 未定价", "自有 Key，不扣费", ""]);
+  assert.throws(() => parseVideoModels({ data: [{ id: "a", unit: "minute" }] }), ContractError);
+  assert.throws(() => parseVideoModels({ data: [{ id: "a", profile: { resolutions: "720p" } }] }), ContractError);
+});
+
+test("a Gateway from before node models lists the Ark key's models", () => {
+  const { models } = parseVideoModels({ available: true, source: "platform", data: [{ id: "seedance", name: "Seedance", output_micro_per_m: 5_000_000 }] });
+  assert.deepEqual(models, [{ id: "seedance", name: "Seedance", source: "platform", unit: "token", outputMicroPerM: 5_000_000 }]);
 });

@@ -405,3 +405,93 @@ func TestClaudeAgentPurchaseIsSeparateFromDebit(t *testing.T) {
 		t.Fatalf("invalid totals %+v %v", rows, err)
 	}
 }
+
+// TestChargeUsageMediaMeters covers usage counted in images and seconds
+// rather than tokens: a platform node is charged by the unit price, the
+// tenant's own node is not, and a model without a unit price is flagged.
+//
+// TestChargeUsageMediaMeters 覆盖按张数与秒数而非 token 计量的用量：平台节点按单位价扣费，
+// 租户自有节点不扣，没有单位价的模型会被标记。
+func TestChargeUsageMediaMeters(t *testing.T) {
+	f, capture := chargingFixture(t)
+	ctx := context.Background()
+	at := f.clock.Now()
+	rev := revisionOf(t, f)
+	// 0.03 credits an image; 0.1 credits a second at 720p and 0.15 at 1080p.
+	// 每张 0.03 点；720p 每秒 0.1 点，1080p 每秒 0.15 点。
+	for alias, prices := range map[string]pricing.PriceList{
+		"wan-image": {{Meter: pricing.MeterImage, PriceMicroPerM: 30_000_000_000}},
+		"wan-video": {
+			{Meter: pricing.MeterVideoSecond + ".720p", PriceMicroPerM: 100_000_000_000},
+			{Meter: pricing.MeterVideoSecond + ".1080p", PriceMicroPerM: 150_000_000_000},
+		},
+	} {
+		view, err := f.svc.PutPricingModel(ctx, accountOperator, logic.PricingModelInput{Model: alias, Prices: prices, BaseRevision: rev})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rev = view.Revision.ID
+	}
+
+	own := fmt.Sprintf("tnode.%s.%032x", f.tenant.ID, 7)
+	second := func(resolution string, n int64) map[string]int64 {
+		return map[string]int64{pricing.MeterVideoSecond: n, pricing.MeterVideoSecond + "." + resolution: n}
+	}
+	cases := []struct {
+		name, alias, endpoint, node string
+		details                     map[string]int64
+		cost, base                  int64
+		unpriced                    bool
+	}{
+		{"images", "wan-image", "image_generation", "node-1", map[string]int64{pricing.MeterImage: 2}, 60_000, 60_000, false},
+		{"own images", "wan-image", "image_generation", own, map[string]int64{pricing.MeterImage: 2}, 0, 60_000, false},
+		{"video 720p", "wan-video", "video_generation", "node-1", second("720p", 5), 500_000, 500_000, false},
+		{"video 1080p", "wan-video", "video_generation", "node-1", second("1080p", 10), 1_500_000, 1_500_000, false},
+		{"own video", "wan-video", "video_generation", own, second("720p", 5), 0, 500_000, false},
+		{"no unit price", "wan-other", "image_generation", "node-1", map[string]int64{pricing.MeterImage: 1}, 0, 0, true},
+	}
+	var charged int64
+	for i, c := range cases {
+		r := pushOne(t, f, capture, logic.CreateUsageRecordParams{
+			RequestID: fmt.Sprintf("req_media_%d", i), Model: c.alias, Endpoint: c.endpoint, NodeID: c.node, Details: c.details, CreatedAt: at,
+		})
+		doc := usageDetailsOf(t, r)
+		if r.CostMicro != c.cost || r.BaseCostMicro != c.base || doc.Unpriced != c.unpriced || doc.OwnNode != (c.node == own) || doc.Adjusted {
+			t.Errorf("%s: cost %d base %d details %+v; want cost %d base %d unpriced %v, never adjusted", c.name, r.CostMicro, r.BaseCostMicro, doc, c.cost, c.base, c.unpriced)
+		}
+		charged += c.cost
+	}
+	if billing, err := f.store.GetTenantBilling(ctx, f.tenant.ID); err != nil || billing.BalanceMicro != 1_000_000_000-charged {
+		t.Errorf("balance = %d (%v), want %d charged", billing.BalanceMicro, err, charged)
+	}
+}
+
+// TestStudioModelPricesCoverNodeModels checks Studio is told the price of a
+// model no route names, and not of one the tenant may not use.
+//
+// TestStudioModelPricesCoverNodeModels 检查 Studio 能查到没有路由的模型的单价，而租户无权
+// 使用的模型查不到。
+func TestStudioModelPricesCoverNodeModels(t *testing.T) {
+	f, _ := chargingFixture(t)
+	ctx := context.Background()
+	list := pricing.PriceList{{Meter: pricing.MeterImage, PriceMicroPerM: 30_000_000_000}}
+	rev := revisionOf(t, f)
+	for _, alias := range []string{"wan-image", "denied-image"} {
+		view, err := f.svc.PutPricingModel(ctx, accountOperator, logic.PricingModelInput{Model: alias, Prices: list, BaseRevision: rev})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rev = view.Revision.ID
+	}
+	if _, err := f.svc.SetModelAccess(ctx, accountOperator, f.tenant.ID, []string{"wan-image", "wan-unpriced"}); err != nil {
+		t.Fatal(err)
+	}
+	owner := store.StudioOwner{TenantID: f.tenant.ID, UserID: f.ownerAt.UserID}
+	prices, err := f.svc.StudioModelPrices(ctx, owner, []string{"wan-image", "denied-image", "wan-unpriced"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prices) != 1 || prices[0].Model != "wan-image" || saleOf(t, prices[0], pricing.MeterImage).SaleMicroPerM != 30_000_000_000 {
+		t.Fatalf("prices = %+v, want only wan-image", prices)
+	}
+}

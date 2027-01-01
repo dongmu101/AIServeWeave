@@ -26,6 +26,7 @@ import {
   priceItemsBody,
   priceListFromDraft,
   tiersOf,
+  unpricedMediaModels,
   type PriceItem,
 } from "./pricing.ts";
 
@@ -162,6 +163,47 @@ test("price forms edit base prices and keep tiers", () => {
   assert.deepEqual(priceListFromDraft({ ...emptyPriceDraft(), input: "1", output: "2", "input.cache_write": "1.0000001" }, []).problem, { kind: "invalid", meter: "input.cache_write" });
   assert.deepEqual(priceItemsBody([{ meter: "input", variant: "", aboveInputTokens: 0, priceMicroPerM: 1 }, { meter: "input", variant: "flex", aboveInputTokens: 128_000, priceMicroPerM: 2 }]),
     [{ meter: "input", price_micro_per_m: 1 }, { meter: "input", variant: "flex", above_input_tokens: 128_000, price_micro_per_m: 2 }]);
+});
+
+test("images and video seconds are typed per unit and stored per million", () => {
+  const built = priceListFromDraft({ ...emptyPriceDraft(), image: "0.03", "video_second.720p": "0.1", "video_second.1080p": "1" }, []);
+  assert.deepEqual(built.prices?.map((p) => [p.meter, p.priceMicroPerM]), [
+    ["image", 30_000_000_000],
+    ["video_second.720p", 100_000_000_000],
+    ["video_second.1080p", 1_000_000_000_000],
+  ]);
+  const draft = priceDraft(built.prices ?? []);
+  assert.deepEqual([draft.image, draft["video_second.720p"], draft["video_second.1080p"], draft.input], ["0.03", "0.1", "1", ""]);
+
+  assert.deepEqual(priceListFromDraft({ ...emptyPriceDraft(), image: "1.01" }, []).problem, { kind: "invalid", meter: "image" });
+  // Any token price, typed or kept, brings the token rules back.
+  // 只要有 token 单价（输入的或保留的），token 的必填规则就恢复。
+  assert.deepEqual(priceListFromDraft({ ...emptyPriceDraft(), input: "1", image: "0.03" }, []).problem, { kind: "missing", meter: "output" });
+  assert.deepEqual(priceListFromDraft({ ...emptyPriceDraft(), image: "0.03" }, [{ meter: "input", variant: "", aboveInputTokens: 200_000, priceMicroPerM: 1 }]).problem, { kind: "missing", meter: "input" });
+  assert.deepEqual(priceListFromDraft(emptyPriceDraft(), []).problem, { kind: "missing", meter: "input" });
+  // A price for every resolution set through the API is kept.
+  // 通过 API 设置的不分辨率的单价予以保留。
+  const root: PriceItem = { meter: "video_second", variant: "", aboveInputTokens: 0, priceMicroPerM: 5 };
+  assert.deepEqual(priceListFromDraft(emptyPriceDraft(), [root]).prices, [root]);
+});
+
+test("platform media models without a unit price are named", () => {
+  const model = (id: string, capability: string, nodeId = "node-1", backend = "qwen") => ({
+    id, availableDeployments: 1,
+    deployments: [{ nodeId, runtimeId: "r", backend, state: "ready", nodeLive: true, capabilities: { [capability]: "supported" } }],
+  });
+  const price = (meter: string) => ({ meter, variant: "", aboveInputTokens: 0, baseMicroPerM: 1, saleMicroPerM: 1 });
+  const view = (name: string, ...meters: string[]) => ({
+    model: name, routed: false, source: "override" as const, ref: "", modelRatePPM: null, planRatePPM: null, ratePPM: 1_000_000, items: meters.map(price),
+  });
+  const catalog = { models: [
+    model("video-none", "video_generation"), model("video-half", "video_generation"), model("video-both", "video_generation"), model("video-root", "video_generation"),
+    model("image-none", "image_generation"), model("image-priced", "image_generation"),
+    model("chat", "chat"), model("own-image", "image_generation", "tnode.tnt_a.1"), model("gpt-image", "image_generation", "node-1", "openai"),
+  ] };
+  const items = [view("video-half", "video_second.720p"), view("video-both", "video_second.720p", "video_second.1080p"), view("video-root", "video_second"), view("image-priced", "image"), view("image-none", "input", "output")];
+  assert.deepEqual(unpricedMediaModels(catalog, { items }, []), ["image-none", "video-half", "video-none"]);
+  assert.deepEqual(unpricedMediaModels({ models: [model("image-default", "image_edit")] }, { items: [] }, [{ meter: "image", variant: "", aboveInputTokens: 0, priceMicroPerM: 1 }]), []);
 });
 
 test("plan forms round-trip and validate", () => {

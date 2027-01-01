@@ -763,6 +763,22 @@ func (s *Scheduler) attemptChatStream(ctx context.Context, req runtime.ChatReque
 // admitModel）、被 WithNodeAccess 授权关闭的节点都会略去，使租户看到的目录恰好就是它能
 // 调用的内容。有路由表时，调用方自有节点上没有别名指向的模型按原 id 列出，即请求它所用的 id。
 func (s *Scheduler) Models(ctx context.Context) []ModelInfo {
+	return s.modelsWith(ctx, runtime.CapabilityChat, runtime.CapabilityMessages, runtime.CapabilityImageGeneration)
+}
+
+// VideoModels lists the hosted video models ctx's caller may use now, by the
+// rules Models follows. They are kept out of Models because no public
+// endpoint takes them.
+//
+// VideoModels 列出 ctx 上的调用方此刻可用的托管视频模型，规则与 Models 相同。它们不出现在
+// Models 中，因为没有公开端点接受它们。
+func (s *Scheduler) VideoModels(ctx context.Context) []ModelInfo {
+	return s.modelsWith(ctx, runtime.CapabilityVideoGeneration)
+}
+
+// modelsWith is Models for the models serving any of caps.
+// modelsWith 是针对能提供 caps 中任意一项的模型的 Models。
+func (s *Scheduler) modelsWith(ctx context.Context, caps ...runtime.Capability) []ModelInfo {
 	routes := s.routes.Load()
 	// One node view serves the whole call, so the catalogue costs one pass
 	// over the node list instead of one per alias and capability probe. It is
@@ -781,22 +797,21 @@ func (s *Scheduler) Models(ctx context.Context) []ModelInfo {
 			if !admitted {
 				continue
 			}
-			if s.hasCandidate(actx, routes, alias, runtime.CapabilityChat, view) || s.hasCandidate(actx, routes, alias, runtime.CapabilityMessages, view) ||
-				s.hasCandidate(actx, routes, alias, runtime.CapabilityImageGeneration, view) {
+			if slices.ContainsFunc(caps, func(c runtime.Capability) bool { return s.hasCandidate(actx, routes, alias, c, view) }) {
 				out = append(out, ModelInfo{ID: alias})
 			}
 		}
 		// A model on the caller's own node is requested by its own id when
 		// no alias names it, so it is listed the same way.
 		// 调用方自有节点上的模型在没有别名指向它时按原 id 请求，因此也按原 id 列出。
-		for _, info := range s.advertisedModels(ctx, true, view) {
+		for _, info := range s.advertisedModels(ctx, true, view, caps) {
 			if !aliases[info.ID] {
 				out = append(out, info)
 			}
 		}
 		return out
 	}
-	return s.advertisedModels(ctx, false, view)
+	return s.advertisedModels(ctx, false, view, caps)
 }
 
 // hasCandidate reports whether candidatesOn would return at least one
@@ -812,26 +827,31 @@ func (s *Scheduler) hasCandidate(ctx context.Context, routes *routing.Table, mod
 	if !routed {
 		targets = []routing.Target{{RuntimeModel: model}}
 	}
-	any := false
+	view.ownAccount = false
+	any, own := false, false
 	for _, target := range targets {
-		if len(s.collect(ctx, view, target, modelEligible(target, cap))) > 0 {
+		for _, f := range s.collect(ctx, view, target, modelEligible(target, cap)) {
 			any = true
+			own = own || callerOwns(ctx, f.NodeID)
 		}
+	}
+	if view.ownAccount {
+		return own
 	}
 	return any
 }
 
-// advertisedModels lists the chat, Messages and image models live nodes
-// advertise, deduplicated by id and sorted by modelInfoLess. view is the node
+// advertisedModels lists the models live nodes advertise with any of caps,
+// deduplicated by id and sorted by modelInfoLess. view is the node
 // view it judges against. A node ctx's
 // WithNodeAccess policy closes is skipped. A model the WithModelAccess policy
 // excludes is kept only from the caller's own nodes; ownOnly keeps nothing
 // else.
 //
-// advertisedModels 列出活节点声明的聊天、Messages 与图像模型，按 id 去重并按
+// advertisedModels 列出活节点以 caps 中任意一项声明的模型，按 id 去重并按
 // modelInfoLess 排序。被 ctx 上 WithNodeAccess 授权关闭的节点被跳过。被 WithModelAccess
 // 授权排除的模型只从调用方自有节点保留；ownOnly 时其他一概不保留。
-func (s *Scheduler) advertisedModels(ctx context.Context, ownOnly bool, view *nodeView) []ModelInfo {
+func (s *Scheduler) advertisedModels(ctx context.Context, ownOnly bool, view *nodeView, caps []runtime.Capability) []ModelInfo {
 	_, hasTenant := ctx.Value(nodeAccessKey{}).(nodeAccess)
 	own := context.WithValue(ctx, ownNodesOnlyKey{}, true)
 	seen := make(map[string]ModelInfo)
@@ -856,9 +876,7 @@ func (s *Scheduler) advertisedModels(ctx context.Context, ownOnly bool, view *no
 				if !owned && !modelAllowed(ctx, m.ID) {
 					continue
 				}
-				if !modelServes(snap.Discovery.Capabilities, m.Capabilities, runtime.CapabilityChat) &&
-					!modelServes(snap.Discovery.Capabilities, m.Capabilities, runtime.CapabilityMessages) &&
-					!modelServes(snap.Discovery.Capabilities, m.Capabilities, runtime.CapabilityImageGeneration) {
+				if !slices.ContainsFunc(caps, func(c runtime.Capability) bool { return modelServes(snap.Discovery.Capabilities, m.Capabilities, c) }) {
 					continue
 				}
 				info := ModelInfo{ID: m.ID, DisplayName: m.DisplayName, DisplayOrder: m.DisplayOrder}
@@ -957,14 +975,28 @@ func (s *Scheduler) candidatesKeyed(ctx context.Context, routes *routing.Table, 
 
 // candidatesOn is candidatesKeyed against a caller-held node view, so a
 // caller that resolves several models in one go (Models) walks the node list
-// once. A nil view takes a fresh one for each routing target.
+// once. A nil view takes a fresh one for the call.
+//
+// When the caller's own hosted account serves model, every node that is not
+// the caller's is dropped: see ownAccount.
 //
 // candidatesOn 是针对调用方持有的节点视图的 candidatesKeyed，使一次解析多个模型的调用方
-// （Models）只需遍历一遍节点列表。view 为 nil 时，每个路由 target 各取一份新的视图。
+// （Models）只需遍历一遍节点列表。view 为 nil 时为本次调用取一份新的视图。
+//
+// 调用方自己的托管账号能服务 model 时，不属于调用方的节点全部去掉，见 ownAccount。
 func (s *Scheduler) candidatesOn(ctx context.Context, routes *routing.Table, model string, cap runtime.Capability, key affinity, draw func() float64, view *nodeView) []Candidate {
-	return candidatesByTarget(routes, model, draw, func(target routing.Target) []Candidate {
+	if view == nil {
+		view = s.acquireView()
+		defer releaseView(view)
+	}
+	view.ownAccount = false
+	candidates := candidatesByTarget(routes, model, draw, func(target routing.Target) []Candidate {
 		return s.pick(ctx, target, cap, key, view)
 	})
+	if view.ownAccount {
+		candidates = slices.DeleteFunc(candidates, func(c Candidate) bool { return !callerOwns(ctx, c.NodeID) })
+	}
+	return candidates
 }
 
 func candidatesByTarget(routes *routing.Table, model string, draw func() float64, pick func(routing.Target) []Candidate) []Candidate {
@@ -1071,6 +1103,12 @@ type nodeView struct {
 	// found 是 pickOn 收集带评分候选所用的暂存缓冲。它随视图保留，这样每个请求的选择过程
 	// 就不必从零开始反复扩容出几百个条目。
 	found []scored
+	// ownAccount is set by collect when the caller's own hosted account
+	// serves the model asked about, and cleared by whoever starts a selection.
+	//
+	// ownAccount 由 collect 在调用方自己的托管账号能服务所问模型时置位，由发起一次选择的
+	// 一方清除。
+	ownAccount bool
 }
 
 var nodeViewPool = sync.Pool{New: func() any { return new(nodeView) }}
@@ -1213,6 +1251,12 @@ func (s *Scheduler) collect(ctx context.Context, view *nodeView, target routing.
 			}
 			if !eligible(snap) {
 				continue
+			}
+			// Before the breaker on purpose: an own account that keeps failing
+			// must answer with its failure, not move to one the platform bills.
+			// 有意放在熔断之前：自有账号连续失败时应如实返回失败，而不是转去平台收费的账号。
+			if ownAccount(ctx, node.NodeID, snap.Descriptor.Kind) {
+				view.ownAccount = true
 			}
 			candidate := Candidate{NodeID: node.NodeID, RuntimeID: snap.Descriptor.ID, Kind: snap.Descriptor.Kind, Model: target.RuntimeModel}
 			if !s.breakers.eligible(candidate, now) {

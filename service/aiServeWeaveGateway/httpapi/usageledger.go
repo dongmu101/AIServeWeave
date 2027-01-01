@@ -27,14 +27,15 @@ import "time"
 
 // Usage-ledger endpoint values, the closed set usage_records.endpoint
 // accepts. One value per protocol front door that reports runtime.Usage —
-// audio transcription and rerank are not token-metered (see A06 and the P2
-// rerank/audio design docs) and never call recordUsage, so they have no
-// value here.
+// audio transcription is not metered (see A06 and the P2 audio design docs)
+// and never calls recordUsage, so it has no value here. Rerank and image
+// generation are recorded only when the backend metered them, which today
+// means a hosted provider; a self-hosted one reports nothing to bill.
 //
-// 用量账本 endpoint 取值，是 usage_records.endpoint 接受的封闭集合。每一个
-// 会上报 runtime.Usage 的协议前门对应一个取值——音频转录与 rerank 不按
-// token 计量（见 A06 与 P2 rerank/音频设计文档），从不调用 recordUsage，
-// 因此这里没有它们的取值。
+// 用量账本 endpoint 取值，是 usage_records.endpoint 接受的封闭集合。每一个会上报
+// runtime.Usage 的协议前门对应一个取值——音频转录不计量（见 A06 与 P2 音频设计文档），
+// 从不调用 recordUsage，因此这里没有它的取值。rerank 与图像生成只在后端上报了计量时记录，
+// 目前即托管供应商；自建后端没有可计费的上报。
 const (
 	UsageEndpointChat              = "chat"
 	UsageEndpointEmbeddings        = "embeddings"
@@ -50,10 +51,17 @@ const (
 	// （gemini.go）：generateContent/streamGenerateContent 与 embedContent/batchEmbedContents。
 	UsageEndpointGeminiGenerate = "gemini_generate"
 	UsageEndpointGeminiEmbed    = "gemini_embed"
-	// UsageEndpointVideoGeneration is a Studio video node's task on
-	// Volcengine Ark, billed by its completion tokens.
-	// UsageEndpointVideoGeneration 是 Studio 视频节点在火山方舟上的任务，按其 completion
-	// token 计费。
+	UsageEndpointRerank         = "rerank"
+	// UsageEndpointImageGeneration is one image request a hosted provider
+	// billed by the image (pricing.MeterImage).
+	// UsageEndpointImageGeneration 是一次由托管供应商按张计费的图像请求
+	// （pricing.MeterImage）。
+	UsageEndpointImageGeneration = "image_generation"
+	// UsageEndpointVideoGeneration is a Studio video node's task: on
+	// Volcengine Ark, billed by its completion tokens; on a node, by the
+	// second (pricing.MeterVideoSecond).
+	// UsageEndpointVideoGeneration 是 Studio 视频节点的任务：在火山方舟上按其 completion
+	// token 计费，在节点上按秒计费（pricing.MeterVideoSecond）。
 	UsageEndpointVideoGeneration = "video_generation"
 	// UsageEndpointCollab is one turn of a collaboration room's member: every
 	// model call the turn made, in one record.

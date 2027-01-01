@@ -1,4 +1,6 @@
-import type { VideoModel } from "./flow-catalog.ts";
+import { UNPRICED, type VideoModel } from "./flow-catalog.ts";
+import { formatCredits } from "./credits.ts";
+import { maxVideoDuration, type VideoProfile, type VideoUse } from "./video-profile.ts";
 import { ARTIFACT_ID_PATTERN, RUN_ID_PATTERN } from "./artifacts.ts";
 import {
   MAX_IMAGE_REFERENCE_BYTES, MAX_IMAGE_REFERENCE_IMAGES, MAX_REFERENCE_AUDIOS, MAX_REFERENCE_IMAGES, MAX_REFERENCE_VIDEOS, VIDEO_OUTPUT_FORMATS, VIDEO_RATIOS, VIDEO_RESOLUTIONS,
@@ -148,6 +150,57 @@ export function videoParams(form: VideoForm): VideoParams {
   return out;
 }
 
+/** VideoSources are the form's settings and images of one video.
+ * VideoSources 是一段视频的表单设置与图片。 */
+export interface VideoSources {
+  form: VideoForm;
+  slots: VideoSlots;
+}
+
+/** fitVideo is what of a form is sent to a model with profile: settings it
+ * cannot honour take the nearest value it can, and frames, references and
+ * audio it does not take are left out. The form itself keeps them for the
+ * next model. Without a profile everything is sent.
+ *
+ * fitVideo 是表单中实际发送给带 profile 的模型的部分：模型无法满足的设置取它能满足的最接近
+ * 的值，它不接受的首尾帧、参考与音频不发送。表单本身保留它们，供换到下一个模型时使用。没有
+ * profile 时全部发送。 */
+export function fitVideo({ form, slots }: VideoSources, profile: VideoProfile | undefined): VideoSources {
+  if (!profile) return { form, slots };
+  const referenced = profile.maxReferences > 0;
+  const videoLinks = referenced ? form.videoLinks : [];
+  const ratio = profile.ratios.length === 0 ? "adaptive" : profile.ratios.includes(form.ratio) ? form.ratio : profile.ratios[0];
+  const duration = form.duration < 1 ? profile.defaultDuration : form.duration;
+  return {
+    form: {
+      ...form,
+      resolution: (profile.resolutions.includes(form.resolution) ? form.resolution : profile.resolutions[0]) as VideoForm["resolution"],
+      ratio: ratio as VideoForm["ratio"],
+      duration: Math.min(Math.max(duration, profile.minDuration), maxVideoDuration(profile, videoLinks.length)),
+      generateAudio: true,
+      outputFormat: "mp4",
+      imageLinks: referenced ? form.imageLinks : [],
+      videoLinks,
+      audioLinks: profile.maxAudios > 0 ? form.audioLinks : [],
+    },
+    slots: {
+      firstFrame: profile.firstFrame === "" ? null : slots.firstFrame,
+      lastFrame: profile.lastFrame ? slots.lastFrame : null,
+      refs: referenced ? slots.refs : [],
+    },
+  };
+}
+
+/** videoUse reads a form as the settings videoProblem checks.
+ * videoUse 把表单读作 videoProblem 检查的设置。 */
+export function videoUse({ form, slots }: VideoSources): VideoUse {
+  return {
+    resolution: form.resolution, ratio: form.ratio, duration: form.duration, generateAudio: form.generateAudio, outputFormat: form.outputFormat,
+    firstFrame: slots.firstFrame !== null, lastFrame: slots.lastFrame !== null, images: slots.refs.length,
+    imageLinks: form.imageLinks, videoLinks: form.videoLinks, audioLinks: form.audioLinks,
+  };
+}
+
 /** The output sizes of Volcengine Ark's Seedance models, by resolution and
  * ratio: what a video's tokens are counted from.
  * 火山方舟 Seedance 模型按分辨率与宽高比的输出尺寸：视频的 token 数据此计算。 */
@@ -169,16 +222,33 @@ export function videoSize(resolution: string, ratio: string): [number, number] |
 }
 
 /** Cost is what a generation is expected to cost: nothing (the tenant's own
- * key, or not charged), an estimate in credits, or not known beforehand.
- * Cost 是一次生成预计的花费：不扣费（租户自己的 Key 或本来不计费）、按美元估算，或事先
- * 无法得知。 */
-export type Cost = { kind: "free"; reason: "own_key" | "not_billed" } | { kind: "estimate"; credits: number } | { kind: "by_length" } | { kind: "unknown" };
+ * key, or not charged), an estimate in credits (atLeast when the input adds
+ * to it), nothing because no price is set, or not known beforehand.
+ * Cost 是一次生成预计的花费：不扣费（租户自己的 Key 或本来不计费）、按美元估算（输入还会
+ * 增加花费时带 atLeast）、因未设置单价而不扣费，或事先无法得知。 */
+export type Cost =
+  | { kind: "free"; reason: "own_key" | "not_billed" }
+  | { kind: "estimate"; credits: number; atLeast?: true }
+  | { kind: "by_length" }
+  | { kind: "unpriced" }
+  | { kind: "unknown" };
 
-/** videoCost estimates a video: width × height × 24 × seconds / 1024 tokens,
- * at the tenant's output price.
- * videoCost 估算一段视频：宽 × 高 × 24 × 秒数 / 1024 个 token，按租户的输出单价计。 */
-export function videoCost(form: Pick<VideoForm, "duration" | "resolution" | "ratio">, model: VideoModel | undefined, source: "tenant" | "platform" | ""): Cost {
-  if (source === "tenant") return { kind: "free", reason: "own_key" };
+/** videoCost estimates a video at the tenant's price: by the second at its
+ * resolution for a node's model, which also counts the seconds of reference
+ * videos; else by width × height × 24 × seconds / 1024 output tokens. source
+ * is whose Ark key pays for a model not listed.
+ *
+ * videoCost 按租户的单价估算一段视频：节点的模型按其分辨率的秒数计，参考视频的秒数也计入；
+ * 其他按宽 × 高 × 24 × 秒数 / 1024 个输出 token 计。source 说明不在列表中的模型由谁的方舟
+ * Key 付费。 */
+export function videoCost(form: Pick<VideoForm, "duration" | "resolution" | "ratio" | "videoLinks">, model: VideoModel | undefined, source: "tenant" | "platform" | ""): Cost {
+  if ((model?.source ?? source) === "tenant") return { kind: "free", reason: "own_key" };
+  if (model?.unit === "second") {
+    const price = model.secondMicroPerM?.[form.resolution];
+    if (price === undefined) return { kind: "unpriced" };
+    if (form.duration < 1) return { kind: "by_length" };
+    return { kind: "estimate", credits: (form.duration * price) / 1e12, ...(form.videoLinks.length > 0 ? { atLeast: true as const } : {}) };
+  }
   if (model?.outputMicroPerM === undefined) return { kind: "unknown" };
   if (form.duration < 1) return { kind: "by_length" };
   const size = videoSize(form.resolution, form.ratio);
@@ -187,20 +257,14 @@ export function videoCost(form: Pick<VideoForm, "duration" | "resolution" | "rat
   return { kind: "estimate", credits: (tokens * model.outputMicroPerM) / 1e12 };
 }
 
-/** formatCredits shows credits with as many digits as they need.
- * formatCredits 按所需位数显示美元。 */
-export function formatCredits(credits: number): string {
-  if (credits === 0) return "0";
-  const digits = credits >= 100 ? 0 : credits >= 1 ? 2 : 4;
-  return String(Number(credits.toFixed(digits)));
-}
-
 /** costText is the run button's price, "" when nothing can be said.
  * costText 是运行按钮上的价格，说不出时为 ""。 */
 export function costText(cost: Cost): string {
   switch (cost.kind) {
     case "estimate":
-      return `≈ ${formatCredits(cost.credits)} 点`;
+      return `${cost.atLeast ? "至少" : "≈"} ${formatCredits(cost.credits)} 点`;
+    case "unpriced":
+      return UNPRICED;
     case "by_length":
       return "按实际时长计";
     case "free":
@@ -394,7 +458,7 @@ export function generationErrors(issues: FlowIssue[], text: (issue: FlowIssue) =
   const out: Record<string, string> = {};
   for (const issue of issues) {
     const key = /^(?:params|inputs)\.[a-z0-9_]+$/.test(issue.field) ? issue.field : "";
-    if (!(key in out)) out[key] = text({ ...issue, field: "" });
+    if (!(key in out)) out[key] = issue.code === "invalid_input" ? "所选模型不接受这个设置，请调整。" : text({ ...issue, field: "" });
   }
   return out;
 }
@@ -438,6 +502,8 @@ export function mediaRunErrorText(code: string): string {
       return "这个图像模型不支持参考图，请换一个模型或去掉参考图。";
     case "image_reference_too_large":
       return "参考图太大或格式不支持：最多 16 张 PNG/JPEG/WebP/GIF，合计不超过 24 MiB。";
+    case "invalid_input":
+      return "所选模型不接受这组参数，请调整参数或换一个模型。";
     default:
       return runErrorText(code);
   }

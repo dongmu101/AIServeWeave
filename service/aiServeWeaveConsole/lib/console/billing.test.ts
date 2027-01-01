@@ -440,6 +440,21 @@ test("parseCatalog keeps the default base-tier cache prices and accepts older ca
   ]);
 });
 
+test("parseCatalog does not show a model priced per image or second as free", () => {
+  const catalog = parseCatalog({ prices: [
+    { model: "wan-video", input_micro_per_mtok: 0, output_micro_per_mtok: 0, items: [
+      { meter: "video_second.720p", price_micro_per_m: 100_000_000_000 },
+    ] },
+    { model: "omni", input_micro_per_mtok: 1_000_000, output_micro_per_mtok: 2_000_000, items: [
+      { meter: "input", price_micro_per_m: 1_000_000 }, { meter: "image", price_micro_per_m: 30_000_000_000 },
+    ] },
+  ] });
+  assert.deepEqual(catalog.prices, [
+    { model: "wan-video", baseTierPrices: { "video_second.720p": 100_000_000_000 } },
+    { model: "omni", baseTierPrices: { input: 1_000_000, output: 2_000_000, image: 30_000_000_000 } },
+  ]);
+});
+
 test("parseCatalog rejects malformed entries", () => {
   assert.throws(() => parseCatalog([]));
   assert.throws(() => parseCatalog({ packages: [{ id: "p", name: "n", kind: "weird", currency: "USD" }] }));

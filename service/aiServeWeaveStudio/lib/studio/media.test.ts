@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import type { VideoModel } from "./flow-catalog.ts";
 import { isReferenceLink, parseRun } from "./flows.ts";
+import { parseVideoProfile, videoProblem } from "./video-profile.ts";
 import {
-  buildGenerationBody, emptySlots, historyEntry, imageEntryForm, imageParams, imageReferencesTooLarge, jsonToImageForm, mediaErrorText, mediaRunErrorText,
-  jsonToVideoForm, newImageForm, newVideoForm, slotEntries, videoParams, type Slot,
+  buildGenerationBody, costText, emptySlots, fitVideo, generationErrors, historyEntry, imageEntryForm, imageParams, imageReferencesTooLarge, jsonToImageForm, mediaErrorText, mediaRunErrorText,
+  jsonToVideoForm, newImageForm, newVideoForm, slotEntries, videoCost, videoParams, videoUse, type Slot,
 } from "./media.ts";
 
 test("videoParams always sends the output format, mp4 by default", () => {
@@ -139,4 +141,48 @@ test("the reference image errors have their own wording", () => {
   }
   assert.match(mediaErrorText("image_reference_unsupported", fallback), /不支持参考图/);
   assert.match(mediaRunErrorText("image_reference_too_large"), /24 MiB/);
+});
+
+const limits = { resolutions: ["720p", "1080p"], ratios: ["16:9", "9:16"], min_duration: 2, max_duration: 15, default_duration: 5 };
+
+test("fitVideo sends only what the model takes and keeps the form's choices", () => {
+  const frame: Slot = { kind: "upload", file: new File(["x"], "a.png", { type: "image/png" }) };
+  const chosen = {
+    form: { ...newVideoForm(), model: "m", prompt: "rain", resolution: "4k" as const, ratio: "21:9" as const, duration: -1, generateAudio: false, outputFormat: "mov" as const, videoLinks: ["https://e.com/a.mp4"], audioLinks: ["https://e.com/a.mp3"] },
+    slots: { firstFrame: frame, lastFrame: frame, refs: [frame] },
+  };
+  assert.deepEqual(fitVideo(chosen, undefined), chosen, "an Ark model takes the form as it is");
+
+  const text = fitVideo(chosen, parseVideoProfile(limits));
+  assert.deepEqual(videoParams(text.form), { model: "m", prompt: "rain", resolution: "720p", ratio: "16:9", duration: 5, generate_audio: true, watermark: false, output_format: "mp4" });
+  assert.deepEqual(text.slots, emptySlots());
+
+  const image = fitVideo(chosen, parseVideoProfile({ ...limits, ratios: [], first_frame: "required", last_frame: true, max_audios: 1 }));
+  assert.equal(image.form.ratio, "adaptive");
+  assert.deepEqual([image.slots.firstFrame, image.slots.lastFrame, image.slots.refs.length, image.form.audioLinks.length], [frame, frame, 0, 1]);
+
+  const referenceProfile = parseVideoProfile({ ...limits, first_frame: "optional", max_references: 5, max_reference_video_duration: 10 });
+  const reference = fitVideo({ ...chosen, form: { ...chosen.form, duration: 15 } }, referenceProfile);
+  assert.equal(reference.form.duration, 10, "a reference video shortens the video");
+  for (const [profile, fitted] of [[parseVideoProfile(limits), text], [referenceProfile, reference]] as const) assert.equal(videoProblem(profile!, videoUse(fitted)), null);
+  assert.equal(chosen.slots.refs.length, 1);
+});
+
+test("videoCost charges a node's model by the second at its resolution", () => {
+  const form = { ...newVideoForm(), duration: 10 };
+  const model: VideoModel = { id: "wan", name: "Wan", source: "platform", unit: "second", secondMicroPerM: { "720p": 100_000_000_000 } };
+  assert.equal(costText(videoCost(form, model, "")), "≈ 1 点");
+  assert.equal(costText(videoCost({ ...form, videoLinks: ["https://e.com/a.mp4"] }, model, "")), "至少 1 点");
+  assert.equal(costText(videoCost({ ...form, resolution: "1080p" }, model, "")), "未定价");
+  // Who pays is the model's own: the tenant's Ark key does not make a platform node's model free.
+  // 由谁付费取决于模型自身：租户的方舟 Key 不会让平台节点的模型免费。
+  assert.equal(costText(videoCost(form, model, "tenant")), "≈ 1 点");
+  assert.equal(costText(videoCost(form, { ...model, source: "tenant" }, "platform")), "自有 Key，不扣费");
+  assert.equal(costText(videoCost(form, undefined, "tenant")), "自有 Key，不扣费");
+  assert.deepEqual(videoCost(form, { id: "ark", name: "Ark", source: "platform", unit: "token" }, "platform"), { kind: "unknown" });
+});
+
+test("a setting the model refuses is worded for the form", () => {
+  const errors = generationErrors([{ node: "video", field: "params.duration", code: "invalid_input" }, { node: "video", field: "inputs.first_frame", code: "required" }], (issue) => issue.code);
+  assert.deepEqual(errors, { "params.duration": "所选模型不接受这个设置，请调整。", "inputs.first_frame": "required" });
 });

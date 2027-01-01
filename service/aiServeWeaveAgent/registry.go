@@ -13,6 +13,7 @@ import (
 	"AIServeWeave/common/runtime/anthropic"
 	"AIServeWeave/common/runtime/hosted"
 	"AIServeWeave/common/runtime/ollama"
+	"AIServeWeave/common/runtime/qwen"
 	"AIServeWeave/common/runtime/sglang"
 	"AIServeWeave/common/runtime/tokenspeed"
 	"AIServeWeave/common/runtime/trtllm"
@@ -188,6 +189,7 @@ func newReloadableRegistry(local *localDeclarations) (runtime.Registry, error) {
 	}
 	factories := map[runtime.Kind]runtime.Factory{
 		runtime.KindAPIMart:      hostedLocal(apimart.New),
+		runtime.KindQwen:         hostedLocal(qwen.New),
 		runtime.KindOllama:       ollama.New,
 		runtime.KindVLLM:         vllm.New,
 		runtime.KindSGLang:       sglang.New,

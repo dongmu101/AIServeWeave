@@ -5,7 +5,7 @@ import { ImageIcon } from "lucide-react";
 
 import { Field, ModelPicker, SlotRow, fieldClass, type PickerModel } from "@/components/studio/media/parts";
 import { MediaWorkspace, type HistoryLoad } from "@/components/studio/media/workspace";
-import { imageCharge, type ImageModelCatalog } from "@/lib/studio/flow-catalog";
+import { imageCharge, imageReferenceLimit, type ImageModelCatalog } from "@/lib/studio/flow-catalog";
 import { MAX_IMAGE_REFERENCE_IMAGES } from "@/lib/studio/flows";
 import {
   IMAGE_RATIOS, IMAGE_RESOLUTIONS, MAX_IMAGE_COUNT, buildGenerationBody, emptySlots, formToJSON, imageEntryForm, imageParams, imageReferencesTooLarge, imageSize,
@@ -32,8 +32,8 @@ export function ImagePage({ catalog, error, history }: { catalog: ImageModelCata
   const selected = catalog?.models.find((m) => m.id === form.model);
   const openai = selected?.provider === "openai";
   const apimart = selected?.provider === "apimart" || form.model === "gemini-nano-banana-3";
-  const maxRefs = apimart ? 14 : MAX_IMAGE_REFERENCE_IMAGES;
-  const charge = catalog && !catalog.billed ? "不扣费" : "";
+  const maxRefs = apimart ? 14 : selected ? imageReferenceLimit(selected) : MAX_IMAGE_REFERENCE_IMAGES;
+  const charge = catalog ? "不扣费" : "";
   const models: PickerModel[] = (catalog?.models ?? []).map((m) => ({ id: m.id, name: m.name, detail: [m.id, m.referenceImages ? "支持参考图" : "", imageCharge(m, charge)].filter(Boolean).join(" · ") }));
   if (catalog?.defaultAvailable) models.unshift({ id: "", name: "部署默认", detail: ["部署自己的图像生成，按设置的尺寸输出", charge].filter(Boolean).join(" · ") });
 
@@ -60,7 +60,7 @@ export function ImagePage({ catalog, error, history }: { catalog: ImageModelCata
         setForm(parsed.form);
         return "";
       }}
-      cost={imageCharge(selected, charge)}
+      cost={imageCharge(selected, charge, form.count)}
       blocked={blocked}
       body={() => buildGenerationBody("image", imageParams(form), { ...emptySlots(), refs })}
       examples={IMAGE_EXAMPLES}

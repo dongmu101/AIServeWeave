@@ -12,6 +12,7 @@ import (
 
 	"AIServeWeave/common/flowdef"
 	"AIServeWeave/common/idgen"
+	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveGateway/flow"
 )
 
@@ -503,6 +504,21 @@ func (s *studioFlows) unavailableModels(ctx context.Context, def flowdef.Definit
 		case flowdef.NodeVideo:
 			c, err := n.Video()
 			if err != nil {
+				continue
+			}
+			if candidates := s.h.sched.VideoCandidates(ctx, c.Model); len(candidates) > 0 {
+				profile, known := nodeVideoProfile(candidates)
+				if !known {
+					issues = append(issues, flowdef.Issue{Node: n.ID, Field: "config.model", Code: codeModelUnavailable, Message: "the video model is not available"})
+					continue
+				}
+				// Checked before the run starts, so nothing upstream of the
+				// node is spent on a request its model would refuse.
+				// 在运行开始前检查，避免上游节点的花费浪费在模型会拒绝的请求上。
+				var param *runtime.VideoParamError
+				if _, err := nodeVideoRequest(configuredVideoCall(c), profile); errors.As(err, &param) {
+					issues = append(issues, flowdef.Issue{Node: n.ID, Field: "config." + param.Field, Code: codeInvalidInput, Message: param.Message})
+				}
 				continue
 			}
 			if !arkRead {

@@ -10,6 +10,8 @@ import {
   parseNodeProviderWrite,
   parseNodeProviders,
   putNodeProviderRequest,
+  QWEN_REGIONS,
+  qwenRegion,
   type NodeProvider,
   type ProviderDraft,
 } from "./node-providers.ts";
@@ -153,4 +155,17 @@ test("putNodeProviderRequest sends only the fields the kind takes", () => {
   assert.deepEqual(cli.body, { kind: "claude", base_url: "", models: [], account_dir: "~/.claude-b" });
   const server = putNodeProviderRequest("operator", "n1", draft({ id: "remote-vllm", kind: "vllm", baseUrl: "http://10.0.0.5:8000", apiKey: "", models: "m", accountDir: "/x" }));
   assert.deepEqual(server.body, { kind: "vllm", base_url: "http://10.0.0.5:8000", models: [] });
+});
+
+test("Model Studio regions round-trip and the workspace ID must be filled in", () => {
+  for (const [region, url] of Object.entries(QWEN_REGIONS)) assert.equal(qwenRegion(url), region);
+  assert.equal(qwenRegion("https://dashscope.aliyuncs.com/compatible-mode/v1/"), "beijing");
+  assert.equal(qwenRegion("https://ws-1.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"), "workspace");
+  assert.equal(qwenRegion("https://proxy.example.com/v1"), "custom");
+
+  const draft: ProviderDraft = { id: "remote-qwen", kind: "qwen", baseUrl: QWEN_REGIONS.workspace, apiKey: "sk-test", models: "wan2.7-t2v", accountDir: "" };
+  assert.equal(checkProviderDraft(draft, null), "base_url");
+  for (const baseUrl of [QWEN_REGIONS.beijing, QWEN_REGIONS.singapore, "https://ws-1.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"]) {
+    assert.equal(checkProviderDraft({ ...draft, baseUrl }, null), null, baseUrl);
+  }
 });

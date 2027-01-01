@@ -174,6 +174,16 @@ func (s *Service) OperatorEffectivePrices(ctx context.Context, actor Actor, plan
 // TenantPrices 按租户当前方案为已授权的路由别名和已定价的直连模型计价。
 // directModels 来自已按租户权限过滤的在服模型清单。
 func (s *Service) TenantPrices(ctx context.Context, actor Actor, directModels []string) ([]EffectivePrice, error) {
+	return s.tenantPrices(ctx, actor, directModels, false)
+}
+
+// tenantPrices is TenantPrices; with every set, a direct model is priced
+// even when nothing but the catalog or the default price covers it, which is
+// what a request for it is charged.
+//
+// tenantPrices 即 TenantPrices；every 为真时，只由价目表或默认价覆盖的直连模型也会计价，
+// 与实际请求的扣费一致。
+func (s *Service) tenantPrices(ctx context.Context, actor Actor, directModels []string, every bool) ([]EffectivePrice, error) {
 	if !s.billingEnabled() {
 		return nil, ErrNotFound
 	}
@@ -210,7 +220,7 @@ func (s *Service) TenantPrices(ctx context.Context, actor Actor, directModels []
 	for _, alias := range directModels {
 		_, configured := doc.Models[alias]
 		_, inPlan := planModels[alias]
-		if !aliases[alias] && (configured || inPlan) {
+		if !aliases[alias] && (every || configured || inPlan) {
 			aliases[alias] = false
 		}
 	}

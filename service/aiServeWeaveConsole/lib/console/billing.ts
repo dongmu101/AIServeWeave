@@ -1,7 +1,7 @@
 import { ApiError } from "./errors.ts";
 import type { Page } from "./contract.ts";
 import { isSupportedCurrency } from "./currencies.ts";
-import { MODEL_CACHE_PRICE_METERS, type BaseTierPrices } from "./model-prices.ts";
+import { isUnitMeter, MODEL_CACHE_PRICE_METERS, UNIT_PRICE_METERS, type BaseTierPrices } from "./model-prices.ts";
 import { EZFP_PAY_TYPES, withPayChoice, type EzfpPayType, type PayChoice } from "./payment-choice.ts";
 
 /**
@@ -614,12 +614,16 @@ export function parseCatalog(value: unknown): Catalog {
     }),
     prices: list(source.prices, entry => {
       const price = record(entry);
-      const baseTierPrices: BaseTierPrices = {
-        input: count(price, "input_micro_per_mtok"),
-        output: count(price, "output_micro_per_mtok"),
-      };
-      for (const item of list(price.items, record)) {
-        const meter = MODEL_CACHE_PRICE_METERS.find(meter => meter === item.meter);
+      const items = list(price.items, record);
+      const input = count(price, "input_micro_per_mtok");
+      const output = count(price, "output_micro_per_mtok");
+      // A model priced only per image or per second has no token price, which
+      // the two fields above carry as zero; it must not read as free.
+      // 只按张或按秒定价的模型没有 token 单价，上面两个字段此时为零，不能显示成免费。
+      const unitOnly = items.length > 0 && items.every(item => typeof item.meter === "string" && isUnitMeter(item.meter));
+      const baseTierPrices: BaseTierPrices = unitOnly ? {} : { input, output };
+      for (const item of items) {
+        const meter = [...MODEL_CACHE_PRICE_METERS, ...UNIT_PRICE_METERS].find(meter => meter === item.meter);
         if (meter && (item.variant == null || item.variant === "") && optionalCount(item, "above_input_tokens") === 0) {
           baseTierPrices[meter] = count(item, "price_micro_per_m");
         }

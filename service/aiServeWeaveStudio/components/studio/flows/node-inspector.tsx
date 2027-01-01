@@ -9,8 +9,8 @@ import { TemplateField } from "@/components/studio/flows/template-field";
 import { LinkList } from "@/components/studio/media/parts";
 import { Button } from "@/components/ui/button";
 import type { StudioModel } from "@/lib/studio/contract";
-import { imageCharge } from "@/lib/studio/flow-catalog";
-import type { FlowCatalog, ImageModelCatalog, TemplateInput, TemplateInputType, VideoModelCatalog, WorkflowTemplate } from "@/lib/studio/flow-catalog";
+import { imageCharge, imageReferenceLimit, videoSecondPrices, type FlowCatalog, type ImageModelCatalog, type TemplateInput, type TemplateInputType, type VideoModelCatalog, type WorkflowTemplate } from "@/lib/studio/flow-catalog";
+import { maxVideoDuration, videoProblem } from "@/lib/studio/video-profile";
 import { artifactOutputs } from "@/lib/studio/artifacts";
 import {
   comfyConfig,
@@ -19,6 +19,7 @@ import {
   isIdentifier,
   isImageSize,
   llmConfig,
+  nodeVideoUse,
   OPERATORS,
   referencesFor,
   setConfig,
@@ -31,7 +32,6 @@ import { templateRefs } from "@/lib/studio/flow-template";
 import {
   isFileInput,
   issueText,
-  MAX_IMAGE_REFERENCE_IMAGES,
   MAX_REFERENCE_AUDIOS,
   MAX_REFERENCE_IMAGES,
   MAX_REFERENCE_VIDEOS,
@@ -39,6 +39,7 @@ import {
   VIDEO_OUTPUT_FORMATS,
   VIDEO_RATIOS,
   VIDEO_RESOLUTIONS,
+  VIDEO_UNAVAILABLE_TEXT,
   type FlowDefinition,
   type FlowInput,
   type FlowIssue,
@@ -332,6 +333,7 @@ function ImageForm({
   // Unknown while the catalog has not loaded; the deployment default never takes them.
   // 目录未加载时不得而知；部署默认从不接受参考图。
   const selected = catalog?.models.find((m) => m.id === config.model);
+  const maxRefs = imageReferenceLimit({ id: config.model });
   const takesRefs = catalog === null ? config.model !== "" : (selected?.referenceImages ?? false);
   return (
     <>
@@ -376,7 +378,7 @@ function ImageForm({
         <div className="grid gap-3 rounded-lg border p-3">
           <div>
             <p className="text-xs font-medium text-muted-foreground">参考图（可选）</p>
-            <p className="mt-0.5 text-xs text-muted-foreground/80">最多 {MAX_IMAGE_REFERENCE_IMAGES} 张，PNG/JPEG/WebP/GIF，合计不超过 24 MiB。</p>
+            <p className="mt-0.5 text-xs text-muted-foreground/80">最多 {maxRefs} 张，PNG/JPEG/WebP/GIF，合计不超过 24 MiB。</p>
           </div>
           {!takesRefs ? (
             <p className="flex items-center gap-1.5 text-xs text-amber-600">
@@ -394,7 +396,7 @@ function ImageForm({
             </div>
           ))}
           {takesRefs ? (
-            <Button variant="outline" size="sm" className="justify-self-start" disabled={refs.length >= MAX_IMAGE_REFERENCE_IMAGES} onClick={() => setRefs([...refs, ""])}>
+            <Button variant="outline" size="sm" className="justify-self-start" disabled={refs.length >= maxRefs} onClick={() => setRefs([...refs, ""])}>
               <PlusIcon />
               添加参考图
             </Button>
@@ -449,16 +451,39 @@ function VideoForm({
   const setLinks = (key: LinkKey, next: string[]) => set({ [key]: next.length > 0 ? next : undefined });
   const linkError = (key: LinkKey) =>
     invalid(`config.${key}`) || (config[key] ?? []).some((_, i) => invalid(`config.${key}[${i}]`)) ? "有链接不可用或数量超出上限，请检查。" : undefined;
-  const durationBad = config.duration !== undefined && config.duration !== -1 && (config.duration < 1 || config.duration > MAX_VIDEO_DURATION);
+  // A model that says what it accepts limits the form to that. A setting it
+  // does not take is shown while it is set, so it can be cleared.
+  // 模型说明了自己接受什么时，表单只提供这些选项。模型不接受的设置在已设置时仍然显示，
+  // 以便清除。
+  const selected = catalog?.models.find((m) => m.id === config.model);
+  const profile = selected?.profile;
+  const problem = profile ? videoProblem(profile, nodeVideoUse(config)) : null;
+  const wrong = (field: string) => invalid(`config.${field}`) || problem?.field === field;
+  const longest = profile ? maxVideoDuration(profile, videoLinks.length) : MAX_VIDEO_DURATION;
+  const maxRefs = profile ? Math.min(profile.maxReferences, MAX_REFERENCE_IMAGES) : MAX_REFERENCE_IMAGES;
+  const maxVideos = profile ? maxRefs : MAX_REFERENCE_VIDEOS;
+  const maxAudios = profile?.maxAudios ?? MAX_REFERENCE_AUDIOS;
+  const showFirst = !profile || profile.firstFrame !== "" || config.first_frame !== undefined;
+  const showLast = !profile || profile.lastFrame || config.last_frame !== undefined;
+  const showRefs = maxRefs > 0 || refs.length + imageLinks.length > 0;
+  const showVideos = maxVideos > 0 || videoLinks.length > 0;
+  const showAudios = maxAudios > 0 || audioLinks.length > 0;
+  const options = (accepted: readonly string[], value: string | undefined) => (value === undefined || accepted.includes(value) ? accepted : [value, ...accepted]);
+  const resolutions = options(profile?.resolutions ?? VIDEO_RESOLUTIONS, config.resolution);
+  const ratios = options(profile?.ratios ?? VIDEO_RATIOS, config.ratio);
+  const durationBad = config.duration !== undefined && (profile ? config.duration < profile.minDuration || config.duration > longest : config.duration !== -1 && (config.duration < 1 || config.duration > longest));
   return (
     <>
       {unavailable ? (
         <p className="flex items-start gap-1.5 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
           <TriangleAlertIcon className="mt-px size-3.5 shrink-0" />
-          还没有可用的火山方舟 Key：请租户管理员在 Console 设置里填写自己的 Key，或联系平台运维配置平台 Key。
+          {VIDEO_UNAVAILABLE_TEXT}
         </p>
       ) : null}
-      <Field label="视频模型" hint={freeForm ? "使用你们自己的火山方舟 Key，可以填写任意模型或接入点 ID" : undefined}>
+      <Field label="视频模型" hint={[
+        selected?.unit === "second" ? `阿里云百炼 · ${videoSecondPrices(selected)}` : "",
+        freeForm ? "使用你们自己的火山方舟 Key，可以填写任意方舟模型或接入点 ID" : "",
+      ].filter(Boolean).join("；") || undefined}>
         {freeForm || catalog === null ? (
           <>
             <input className={cn(fieldClass, "font-mono")} value={config.model} list={freeForm ? "video-model-options" : undefined} placeholder="例如：doubao-seedance-1-0-pro-250528"
@@ -488,18 +513,26 @@ function VideoForm({
           平台没有开放这个视频模型，运行前请换一个。
         </p>
       ) : null}
+      {problem ? (
+        <p className="flex items-center gap-1.5 text-xs text-amber-600">
+          <TriangleAlertIcon className="size-3.5 shrink-0" />
+          {problem.text}
+        </p>
+      ) : null}
       <TemplateField label="提示词" rows={6} value={config.prompt} references={references} invalid={invalid("config.prompt")}
         placeholder="例如：镜头缓缓推近，{{inputs.subject}} 在海边奔跑" onChange={(prompt) => set({ prompt })} />
 
-      <div className="grid gap-3 rounded-lg border p-3">
+      {showFirst || showLast || showRefs ? <div className="grid gap-3 rounded-lg border p-3">
         <div>
-          <p className="text-xs font-medium text-muted-foreground">图片（可选）</p>
-          <p className="mt-0.5 text-xs text-muted-foreground/80">设置首帧即图生视频；首帧与尾帧一起使用可以控制起止画面。参考图与首尾帧是否能同时使用取决于模型。</p>
+          <p className="text-xs font-medium text-muted-foreground">{profile?.firstFrame === "required" || maxRefs > 0 && profile ? "图片" : "图片（可选）"}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground/80">{profile
+            ? profile.firstFrame === "required" ? "这个模型从首帧图片生成视频，必须设置首帧。" : maxRefs > 0 ? `这个模型需要参考图或参考视频，两者合计 1 到 ${maxRefs} 个。` : "这个模型不接受图片。"
+            : "设置首帧即图生视频；首帧与尾帧一起使用可以控制起止画面。参考图与首尾帧是否能同时使用取决于模型。"}</p>
         </div>
-        <ImageSource label="首帧" value={config.first_frame ?? ""} sources={imageReferences} invalid={invalid("config.first_frame")}
-          onChange={(value) => set({ first_frame: value === "" ? undefined : value })} />
-        <ImageSource label="尾帧" value={config.last_frame ?? ""} sources={imageReferences} invalid={invalid("config.last_frame")}
-          onChange={(value) => set({ last_frame: value === "" ? undefined : value })} />
+        {showFirst ? <ImageSource label="首帧" value={config.first_frame ?? ""} sources={imageReferences} invalid={wrong("first_frame")}
+          onChange={(value) => set({ first_frame: value === "" ? undefined : value })} /> : null}
+        {showLast ? <ImageSource label="尾帧" value={config.last_frame ?? ""} sources={imageReferences} invalid={wrong("last_frame")}
+          onChange={(value) => set({ last_frame: value === "" ? undefined : value })} /> : null}
         {refs.map((value, i) => (
           <div key={i} className="grid grid-cols-[1fr_auto] items-end gap-2">
             <ImageSource label={`参考图 ${i + 1}`} value={value} sources={imageReferences} invalid={invalid(`config.reference_images[${i}]`)} required
@@ -509,69 +542,73 @@ function VideoForm({
             </Button>
           </div>
         ))}
-        <Button variant="outline" size="sm" className="justify-self-start" disabled={refs.length + imageLinks.length >= MAX_REFERENCE_IMAGES} onClick={() => setRefs([...refs, ""])}>
-          <PlusIcon />
-          添加参考图
-        </Button>
-        <div className="grid gap-1.5">
-          <p className="text-xs text-muted-foreground">参考图链接（外链或方舟 asset://，与上面的参考图合计最多 {MAX_REFERENCE_IMAGES} 张）</p>
-          <LinkList label="参考图链接" icon={<ImageIcon />} links={imageLinks} room={MAX_REFERENCE_IMAGES - refs.length - imageLinks.length}
-            error={linkError("reference_image_urls")} onChange={(next) => setLinks("reference_image_urls", next)} />
-        </div>
+        {showRefs ? <>
+          <Button variant="outline" size="sm" className="justify-self-start" disabled={refs.length + imageLinks.length >= maxRefs} onClick={() => setRefs([...refs, ""])}>
+            <PlusIcon />
+            添加参考图
+          </Button>
+          <div className="grid gap-1.5">
+            <p className="text-xs text-muted-foreground">参考图链接（{profile ? "外链" : "外链或方舟 asset://"}，与上面的参考图合计最多 {maxRefs} 张）</p>
+            <LinkList label="参考图链接" icon={<ImageIcon />} links={imageLinks} room={maxRefs - refs.length - imageLinks.length}
+              error={linkError("reference_image_urls")} onChange={(next) => setLinks("reference_image_urls", next)} />
+          </div>
+        </> : null}
         {imageReferences.length === 0 ? (
           <p className="text-xs text-muted-foreground">还没有可选的图片：在输入节点添加一个图片输入，或让图像生成、ComfyUI 模板、视频生成节点连到这个节点之前。</p>
         ) : null}
-      </div>
+      </div> : null}
 
-      <div className="grid gap-3 rounded-lg border p-3">
+      {showVideos || showAudios ? <div className="grid gap-3 rounded-lg border p-3">
         <div>
-          <p className="text-xs font-medium text-muted-foreground">参考视频与音频（可选）</p>
-          <p className="mt-0.5 text-xs text-muted-foreground/80">填写外链或方舟素材 asset:// 链接，由方舟直接获取；模型是否支持由方舟检查。</p>
+          <p className="text-xs font-medium text-muted-foreground">{showVideos && showAudios ? "参考视频与音频（可选）" : showVideos ? "参考视频（可选）" : "参考音频（可选）"}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground/80">{profile
+            ? `填写外链，由阿里云百炼直接获取。${showVideos ? "参考视频的时长也计入费用。" : ""}`
+            : "填写外链或方舟素材 asset:// 链接，由方舟直接获取；模型是否支持由方舟检查。"}</p>
         </div>
-        <div className="grid gap-1.5">
-          <p className="text-xs text-muted-foreground">参考视频 {videoLinks.length}/{MAX_REFERENCE_VIDEOS}</p>
-          <LinkList label="参考视频" icon={<VideoIcon />} links={videoLinks} room={MAX_REFERENCE_VIDEOS - videoLinks.length}
+        {showVideos ? <div className="grid gap-1.5">
+          <p className="text-xs text-muted-foreground">参考视频 {videoLinks.length}/{maxVideos}</p>
+          <LinkList label="参考视频" icon={<VideoIcon />} links={videoLinks} room={maxVideos - videoLinks.length}
             error={linkError("reference_video_urls")} onChange={(next) => setLinks("reference_video_urls", next)} />
-        </div>
-        <div className="grid gap-1.5">
-          <p className="text-xs text-muted-foreground">参考音频 {audioLinks.length}/{MAX_REFERENCE_AUDIOS}</p>
-          <LinkList label="参考音频" icon={<AudioLinesIcon />} links={audioLinks} room={MAX_REFERENCE_AUDIOS - audioLinks.length}
+        </div> : null}
+        {showAudios ? <div className="grid gap-1.5">
+          <p className="text-xs text-muted-foreground">参考音频 {audioLinks.length}/{maxAudios}</p>
+          <LinkList label="参考音频" icon={<AudioLinesIcon />} links={audioLinks} room={maxAudios - audioLinks.length}
             error={linkError("reference_audio_urls")} onChange={(next) => setLinks("reference_audio_urls", next)} />
-        </div>
-      </div>
+        </div> : null}
+      </div> : null}
 
       <div className="grid grid-cols-2 gap-3">
         <Field label="分辨率（可选）">
-          <select className={fieldClass} value={config.resolution ?? ""} aria-invalid={invalid("config.resolution") || undefined}
+          <select className={fieldClass} value={config.resolution ?? ""} aria-invalid={wrong("resolution") || undefined}
             onChange={(event) => set({ resolution: event.target.value === "" ? undefined : event.target.value })}>
             <option value="">模型默认</option>
-            {VIDEO_RESOLUTIONS.map((r) => <option key={r} value={r}>{r}</option>)}
+            {resolutions.map((r) => <option key={r} value={r}>{r}</option>)}
           </select>
         </Field>
-        <Field label="宽高比（可选）">
-          <select className={fieldClass} value={config.ratio ?? ""} aria-invalid={invalid("config.ratio") || undefined}
+        <Field label="宽高比（可选）" hint={profile?.ratios.length === 0 ? "跟随首帧图片" : undefined}>
+          <select className={fieldClass} value={config.ratio ?? ""} aria-invalid={wrong("ratio") || undefined}
             onChange={(event) => set({ ratio: event.target.value === "" ? undefined : event.target.value })}>
             <option value="">模型默认</option>
-            {VIDEO_RATIOS.map((r) => <option key={r} value={r}>{RATIO_LABEL[r] ?? r}</option>)}
+            {ratios.map((r) => <option key={r} value={r}>{RATIO_LABEL[r] ?? r}</option>)}
           </select>
         </Field>
       </div>
-      <Field label="输出格式（可选）">
-        <select className={fieldClass} value={config.output_format ?? ""} aria-invalid={invalid("config.output_format") || undefined}
+      {!profile || config.output_format !== undefined ? <Field label="输出格式（可选）">
+        <select className={fieldClass} value={config.output_format ?? ""} aria-invalid={wrong("output_format") || undefined}
           onChange={(event) => set({ output_format: event.target.value === "" ? undefined : event.target.value })}>
           <option value="">默认（mp4）</option>
           {VIDEO_OUTPUT_FORMATS.map((f) => <option key={f} value={f}>{f}</option>)}
         </select>
-      </Field>
-      <Field label="时长（可选）" hint="单位为秒；-1 表示由模型决定；留空使用模型默认">
-        <input className={fieldClass} type="number" min={-1} max={MAX_VIDEO_DURATION} step={1} value={config.duration ?? ""} aria-invalid={invalid("config.duration") || durationBad || undefined}
+      </Field> : null}
+      <Field label="时长（可选）" hint={profile ? `单位为秒，${profile.minDuration} 到 ${longest}；留空为 ${profile.defaultDuration} 秒` : "单位为秒；-1 表示由模型决定；留空使用模型默认"}>
+        <input className={fieldClass} type="number" min={profile?.minDuration ?? -1} max={longest} step={1} value={config.duration ?? ""} aria-invalid={invalid("config.duration") || durationBad || undefined}
           onChange={(event) => {
             const value = numberOrUndefined(event.target.value);
             set({ duration: value === undefined || value === 0 || !Number.isInteger(value) ? undefined : value });
           }} />
       </Field>
       <div className="grid gap-2">
-        <TriState label="生成音频" value={config.generate_audio} onChange={(generate_audio) => set({ generate_audio })} />
+        {!profile || config.generate_audio !== undefined ? <TriState label="生成音频" value={config.generate_audio} onChange={(generate_audio) => set({ generate_audio })} /> : null}
         <TriState label="添加水印" value={config.watermark} onChange={(watermark) => set({ watermark })} />
       </div>
       <p className="text-xs text-muted-foreground">

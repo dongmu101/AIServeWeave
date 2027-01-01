@@ -40,6 +40,20 @@ func (s *Scheduler) ImageEditCandidates(ctx context.Context, model string) []Can
 	return s.candidates(ctx, model, runtime.CapabilityImageEdit)
 }
 
+// VideoCandidates ranks the nodes that published model as a hosted video
+// model. The caller submits to one of them with SubmitWorkflowTo and stays
+// there: a video is charged for when the provider accepts it.
+//
+// VideoCandidates 对以托管视频模型发布了 model 的节点排序。调用方用 SubmitWorkflowTo 提交
+// 到其中一个并固定在那里：供应商一接受视频任务就会计费。
+func (s *Scheduler) VideoCandidates(ctx context.Context, model string) []Candidate {
+	ctx, ok := admitModel(ctx, model)
+	if !ok {
+		return nil
+	}
+	return s.candidates(ctx, model, runtime.CapabilityVideoGeneration)
+}
+
 // imageCapability is the capability a request needs: image_edit when it
 // carries reference images, image_generation otherwise.
 // imageCapability 是请求需要的能力：带参考图时为 image_edit，否则为 image_generation。
@@ -54,12 +68,12 @@ func imageCapability(req runtime.ImageRequest) runtime.Capability {
 }
 
 // GenerateImage dispatches req and returns the image's metadata together with
-// a stream positioned at its first byte chunk. OpenAI, APIMart and Studio
-// edits may incur charges before metadata arrives, so never replay them.
+// a stream positioned at its first byte chunk. OpenAI, Alibaba, APIMart and
+// Studio edits may incur charges before metadata arrives, so never replay them.
 // Other retryable failures may switch candidates only before metadata.
 //
 // GenerateImage 派发 req，返回图像元数据，以及一个已定位到第一个字节分块的流。
-// OpenAI、APIMart 和 Studio 编辑在元数据返回前就可能产生费用，派发失败后不再重试。
+// OpenAI、阿里云百炼、APIMart 和 Studio 编辑在元数据返回前就可能产生费用，派发失败后不再重试。
 // 其他可重试的失败只在收到元数据前换候选。
 func (s *Scheduler) GenerateImage(ctx context.Context, req runtime.ImageRequest) (runtime.ImageMeta, runtime.Stream[runtime.ImageEvent], Candidate, error) {
 	ctx, admitted := admitModel(ctx, req.Model)
@@ -115,7 +129,7 @@ func (s *Scheduler) GenerateImage(ctx context.Context, req runtime.ImageRequest)
 			continue
 		}
 		lastErr = err
-		if c.Kind == runtime.KindOpenAI || c.Model == runtime.APIMartModel || req.Studio != nil || !allowRetry(c, err, retryable(err)) {
+		if c.Kind == runtime.KindOpenAI || c.Kind == runtime.KindQwen || c.Model == runtime.APIMartModel || req.Studio != nil || !allowRetry(c, err, retryable(err)) {
 			return runtime.ImageMeta{}, nil, c, err
 		}
 		s.metrics.Retry(capability)

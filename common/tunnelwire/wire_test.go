@@ -846,12 +846,14 @@ func TestConvertPayloadRoundTrip(t *testing.T) {
 				return tunnelwire.MarshalRerankResponse(runtime.RerankResponse{
 					Model:   "rerank-1",
 					Results: []runtime.RerankResult{{Index: 1, Score: 0.9}, {Index: 0, Score: 0.1}},
+					Usage:   runtime.Usage{PromptTokens: 7, TotalTokens: 7},
 				})
 			},
 			decode: func(b []byte) (any, error) { return tunnelwire.UnmarshalRerankResponse(b) },
 			want: runtime.RerankResponse{
 				Model:   "rerank-1",
 				Results: []runtime.RerankResult{{Index: 1, Score: 0.9}, {Index: 0, Score: 0.1}},
+				Usage:   runtime.Usage{PromptTokens: 7, TotalTokens: 7},
 			},
 		},
 		{
@@ -905,6 +907,22 @@ func TestConvertPayloadRoundTrip(t *testing.T) {
 				State:      runtime.WorkflowSucceeded,
 				StartedAt:  ptr(fixedTime),
 				FinishedAt: ptr(fixedTime.Add(time.Minute)),
+			},
+		},
+		{
+			// Lost usage would leave a paid video unbilled with no other sign.
+			// 丢失用量会让一次付费的视频不被计费，且没有任何其他迹象。
+			name: "workflow status with metered usage",
+			encode: func() ([]byte, error) {
+				return tunnelwire.MarshalWorkflowStatus(runtime.WorkflowStatus{
+					State: runtime.WorkflowSucceeded,
+					Usage: &runtime.Usage{Details: map[string]int64{"video_second.720p": 10}},
+				})
+			},
+			decode: func(b []byte) (any, error) { return tunnelwire.UnmarshalWorkflowStatus(b) },
+			want: runtime.WorkflowStatus{
+				State: runtime.WorkflowSucceeded,
+				Usage: &runtime.Usage{Details: map[string]int64{"video_second.720p": 10}},
 			},
 		},
 		{

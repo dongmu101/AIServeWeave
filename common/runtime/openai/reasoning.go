@@ -27,8 +27,7 @@ type thinkingSwitchDTO struct {
 //     limited to the three levels vLLM accepts.
 //   - Ollama reads reasoning_effort, with "none" for off and only low,
 //     medium and high for on.
-//   - Qwen (DashScope) takes enable_thinking and thinking_budget; Zhipu takes
-//     a thinking object.
+//   - Zhipu takes a thinking object.
 //   - Every other hosted provider gets OpenAI's own reasoning_effort, with
 //     "none" for off; with thinking on but no level given nothing is sent,
 //     leaving the provider's default.
@@ -41,8 +40,7 @@ type thinkingSwitchDTO struct {
 //     （DeepSeek-V3.1），模板忽略自己不用的那个。另外为 gpt-oss 这类读取
 //     reasoning_effort 的模型加上该字段，只限 vLLM 接受的三档。
 //   - Ollama 读取 reasoning_effort，关闭用 "none"，开启只认 low、medium、high。
-//   - 通义千问（DashScope）接收 enable_thinking 与 thinking_budget；智谱接收 thinking
-//     对象。
+//   - 智谱接收 thinking 对象。
 //   - 其余托管供应商使用 OpenAI 自己的 reasoning_effort，关闭用 "none"；开启但没给档位
 //     时什么都不发，沿用供应商的默认值。
 func (c *Client) applyReasoning(dto *chatCompletionRequest, r *runtime.ReasoningConfig) {
@@ -61,13 +59,6 @@ func (c *Client) applyReasoning(dto *chatCompletionRequest, r *runtime.Reasoning
 			effort = threeLevelEffort(r.EffortLevel())
 		}
 		dto.ReasoningEffort = &effort
-	case runtime.KindQwen:
-		enabled := r.Enabled
-		dto.EnableThinking = &enabled
-		if r.Enabled && (r.BudgetTokens > 0 || r.Effort != "") {
-			budget := r.Budget()
-			dto.ThinkingBudget = &budget
-		}
 	case runtime.KindZhipu:
 		dto.Thinking = &thinkingSwitchDTO{Type: "disabled"}
 		if r.Enabled {

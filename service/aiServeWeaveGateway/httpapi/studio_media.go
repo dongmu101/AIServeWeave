@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"AIServeWeave/common/flowdef"
 	"AIServeWeave/common/idgen"
 	"AIServeWeave/common/objectstore"
+	"AIServeWeave/common/pricing"
 	"AIServeWeave/common/reqid"
 	"AIServeWeave/common/runtime"
 	"AIServeWeave/service/aiServeWeaveGateway/flow"
@@ -304,13 +306,16 @@ func (d studioFlowDispatcher) readReference(ctx context.Context, tenantID, id st
 // inferenceImage 在推理生图模型上生成图片并流式写入 target：图片从不在这里被完整持有。
 func (d studioFlowDispatcher) inferenceImage(ctx context.Context, call flow.ImageCall, images []runtime.ImageInput, target fileTarget) (flow.MediaReply, error) {
 	identity, _ := IdentityFrom(ctx)
-	meta, stream, _, err := d.h.sched.GenerateImage(ctx, runtime.ImageRequest{
+	meta, stream, candidate, err := d.h.sched.GenerateImage(ctx, runtime.ImageRequest{
 		Model: call.Model, Prompt: call.Prompt, TenantID: identity.TenantID, KeyID: identity.KeyID, Size: call.Size, Images: images,
 	})
 	if err != nil {
 		return flow.MediaReply{}, dispatchFailure(ctx, err)
 	}
 	defer stream.Close()
+	// The provider billed the image once it exists, whatever becomes of it.
+	// 图像一经生成供应商即计费，无论之后如何。
+	d.h.ledgerImage(ctx, candidate, meta.Usage, call.Model)
 	if meta.Size <= 0 || meta.Size > MaxImageResponseBytes {
 		return flow.MediaReply{}, &flow.Error{Code: flow.CodeUpstream}
 	}
@@ -676,15 +681,19 @@ func dispatchFailure(ctx context.Context, err error) error {
 		// 忙，而不是坏：openAIFailure 对同样两种情况按 429 处理。
 		return &flow.Error{Code: codeRateLimited}
 	}
+	var rerr *runtime.RuntimeError
+	if errors.As(err, &rerr) && rerr.Message == runtime.VideoContentRejected {
+		return &flow.Error{Code: codeContentRejected}
+	}
 	return &flow.Error{Code: flow.CodeUpstream}
 }
 
 // studioImageModelsJSON answers GET /studio/v1/image-models. Billed says
-// whether Studio image generation is charged; it is not today (neither path
-// records usage), so it is always false and a page can say so.
+// whether any listed model is charged for; the deployment's own workflow
+// never is.
 //
-// studioImageModelsJSON 是 GET /studio/v1/image-models 的答复。Billed 说明 Studio 生图是否
-// 扣费；目前不扣（两条路径都不记用量），因此总为 false，页面可以据此说明。
+// studioImageModelsJSON 是 GET /studio/v1/image-models 的答复。Billed 说明列出的模型中是否
+// 有需要扣费的；部署自己的工作流从不扣费。
 type studioImageModelsJSON struct {
 	Data             []studioImageModelJSON `json:"data"`
 	DefaultAvailable bool                   `json:"default_available"`
@@ -692,15 +701,21 @@ type studioImageModelsJSON struct {
 }
 
 // studioImageModelJSON is one image model. ReferenceImages says whether it
-// takes reference images (some node published it with image_edit).
+// takes reference images (some node published it with image_edit). Billed
+// says whether an image is charged for, and ImageMicroPerM what the tenant
+// pays per million images, left out when no price is set or could be read.
+//
 // studioImageModelJSON 是一个图像模型。ReferenceImages 说明它是否接受参考图（有节点以
-// image_edit 发布了它）。
+// image_edit 发布了它）。Billed 说明生成图像是否扣费，ImageMicroPerM 是租户每百万张支付的
+// 微美元，未设置或读不到单价时省略。
 type studioImageModelJSON struct {
 	Provider        string              `json:"provider,omitempty"`
 	Studio          *studioImageProfile `json:"studio,omitempty"`
 	ID              string              `json:"id"`
 	Name            string              `json:"name"`
 	ReferenceImages bool                `json:"reference_images"`
+	Billed          bool                `json:"billed"`
+	ImageMicroPerM  *int64              `json:"image_micro_per_m,omitempty"`
 }
 
 // imageModels implements GET /studio/v1/image-models: the image models this
@@ -712,6 +727,7 @@ type studioImageModelJSON struct {
 func (s *studioFlows) imageModels(w http.ResponseWriter, r *http.Request) {
 	h := s.h
 	out := studioImageModelsJSON{Data: []studioImageModelJSON{}}
+	var priced []string
 	for _, m := range h.sched.Models(r.Context()) {
 		candidates := h.sched.ImageCandidates(r.Context(), m.ID)
 		if len(candidates) == 0 {
@@ -726,7 +742,23 @@ func (s *studioFlows) imageModels(w http.ResponseWriter, r *http.Request) {
 		if m.ID == runtime.APIMartModel && profile != nil {
 			name = "Gemini Nano Banana 3"
 		}
-		out.Data = append(out.Data, studioImageModelJSON{Provider: provider, Studio: profile, ID: m.ID, Name: name, ReferenceImages: len(h.sched.ImageEditCandidates(r.Context(), m.ID)) > 0})
+		billed := slices.ContainsFunc(candidates, func(c scheduler.Candidate) bool {
+			return c.Kind == runtime.KindQwen && !ownNode(r.Context(), c.NodeID)
+		})
+		if billed {
+			out.Billed = true
+			priced = append(priced, m.ID)
+		}
+		out.Data = append(out.Data, studioImageModelJSON{Provider: provider, Studio: profile, ID: m.ID, Name: name, Billed: billed,
+			ReferenceImages: len(h.sched.ImageEditCandidates(r.Context(), m.ID)) > 0})
+	}
+	// Prices only inform the page; the list stands without them.
+	// 单价只供页面展示；读不到时列表照常返回。
+	prices := s.modelPrices(r, priced)
+	for i := range out.Data {
+		if price, ok := unitPrice(prices[out.Data[i].ID], pricing.MeterImage); ok {
+			out.Data[i].ImageMicroPerM = &price
+		}
 	}
 	out.DefaultAvailable = h.defaultImagesAvailable()
 	writeStudioJSON(w, http.StatusOK, out)
