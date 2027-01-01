@@ -40,6 +40,7 @@ import {
   formatMaxChange,
   formatRate,
   isConflict,
+  mediaMeters,
   parseCatalogBatchPreview,
   parseCatalogBatchResult,
   parseCatalogDecision,
@@ -66,6 +67,7 @@ import {
   type CatalogPending,
   type EditedMeter,
   type EffectivePrices,
+  type UnitMeter,
   type PlanDraft,
   type PlanProblem,
   type PriceDraft,
@@ -216,7 +218,7 @@ export function PricingSection() {
   }));
 
   return <div className="grid min-w-0 grid-cols-1 gap-4">
-    <UnpricedBanner prices={view} media={catalog ? unpricedMediaModels(catalog, view, cfg.defaultPrices) : []} />
+    <UnpricedBanner prices={view} media={catalog ? unpricedMediaModels(catalog, view, cfg.defaultPrices) : []} onPrice={(model) => setEditing({ alias: model, nonce: Date.now() })} />
     <CatalogStatus onSynced={reload} />
     <ModelPriceSection actions={
       <Button size="sm" onClick={() => setEditing({ alias: null, nonce: Date.now() })}><Message id="operator.pricingAddModel" /></Button>
@@ -308,20 +310,25 @@ function PriceSummary({ items, sale }: { items: readonly { meter: string; varian
 }
 
 /** UnpricedBanner warns that some aliases, or image and video models on
- * platform nodes, are being charged nothing.
+ * platform nodes, are being charged nothing. Each name opens its editor.
  *
- * UnpricedBanner 警告有别名，或平台节点上的图像、视频模型，正在以 0 价计费。 */
-function UnpricedBanner({ prices, media }: { prices: EffectivePrices; media: readonly string[] }) {
+ * UnpricedBanner 警告有别名，或平台节点上的图像、视频模型，正在以 0 价计费。点击名称
+ * 打开对应的编辑弹窗。 */
+function UnpricedBanner({ prices, media, onPrice }: { prices: EffectivePrices; media: readonly string[]; onPrice: (model: string) => void }) {
   const { t } = useI18n();
   const aliases = prices.unpricedAliases;
   const priced = aliases.length === 0 && prices.unpricedRequests24h === 0;
   if (priced && media.length === 0) return null;
+  const names = (models: readonly string[]) => <>{models.map((model, i) => <React.Fragment key={model}>
+    {i > 0 ? ", " : null}
+    <button type="button" className="text-left font-medium text-foreground underline underline-offset-2 hover:no-underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" aria-label={t("operator.pricingEditModel", { model })} onClick={() => onPrice(model)}>{model}</button>
+  </React.Fragment>)}</>;
   return <div role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
     {priced ? null : <>
       <p className="font-medium">{t("operator.pricingUnpriced", { count: aliases.length })}</p>
-      <p className="break-all text-muted-foreground">{t("operator.pricingUnpricedDescription", { aliases: aliases.length > 0 ? aliases.join(", ") : "—", requests: prices.unpricedRequests24h })}</p>
+      <p className="break-all text-muted-foreground"><Message id="operator.pricingUnpricedDescription" values={{ aliases: aliases.length > 0 ? names(aliases) : "—", requests: prices.unpricedRequests24h }} /></p>
     </>}
-    {media.length > 0 ? <p className="wrap-anywhere">{t("operator.pricingUnpricedMedia", { models: media.join(", ") })}</p> : null}
+    {media.length > 0 ? <p className="wrap-anywhere"><Message id="operator.pricingUnpricedMedia" values={{ models: names(media) }} /></p> : null}
   </div>;
 }
 
@@ -367,25 +374,60 @@ function CatalogStatus({ onSynced }: { onSynced: () => void }) {
   </Card>;
 }
 
-/** PriceFields edits a price form, one field per edited meter: the token
- * prices, then the prices per image and per second of video.
+/** PriceFields edits a price form, one field per edited meter. Without media
+ * it shows the token prices, then the prices per image and per second of
+ * video. Given the model's media meters it shows only what that model is
+ * charged by: those meters, or for [] the token prices with the rest behind a
+ * button. A meter that has held a price stays on screen, so nothing saved is
+ * hidden and clearing a field does not remove it.
  *
- * PriceFields 编辑价格表单，每个被编辑的计量项一个字段：先是 token 单价，再是每张图像与
- * 每秒视频的单价。 */
-function PriceFields({ id, draft, onChange, disabled }: { id: string; draft: PriceDraft; onChange: (next: PriceDraft) => void; disabled: boolean }) {
+ * PriceFields 编辑价格表单，每个被编辑的计量项一个字段。不传 media 时先显示 token 单价，
+ * 再显示每张图像与每秒视频的单价。传入模型的媒体计量项时只显示该模型计费所用的部分：
+ * 即这些计量项；为 [] 时显示 token 单价，其余收在按钮后面。填过单价的计量项始终显示，
+ * 因此不会隐藏将被保存的内容，清空字段也不会让它消失。 */
+function PriceFields({ id, draft, onChange, disabled, media }: { id: string; draft: PriceDraft; onChange: (next: PriceDraft) => void; disabled: boolean; media?: readonly UnitMeter[] }) {
   const { t } = useI18n();
+  const [used, setUsed] = React.useState<ReadonlySet<EditedMeter>>(new Set());
+  const [expanded, setExpanded] = React.useState(false);
+  const fresh = [...TOKEN_METERS, ...UNIT_METERS].filter((meter) => draft[meter].trim() !== "" && !used.has(meter));
+  if (fresh.length > 0) setUsed(new Set([...used, ...fresh]));
+
+  const isMedia = media !== undefined && media.length > 0;
+  const tokens = !isMedia || TOKEN_METERS.some((meter) => used.has(meter));
+  const allUnits = media === undefined || (!isMedia && (expanded || UNIT_METERS.some((meter) => used.has(meter))));
+  const units = allUnits ? UNIT_METERS : UNIT_METERS.filter((meter) => media.includes(meter) || used.has(meter));
   const field = (meter: EditedMeter, label: MessageKey) => <div key={meter} className="grid content-end gap-1">
     <label htmlFor={`${id}-${meter}`} className="text-sm font-medium">{t(label, { meter: meterLabel(meter, t) })}</label>
     <Input id={`${id}-${meter}`} inputMode="decimal" value={draft[meter]} disabled={disabled} onChange={(e) => onChange({ ...draft, [meter]: e.target.value })} />
   </div>;
+  const group = (name: string, legend: MessageKey, hint: MessageKey, fields: React.ReactNode) =>
+    <fieldset key={name} className="grid gap-3 sm:grid-cols-2" aria-describedby={`${id}-${name}-hint`}>
+      <legend className="text-sm font-medium">{t(legend)}</legend>
+      <p id={`${id}-${name}-hint`} className="text-xs text-muted-foreground sm:col-span-2">{t(hint)}</p>
+      {fields}
+    </fieldset>;
+  const groups = [
+    tokens ? group("token", "operator.pricingTokenPrices", "operator.pricingTokenPricesHint", TOKEN_METERS.map((meter) => field(meter, "operator.pricingPriceField"))) : null,
+    units.length > 0 ? group("unit", "operator.pricingUnitPrices", isMedia ? "operator.pricingMediaPricesHint" : "operator.pricingUnitPricesHint", units.map((meter) => field(meter, "operator.pricingUnitPriceField"))) : null,
+  ];
   return <div className="grid gap-4">
-    <div className="grid gap-3 sm:grid-cols-2">{TOKEN_METERS.map((meter) => field(meter, "operator.pricingPriceField"))}</div>
-    <fieldset className="grid gap-3 sm:grid-cols-2" aria-describedby={`${id}-unit-hint`}>
-      <legend className="text-sm font-medium">{t("operator.pricingUnitPrices")}</legend>
-      <p id={`${id}-unit-hint`} className="text-xs text-muted-foreground sm:col-span-2">{t("operator.pricingUnitPricesHint")}</p>
-      {UNIT_METERS.map((meter) => field(meter, "operator.pricingUnitPriceField"))}
-    </fieldset>
+    {isMedia ? groups.reverse() : groups}
+    {units.length === 0 ? <div><Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => setExpanded(true)}><Message id="operator.pricingAddUnitPrices" /></Button></div> : null}
   </div>;
+}
+
+/** PriceModeChoice is one way of pricing a model in the editor.
+ *
+ * PriceModeChoice 是编辑弹窗中的一种计价方式。 */
+function PriceModeChoice({ label, hint, checked, disabled, onSelect }: { label: MessageKey; hint: MessageKey; checked: boolean; disabled: boolean; onSelect: () => void }) {
+  const id = React.useId();
+  return <label className="flex cursor-pointer items-start gap-2 rounded-md border p-3 text-sm has-checked:border-primary has-checked:bg-muted/50">
+    <input type="radio" name="pricing-mode" className="mt-0.5" checked={checked} disabled={disabled} onChange={onSelect} aria-labelledby={id} aria-describedby={`${id}-hint`} />
+    <span className="grid gap-1">
+      <span id={id} className="font-medium"><Message id={label} /></span>
+      <span id={`${id}-hint`} className="text-xs text-muted-foreground"><Message id={hint} /></span>
+    </span>
+  </label>;
 }
 
 /** DefaultPriceDialog sets or clears the default price.
@@ -443,9 +485,11 @@ function DefaultPriceDialog({ prices, revision, onClose, onSaved }: { prices: Pr
 }
 
 /** ModelPricingDialog sets one alias's reference model, override price and
- * model rate, or clears its settings.
+ * model rate, or clears its settings. The catalog does not price the image
+ * and video models of platform nodes, so those start on custom prices.
  *
- * ModelPricingDialog 设置一个别名的参照模型、覆盖价与模型倍率，或清除其设置。 */
+ * ModelPricingDialog 设置一个别名的参照模型、覆盖价与模型倍率，或清除其设置。价目表不为
+ * 平台节点的图像与视频模型定价，因此这些模型默认选中自定义单价。 */
 function ModelPricingDialog({ alias, setting, configured, routedModels, revision, onClose, onSaved }: {
   alias: string | null;
   setting: PricingModel | null;
@@ -459,7 +503,7 @@ function ModelPricingDialog({ alias, setting, configured, routedModels, revision
   const run = useConsoleRequest();
   const [model, setModel] = React.useState(alias ?? "");
   const [reference, setReference] = React.useState(setting?.catalogModel ?? "");
-  const [override, setOverride] = React.useState((setting?.prices.length ?? 0) > 0);
+  const [chosenMode, setChosenMode] = React.useState<"catalog" | "custom" | null>((setting?.prices.length ?? 0) > 0 ? "custom" : null);
   const [draft, setDraft] = React.useState(() => (setting && setting.prices.length > 0 ? priceDraft(setting.prices) : emptyPriceDraft()));
   const [kept, setKept] = React.useState<PriceItem[]>(setting?.prices ?? []);
   const [rate, setRate] = React.useState(setting ? formatRate(setting.ratePPM).slice(0, -1) : "1");
@@ -469,6 +513,8 @@ function ModelPricingDialog({ alias, setting, configured, routedModels, revision
   const [query, setQuery] = React.useState("");
   const search = React.useDeferredValue(query.trim() || model.trim());
   const runtimeModels = useOperatorModelNames();
+  const media = mediaMeters(runtimeModels.catalog, model.trim());
+  const override = (chosenMode ?? (media.length > 0 ? "custom" : "catalog")) === "custom";
   const routed = new Set(routedModels);
   const routeChoices = routedModels.filter((name) => !configured.has(name));
   const nodeChoices = runtimeModels.names.filter((name) => !routed.has(name) && !configured.has(name));
@@ -490,7 +536,7 @@ function ModelPricingDialog({ alias, setting, configured, routedModels, revision
       const items = catalogItems(entry.prices);
       setDraft(priceDraft(items));
       setKept(items);
-      setOverride(true);
+      setChosenMode("custom");
     } catch (failure) {
       setError(<ErrorMessage error={failure} />);
     }
@@ -515,7 +561,7 @@ function ModelPricingDialog({ alias, setting, configured, routedModels, revision
     }
     let prices: PriceItem[] = [];
     if (override) {
-      const built = priceListFromDraft(draft, kept);
+      const built = priceListFromDraft(draft, kept, media);
       if (built.problem !== null) {
         setError(priceListProblem(built.problem, t));
         return;
@@ -546,7 +592,7 @@ function ModelPricingDialog({ alias, setting, configured, routedModels, revision
       <form onSubmit={submit} className="grid gap-4" noValidate>
         <DialogHeader>
           <DialogTitle className="break-all">{alias ? t("operator.pricingEditModel", { model: alias }) : t("operator.pricingAddModel")}</DialogTitle>
-          <DialogDescription><Message id="operator.pricingUnitHint" /></DialogDescription>
+          <DialogDescription><Message id="operator.pricingDialogHint" /></DialogDescription>
         </DialogHeader>
         <div className="grid gap-1">
           <label htmlFor="pricing-model" className="text-sm font-medium"><Message id="operator.billingModel" /></label>
@@ -555,7 +601,12 @@ function ModelPricingDialog({ alias, setting, configured, routedModels, revision
             { label: t("operator.pricingAliasGroupNodes"), names: nodeChoices },
           ]} /> : <Input id="pricing-model" value={model} readOnly />}
         </div>
-        <div className="grid gap-1">
+        <fieldset className="grid gap-2 sm:grid-cols-2">
+          <legend className="mb-1 text-sm font-medium"><Message id="operator.pricingMode" /></legend>
+          <PriceModeChoice label="operator.pricingModeCatalog" hint="operator.pricingModeCatalogHint" checked={!override} disabled={pending} onSelect={() => setChosenMode("catalog")} />
+          <PriceModeChoice label="operator.pricingModeCustom" hint="operator.pricingModeCustomHint" checked={override} disabled={pending} onSelect={() => setChosenMode("custom")} />
+        </fieldset>
+        {override ? null : <div className="grid gap-1">
           <label htmlFor="pricing-reference" className="text-sm font-medium"><Message id="operator.pricingReference" /></label>
           <select id="pricing-reference" className={SELECT_CLASS} value={reference} disabled={pending} onChange={(e) => setReference(e.target.value)}>
             <option value="">{t("operator.pricingReferenceDefault")}</option>
@@ -565,18 +616,14 @@ function ModelPricingDialog({ alias, setting, configured, routedModels, revision
           <Input type="search" aria-label={t("operator.pricingReferenceSearch")} placeholder={t("operator.pricingReferenceSearch")} value={query} onChange={(e) => setQuery(e.target.value)} disabled={pending} autoComplete="off" spellCheck={false} />
           {search.length >= 2 && (matches.loading || matches.error || found.length === 0)
             ? <p role="status" className="text-xs text-muted-foreground">{matches.loading ? t("operator.loading") : matches.error ?? t("operator.pricingSearchNoMatch", { prefix: search })}</p> : null}
-        </div>
+        </div>}
+        {override ? <PriceFields id="pricing-override" draft={draft} onChange={setDraft} disabled={pending} media={media} /> : null}
+        {override && media.length > 0 ? null : <div><Button type="button" size="sm" variant="outline" disabled={pending} onClick={copyOfficial}><Message id="operator.pricingCopyOfficial" /></Button></div>}
         <div className="grid gap-1">
           <label htmlFor="pricing-rate" className="text-sm font-medium"><Message id="operator.pricingModelRate" /></label>
           <Input id="pricing-rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} disabled={pending} />
           <p className="text-xs text-muted-foreground"><Message id="operator.pricingRateHint" /></p>
         </div>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={override} onChange={(e) => setOverride(e.target.checked)} disabled={pending} />
-          <Message id="operator.pricingUseOverride" />
-        </label>
-        {override ? <PriceFields id="pricing-override" draft={draft} onChange={setDraft} disabled={pending} /> : null}
-        <div><Button type="button" size="sm" variant="outline" disabled={pending} onClick={copyOfficial}><Message id="operator.pricingCopyOfficial" /></Button></div>
         <FormError message={error} />
         <DialogFooter className="flex-wrap gap-2">
           {setting ? <Button type="button" variant="ghost" disabled={pending} onClick={() => setRemoving(true)}><Message id="operator.pricingRemoveModel" /></Button> : null}

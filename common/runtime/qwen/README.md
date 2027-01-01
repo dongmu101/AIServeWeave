@@ -24,11 +24,13 @@ runtimes:
     api_key: "sk-REPLACE-ME"
     # 省略 base_url 时使用北京地域
     models:
-      - qwen-plus
-      - text-embedding-v4
-      - qwen3-rerank
-      - qwen-image-2.0-pro
-      - wan2.7-t2v
+      - qwen4-max
+      - qwen3.8-flash
+      - glm-5.4
+      - deepseek-v4.1-flash-1214
+      - kimi-k3.1-pro
+      - happywan
+      - wan3.0-video-prime
 ```
 
 | 地域 | `base_url` |

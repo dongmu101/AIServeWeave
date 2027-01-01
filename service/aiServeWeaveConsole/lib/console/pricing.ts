@@ -38,6 +38,7 @@ export const TOKEN_METERS = ["input", "output", "input.cache_read", "input.cache
  *
  * UNIT_METERS 是价格表单编辑的图像与视频计量项，以每张或每秒的点数输入。 */
 export const UNIT_METERS = ["image", "video_second.480p", "video_second.720p", "video_second.1080p"] as const;
+export type UnitMeter = (typeof UNIT_METERS)[number];
 
 /** EDITED_METERS are the meters the price forms edit, in display order; any
  * other meter in a list is kept as it is.
@@ -582,20 +583,28 @@ export type PriceListProblem = { kind: "invalid" | "missing"; meter: EditedMeter
 
 /** priceListFromDraft turns a form into a price list, keeping every item of
  * kept that the form does not edit (tiers, variants, other meters), so
- * editing the base prices never drops a long-context tier.
+ * editing the base prices never drops a long-context tier. media names the
+ * meters an image or video model is charged by: each is then required, since
+ * one left empty would be free, and token prices are not.
  *
  * priceListFromDraft 把表单转换为单价表，并保留 kept 中表单不编辑的所有条目（档位、变体、
- * 其他计量项），使编辑基础价时绝不会丢掉长上下文档位。 */
-export function priceListFromDraft(draft: PriceDraft, kept: readonly PriceItem[] = []):
+ * 其他计量项），使编辑基础价时绝不会丢掉长上下文档位。media 是图像或视频模型计费所用的
+ * 计量项：此时每一项都必填（留空即免费），token 单价则不必填。 */
+export function priceListFromDraft(draft: PriceDraft, kept: readonly PriceItem[] = [], media: readonly UnitMeter[] = []):
   { prices: PriceItem[]; problem: null } | { prices: null; problem: PriceListProblem } {
   const prices: PriceItem[] = kept.filter((item) => !(isBaseItem(item) && (EDITED_METERS as readonly string[]).includes(item.meter)));
   const filled = (meter: EditedMeter) => draft[meter].trim() !== "";
   const unitOnly = !TOKEN_METERS.some(filled) && !prices.some((item) => !isUnitMeter(item.meter))
-    && (UNIT_METERS.some(filled) || prices.length > 0);
+    && (media.length > 0 || UNIT_METERS.some(filled) || prices.length > 0);
+  // A kept "video_second" price covers every resolution without its own.
+  // 保留下来的 "video_second" 单价覆盖所有没有自己单价的分辨率。
+  const videoRoot = prices.some((item) => isBaseItem(item) && item.meter === "video_second");
+  const required = (meter: EditedMeter) => (!unitOnly && REQUIRED_METERS.includes(meter))
+    || ((media as readonly string[]).includes(meter) && !(videoRoot && meter !== "image"));
   for (const meter of EDITED_METERS) {
     const raw = draft[meter].trim();
     if (raw === "") {
-      if (!unitOnly && REQUIRED_METERS.includes(meter)) return { prices: null, problem: { kind: "missing", meter } };
+      if (required(meter)) return { prices: null, problem: { kind: "missing", meter } };
       continue;
     }
     const value = parsePriceInput(raw, meter);
@@ -764,30 +773,36 @@ export function planRequest(draft: PlanDraft): { body: PlanRequestBody; problem:
   return { body: { name, default_rate_ppm: defaultRate, models }, problem: null };
 }
 
-/** unpricedMediaModels names the image and video models platform nodes serve
- * that have no price per image or second, sorted. Nothing else shows them:
- * they have no route, so the unpriced aliases leave them out. Only Alibaba
+/** mediaMeters names the meters an image or video model on platform nodes is
+ * charged by, or [] for any other model. Only Alibaba
  * Cloud Model Studio's media are metered; a tenant's own nodes are never
  * charged.
  *
+ * mediaMeters 列出平台节点上的图像或视频模型计费所用的计量项；其他模型返回 []。
+ * 只有阿里云百炼的图像与视频计量；租户自有节点从不扣费。 */
+export function mediaMeters(catalog: Pick<ModelCatalog, "models"> | null, model: string): UnitMeter[] {
+  const platform = (catalog?.models.find((item) => item.id === model)?.deployments ?? [])
+    .filter((item) => item.backend === "qwen" && !item.nodeId.startsWith("tnode."));
+  const offered = new Set(platform.flatMap((item) => Object.keys(item.capabilities).filter((name) => item.capabilities[name] === "supported")));
+  const image = offered.has("image_generation") || offered.has("image_edit");
+  const video = offered.has("video_generation");
+  // Wan 2.7 makes no 480p video, so it needs no price for it.
+  // 万相 2.7 不生成 480p 视频，因此不需要它的单价。
+  return UNIT_METERS.filter((meter) => (meter === "image" ? image : video && !(meter === "video_second.480p" && /^wan2\.7-/i.test(model))));
+}
+
+/** unpricedMediaModels names the image and video models platform nodes serve
+ * that have no price per image or second, sorted. Nothing else shows them:
+ * they have no route, so the unpriced aliases leave them out.
+ *
  * unpricedMediaModels 列出平台节点提供、但没有每张或每秒单价的图像与视频模型，已排序。
- * 它们没有路由，不在未定价别名之列，因此别处看不到。只有阿里云百炼的图像与视频计量；
- * 租户自有节点从不扣费。 */
+ * 它们没有路由，不在未定价别名之列，因此别处看不到。 */
 export function unpricedMediaModels(catalog: Pick<ModelCatalog, "models">, view: Pick<EffectivePrices, "items">, defaultPrices: readonly PriceItem[]): string[] {
   const resolved = new Map(view.items.map((item) => [item.model, item.items]));
-  const out: string[] = [];
-  for (const { id, deployments } of catalog.models) {
-    const platform = deployments.filter((item) => item.backend === "qwen" && !item.nodeId.startsWith("tnode."));
-    const offers = (...names: string[]) => platform.some((item) => names.some((name) => item.capabilities[name] === "supported"));
-    const meters = new Set((resolved.get(id) ?? defaultPrices).filter(isBaseItem).map((item) => item.meter));
-    const image = !offers("image_generation", "image_edit") || meters.has("image");
-    // Wan 2.7 makes no 480p video, so it needs no price for it.
-    // 万相 2.7 不生成 480p 视频，因此不需要它的单价。
-    const made = UNIT_METERS.filter((meter) => meter !== "image" && !(meter === "video_second.480p" && /^wan2\.7-/i.test(id)));
-    const video = !offers("video_generation") || meters.has("video_second") || made.every((meter) => meters.has(meter));
-    if (!image || !video) out.push(id);
-  }
-  return out.sort();
+  return catalog.models.map(({ id }) => id).filter((id) => {
+    const priced = new Set((resolved.get(id) ?? defaultPrices).filter(isBaseItem).map((item) => item.meter));
+    return mediaMeters(catalog, id).some((meter) => !priced.has(meter) && !(meter !== "image" && priced.has("video_second")));
+  }).sort();
 }
 
 /** isConflict reports whether a write failed because the configuration

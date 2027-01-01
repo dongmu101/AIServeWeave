@@ -26,6 +26,7 @@ import {
   priceItemsBody,
   priceListFromDraft,
   tiersOf,
+  mediaMeters,
   unpricedMediaModels,
   type PriceItem,
 } from "./pricing.ts";
@@ -205,6 +206,26 @@ test("platform media models without a unit price are named", () => {
   const items = [view("video-half", "video_second.720p"), view("happywan", "video_second.720p", "video_second.1080p"), view("wan3.0-video-prime", "video_second.480p", "video_second.720p", "video_second.1080p"), view("wan2.7-t2v", "video_second.720p", "video_second.1080p"), view("video-root", "video_second"), view("image-priced", "image"), view("image-none", "input", "output")];
   assert.deepEqual(unpricedMediaModels(catalog, { items }, []), ["happywan", "image-none", "video-half", "video-none"]);
   assert.deepEqual(unpricedMediaModels({ models: [model("image-default", "image_edit")] }, { items: [] }, [{ meter: "image", variant: "", aboveInputTokens: 0, priceMicroPerM: 1 }]), []);
+
+  const video = ["video_second.480p", "video_second.720p", "video_second.1080p"];
+  assert.deepEqual(mediaMeters(catalog, "happywan"), video);
+  assert.deepEqual(mediaMeters(catalog, "wan2.7-t2v"), video.slice(1));
+  assert.deepEqual(mediaMeters(catalog, "image-none"), ["image"]);
+  for (const other of ["chat", "own-image", "gpt-image", "unknown"]) assert.deepEqual(mediaMeters(catalog, other), []);
+  assert.deepEqual(mediaMeters(null, "happywan"), []);
+});
+
+test("a media model's price form requires each of its meters and no token price", () => {
+  const media = ["video_second.480p", "video_second.720p"] as const;
+  const draft = { ...emptyPriceDraft(), "video_second.480p": "0.05" };
+  assert.deepEqual(priceListFromDraft(emptyPriceDraft(), [], media).problem, { kind: "missing", meter: "video_second.480p" });
+  assert.deepEqual(priceListFromDraft(draft, [], media).problem, { kind: "missing", meter: "video_second.720p" });
+  assert.deepEqual(priceListFromDraft({ ...draft, "video_second.720p": "0" }, [], media).prices?.map((item) => item.priceMicroPerM), [50_000_000_000, 0]);
+  const root = { meter: "video_second", variant: "", aboveInputTokens: 0, priceMicroPerM: 1 };
+  assert.deepEqual(priceListFromDraft(draft, [root], media).prices?.map((item) => item.meter), ["video_second", "video_second.480p"]);
+  // Token prices left from an earlier form still need both roots.
+  // 先前表单留下的 token 单价仍然需要两个根计量项。
+  assert.deepEqual(priceListFromDraft({ ...draft, input: "1", "video_second.720p": "1" }, [], media).problem, { kind: "missing", meter: "output" });
 });
 
 test("plan forms round-trip and validate", () => {

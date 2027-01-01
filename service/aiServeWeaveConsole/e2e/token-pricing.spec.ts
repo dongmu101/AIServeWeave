@@ -99,6 +99,64 @@ test("adding pricing uses a discovered model and keeps catalog search separate f
   expect(writes).toEqual([{ model, catalog_model: "", prices: [], rate_ppm: 1_000_000, base_revision: 7 }]);
 });
 
+for (const width of [1280, 320]) {
+  test(`an unpriced video model is priced per second from the warning at ${width}px`, async ({ page }, info) => {
+    const writes: unknown[] = [];
+    await page.setViewportSize({ width, height: 900 });
+    const served = (id: string, capability: string) => ({ id, available_deployments: 1, deployments: [
+      { node_id: "node-1", runtime_id: "bailian", backend: "qwen", state: "healthy", node_live: true, capabilities: { [capability]: "supported" } },
+    ] });
+    await page.route("**/api/operator/operator/v1/models", route => route.fulfill({ json: {
+      collected_at: PRICING_CONFIG.revision.effective_at, models: [served("happywan", "video_generation"), served("qwen-plus", "chat")],
+    } }));
+    await page.route("**/api/operator/operator/v1/billing/pricing/models", async route => {
+      writes.push(route.request().postDataJSON());
+      await route.fulfill({ json: PRICING_CONFIG });
+    });
+    await page.goto("/operator/billing");
+    await page.getByRole("tab", { name: "模型定价", exact: true }).click();
+    await page.locator("main").getByRole("alert").getByRole("button", { name: "编辑 happywan 的定价", exact: true }).click();
+
+    const dialog = page.getByRole("dialog");
+    const custom = dialog.getByRole("radio", { name: "自定义单价", exact: true });
+    await expect(custom).toBeChecked();
+    await expect(dialog.getByLabel("参照模型（价目表条目）", { exact: true })).toHaveCount(0);
+    await expect(dialog.getByLabel("输入单价（点 / 百万 token）", { exact: true })).toHaveCount(0);
+    await expect(dialog.getByLabel("每张图像（点）", { exact: true })).toHaveCount(0);
+    await dialog.getByLabel("每秒 480p 视频（点）", { exact: true }).fill("0.0449");
+    await dialog.getByLabel("每秒 720p 视频（点）", { exact: true }).fill("0.0899");
+    await dialog.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(dialog.getByRole("alert")).toHaveText("每秒 1080p 视频单价必须填写。");
+    expect(writes).toEqual([]);
+    expect(await dialog.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: info.outputPath("media-dialog.png") });
+    await dialog.getByLabel("每秒 1080p 视频（点）", { exact: true }).fill("0.1797");
+    await dialog.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(writes).toEqual([{ model: "happywan", catalog_model: "", rate_ppm: 1_000_000, base_revision: 7, prices: [
+      { meter: "video_second.480p", price_micro_per_m: 44_900_000_000 },
+      { meter: "video_second.720p", price_micro_per_m: 89_900_000_000 },
+      { meter: "video_second.1080p", price_micro_per_m: 179_700_000_000 },
+    ] }]);
+
+    // A chat model starts on the catalog and keeps the unit prices folded.
+    // 聊天模型默认使用价目表，并收起按张与按秒的单价。
+    await page.getByRole("button", { name: "设置别名定价", exact: true }).click();
+    await dialog.getByRole("combobox", { name: "模型别名", exact: true }).selectOption("qwen-plus");
+    await expect(dialog.getByRole("radio", { name: "使用价目表", exact: true })).toBeChecked();
+    await page.screenshot({ path: info.outputPath("catalog-dialog.png") });
+    await custom.check();
+    await expect(dialog.getByLabel("每张图像（点）", { exact: true })).toHaveCount(0);
+    const cache = dialog.getByLabel("缓存读取单价（点 / 百万 token）", { exact: true });
+    await cache.fill("1");
+    await cache.fill("");
+    await expect(cache).toBeVisible();
+    await page.screenshot({ path: info.outputPath("token-dialog.png") });
+    await dialog.getByRole("button", { name: "添加图像、视频单价", exact: true }).click();
+    await expect(dialog.getByLabel("每张图像（点）", { exact: true })).toBeVisible();
+  });
+}
+
 test("the catalog review shows old and new prices and approves exactly once", async ({ page }) => {
   const writes: Write[] = [];
   let decided = false;
