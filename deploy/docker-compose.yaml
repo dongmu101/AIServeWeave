@@ -669,6 +669,10 @@ services:
       # verified with the control plane using AISW_CONTROL_PLANE_TOKEN.
       # 为下面的 Studio 服务挂载 /studio/v1；会话令牌经控制面校验，凭 AISW_CONTROL_PLANE_TOKEN。
       - -studio
+      # Collaboration rooms in Studio, off by default. Nodes must also set
+      # agent_collab; see docs/agent-collaboration.md.
+      # Studio 的协作房间，默认关闭；节点还须设置 agent_collab，见 docs/agent-collaboration.md。
+      - -studio-collab=${AISW_STUDIO_COLLAB:-false}
       # The deployment's own artifact storage (job artifacts, Studio files of
       # tenants without their own storage), off while AISW_ARTIFACT_STORAGE is
       # empty; s3 or webdav, see deploy/.env.example. Credentials go through

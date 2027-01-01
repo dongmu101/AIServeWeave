@@ -25,7 +25,7 @@ Studio 用户建立一个协作房间，为 2 到 8 名成员填写名字、角�
 
    每日自动更新只叠加新版 Claude Code，不会加上这个目录。镜像没有它时，节点不上报协作能力，其他功能不受影响。
 4. **Studio**。
-5. 在节点的 YAML 中开启，然后给 Gateway 启动参数加上 `-studio-collab`：
+5. 在节点的 YAML 中开启，然后重启 Agent：
 
    ```yaml
    runtimes:
@@ -37,9 +37,28 @@ Studio 用户建立一个协作房间，为 2 到 8 名成员填写名字、角�
        agent_workspace_mb: 2048
    ```
 
-开启后，Studio 侧栏出现「协作」。新建房间时没有可选模型，说明还没有可访问的节点上报协作能力。
+6. 开启 Gateway 的 `-studio-collab`。Compose 部署在 `deploy/.env` 中设置后重建 Gateway 容器：
 
-关闭时先去掉 `-studio-collab`，进行中的回合会记为中断。节点侧关闭 `agent_collab` 后，已有工作区仍能被清理。
+   ```bash
+   # deploy/.env
+   AISW_STUDIO_COLLAB=true
+   ```
+
+   ```bash
+   cd deploy && docker compose up -d gateway
+   ```
+
+刷新 Studio，侧栏出现「协作」，点「新建房间」开始。派任务、插话、暂停、重试和收文件都在房间页面里。
+
+看不到入口或不能建房间时：
+
+| 现象 | 原因 |
+| --- | --- |
+| 侧栏没有「协作」 | Gateway 或 Studio 早于 v5.5.1，或没有开启 `-studio-collab` |
+| 新建房间时没有可选模型 | 还没有当前租户可访问的节点上报协作能力：检查节点的 `agent_collab`、镜像是否含 `/workspace`，以及 [Agent 共享设置](agent-sharing.md) |
+| 上传文件返回 503 | 没有配置对象存储 |
+
+关闭时先关掉 `-studio-collab`，进行中的回合会记为中断。节点侧关闭 `agent_collab` 后，已有工作区仍能被清理。
 
 ## 配置
 
@@ -48,7 +67,7 @@ Studio 用户建立一个协作房间，为 2 到 8 名成员填写名字、角�
 | Agent | `agent_collab` | `false` | 允许本节点承载协作成员，仅 Docker 模式 |
 | Agent | `agent_max_workspaces` | `20` | 本机最多保留的工作区（Docker 卷）数，1–1000。达到后，新成员改派其他节点或等待 |
 | Agent | `agent_workspace_mb` | `2048` | 单个工作区大小上限，64–1048576。运行中每 15 秒检查一次，超过则该回合失败 |
-| Gateway | `-studio-collab` | `false` | 提供接口并执行回合，须同时开启 `-studio` |
+| Gateway | `-studio-collab`（Compose：`AISW_STUDIO_COLLAB`） | `false` | 提供接口并执行回合，须同时开启 `-studio` |
 | 控制面 | `StudioCollabRetention` | `720h` | 房间闲置多久后整间清理 |
 
 Agent 的三项不在本地设置页中，从设置页保存时保留 YAML 中的值。
