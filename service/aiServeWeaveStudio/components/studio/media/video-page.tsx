@@ -32,8 +32,10 @@ export function VideoPage({ catalog, error, history }: { catalog: VideoModelCata
   // Uploaded and linked reference images share one limit.
   // 上传与链接的参考图共用一个上限。
   const refCount = slots.refs.length + form.imageLinks.length;
-  const maxRefs = profile ? Math.min(profile.maxReferences, MAX_REFERENCE_IMAGES) : MAX_REFERENCE_IMAGES;
-  const maxAudios = profile ? profile.maxAudios : MAX_REFERENCE_AUDIOS;
+  const maxRefs = profile ? Math.min(profile.maxReferenceImages, MAX_REFERENCE_IMAGES) : MAX_REFERENCE_IMAGES;
+  const maxVideos = profile ? Math.min(profile.maxReferenceVideos, MAX_REFERENCE_VIDEOS) : MAX_REFERENCE_VIDEOS;
+  const maxAudios = profile ? Math.min(profile.maxAudios, MAX_REFERENCE_AUDIOS) : MAX_REFERENCE_AUDIOS;
+  const framesAlone = profile?.framesExclusive ? "首尾帧不能与参考图、参考视频或参考音频同时使用。" : "";
   const count = (sources: { form: VideoForm; slots: VideoSlots }) => slotEntries(sources.slots).length + sources.form.imageLinks.length + sources.form.videoLinks.length + sources.form.audioLinks.length;
   const unsent = count({ form: chosen, slots: chosenSlots }) - count({ form, slots });
   const longest = profile ? maxVideoDuration(profile, form.videoLinks.length) : Math.max(VIDEO_DURATION.max, form.duration);
@@ -109,7 +111,7 @@ export function VideoPage({ catalog, error, history }: { catalog: VideoModelCata
             <div className="flex items-center justify-between gap-3">
               <span className="font-medium">时长</span>
               <span className="flex items-center gap-3 text-muted-foreground">
-                {profile ? null : (
+                {profile && !profile.autoDuration ? null : (
                   <label className="flex items-center gap-1.5">
                     <input type="checkbox" className="size-4 accent-foreground" checked={form.duration === -1} onChange={(event) => set({ duration: event.target.checked ? -1 : VIDEO_DURATION.initial })} />
                     自动
@@ -120,7 +122,7 @@ export function VideoPage({ catalog, error, history }: { catalog: VideoModelCata
             </div>
             <input type="range" aria-label="时长（秒）" className="w-full accent-foreground disabled:opacity-40" min={profile?.minDuration ?? VIDEO_DURATION.min} max={longest} step={1}
               disabled={form.duration === -1} value={form.duration === -1 ? VIDEO_DURATION.initial : form.duration} onChange={(event) => set({ duration: Number(event.target.value) })} />
-            {errors["params.duration"] ? <p role="alert" className="text-xs text-destructive">{errors["params.duration"]}</p> : <p className="text-xs text-muted-foreground">{profile ? `这个模型可以生成 ${profile.minDuration} 到 ${longest} 秒。` : "能用的时长取决于模型；自动表示由模型决定。"}</p>}
+            {errors["params.duration"] ? <p role="alert" className="text-xs text-destructive">{errors["params.duration"]}</p> : <p className="text-xs text-muted-foreground">{profile ? `这个模型可以生成 ${profile.minDuration} 到 ${longest} 秒。${profile.autoDuration ? "自动表示由模型决定，按实际时长计费。" : ""}` : "能用的时长取决于模型；自动表示由模型决定。"}</p>}
           </div>
           {profile && profile.ratios.length === 0 ? <p className="text-xs text-muted-foreground">画面比例跟随首帧图片。</p> : (
             <Field label="宽高比" error={errors["params.ratio"]}>
@@ -142,14 +144,14 @@ export function VideoPage({ catalog, error, history }: { catalog: VideoModelCata
             </Field>
           )}
           <div className="grid gap-3">
-            {profile ? null : <Checkbox label="生成音频" checked={form.generateAudio} onChange={(generateAudio) => set({ generateAudio })} />}
+            {profile && !profile.audioOptional ? null : <Checkbox label="生成音频" checked={form.generateAudio} onChange={(generateAudio) => set({ generateAudio })} />}
             <Checkbox label="水印" checked={form.watermark} onChange={(watermark) => set({ watermark })} />
           </div>
           {unsent > 0 ? <p className="text-xs text-muted-foreground">已选的 {unsent} 项图片或链接不会发送：这个模型不接受。换回接受它们的模型时会恢复。</p> : null}
           {profile && profile.firstFrame === "" && !profile.lastFrame ? null : <div className="grid gap-3">
             <div>
               <p className="text-sm font-medium">{profile && !profile.lastFrame ? "首帧" : "首帧与尾帧"}</p>
-              <p className="text-xs text-muted-foreground">{profile?.firstFrame === "required" ? "这个模型从首帧图片生成视频，必须设置首帧。" : profile && !profile.lastFrame ? "可以设置一张首帧图片。" : "设置首帧即图生视频，首帧与尾帧一起可以控制起止画面。"}</p>
+              <p className="text-xs text-muted-foreground">{profile?.firstFrame === "required" ? "这个模型从首帧图片生成视频，必须设置首帧。" : profile && !profile.lastFrame ? "可以设置一张首帧图片。" : "设置首帧即图生视频，首帧与尾帧一起可以控制起止画面。"}{framesAlone}</p>
             </div>
             {([["firstFrame", "首帧", "first_frame"], ["lastFrame", "尾帧", "last_frame"]] as const).filter(([key]) => !profile || (key === "firstFrame" ? profile.firstFrame !== "" : profile.lastFrame)).map(([key, label, name]) => (
               <div key={key} className="grid gap-1.5">
@@ -175,11 +177,11 @@ export function VideoPage({ catalog, error, history }: { catalog: VideoModelCata
               room={maxRefs - refCount} error={errors["params.reference_image_urls"]} onChange={(imageLinks) => set({ imageLinks })} />
             {errors["params.reference_images"] ? <p role="alert" className="text-xs text-destructive">{errors["params.reference_images"]}</p> : null}
             <p className="text-xs text-muted-foreground">{profile
-              ? `可上传图片，也可填写外链；与参考视频合计 1 到 ${maxRefs} 个。`
+              ? `可上传图片，也可填写外链；${profile.referencesOptional ? `最多 ${maxRefs} 张，可以不填` : `与参考视频合计 1 到 ${maxRefs} 个`}。`
               : `可上传图片，也可填写外链或方舟素材 asset:// 链接，两者合计最多 ${maxRefs} 张。参考图与首尾帧能否同时使用取决于模型。`}</p>
           </div>}
           {([
-            ["videoLinks", "参考视频", <VideoIcon key="v" />, `https://example.com/reference.mp4${asset}`, profile ? maxRefs : MAX_REFERENCE_VIDEOS, "reference_video_urls"],
+            ["videoLinks", "参考视频", <VideoIcon key="v" />, `https://example.com/reference.mp4${asset}`, maxVideos, "reference_video_urls"],
             ["audioLinks", "参考音频", <AudioLinesIcon key="a" />, `https://example.com/reference.mp3${asset}`, maxAudios, "reference_audio_urls"],
           ] as const).filter(([, , , , max]) => max > 0).map(([key, label, icon, placeholder, max, param]) => (
             <div key={key} className="grid gap-2">

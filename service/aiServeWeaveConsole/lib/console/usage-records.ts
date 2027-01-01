@@ -177,6 +177,7 @@ export const KNOWN_METERS = [
   "output.reasoning",
   "image",
   "video_second",
+  "video_second.480p",
   "video_second.720p",
   "video_second.1080p",
 ] as const;

@@ -460,9 +460,11 @@ function VideoForm({
   const problem = profile ? videoProblem(profile, nodeVideoUse(config)) : null;
   const wrong = (field: string) => invalid(`config.${field}`) || problem?.field === field;
   const longest = profile ? maxVideoDuration(profile, videoLinks.length) : MAX_VIDEO_DURATION;
-  const maxRefs = profile ? Math.min(profile.maxReferences, MAX_REFERENCE_IMAGES) : MAX_REFERENCE_IMAGES;
-  const maxVideos = profile ? maxRefs : MAX_REFERENCE_VIDEOS;
-  const maxAudios = profile?.maxAudios ?? MAX_REFERENCE_AUDIOS;
+  const maxRefs = profile ? Math.min(profile.maxReferenceImages, MAX_REFERENCE_IMAGES) : MAX_REFERENCE_IMAGES;
+  const maxVideos = profile ? Math.min(profile.maxReferenceVideos, MAX_REFERENCE_VIDEOS) : MAX_REFERENCE_VIDEOS;
+  const maxAudios = profile ? Math.min(profile.maxAudios, MAX_REFERENCE_AUDIOS) : MAX_REFERENCE_AUDIOS;
+  const auto = !profile || profile.autoDuration;
+  const needsReference = profile !== undefined && maxRefs > 0 && !profile.referencesOptional;
   const showFirst = !profile || profile.firstFrame !== "" || config.first_frame !== undefined;
   const showLast = !profile || profile.lastFrame || config.last_frame !== undefined;
   const showRefs = maxRefs > 0 || refs.length + imageLinks.length > 0;
@@ -471,7 +473,7 @@ function VideoForm({
   const options = (accepted: readonly string[], value: string | undefined) => (value === undefined || accepted.includes(value) ? accepted : [value, ...accepted]);
   const resolutions = options(profile?.resolutions ?? VIDEO_RESOLUTIONS, config.resolution);
   const ratios = options(profile?.ratios ?? VIDEO_RATIOS, config.ratio);
-  const durationBad = config.duration !== undefined && (profile ? config.duration < profile.minDuration || config.duration > longest : config.duration !== -1 && (config.duration < 1 || config.duration > longest));
+  const durationBad = config.duration !== undefined && !(auto && config.duration === -1) && (config.duration < (profile?.minDuration ?? 1) || config.duration > longest);
   return (
     <>
       {unavailable ? (
@@ -524,9 +526,9 @@ function VideoForm({
 
       {showFirst || showLast || showRefs ? <div className="grid gap-3 rounded-lg border p-3">
         <div>
-          <p className="text-xs font-medium text-muted-foreground">{profile?.firstFrame === "required" || maxRefs > 0 && profile ? "图片" : "图片（可选）"}</p>
+          <p className="text-xs font-medium text-muted-foreground">{profile?.firstFrame === "required" || needsReference ? "图片" : "图片（可选）"}</p>
           <p className="mt-0.5 text-xs text-muted-foreground/80">{profile
-            ? profile.firstFrame === "required" ? "这个模型从首帧图片生成视频，必须设置首帧。" : maxRefs > 0 ? `这个模型需要参考图或参考视频，两者合计 1 到 ${maxRefs} 个。` : "这个模型不接受图片。"
+            ? profile.firstFrame === "required" ? "这个模型从首帧图片生成视频，必须设置首帧。" : needsReference ? `这个模型需要参考图或参考视频，两者合计 1 到 ${maxRefs} 个。` : maxRefs > 0 ? `可以设置首尾帧，或最多 ${maxRefs} 张参考图。${profile.framesExclusive ? "首尾帧不能与参考图、参考视频或参考音频同时使用。" : ""}` : "这个模型不接受图片。"
             : "设置首帧即图生视频；首帧与尾帧一起使用可以控制起止画面。参考图与首尾帧是否能同时使用取决于模型。"}</p>
         </div>
         {showFirst ? <ImageSource label="首帧" value={config.first_frame ?? ""} sources={imageReferences} invalid={wrong("first_frame")}
@@ -600,15 +602,15 @@ function VideoForm({
           {VIDEO_OUTPUT_FORMATS.map((f) => <option key={f} value={f}>{f}</option>)}
         </select>
       </Field> : null}
-      <Field label="时长（可选）" hint={profile ? `单位为秒，${profile.minDuration} 到 ${longest}；留空为 ${profile.defaultDuration} 秒` : "单位为秒；-1 表示由模型决定；留空使用模型默认"}>
-        <input className={fieldClass} type="number" min={profile?.minDuration ?? -1} max={longest} step={1} value={config.duration ?? ""} aria-invalid={invalid("config.duration") || durationBad || undefined}
+      <Field label="时长（可选）" hint={profile ? `单位为秒，${profile.minDuration} 到 ${longest}${auto ? "，-1 表示由模型决定" : ""}；留空为 ${profile.defaultDuration} 秒` : "单位为秒；-1 表示由模型决定；留空使用模型默认"}>
+        <input className={fieldClass} type="number" min={auto ? -1 : profile?.minDuration} max={longest} step={1} value={config.duration ?? ""} aria-invalid={invalid("config.duration") || durationBad || undefined}
           onChange={(event) => {
             const value = numberOrUndefined(event.target.value);
             set({ duration: value === undefined || value === 0 || !Number.isInteger(value) ? undefined : value });
           }} />
       </Field>
       <div className="grid gap-2">
-        {!profile || config.generate_audio !== undefined ? <TriState label="生成音频" value={config.generate_audio} onChange={(generate_audio) => set({ generate_audio })} /> : null}
+        {!profile || profile.audioOptional || config.generate_audio !== undefined ? <TriState label="生成音频" value={config.generate_audio} onChange={(generate_audio) => set({ generate_audio })} /> : null}
         <TriState label="添加水印" value={config.watermark} onChange={(watermark) => set({ watermark })} />
       </div>
       <p className="text-xs text-muted-foreground">

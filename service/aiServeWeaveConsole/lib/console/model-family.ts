@@ -35,7 +35,7 @@ export const MODEL_FAMILIES: readonly ModelFamily[] = [
   { id: "openai", name: "GPT", vendor: "OpenAI", mark: "O", color: "#10A37F", model: /^(chatgpt|gpt|o\d+(-|$)|dall-e|whisper|tts-|text-embedding|omni-moderation|sora)/, provider: /^(openai|azure)$/ },
   { id: "gemini", name: "Gemini", vendor: "Google", mark: "G", color: "#4285F4", model: /^(gemini|gemma|imagen|veo)/, provider: /^(google|gemini|vertex(_ai)?)$/ },
   { id: "deepseek", name: "DeepSeek", vendor: "DeepSeek", mark: "D", color: "#4D6BFE", model: /^deepseek/, provider: /^deepseek$/ },
-  { id: "qwen", name: "Qwen", vendor: "Alibaba", mark: "Q", color: "#615CED", model: /^(qwen|qwq|qvq|wan\d)/, provider: /^(qwen|alibaba|dashscope)$/ },
+  { id: "qwen", name: "Qwen", vendor: "Alibaba", mark: "Q", color: "#615CED", model: /^(qwen|qwq|qvq|wan\d|happywan)/, provider: /^(qwen|alibaba|dashscope)$/ },
   { id: "glm", name: "GLM", vendor: "Zhipu AI", mark: "Z", color: "#3859FF", model: /^(glm|chatglm|cogview|cogvideo)/, provider: /^(zhipu(ai)?|z-?ai|bigmodel)$/ },
   { id: "kimi", name: "Kimi", vendor: "Moonshot AI", mark: "K", color: "#16191E", model: /^(kimi|moonshot)/, provider: /^moonshot(ai)?$/ },
   { id: "doubao", name: "Doubao", vendor: "ByteDance", mark: "D", color: "#1E37FC", model: /^(doubao|seed)/, provider: /^(bytedance|volcengine|doubao)$/ },

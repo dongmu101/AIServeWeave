@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -165,6 +166,15 @@ func TestDiscoverClassifiesModels(t *testing.T) {
 		t.Errorf("warnings = %q", d.Warnings)
 	}
 
+	// Media this adapter has no client for is never taken for a chat model.
+	// 本适配器没有客户端的媒体模型绝不能被当作聊天模型。
+	d2 := check(f.runtime(t, declare("happywan", "wan3.0-video-prime", "happyhorse-1.1-t2v")), map[string][]string{
+		"happywan": {"video_generation"}, "wan3.0-video-prime": {"video_generation"},
+	})
+	if len(d2.Warnings) != 1 || !strings.Contains(d2.Warnings[0], "happyhorse-1.1-t2v") {
+		t.Errorf("warnings = %q", d2.Warnings)
+	}
+
 	// Workflows must never be routed here.
 	// 工作流绝不能路由到这里。
 	if d.Capabilities.Require(runtime.CapabilityWorkflowExecution) == nil {
@@ -180,6 +190,45 @@ func TestDiscoverClassifiesModels(t *testing.T) {
 		c.Models = []string{"qwen-plus", "text-embedding-v4", "qwen3-rerank", "qwen-image-2.0"}
 	})
 	check(r, map[string][]string{"qwen-plus": chat, "text-embedding-v4": {"embeddings"}})
+}
+
+// HappyWan is not served on the shared DashScope domains, so a node there
+// says what to change instead of offering a model that always fails.
+//
+// 共用的 DashScope 域名不提供 HappyWan，因此使用它们的节点会说明应如何修改，而不是提供
+// 一个必然失败的模型。
+func TestHappyWanNeedsAWorkspaceDomain(t *testing.T) {
+	f := newFake(t, nil)
+	// Every host is answered by the fake, so nothing leaves this machine.
+	// 每个主机名都由模拟服务作答，因此不会有请求离开本机。
+	transport := f.Client().Transport.(*http.Transport).Clone()
+	transport.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp", f.Listener.Addr().String())
+	}
+	transport.TLSClientConfig.InsecureSkipVerify = true
+	for base, want := range map[string]bool{
+		"": false, "https://dashscope.aliyuncs.com/compatible-mode/v1": false, "https://dashscope-intl.aliyuncs.com/compatible-mode/v1": false,
+		"https://cn-hongkong.dashscope.aliyuncs.com/compatible-mode/v1": false,
+		"https://ws-1.cn-beijing.maas.aliyuncs.com/compatible-mode/v1":  true, "https://proxy.example.com/compatible-mode/v1": true,
+	} {
+		r, err := New(runtime.Config{ID: "bailian", Kind: runtime.KindQwen, BaseURL: base, APIKey: testKey, Models: []string{"happywan", "wan3.0-video-prime"}},
+			runtime.Dependencies{HTTPClient: &http.Client{Transport: transport}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := r.Discover(context.Background())
+		_ = r.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := slices.ContainsFunc(d.Models, func(m runtime.Model) bool { return m.ID == "happywan" })
+		warned := slices.ContainsFunc(d.Warnings, func(w string) bool {
+			return strings.Contains(w, "happywan") && strings.Contains(w, "maas.aliyuncs.com")
+		})
+		if got != want || warned == want || len(d.Models) == 0 {
+			t.Errorf("%q: happywan published = %v, warnings = %q", base, got, d.Warnings)
+		}
+	}
 }
 
 func TestDiscoverHonoursOverrides(t *testing.T) {
@@ -605,7 +654,7 @@ func TestVideoSubmit(t *testing.T) {
 	f := newFake(t, func(w http.ResponseWriter, _ call) {
 		reply(w, 200, `{"output":{"task_status":"PENDING","task_id":"0385dc79-5ff8-4d82-bcb6-aaaaaa"},"request_id":"r"}`)
 	})
-	r := f.runtime(t, declare("wan2.7-t2v", "wan2.7-i2v-2026-04-25", "wan2.7-r2v"))
+	r := f.runtime(t, declare("wan2.7-t2v", "wan2.7-i2v-2026-04-25", "wan2.7-r2v", "wan3.0-video-prime", "happywan"))
 	for _, tc := range []struct {
 		req  runtime.VideoRequest
 		want string
@@ -616,6 +665,10 @@ func TestVideoSubmit(t *testing.T) {
 			`{"model":"wan2.7-i2v-2026-04-25","input":{"media":[{"type":"first_frame","url":"data:a"},{"type":"last_frame","url":"data:b"},{"type":"driving_audio","url":"https://x.example/a.mp3"}]},"parameters":{"watermark":true}}`},
 		{runtime.VideoRequest{Model: "wan2.7-r2v", Prompt: "p", ReferenceImages: []string{"data:a", "data:b"}, ReferenceVideos: []string{"https://x.example/v.mp4"}, Duration: 10},
 			`{"model":"wan2.7-r2v","input":{"prompt":"p","media":[{"type":"reference_image","url":"data:a"},{"type":"reference_image","url":"data:b"},{"type":"reference_video","url":"https://x.example/v.mp4"}]},"parameters":{"duration":10,"watermark":false}}`},
+		{runtime.VideoRequest{Model: "wan3.0-video-prime", Prompt: "p", FirstFrame: "data:a", LastFrame: "data:b", Resolution: "480p", Ratio: "adaptive", Duration: 30, Silent: true},
+			`{"model":"wan3.0-video-prime","input":{"prompt":"p","media":[{"type":"first_frame","url":"data:a"},{"type":"last_frame","url":"data:b"}]},"parameters":{"resolution":"480P","ratio":"adaptive","duration":30,"watermark":false,"audio":false}}`},
+		{runtime.VideoRequest{Model: "happywan", Prompt: "p", ReferenceImages: []string{"data:a"}, ReferenceVideos: []string{"https://x.example/v.mp4"}, ReferenceAudios: []string{"https://x.example/a.mp3", "https://x.example/b.mp3"}, Resolution: "720p", Duration: runtime.VideoDurationAuto},
+			`{"model":"happywan","input":{"prompt":"p","media":[{"type":"reference_image","url":"data:a"},{"type":"reference_video","url":"https://x.example/v.mp4"},{"type":"reference_audio","url":"https://x.example/a.mp3"},{"type":"reference_audio","url":"https://x.example/b.mp3"}]},"parameters":{"resolution":"720P","duration":-1,"watermark":false}}`},
 	} {
 		run, err := submit(r, tc.req)
 		if err != nil {
@@ -688,7 +741,10 @@ func TestVideoTask(t *testing.T) {
 		{`{"output":{"task_status":"RUNNING"}}`, runtime.WorkflowStatus{State: runtime.WorkflowRunning}},
 		{`{"output":{"task_status":"CANCELED"}}`, runtime.WorkflowStatus{State: runtime.WorkflowCancelled}},
 		{`{"output":{"task_status":"UNKNOWN"}}`, runtime.WorkflowStatus{State: runtime.WorkflowFailed, ErrorSummary: "task_unknown"}},
-		{`{"output":{"task_status":"FAILED","code":"InvalidParameter","message":"the prompt"}}`, runtime.WorkflowStatus{State: runtime.WorkflowFailed, ErrorSummary: "InvalidParameter"}},
+		{`{"output":{"task_status":"FAILED","code":"InvalidParameter","message":"the prompt"}}`, runtime.WorkflowStatus{State: runtime.WorkflowFailed, ErrorSummary: "input_rejected: InvalidParameter"}},
+		{`{"output":{"task_status":"FAILED","code":"InternalError.Algo"}}`, runtime.WorkflowStatus{State: runtime.WorkflowFailed, ErrorSummary: "InternalError.Algo"}},
+		{`{"output":{"task_status":"SUCCEEDED"},"usage":{"served_model":"wan3.0-video","video_count":1,"duration":5.0,"SR":480,"output_video_duration":5.0,"input_video_duration":0.0,"fps":30,"ratio":"16:9"}}`,
+			runtime.WorkflowStatus{State: runtime.WorkflowSucceeded, Usage: usage("video_second.480p", 5)}},
 		{`{"output":{"task_status":"FAILED","code":"DataInspectionFailed"}}`, runtime.WorkflowStatus{State: runtime.WorkflowFailed, ErrorSummary: runtime.VideoContentRejected}},
 		{fmt.Sprintf(succeeded, "15", "720"), runtime.WorkflowStatus{State: runtime.WorkflowSucceeded, Usage: usage("video_second.720p", 15)}},
 		{fmt.Sprintf(succeeded, "4.2", `"1080P"`), runtime.WorkflowStatus{State: runtime.WorkflowSucceeded, Usage: usage("video_second.1080p", 5)}},

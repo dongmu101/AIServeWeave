@@ -1,5 +1,13 @@
 # aiserveweave-gateway
 
+## 百炼的 HappyWan 与万相 3.0 视频模型（2027-01-01）
+
+- Studio 视频可在节点上使用 `happywan*` 与 `wan3.0-video*`。旧 Gateway 不认识它们，不会列出。
+- `GET /studio/v1/video-models` 的 `profile` 新增 `auto_duration`、`last_frame_alone`、`frames_exclusive`、`references_optional`、`max_reference_images`、`max_reference_videos` 与 `audio_optional`，含义见 [openapi.yaml](openapi.yaml)。万相 2.7 的 `profile` 不变。
+- 百炼在任务运行后才拒绝参数或链接文件时，运行以 `invalid_input` 失败，不再是 `video_generation_failed`。
+
+须先于 Agent 与 Studio 升级。代码已交付，默认测试与竞态检查通过。未部署，真实 Key 待验收。
+
 ## 阿里云百炼的图像、视频与重排（2027-01-01）
 
 - **自有账号优先。** 租户自有节点上的 `qwen` 能提供某个模型时，只用自有节点，失败也不转到平台节点。自有节点离线时按平台模型处理。规则只用于 `qwen`。

@@ -1,5 +1,14 @@
 # 项目状态
 
+## 百炼的 HappyWan 与万相 3.0 视频模型（2027-01-01）
+
+Studio 现在可以使用 `happywan`、`happywan-prime`、`wan3.0-video` 与 `wan3.0-video-prime`，支持文生视频、首尾帧、参考素材、自动时长与关闭声音。此前只支持万相 2.7：`wan3.0-video-prime` 不发布，`happywan` 被误当作聊天模型。
+
+- **HappyWan 只能用业务空间专属域名**，默认的北京地址不提供它。此时节点不发布该模型，并在 Console 提示原因。
+- 新增 480p 视频的单价 `video_second.480p`，运维须为新模型定价，未填时不收费。
+
+升级顺序为 Console、Gateway、Agent、Studio，无数据库迁移。默认测试与相关包竞态检查通过，未部署，**未用真实 Key 验收**。参数依据阿里云文档，见[百炼说明](common/runtime/qwen/README.md#视频)。
+
 ## 阿里云百炼的图像、视频与重排（2027-01-01）
 
 Agent 的 `qwen` 供应商现在支持百炼的对话、向量、重排、图像与视频，对话与向量改用 OpenAI 官方 Go SDK。

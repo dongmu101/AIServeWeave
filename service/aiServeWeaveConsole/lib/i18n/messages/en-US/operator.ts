@@ -674,6 +674,7 @@ const operator = {
   "operator.meterCacheWrite1h": "Cache write (1 hour)",
   "operator.meterImage": "Per image",
   "operator.meterVideoSecond": "Per second of video",
+  "operator.meterVideoSecond480p": "Per second of 480p video",
   "operator.meterVideoSecond720p": "Per second of 720p video",
   "operator.meterVideoSecond1080p": "Per second of 1080p video",
   "operator.pricingUnitHint": "Unit prices are credits per million tokens; 1 credit = 1 US dollar. Sale price = base price × model rate × plan factor, shown here for the default plan. Images are priced each and video per second.",

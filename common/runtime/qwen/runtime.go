@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/openai/openai-go/v3"
@@ -58,6 +59,9 @@ type Runtime struct {
 	// root is the host root of the native APIs, or "" when unknown.
 	// root 是原生接口的主机根地址，未知时为 ""。
 	root string
+	// shared says base_url is one of the shared DashScope domains.
+	// shared 表示 base_url 是共用的 DashScope 域名之一。
+	shared bool
 
 	chat       openai.ChatCompletionService
 	embeddings openai.EmbeddingService
@@ -92,6 +96,9 @@ func New(cfg runtime.Config, deps runtime.Dependencies) (runtime.Runtime, error)
 	r := &Runtime{cfg: cfg, base: base, http: &client, download: mediafetch.NewClient()}
 	if root, ok := strings.CutSuffix(cfg.BaseURL, compatiblePath); ok {
 		r.root = root
+	}
+	if u, err := url.Parse(cfg.BaseURL); err == nil {
+		r.shared = dashScopeHost.MatchString(u.Hostname())
 	}
 	opts := r.options()
 	r.chat = openai.NewChatCompletionService(opts...)
@@ -240,6 +247,9 @@ func (r *Runtime) Discover(ctx context.Context) (runtime.Discovery, error) {
 			continue
 		case r.root == "" && c != classChat && c != classEmbedding:
 			warnings = append(warnings, fmt.Sprintf("model %q needs a base_url ending in %s; not published", id, compatiblePath))
+			continue
+		case r.shared && workspaceOnly(id):
+			warnings = append(warnings, fmt.Sprintf("model %q needs the workspace's own domain as base_url (https://{WorkspaceId}.{region}.maas.aliyuncs.com%s); not published", id, compatiblePath))
 			continue
 		}
 		models = append(models, runtime.Model{ID: id, Capabilities: modelCapabilities(caps, c)})

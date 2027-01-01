@@ -25,6 +25,7 @@ const METER_KEYS: Record<KnownMeter, MessageKey> = {
   "output.reasoning": "tenant.meterReasoning",
   image: "tenant.meterImage",
   video_second: "tenant.meterVideoSecond",
+  "video_second.480p": "tenant.meterVideoSecond480p",
   "video_second.720p": "tenant.meterVideoSecond720p",
   "video_second.1080p": "tenant.meterVideoSecond1080p",
 };

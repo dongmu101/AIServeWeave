@@ -170,14 +170,15 @@ export function fitVideo({ form, slots }: VideoSources, profile: VideoProfile | 
   const referenced = profile.maxReferences > 0;
   const videoLinks = referenced ? form.videoLinks : [];
   const ratio = profile.ratios.length === 0 ? "adaptive" : profile.ratios.includes(form.ratio) ? form.ratio : profile.ratios[0];
+  const auto = form.duration < 1 && profile.autoDuration;
   const duration = form.duration < 1 ? profile.defaultDuration : form.duration;
   return {
     form: {
       ...form,
       resolution: (profile.resolutions.includes(form.resolution) ? form.resolution : profile.resolutions[0]) as VideoForm["resolution"],
       ratio: ratio as VideoForm["ratio"],
-      duration: Math.min(Math.max(duration, profile.minDuration), maxVideoDuration(profile, videoLinks.length)),
-      generateAudio: true,
+      duration: auto ? -1 : Math.min(Math.max(duration, profile.minDuration), maxVideoDuration(profile, videoLinks.length)),
+      generateAudio: form.generateAudio || !profile.audioOptional,
       outputFormat: "mp4",
       imageLinks: referenced ? form.imageLinks : [],
       videoLinks,

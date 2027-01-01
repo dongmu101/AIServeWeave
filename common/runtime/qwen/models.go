@@ -1,6 +1,7 @@
 package qwen
 
 import (
+	"regexp"
 	"strings"
 
 	"AIServeWeave/common/runtime"
@@ -32,8 +33,27 @@ const (
 var (
 	imageFamilies = []string{"qwen-image-2.0", "wan2.7-image"}
 	rerankModels  = []string{"qwen3-rerank", "qwen3.7-text-rerank"}
-	mediaPrefixes = []string{"flux-", "qwen-image", "stable-diffusion", "wan", "z-image"}
+	mediaPrefixes = []string{"flux-", "happyhorse", "happyoyster", "happywan", "qwen-image", "stable-diffusion", "wan", "z-image"}
 )
+
+// dashScopeHost is a host of Alibaba Cloud's shared DashScope domains
+// ("dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com",
+// "cn-hongkong.dashscope.aliyuncs.com"), as opposed to a workspace's own
+// ("{WorkspaceId}.cn-beijing.maas.aliyuncs.com").
+//
+// dashScopeHost 是阿里云共用的 DashScope 域名（"dashscope.aliyuncs.com"、
+// "dashscope-intl.aliyuncs.com"、"cn-hongkong.dashscope.aliyuncs.com"）之一，区别于业务空间
+// 专属域名（"{WorkspaceId}.cn-beijing.maas.aliyuncs.com"）。
+var dashScopeHost = regexp.MustCompile(`(?i)^([a-z0-9-]+\.)?dashscope(-[a-z0-9]+)?\.aliyuncs\.com$`)
+
+// workspaceOnly reports whether Alibaba Cloud serves id on a workspace's own
+// domain but not on the shared DashScope ones.
+//
+// workspaceOnly 报告阿里云是否只在业务空间专属域名上提供 id，而不在共用的 DashScope 域名
+// 上提供。
+func workspaceOnly(id string) bool {
+	return hasFamily(strings.ToLower(id), []string{"happywan"})
+}
 
 func hasFamily(id string, families []string) bool {
 	for _, family := range families {

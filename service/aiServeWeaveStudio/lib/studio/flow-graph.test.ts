@@ -24,6 +24,7 @@ import {
   unavailableModels,
   upstreamOf,
 } from "./flow-graph.ts";
+import { parseVideoProfile } from "./video-profile.ts";
 import type { FlowCatalog, WorkflowTemplate } from "./flow-catalog.ts";
 import { parseDefinition, type FlowDefinition } from "./flows.ts";
 
@@ -457,10 +458,10 @@ test("a size on an image model is a hint, and reference images need a model that
 });
 
 test("a video node's setting outside what its model takes is flagged", () => {
-  const limits = { resolutions: ["720p", "1080p"], ratios: ["16:9"], minDuration: 2, maxDuration: 15, defaultDuration: 5, lastFrame: false, maxReferences: 0, maxReferenceVideoDuration: 0, maxAudios: 0 };
+  const limits = { resolutions: ["720p", "1080p"], ratios: ["16:9"], min_duration: 2, max_duration: 15, default_duration: 5 };
   const videoModels: FlowCatalog["videoModels"] = { available: true, source: "", freeForm: false, models: [
-    { id: "t2v", name: "t2v", source: "platform", unit: "second", profile: { ...limits, firstFrame: "" } },
-    { id: "i2v", name: "i2v", source: "platform", unit: "second", profile: { ...limits, firstFrame: "required" } },
+    { id: "t2v", name: "t2v", source: "platform", unit: "second", profile: parseVideoProfile(limits) },
+    { id: "i2v", name: "i2v", source: "platform", unit: "second", profile: parseVideoProfile({ ...limits, first_frame: "required" }) },
     { id: "ark", name: "ark", source: "platform", unit: "token" },
   ] };
   const warn = (config: Record<string, unknown>) => {

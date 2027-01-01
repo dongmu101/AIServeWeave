@@ -9,7 +9,7 @@ export type ModelPriceMeter = (typeof MODEL_PRICE_METERS)[number];
  *
  * UNIT_PRICE_METERS 计的是图像张数与视频秒数而不是 token，镜像 pricing.MeterImage 与
  * pricing.MeterVideoSecond。某个分辨率没有自己的单价时回落到 "video_second"。 */
-export const UNIT_PRICE_METERS = ["image", "video_second", "video_second.720p", "video_second.1080p"] as const;
+export const UNIT_PRICE_METERS = ["image", "video_second", "video_second.480p", "video_second.720p", "video_second.1080p"] as const;
 export type UnitPriceMeter = (typeof UNIT_PRICE_METERS)[number];
 
 /** isUnitMeter reports whether a meter is priced per image or per second.

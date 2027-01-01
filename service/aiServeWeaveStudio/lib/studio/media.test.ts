@@ -166,6 +166,9 @@ test("fitVideo sends only what the model takes and keeps the form's choices", ()
   assert.equal(reference.form.duration, 10, "a reference video shortens the video");
   for (const [profile, fitted] of [[parseVideoProfile(limits), text], [referenceProfile, reference]] as const) assert.equal(videoProblem(profile!, videoUse(fitted)), null);
   assert.equal(chosen.slots.refs.length, 1);
+
+  const free = fitVideo(chosen, parseVideoProfile({ ...limits, auto_duration: true, audio_optional: true }));
+  assert.deepEqual([free.form.duration, free.form.generateAudio], [-1, false], "automatic length and no audio are kept by a model that takes them");
 });
 
 test("videoCost charges a node's model by the second at its resolution", () => {

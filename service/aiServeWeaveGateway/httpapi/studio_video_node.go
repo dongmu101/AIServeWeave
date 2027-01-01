@@ -18,16 +18,16 @@ import (
 )
 
 // A video model a node publishes (runtime.CapabilityVideoGeneration, today
-// Alibaba's Wan models) is run on that node instead of on Volcengine Ark, so
-// the provider key never leaves the node. The run stays on the node that
-// created the task: a second creation would be a second paid video. What the
-// node's provider billed is ledgered under that node, which is how the
-// control plane leaves a tenant's own key uncharged.
+// Alibaba's Wan and HappyWan models) is run on that node instead of on
+// Volcengine Ark, so the provider key never leaves the node. The run stays on
+// the node that created the task: a second creation would be a second paid
+// video. What the node's provider billed is ledgered under that node, which
+// is how the control plane leaves a tenant's own key uncharged.
 //
-// 由节点发布的视频模型（runtime.CapabilityVideoGeneration，目前是阿里云的万相模型）在该
-// 节点上运行，而不走火山方舟，因此供应商 Key 从不离开节点。一次运行固定在创建任务的节点
-// 上：再创建一次就是第二段付费视频。节点的供应商所计的费用记在该节点名下，控制面据此不对
-// 租户自己的 Key 扣费。
+// 由节点发布的视频模型（runtime.CapabilityVideoGeneration，目前是阿里云的万相与 HappyWan
+// 模型）在该节点上运行，而不走火山方舟，因此供应商 Key 从不离开节点。一次运行固定在创建
+// 任务的节点上：再创建一次就是第二段付费视频。节点的供应商所计的费用记在该节点名下，控制面
+// 据此不对租户自己的 Key 扣费。
 
 const (
 	// nodeVideoPollInterval is how often a node is asked after a video, and
@@ -60,6 +60,14 @@ func nodeVideoProfile(candidates []scheduler.Candidate) (runtime.VideoProfile, b
 	return runtime.VideoModelProfile(strings.ToLower(candidates[0].Model))
 }
 
+// videoCallFields names the setting of a call behind a runtime.VideoRequest
+// field that is called differently there.
+//
+// videoCallFields 给出名称不同的 runtime.VideoRequest 字段所对应的调用设置。
+var videoCallFields = map[string]string{
+	"reference_videos": "reference_video_urls", "reference_audios": "reference_audio_urls", "silent": "generate_audio",
+}
+
 // nodeVideoRequest is call as a request a node takes, with the profile's
 // defaults filled in so what runs is what the page estimated. The images are
 // left as call names them. The error is a *runtime.VideoParamError for a
@@ -74,7 +82,7 @@ func nodeVideoRequest(call flow.VideoCall, profile runtime.VideoProfile) (runtim
 		ReferenceImages: slices.Concat(call.ReferenceImages, call.ReferenceImageURLs),
 		ReferenceVideos: call.ReferenceVideoURLs, ReferenceAudios: call.ReferenceAudioURLs,
 		Resolution: call.Resolution, Ratio: call.Ratio, Duration: call.Duration,
-		Watermark: call.Watermark != nil && *call.Watermark,
+		Watermark: call.Watermark != nil && *call.Watermark, Silent: call.GenerateAudio != nil && !*call.GenerateAudio,
 	}
 	if req.Resolution == "" {
 		req.Resolution = profile.Resolutions[0]
@@ -87,10 +95,7 @@ func nodeVideoRequest(call flow.VideoCall, profile runtime.VideoProfile) (runtim
 		// 跟随首帧正是这类模型一贯的行为。
 		req.Ratio = ""
 	}
-	switch {
-	case call.GenerateAudio != nil && !*call.GenerateAudio:
-		return req, &runtime.VideoParamError{Field: "generate_audio", Message: "this model always generates audio"}
-	case call.OutputFormat != "" && call.OutputFormat != "mp4":
+	if call.OutputFormat != "" && call.OutputFormat != "mp4" {
 		return req, &runtime.VideoParamError{Field: "output_format", Message: "this model outputs mp4 only"}
 	}
 	for field, links := range map[string][]string{
@@ -104,8 +109,10 @@ func nodeVideoRequest(call flow.VideoCall, profile runtime.VideoProfile) (runtim
 	}
 	if err := profile.Check(req); err != nil {
 		var param *runtime.VideoParamError
-		if errors.As(err, &param) && param.Field == "reference_audios" {
-			param.Field = "reference_audio_urls"
+		if errors.As(err, &param) {
+			if name, ok := videoCallFields[param.Field]; ok {
+				param.Field = name
+			}
 		}
 		return req, err
 	}
@@ -263,8 +270,11 @@ func (d studioFlowDispatcher) awaitNodeVideo(ctx context.Context, log *slog.Logg
 			return status, &flow.Error{Code: codeJobCancelled}
 		case status.State == runtime.WorkflowFailed:
 			log.Info("a studio video task failed", slog.String("code", status.ErrorSummary))
-			if status.ErrorSummary == runtime.VideoContentRejected {
+			switch {
+			case status.ErrorSummary == runtime.VideoContentRejected:
 				return status, &flow.Error{Code: codeContentRejected}
+			case strings.HasPrefix(status.ErrorSummary, runtime.VideoInputRejected):
+				return status, &flow.Error{Code: codeInvalidInput}
 			}
 			return status, &flow.Error{Code: codeVideoFailed}
 		default:

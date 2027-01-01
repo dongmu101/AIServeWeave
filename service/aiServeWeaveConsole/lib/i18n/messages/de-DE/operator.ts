@@ -671,6 +671,7 @@ const operator = {
   "operator.meterCacheWrite1h": "Cache-Schreiben (1 Std.)",
   "operator.meterImage": "Pro Bild",
   "operator.meterVideoSecond": "Pro Videosekunde",
+  "operator.meterVideoSecond480p": "Pro Sekunde Video in 480p",
   "operator.meterVideoSecond720p": "Pro Sekunde Video in 720p",
   "operator.meterVideoSecond1080p": "Pro Sekunde Video in 1080p",
   "operator.pricingUnitHint": "Preise in Guthaben pro Million Token; 1 Guthaben = 1 US-Dollar. Verkaufspreis = Grundpreis × Modellfaktor × Planfaktor, hier für den Standardplan. Bilder werden pro Stück, Videos pro Sekunde berechnet.",

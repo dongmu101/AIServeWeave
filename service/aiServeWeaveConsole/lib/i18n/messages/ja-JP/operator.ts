@@ -665,6 +665,7 @@ const operator = {
   "operator.meterCacheWrite1h": "キャッシュ書き込み（1 時間）",
   "operator.meterImage": "画像 1 枚",
   "operator.meterVideoSecond": "動画 1 秒",
+  "operator.meterVideoSecond480p": "480p 動画 1 秒",
   "operator.meterVideoSecond720p": "720p 動画 1 秒",
   "operator.meterVideoSecond1080p": "1080p 動画 1 秒",
   "operator.pricingUnitHint": "単価の単位は「クレジット / 100 万トークン」、1 クレジット = 1 米ドルです。販売価格 = 基本価格 × モデル倍率 × プラン係数（ここではデフォルトプランで計算）。画像は 1 枚、動画は 1 秒あたりの単価です。",

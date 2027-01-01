@@ -3159,7 +3159,8 @@ components:
       type: object
       description: |
         节点提供的视频模型接受的内容；方舟模型没有此字段，由方舟检查。超出范围的请求在创建任务前被拒绝，
-        不产生费用。这类模型只输出 mp4、总是生成音频，链接只接受 http(s)。
+        不产生费用。这类模型只输出 mp4，链接只接受 http(s)。链接文件的时长与格式由供应商在任务运行时检查，
+        不符合时运行以 invalid_input 失败，同样不产生费用。
       required: [resolutions, ratios, min_duration, max_duration, default_duration]
       properties:
         resolutions: { type: array, items: { type: string }, description: 可选分辨率；省略 resolution 时用第一个 }
@@ -3171,11 +3172,18 @@ components:
         min_duration: { type: integer }
         max_duration: { type: integer }
         default_duration: { type: integer, description: 省略 duration 时的秒数 }
+        auto_duration: { type: boolean, description: 为 true 时 duration 可填 -1，由模型决定时长，按实际秒数计费 }
         first_frame: { type: string, enum: [optional, required], description: 缺省表示不接受首帧 }
-        last_frame: { type: boolean }
-        max_references: { type: integer, description: 参考图与参考视频合计上限；有此字段的模型至少需要一个 }
+        last_frame: { type: boolean, description: 是否接受尾帧。除非 last_frame_alone 为 true，否则须同时给出首帧 }
+        last_frame_alone: { type: boolean }
+        frames_exclusive: { type: boolean, description: 为 true 时首尾帧不能与参考图、参考视频或参考音频同时使用 }
+        max_references: { type: integer, description: 参考图与参考视频合计上限；有此字段的模型至少需要一个，除非 references_optional 为 true }
+        max_reference_images: { type: integer, description: 参考图自身的上限；缺省表示只受合计上限约束 }
+        max_reference_videos: { type: integer, description: 参考视频自身的上限；缺省表示只受合计上限约束 }
+        references_optional: { type: boolean }
         max_reference_video_duration: { type: integer, description: 使用参考视频时的最长输出秒数。参考视频的时长也计费 }
         max_audios: { type: integer }
+        audio_optional: { type: boolean, description: 为 true 时可用 generate_audio=false 生成无音轨的视频；缺省表示总是带音频 }
 
     StudioGenerationRequest:
       type: object

@@ -45,6 +45,10 @@ type videoBody struct {
 		Ratio      string `json:"ratio,omitempty"`
 		Duration   int    `json:"duration,omitempty"`
 		Watermark  bool   `json:"watermark"`
+		// Audio is left out unless turned off: on is the default of the
+		// models that have the setting, and the others refuse it.
+		// Audio 只在关闭时发送：有这项设置的模型默认开启，其他模型不接受它。
+		Audio *bool `json:"audio,omitempty"`
 	} `json:"parameters"`
 }
 
@@ -67,9 +71,12 @@ func newVideoBody(req runtime.VideoRequest, profile runtime.VideoProfile) videoB
 	add("first_frame", req.FirstFrame)
 	add("last_frame", req.LastFrame)
 	if len(req.ReferenceAudios) > 0 {
-		if profile.FirstFrame == runtime.VideoInputRequired {
+		switch {
+		case profile.MaxReferences > 0:
+			add("reference_audio", req.ReferenceAudios...)
+		case profile.FirstFrame == runtime.VideoInputRequired:
 			add("driving_audio", req.ReferenceAudios[0])
-		} else {
+		default:
 			body.Input.AudioURL = req.ReferenceAudios[0]
 		}
 	}
@@ -77,6 +84,9 @@ func newVideoBody(req runtime.VideoRequest, profile runtime.VideoProfile) videoB
 	body.Parameters.Ratio = req.Ratio
 	body.Parameters.Duration = req.Duration
 	body.Parameters.Watermark = req.Watermark
+	if req.Silent {
+		body.Parameters.Audio = new(bool)
+	}
 	return body
 }
 
@@ -153,10 +163,11 @@ func (r *Runtime) task(ctx context.Context, operation, runID string) (task, erro
 }
 
 // Status asks after one task. A failed task's summary is
-// runtime.VideoContentRejected or the provider's error code, never its text.
+// runtime.VideoContentRejected or the provider's error code, which follows
+// runtime.VideoInputRejected when the request is at fault; never its text.
 //
 // Status 询问一个任务。失败任务的摘要为 runtime.VideoContentRejected 或供应商的错误码，
-// 从不是其文本。
+// 问题出在请求时错误码前带 runtime.VideoInputRejected；从不是其文本。
 func (r *Runtime) Status(ctx context.Context, runID string) (runtime.WorkflowStatus, error) {
 	const op = "video_status"
 	t, err := r.task(ctx, op, runID)
@@ -174,8 +185,11 @@ func (r *Runtime) Status(ctx context.Context, runID string) (runtime.WorkflowSta
 		return runtime.WorkflowStatus{State: runtime.WorkflowCancelled}, nil
 	case "FAILED":
 		summary := providerCode(t.Output.Code).Error()
-		if contentRejected(t.Output.Code) {
+		switch {
+		case contentRejected(t.Output.Code):
 			summary = runtime.VideoContentRejected
+		case strings.HasPrefix(t.Output.Code, "InvalidParameter"), strings.HasPrefix(t.Output.Code, "InvalidURL"):
+			summary = runtime.VideoInputRejected + ": " + summary
 		}
 		return runtime.WorkflowStatus{State: runtime.WorkflowFailed, ErrorSummary: summary}, nil
 	case "UNKNOWN":

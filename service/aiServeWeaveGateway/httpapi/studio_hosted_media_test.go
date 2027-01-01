@@ -10,6 +10,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -163,6 +164,7 @@ func (n *hostedNode) connect(t *testing.T, h *gatewaytest.Harness, nodeID string
 	}
 	snap := runtime.Snapshot{Descriptor: n.Descriptor(), State: runtime.StateHealthy, Discovery: runtime.Discovery{Models: []runtime.Model{
 		model("wan2.7-t2v", runtime.CapabilityVideoGeneration), model("wan2.7-i2v", runtime.CapabilityVideoGeneration),
+		model("wan3.0-video-prime", runtime.CapabilityVideoGeneration), model("happywan", runtime.CapabilityVideoGeneration),
 		model("qwen-image-2.0", runtime.CapabilityImageGeneration, runtime.CapabilityImageEdit), model("qwen3-rerank", runtime.CapabilityRerank),
 	}}}
 	h.ConnectWithLabels(t, nodeID, "ali", nil, snap, repeatHandler(handler(v1.SlotClass_SLOT_CLASS_INFERENCE), 4)...)
@@ -389,13 +391,41 @@ func TestHostedVideoCreationIsNotRepeated(t *testing.T) {
 }
 
 func TestHostedVideoFailureIsNotCharged(t *testing.T) {
-	f := newHostedFixture(t, httpapi.Config{})
-	node := &hostedNode{statuses: []runtime.WorkflowStatus{{State: runtime.WorkflowFailed, ErrorSummary: runtime.VideoContentRejected}}}
-	node.connect(t, f.h, "platform")
-	if run := f.generate("application/json", strings.NewReader(videoJSON)); run.Status != "failed" || run.ErrorCode != "content_rejected" {
-		t.Fatalf("run = %+v", run)
+	for summary, want := range map[string]string{
+		runtime.VideoContentRejected: "content_rejected", runtime.VideoInputRejected + ": InvalidParameter": "invalid_input", "InternalError": "video_generation_failed",
+	} {
+		t.Run(want, func(t *testing.T) {
+			f := newHostedFixture(t, httpapi.Config{})
+			node := &hostedNode{statuses: []runtime.WorkflowStatus{{State: runtime.WorkflowFailed, ErrorSummary: summary}}}
+			node.connect(t, f.h, "platform")
+			if run := f.generate("application/json", strings.NewReader(videoJSON)); run.Status != "failed" || run.ErrorCode != want {
+				t.Fatalf("run = %+v", run)
+			}
+			f.records(0)
+		})
 	}
-	f.records(0)
+}
+
+// What the all-in-one models take reaches the node as it was asked for.
+// 全能模型接受的设置按请求原样到达节点。
+func TestHostedVideoCarriesTheSettingsOfAllInOneModels(t *testing.T) {
+	for params, want := range map[string]runtime.VideoRequest{
+		`"model":"happywan","duration":-1,"ratio":"adaptive","resolution":"480p","generate_audio":false`: {Model: "happywan", Duration: -1, Ratio: "adaptive", Resolution: "480p", Silent: true},
+		`"model":"wan3.0-video-prime"`: {Model: "wan3.0-video-prime", Duration: 5, Resolution: "720p"},
+		`"model":"wan3.0-video-prime","reference_video_urls":["https://x.test/v"],"reference_audio_urls":["https://x.test/a"]`: {Model: "wan3.0-video-prime", Duration: 5, Resolution: "720p",
+			ReferenceVideos: []string{"https://x.test/v"}, ReferenceAudios: []string{"https://x.test/a"}},
+	} {
+		f := newHostedFixture(t, httpapi.Config{})
+		node := &hostedNode{statuses: succeededVideo()}
+		node.connect(t, f.h, "platform")
+		if run := f.generate("application/json", strings.NewReader(`{"kind":"video","params":{"prompt":"a fox",`+params+`}}`)); run.Status != "succeeded" {
+			t.Fatalf("%s: run = %+v", params, run)
+		}
+		want.Prompt = "a fox"
+		if got := node.submissions(); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+			t.Errorf("%s\n got %+v\nwant %+v", params, got, want)
+		}
+	}
 }
 
 func TestHostedVideoRefusesSettingsBeforeAnythingIsPaid(t *testing.T) {
@@ -412,6 +442,8 @@ func TestHostedVideoRefusesSettingsBeforeAnythingIsPaid(t *testing.T) {
 		`"reference_image_urls":["https://x.test/a"]`: "params.reference_images",
 		`"model":"wan2.7-i2v"`:                        "inputs.first_frame",
 		`"model":"wan2.7-i2v","reference_video_urls":["https://x.test/a"]`: "inputs.first_frame",
+		`"model":"happywan","duration":46`:                                 "params.duration",
+		`"model":"wan3.0-video-prime","reference_video_urls":["https://x.test/1","https://x.test/2","https://x.test/3","https://x.test/4","https://x.test/5","https://x.test/6"]`: "params.reference_video_urls",
 	} {
 		base := `"model":"wan2.7-t2v",`
 		if strings.Contains(params, `"model"`) {

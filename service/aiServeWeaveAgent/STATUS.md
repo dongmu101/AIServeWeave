@@ -1,5 +1,13 @@
 # 7x-agent
 
+## 百炼的 HappyWan 与万相 3.0 视频模型（2027-01-01）
+
+- `qwen` 供应商支持 `happywan*` 与 `wan3.0-video*`，同样必须写进 `models` 才开放。
+- `happywan*` 在共用的 DashScope 域名上不发布，警告说明须改用业务空间专属域名。
+- **行为变化**：`happywan*`、`happyhorse*`、`happyoyster*` 不再被当作聊天模型。后两者没有对应的客户端，不发布。
+
+代码已交付，默认测试与竞态检查通过。未部署，真实 Key 待验收。参数见[百炼说明](../../common/runtime/qwen/README.md#视频)。
+
 ## 阿里云百炼的图像、视频与重排（2027-01-01）
 
 `kind: qwen` 改由新包 [common/runtime/qwen](../../common/runtime/qwen/README.md) 提供，旧配置不用改。

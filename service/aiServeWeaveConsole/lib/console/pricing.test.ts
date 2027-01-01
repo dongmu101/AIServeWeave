@@ -166,14 +166,15 @@ test("price forms edit base prices and keep tiers", () => {
 });
 
 test("images and video seconds are typed per unit and stored per million", () => {
-  const built = priceListFromDraft({ ...emptyPriceDraft(), image: "0.03", "video_second.720p": "0.1", "video_second.1080p": "1" }, []);
+  const built = priceListFromDraft({ ...emptyPriceDraft(), image: "0.03", "video_second.480p": "0.05", "video_second.720p": "0.1", "video_second.1080p": "1" }, []);
   assert.deepEqual(built.prices?.map((p) => [p.meter, p.priceMicroPerM]), [
     ["image", 30_000_000_000],
+    ["video_second.480p", 50_000_000_000],
     ["video_second.720p", 100_000_000_000],
     ["video_second.1080p", 1_000_000_000_000],
   ]);
   const draft = priceDraft(built.prices ?? []);
-  assert.deepEqual([draft.image, draft["video_second.720p"], draft["video_second.1080p"], draft.input], ["0.03", "0.1", "1", ""]);
+  assert.deepEqual([draft.image, draft["video_second.480p"], draft["video_second.720p"], draft["video_second.1080p"], draft.input], ["0.03", "0.05", "0.1", "1", ""]);
 
   assert.deepEqual(priceListFromDraft({ ...emptyPriceDraft(), image: "1.01" }, []).problem, { kind: "invalid", meter: "image" });
   // Any token price, typed or kept, brings the token rules back.
@@ -197,12 +198,12 @@ test("platform media models without a unit price are named", () => {
     model: name, routed: false, source: "override" as const, ref: "", modelRatePPM: null, planRatePPM: null, ratePPM: 1_000_000, items: meters.map(price),
   });
   const catalog = { models: [
-    model("video-none", "video_generation"), model("video-half", "video_generation"), model("video-both", "video_generation"), model("video-root", "video_generation"),
+    model("video-none", "video_generation"), model("video-half", "video_generation"), model("happywan", "video_generation"), model("wan3.0-video-prime", "video_generation"), model("wan2.7-t2v", "video_generation"), model("video-root", "video_generation"),
     model("image-none", "image_generation"), model("image-priced", "image_generation"),
     model("chat", "chat"), model("own-image", "image_generation", "tnode.tnt_a.1"), model("gpt-image", "image_generation", "node-1", "openai"),
   ] };
-  const items = [view("video-half", "video_second.720p"), view("video-both", "video_second.720p", "video_second.1080p"), view("video-root", "video_second"), view("image-priced", "image"), view("image-none", "input", "output")];
-  assert.deepEqual(unpricedMediaModels(catalog, { items }, []), ["image-none", "video-half", "video-none"]);
+  const items = [view("video-half", "video_second.720p"), view("happywan", "video_second.720p", "video_second.1080p"), view("wan3.0-video-prime", "video_second.480p", "video_second.720p", "video_second.1080p"), view("wan2.7-t2v", "video_second.720p", "video_second.1080p"), view("video-root", "video_second"), view("image-priced", "image"), view("image-none", "input", "output")];
+  assert.deepEqual(unpricedMediaModels(catalog, { items }, []), ["happywan", "image-none", "video-half", "video-none"]);
   assert.deepEqual(unpricedMediaModels({ models: [model("image-default", "image_edit")] }, { items: [] }, [{ meter: "image", variant: "", aboveInputTokens: 0, priceMicroPerM: 1 }]), []);
 });
 

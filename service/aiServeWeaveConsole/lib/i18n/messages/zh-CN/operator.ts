@@ -665,6 +665,7 @@ const operator = {
   "operator.meterCacheWrite1h": "缓存写入（1 小时）",
   "operator.meterImage": "每张图像",
   "operator.meterVideoSecond": "每秒视频",
+  "operator.meterVideoSecond480p": "每秒 480p 视频",
   "operator.meterVideoSecond720p": "每秒 720p 视频",
   "operator.meterVideoSecond1080p": "每秒 1080p 视频",
   "operator.pricingUnitHint": "单价单位为「点 / 百万 token」，1 点 = 1 美元。售价 = 基础价 × 模型倍率 × 方案系数，此处按默认方案计算。图像按张、视频按秒计价。",

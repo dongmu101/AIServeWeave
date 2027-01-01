@@ -665,6 +665,7 @@ const operator = {
   "operator.meterCacheWrite1h": "快取寫入（1 小時）",
   "operator.meterImage": "每張圖像",
   "operator.meterVideoSecond": "每秒影片",
+  "operator.meterVideoSecond480p": "每秒 480p 影片",
   "operator.meterVideoSecond720p": "每秒 720p 影片",
   "operator.meterVideoSecond1080p": "每秒 1080p 影片",
   "operator.pricingUnitHint": "單價單位為「點 / 百萬 token」，1 點 = 1 美元。售價 = 基礎價 × 模型倍率 × 方案係數，此處按預設方案計算。圖像按張、影片按秒計價。",

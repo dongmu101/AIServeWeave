@@ -37,7 +37,7 @@ export const TOKEN_METERS = ["input", "output", "input.cache_read", "input.cache
  * credits per image or per second.
  *
  * UNIT_METERS 是价格表单编辑的图像与视频计量项，以每张或每秒的点数输入。 */
-export const UNIT_METERS = ["image", "video_second.720p", "video_second.1080p"] as const;
+export const UNIT_METERS = ["image", "video_second.480p", "video_second.720p", "video_second.1080p"] as const;
 
 /** EDITED_METERS are the meters the price forms edit, in display order; any
  * other meter in a list is kept as it is.
@@ -557,7 +557,7 @@ export type PriceDraft = Record<EditedMeter, string>;
 export function emptyPriceDraft(): PriceDraft {
   return {
     input: "", output: "", "input.cache_read": "", "input.cache_write": "", "input.cache_write.1h": "",
-    image: "", "video_second.720p": "", "video_second.1080p": "",
+    image: "", "video_second.480p": "", "video_second.720p": "", "video_second.1080p": "",
   };
 }
 
@@ -781,7 +781,10 @@ export function unpricedMediaModels(catalog: Pick<ModelCatalog, "models">, view:
     const offers = (...names: string[]) => platform.some((item) => names.some((name) => item.capabilities[name] === "supported"));
     const meters = new Set((resolved.get(id) ?? defaultPrices).filter(isBaseItem).map((item) => item.meter));
     const image = !offers("image_generation", "image_edit") || meters.has("image");
-    const video = !offers("video_generation") || meters.has("video_second") || UNIT_METERS.every((meter) => meter === "image" || meters.has(meter));
+    // Wan 2.7 makes no 480p video, so it needs no price for it.
+    // 万相 2.7 不生成 480p 视频，因此不需要它的单价。
+    const made = UNIT_METERS.filter((meter) => meter !== "image" && !(meter === "video_second.480p" && /^wan2\.7-/i.test(id)));
+    const video = !offers("video_generation") || meters.has("video_second") || made.every((meter) => meters.has(meter));
     if (!image || !video) out.push(id);
   }
   return out.sort();

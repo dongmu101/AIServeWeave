@@ -88,6 +88,7 @@ const METER_LABELS: Record<EditedMeter, MessageKey> = {
   "input.cache_write": "operator.meterCacheWrite",
   "input.cache_write.1h": "operator.meterCacheWrite1h",
   image: "operator.meterImage",
+  "video_second.480p": "operator.meterVideoSecond480p",
   "video_second.720p": "operator.meterVideoSecond720p",
   "video_second.1080p": "operator.meterVideoSecond1080p",
 };

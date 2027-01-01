@@ -665,6 +665,7 @@ const operator = {
   "operator.meterCacheWrite1h": "캐시 쓰기 (1시간)",
   "operator.meterImage": "이미지 1장",
   "operator.meterVideoSecond": "동영상 1초",
+  "operator.meterVideoSecond480p": "480p 동영상 1초",
   "operator.meterVideoSecond720p": "720p 동영상 1초",
   "operator.meterVideoSecond1080p": "1080p 동영상 1초",
   "operator.pricingUnitHint": "단가 단위는 '크레딧 / 백만 토큰'이며 1 크레딧 = 1 미국 달러입니다. 판매가 = 기본가 × 모델 배율 × 요금제 계수이며, 여기서는 기본 요금제로 계산합니다. 이미지는 장당, 동영상은 초당 단가입니다.",
