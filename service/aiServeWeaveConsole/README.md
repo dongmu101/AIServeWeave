@@ -32,7 +32,7 @@ AIServeWeave 的 Web 管理控制台，提供租户管理、只读机群与模�
 | 样式与组件 | Tailwind CSS 4 + shadcn/ui，组件源码在 `components/ui/` |
 | 表格 | TanStack Table + TanStack Virtual |
 | 图表 | ECharts + `echarts-for-react` |
-| 包管理 | pnpm，版本以 `package.json` 的 `packageManager` 为准（当前为 12.3.4） |
+| 包管理 | pnpm，版本以 `package.json` 的 `packageManager` 为准（当前为 12.31.0） |
 | 类型检查 | TypeScript 6 / 7 并存，分别服务 ESLint/构建与日常类型检查 |
 | 测试 | 单元测试用 Node 26 内置 `node:test`；Q03 浏览器验收另用 Playwright 开发依赖 |
 
